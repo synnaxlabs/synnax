@@ -367,6 +367,7 @@ func (e *engine) parted(
 	tags []state.Tag,
 	ranges []state.PartRange,
 	parts []state.Part,
+	carried []state.Kill,
 	dropped []uint64,
 ) {
 	e.checkpointed()
@@ -379,8 +380,14 @@ func (e *engine) parted(
 		e.cover.Unlock()
 		e.unlinkLater(free)
 	}
-	if err := e.state.Parted(generation, tags, ranges, parts, retire); err != nil &&
-		!e.appends.closingStarted() {
+	if err := e.state.Parted(
+		generation,
+		tags,
+		ranges,
+		parts,
+		carried,
+		retire,
+	); err != nil && !e.appends.closingStarted() {
 		e.errorHandler(errors.Wrap(err, "state refused what a head holds"))
 	}
 }

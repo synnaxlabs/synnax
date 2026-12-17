@@ -93,6 +93,7 @@ var _ = Describe("Part cache", func() {
 				t []state.Tag,
 				_ []state.PartRange,
 				parts []state.Part,
+				_ []state.Kill,
 				d []uint64,
 			) {
 				mu.Lock()

@@ -77,6 +77,9 @@ type Channel struct {
 	// Oldest and Newest are the identities of the oldest and newest part of Parts that
 	// hold live records of the key, or 0 when no part does.
 	Oldest, Newest uint64
+	// PartedSize is the size of the samples of those records. A segment of the key with
+	// a Part counts here.
+	PartedSize telem.Size
 	// Parts holds the parts of the head that Oldest and Newest name, in rising order of
 	// identity. Published Channels share it, and the caller must not change it.
 	Parts []Part
@@ -144,9 +147,21 @@ func NewChannel(key uint32, segs ...Segment) *Channel {
 	return c
 }
 
+// Size returns the size of the samples that readers see in c.
+func (c *Channel) Size() telem.Size {
+	size := c.PartedSize
+	for seg := range c.All() {
+		if seg.Part == 0 {
+			size += seg.Pointers.Size()
+		}
+	}
+	return size
+}
+
 // WithRecords returns a Channel of the key of c with the segments of c that no part
 // holds and records, the live records that the parts of the range of c hold. It keeps
-// the Cuts, the range, and the Kills of c. The caller must not change records.
+// the Cuts, the range, and the Kills of c, but not the PartedSize, as its segments hold
+// every record. The caller must not change records.
 func (c *Channel) WithRecords(records []Segment) *Channel {
 	segs := make([]Segment, 0, c.Len()+len(records))
 	for seg := range c.All() {
@@ -327,10 +342,13 @@ type Kill struct {
 	Generation uint64
 }
 
-// PartRange names the oldest and newest part that hold live records of Key.
+// PartRange names the oldest and newest part that hold live records of Key, and the
+// size of the samples of those records. A record is live until a dead mark of the head
+// kills it.
 type PartRange struct {
 	Key            uint32
 	Oldest, Newest uint64
+	Size           telem.Size
 }
 
 // Part is a part that a head names, with the dead marks of its records in that head.
@@ -362,4 +380,7 @@ type Snapshot struct {
 	Intents []uint32
 	// Kills lists the deletes that no head holds as dead marks yet.
 	Kills []Kill
+	// Parted is the generation of the head whose Parted the state last applied, or 0.
+	// Only the state sets it, and no head holds it.
+	Parted uint64
 }

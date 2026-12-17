@@ -228,7 +228,8 @@ func (c *core) tombstone(t *log.Tombstone) error {
 			}
 		}
 		if samples(vis) < samples(s.vis.Pointers) {
-			gone, s.vis.Part = true, 0
+			gone = true
+			ch.tag(s, 0)
 		}
 		if s.dur.sealed && samples(dur) < samples(s.dur.pointers) {
 			// A part may hold the record before the cut.

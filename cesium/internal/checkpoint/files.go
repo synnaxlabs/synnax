@@ -32,7 +32,7 @@ import (
 // header sector. That last sync is the commit point. On an error, Write removes the
 // file with no further sync of it, and syncs the root.
 func Write(fs xfs.FS, db, generation uint64, s *state.Snapshot) error {
-	b := encodeHead(db, generation, s, fileChannels(s.Channels), nil)
+	b := encodeHead(db, generation, s, fileChannels(s.Channels), nil, nil)
 	_, err := writeFile(fs, Name(generation), b)
 	return err
 }
@@ -110,6 +110,7 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 		Limits:   bd.limits,
 		Channels: stateChannels(bd.channels),
 		Intents:  bd.intents,
+		Kills:    bd.kills,
 	}, nil
 }
 

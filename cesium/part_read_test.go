@@ -672,16 +672,29 @@ var _ = Describe("Deletes over parts", func() {
 		}
 		return got
 	}
-	// reopen closes db, opens it again, and checks its samples before and after Run.
+	// sizes returns the stored size of the index and of the data channel.
+	sizes := func() [2]telem.Size {
+		GinkgoHelper()
+		keys := MustSucceed(db.Keys())
+		Expect(keys).To(HaveLen(2))
+		return [2]telem.Size{keys[0].Size, keys[1].Size}
+	}
+	// left checks that db holds and counts only what the delete left.
+	left := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(read(ctx)).To(Equal(want))
+		Expect(sizes()).To(Equal([2]telem.Size{240, 80}))
+	}
+	// reopen closes db, opens it again, and checks it before and after Run.
 	reopen := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		// The open tags the parted segments, so a read needs their part before Run too.
-		Expect(read(ctx)).To(Equal(want))
+		left(ctx)
 		stop = StartRun(db.Run)
-		Expect(read(ctx)).To(Equal(want))
+		left(ctx)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
@@ -708,27 +721,30 @@ var _ = Describe("Deletes over parts", func() {
 				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(vals)},
 			))).To(Succeed())
 		}
+		Expect(sizes()).To(Equal([2]telem.Size{240, 240}))
 		switchTwice(clock, mem)
 		Expect(mem.Exists("0000000000000001.part")).To(BeTrue())
 		Expect(lo.CountBy(MustSucceed(mem.List("2")), func(info fs.FileInfo) bool {
 			return strings.HasSuffix(info.Name(), ".seg")
 		})).To(Equal(3))
+		Expect(sizes()).To(Equal([2]telem.Size{240, 240}))
 		// Samples 4 to 23 sit at seconds 5 to 24, across all three parted segments.
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, telem.TimeRange{
 			Start: 5 * telem.SecondTS,
 			End:   25 * telem.SecondTS,
 		})).To(Succeed())
 		want = append(slices.Clone(values[:4]), values[24:]...)
-		Expect(read(ctx)).To(Equal(want))
+		left(ctx)
 	})
 
-	It("Should read what a delete over parted segments leaves across the switch that "+
+	It("Should read and size what a delete in parts leaves across the switch that "+
 		"folds its kills and a reopen, before and after Run", func(ctx SpecContext) {
 		clock.Advance(25 * time.Hour)
 		Eventually(func() (bool, error) {
 			return mem.Exists("0000000000000004.head")
 		}).Should(BeTrue())
 		Eventually(read).WithContext(ctx).Should(Equal(want))
+		Expect(sizes()).To(Equal([2]telem.Size{240, 80}))
 		reopen(ctx)
 	})
 
@@ -934,7 +950,7 @@ var _ = Describe("Frozen part keep", func() {
 	})
 
 	It("Should read every sample of a frozen key after two switches drop the part "+
-		"that its load read", func() {
+		"that its load read", func(ctx SpecContext) {
 		// The load that froze key 2 read the records of part 1, so the switch that
 		// drops the part removes it.
 		Eventually(func() (bool, error) { return mem.Exists(partFile) }).

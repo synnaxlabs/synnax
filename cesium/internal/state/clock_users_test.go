@@ -40,6 +40,7 @@ var _ = Describe("Clock users in parts", func() {
 			nil,
 			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
 			[]state.Part{{ID: 7}},
+			nil,
 			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
@@ -203,6 +204,7 @@ var _ = Describe("Clock users in parts", func() {
 					[]state.Tag{{Part: 8, Segment: stamps}},
 					[]state.PartRange{{Key: 5, Oldest: 8, Newest: 8}},
 					[]state.Part{{ID: 8}},
+					nil,
 					func(uint64) {},
 				)).To(Succeed())
 				MustSucceed(s.Snapshot())

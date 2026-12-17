@@ -11,6 +11,7 @@ package checkpoint
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -35,6 +36,28 @@ var ErrWriteFailed = errors.New("failed to write a head")
 // ErrCleanFailed marks the error that OnFailed gets when the clean after a head fails,
 // so heads, logs, and parts that no head needs can stay.
 var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
+
+// ErrPartReadFailed marks the error that OnFailed gets when a switch cannot read the
+// records of a part. The head keeps the kills that the switch could not fold into the
+// part, and the next switch tries the fold again.
+var ErrPartReadFailed = errors.New("failed to read the records of a part")
+
+// PartError is an error of a part whose records a switch could not read. It wraps
+// ErrPartReadFailed and the error of the read.
+type PartError struct {
+	// Err is the error of the read.
+	Err error
+	// ID is the identity of the part.
+	ID uint64
+}
+
+// Error implements error.
+func (e PartError) Error() string {
+	return fmt.Sprintf("part %d: %v: %v", e.ID, ErrPartReadFailed, e.Err)
+}
+
+// Unwrap returns ErrPartReadFailed and the error of the read.
+func (e PartError) Unwrap() []error { return []error{ErrPartReadFailed, e.Err} }
 
 // maxLogs is the most logs that the root keeps while heads fail.
 const maxLogs = 16
@@ -61,8 +84,10 @@ type Config struct {
 	// failed step: the write of the head and its parts, or the removal of the heads,
 	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
 	// a failed removal the head stands, and the next switch tries the removal again.
-	// The clean against Live reports here too. It runs on the step of the owner, and
-	// must return at once.
+	// The clean against Live reports here too. A head that stands also reports a
+	// PartError for each part whose records its switch could not read, and an error
+	// when the state named a part that the last head does not. It runs on the step of
+	// the owner, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -112,10 +137,11 @@ type Config struct {
 	// OnParted gets what the head of each switch holds, on the step of the owner, once
 	// the head commits and the cache names its parts. It gets the generation of the
 	// head, the tags of the records in the parts that the switch wrote, the part range
-	// of each key, the parts of the head, and the parts that the switch dropped from
-	// both of the last two heads. The owner leaves the files of those parts in the
-	// root, and the cache names them, for the receiver to remove and Forget once no
-	// read may use them. It must return at once.
+	// of each key, the parts of the head, the kills that the switch could not fold,
+	// which the head keeps, and the parts that the switch dropped from both of the last
+	// two heads. The owner leaves the files of those parts in the root, and the cache
+	// names them, for the receiver to remove and Forget once no read may use them. It
+	// must return at once.
 	//
 	// [OPTIONAL]
 	OnParted func(
@@ -123,6 +149,7 @@ type Config struct {
 		tags []state.Tag,
 		ranges []state.PartRange,
 		parts []state.Part,
+		carried []state.Kill,
 		dropped []uint64,
 	)
 }
@@ -167,6 +194,10 @@ type Owner struct {
 	index *Index
 	older set.Set[uint64]
 	cache *Cache
+	// written holds the parts that the switches after the last Parted of the state
+	// wrote, for the next plan to find the segments that they hold. Only a step touches
+	// it.
+	written []switchWrites
 	// listed is true once the first switch can allocate part IDs.
 	listed bool
 	// Only startup can identify orphans. A reader may hold a part that a later listing
@@ -398,11 +429,18 @@ func (o *Owner) write(h head) error {
 		written = append(written, w.id)
 		pl.index.parts = append(pl.index.parts, index(p, w.channels))
 	}
-	refs, ranges := pl.index.refs(), pl.index.rangesAfter(o.index)
+	refs, ranges := pl.index.refs(), pl.index.rangesAfter(o.index, pl.grown)
 	pl.index.ranges = ranges
 	s := *h.snapshot
 	s.Limits.Parts = pl.index.limit
-	b := encodeHead(o.cfg.DB, h.generation, &s, withRanges(pl.head, ranges), refs)
+	b := encodeHead(
+		o.cfg.DB,
+		h.generation,
+		&s,
+		withRanges(pl.head, ranges),
+		refs,
+		pl.carried,
+	)
 	if gone, err := writeFile(o.cfg.FS, Name(h.generation), b); err != nil {
 		// A head that may stay names the parts.
 		if gone {
@@ -424,10 +462,19 @@ func (o *Owner) write(h head) error {
 		Slice()
 	slices.Sort(dropped)
 	o.older, o.index = live.Add(kept.Slice()...), pl.index
-	parts := pl.index.Parts()
-	o.cache.name(refs, parts)
+	if len(pl.writes) > 0 {
+		o.written = append(
+			o.written,
+			switchWrites{generation: h.generation, writes: pl.writes},
+		)
+	}
+	named := pl.index.Parts()
+	o.cache.name(refs, named)
 	if o.cfg.OnParted != nil {
-		o.cfg.OnParted(h.generation, pl.tags(), ranges, parts, dropped)
+		o.cfg.OnParted(h.generation, pl.tags(), ranges, named, pl.carried, dropped)
+	}
+	for _, err := range pl.faults {
+		o.cfg.OnFailed(h.generation, err)
 	}
 	if cleanErr != nil {
 		return cleanFailed(cleanErr, h.generation)

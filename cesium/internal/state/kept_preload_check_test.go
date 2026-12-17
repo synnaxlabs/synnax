@@ -88,11 +88,14 @@ func newKeptRig(rnd *rand.Rand, reached *keptReached) *keptRig {
 			tags []state.Tag,
 			ranges []state.PartRange,
 			parts []state.Part,
+			carried []state.Kill,
 			_ []uint64,
 		) {
 			defer GinkgoRecover()
 			r.reached.parted += min(1, len(tags))
-			Expect(r.s.Parted(generation, tags, ranges, parts, func(uint64) {})).
+			Expect(
+				r.s.Parted(generation, tags, ranges, parts, carried, func(uint64) {}),
+			).
 				To(Succeed())
 		},
 	}))

@@ -50,6 +50,11 @@ var _ = Describe("Pointers", func() {
 		Entry("several pointers", []state.Pointer{a, b, c}),
 	)
 
+	It("Should give the size of its samples", func() {
+		Expect(state.NewPointers().Size()).To(BeZero())
+		Expect(state.NewPointers(a, b, c).Size()).To(Equal(telem.Size(48)))
+	})
+
 	It("Should panic at an index that it holds no pointer at", func() {
 		ps := state.NewPointers(a, b)
 		Expect(func() { ps.At(2) }).To(Panic())

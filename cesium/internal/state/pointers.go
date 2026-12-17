@@ -126,3 +126,12 @@ func ownedPointers(ps []Pointer) Pointers {
 	}
 	return Pointers{head: head, last: ps[n-1], some: true}
 }
+
+// Size returns the size of the samples of l.
+func (l Pointers) Size() telem.Size {
+	var size telem.Size
+	for _, p := range l.All() {
+		size += telem.Size(p.Length)
+	}
+	return size
+}

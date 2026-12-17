@@ -77,6 +77,7 @@ var _ = Describe("Edge stamps", func() {
 				nil,
 				[]state.PartRange{{Key: 5, Oldest: 7, Newest: 7}},
 				[]state.Part{{ID: 7}},
+				nil,
 				func(uint64) {},
 			)).To(Succeed())
 			MustSucceed(s.Snapshot())

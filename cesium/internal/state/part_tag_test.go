@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,7 +43,7 @@ var _ = Describe("Part tags", func() {
 
 	// parted hands tags to s as the tags of the head of generation 1.
 	parted := func(tags ...state.Tag) error {
-		return s.Parted(1, tags, nil, nil, func(uint64) {})
+		return s.Parted(1, tags, nil, nil, nil, func(uint64) {})
 	}
 
 	It("Should tag a sealed segment whose record its part holds", func() {
@@ -100,6 +101,115 @@ var _ = Describe("Part tags", func() {
 	})
 })
 
+var _ = Describe("Parted size", func() {
+	var (
+		s      *state.State
+		record state.Segment
+	)
+	BeforeEach(func() {
+		cfg := config(&appended{})
+		cfg.Generation = 4
+		s = MustSucceed(state.Open(cfg, sample()))
+		Expect(s.Replay(10, []log.Record{
+			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+		})).To(Succeed())
+		run(s)
+		MustSucceed(s.Snapshot())
+		record = segments(s.Channel(6))[0]
+	})
+	// parted hands s the head of generation, where part holds the record of segment 3
+	// of key 6 as it was before a cut.
+	parted := func(generation, part uint64) {
+		GinkgoHelper()
+		Expect(s.Parted(
+			generation,
+			[]state.Tag{{Part: part, Segment: record}},
+			[]state.PartRange{{Key: 6, Oldest: part, Newest: part, Size: 12}},
+			[]state.Part{{ID: part}},
+			nil,
+			func(uint64) {},
+		)).To(Succeed())
+	}
+	// cut takes one of the three samples out of segment 3.
+	cut := func() {
+		GinkgoHelper()
+		Expect(s.Durable(11, []log.Record{&log.Tombstone{
+			Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
+		}})).To(Succeed())
+	}
+	// sizes returns the parted size of key 6, and its whole size.
+	sizes := func() [2]telem.Size {
+		GinkgoHelper()
+		MustSucceed(s.Snapshot())
+		ch := s.Channel(6)
+		return [2]telem.Size{ch.PartedSize, ch.Size()}
+	}
+
+	It("Should count a segment that a part holds once", func() {
+		Expect(sizes()).To(Equal([2]telem.Size{0, 12}))
+		parted(4, 7)
+		Expect(sizes()).To(Equal([2]telem.Size{12, 12}))
+	})
+
+	It("Should not count a record that a tombstone ends, until a head folds its kill",
+		func() {
+			parted(3, 7)
+			cut()
+			Expect(sizes()).To(Equal([2]telem.Size{0, 8}))
+			Expect(s.Parted(5, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(sizes()).To(Equal([2]telem.Size{0, 8}))
+		})
+
+	It("Should not count a record that a tombstone ended after the snapshot of its "+
+		"head", func() {
+		cut()
+		parted(4, 7)
+		Expect(sizes()).To(Equal([2]telem.Size{0, 8}))
+	})
+
+	It("Should count off once a record that a head moved to a new part before its "+
+		"kill reached a head", func() {
+		parted(3, 7)
+		cut()
+		parted(4, 8)
+		Expect(sizes()).To(Equal([2]telem.Size{0, 8}))
+	})
+
+	It("Should not count a record that a kill of the opened head ends", func() {
+		kills := []state.Kill{{Key: 6, Segment: 9, Generation: 3}}
+		cfg := config(&appended{})
+		cfg.Generation = 4
+		s = MustSucceed(state.Open(cfg, sample(func(d *draft) { d.Kills = kills })))
+		Expect(s.Replay(10, []log.Record{
+			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+		})).To(Succeed())
+		run(s)
+		Expect(s.Parted(
+			4,
+			[]state.Tag{{Part: 7, Segment: record}},
+			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7, Size: 20}},
+			[]state.Part{{ID: 7}},
+			kills,
+			func(uint64) {},
+		)).To(Succeed())
+		Expect(sizes()).To(Equal([2]telem.Size{12, 12}))
+	})
+
+	It("Should not count a record whose kill a head carries", func() {
+		cut()
+		parted(4, 7)
+		Expect(s.Parted(
+			5,
+			nil,
+			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7, Size: 12}},
+			[]state.Part{{ID: 7}},
+			[]state.Kill{{Key: 6, Segment: 3, Generation: 4}},
+			func(uint64) {},
+		)).To(Succeed())
+		Expect(sizes()).To(Equal([2]telem.Size{0, 8}))
+	})
+})
+
 var _ = Describe("WithRecords", func() {
 	It("Should take the records in place of the tagged segments, and keep the cuts, "+
 		"range, parts, and kills", func() {
@@ -115,12 +225,15 @@ var _ = Describe("WithRecords", func() {
 		ch := state.NewChannel(6, tagged, untagged)
 		ch.Cuts, ch.Oldest, ch.Newest = 2, 7, 7
 		ch.Parts = []state.Part{{ID: 7}}
+		ch.PartedSize = 24
+		Expect(ch.Size()).To(Equal(telem.Size(40)))
 		ch.Kills = []state.Kill{{Key: 6, Segment: 9, Generation: 3}}
 		record := tagged
 		record.Part = 0
 		read := ch.WithRecords([]state.Segment{record})
 		Expect(segments(read)).To(Equal([]state.Segment{record, untagged}))
 		Expect(MustBeOk(read.At(0)).Segment.Part).To(BeZero())
+		Expect(read.Size()).To(Equal(telem.Size(40)))
 		Expect(read.Cuts).To(Equal(uint64(2)))
 		Expect(read.Oldest).To(Equal(uint64(7)))
 		Expect(read.Newest).To(Equal(uint64(7)))

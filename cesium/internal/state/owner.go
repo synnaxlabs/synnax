@@ -621,19 +621,21 @@ type Tag struct {
 
 // Parted queues what the head of generation holds once it commits: the tags of the
 // records in its parts, the part range of each key that its parts hold, in rising order
-// of key, and its parts, in rising order of identity. The owner first calls onCount
-// with the publish count at the end of the request, from which a read may load the
-// parts of the head. onCount runs on a step of the owner, so it must return at once.
-// The owner then tags each sealed segment whose record is still the one that its part
-// holds and clears the tag of each other segment that a tag names, gives each key its
-// range or none, and drops the kills from before generation, which the head holds as
-// dead marks. Published Channels share parts, so the caller must not change them. It
-// does not wait for the owner.
+// of key, its parts, in rising order of identity, and carried, the kills that the head
+// keeps because its switch could not fold them. The owner first calls onCount with the
+// publish count at the end of the request, from which a read may load the parts of the
+// head. onCount runs on a step of the owner, so it must return at once. The owner then
+// tags each sealed segment whose record is still the one that its part holds and clears
+// the tag of each other segment that a tag names, gives each key its range or none, and
+// drops the kills from before generation that carried does not hold, which the head
+// holds as dead marks. Published Channels share parts, so the caller must not change
+// them. It does not wait for the owner.
 func (s *State) Parted(
 	generation uint64,
 	tags []Tag,
 	ranges []PartRange,
 	parts []Part,
+	carried []Kill,
 	onCount func(count uint64),
 ) error {
 	return s.enqueue(&partedRequest{
@@ -641,6 +643,7 @@ func (s *State) Parted(
 		tags:       tags,
 		ranges:     ranges,
 		parts:      parts,
+		carried:    carried,
 		onCount:    onCount,
 	})
 }
@@ -654,6 +657,7 @@ type partedRequest struct {
 	tags       []Tag
 	ranges     []PartRange
 	parts      []Part
+	carried    []Kill
 	onCount    func(count uint64)
 }
 
@@ -662,6 +666,7 @@ func (*partedRequest) fail(error) {}
 func (r *partedRequest) run(s *State) {
 	c := s.core
 	r.onCount(c.endCount())
+	c.parted = r.generation
 	c.parts.Store(new(r.parts))
 	changed := set.New[uint32]()
 	for _, t := range r.tags {
@@ -674,14 +679,17 @@ func (r *partedRequest) run(s *State) {
 			part = t.Part
 		}
 		if seg.vis.Part != part {
-			seg.vis.Part = part
+			c.channels[seg.key].tag(seg, part)
 			changed.Add(seg.key)
 		}
 	}
 	for key := range changed {
 		c.channels[key].refreshTags(c.segments)
 	}
-	folded := func(k Kill) bool { return k.Generation < r.generation }
+	carried := set.New(r.carried...)
+	folded := func(k Kill) bool {
+		return k.Generation < r.generation && !carried.Contains(k)
+	}
 	// A key that a Drop took out after the snapshot of the head is a new key, which the
 	// records of the parts of the head do not belong to.
 	recreated := func(key uint32) bool {

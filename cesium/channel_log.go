@@ -209,11 +209,5 @@ func storedSize(ch *state.Channel) telem.Size {
 	if ch == nil {
 		return 0
 	}
-	var size telem.Size
-	for seg := range ch.All() {
-		for _, ptr := range seg.Pointers.All() {
-			size += telem.Size(ptr.Length)
-		}
-	}
-	return size
+	return ch.Size()
 }

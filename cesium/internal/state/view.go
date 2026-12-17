@@ -132,6 +132,8 @@ type keyEntry struct {
 	// head, which published Channels share.
 	oldest, newest uint64
 	parts          []Part
+	// partedSize is the size of the samples of the segments that a part holds.
+	partedSize telem.Size
 	// kills are the kills of segments of the key that no head holds as dead marks yet.
 	// Published Channels share the array, so a change other than an append makes a new
 	// one.
@@ -140,6 +142,18 @@ type keyEntry struct {
 
 // kill adds k to the kills of c.
 func (c *keyEntry) kill(k Kill) { c.kills = append(c.kills, k) }
+
+// tag notes that part holds the record of s, a segment of c, or that no part does when
+// part is 0. The parted size of c counts s while a part holds it.
+func (c *keyEntry) tag(s *segEntry, part uint64) {
+	if s.vis.Part != 0 {
+		c.partedSize -= s.vis.Pointers.Size()
+	}
+	if part != 0 {
+		c.partedSize += s.vis.Pointers.Size()
+	}
+	s.vis.Part = part
+}
 
 // pubCount counts the publishes of the owner, for a reader that loads more than one
 // Channel: it is odd while a request of the owner publishes, and grows by two with each
@@ -427,15 +441,16 @@ func sameRecord(a, b Segment) bool {
 // has none. Only a Drop stores nil, as the state then does not hold the key.
 func (c *keyEntry) publish() {
 	ch := &Channel{
-		Key:    c.key,
-		Cuts:   c.cuts,
-		Oldest: c.oldest,
-		Newest: c.newest,
-		Parts:  c.parts,
-		Kills:  slices.Clip(c.kills),
-		sealed: c.sealed,
-		order:  c.order,
-		clocks: c.clocks,
+		Key:        c.key,
+		Cuts:       c.cuts,
+		Oldest:     c.oldest,
+		Newest:     c.newest,
+		PartedSize: c.partedSize,
+		Parts:      c.parts,
+		Kills:      slices.Clip(c.kills),
+		sealed:     c.sealed,
+		order:      c.order,
+		clocks:     c.clocks,
 	}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {

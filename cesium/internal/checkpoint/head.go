@@ -45,8 +45,10 @@ const (
 	// of a part with no dead segment.
 	noPart        uint32 = 0xFFFFFFFF
 	flagSealed    uint8  = 1
+	flagAll       uint32 = 1
 	sectionParts         = 1
 	sectionDead          = 2
+	sectionKills         = 3
 	sectionChans         = 4
 	sectionSegs          = 5
 	sectionPtrs          = 6
@@ -73,7 +75,7 @@ var (
 		name:     "head",
 		kind:     kindHead,
 		sections: []int{1, 2, 3, 4, 5, 6, 7, 8, 9},
-		sizes:    [sectionCount + 1]uint32{0, 48, 1, 24, 20, 32, 36, 96, 4, 4},
+		sizes:    [sectionCount + 1]uint32{0, 48, 1, 24, 24, 32, 36, 96, 4, 4},
 		place:    place.Head,
 	}
 	partFormat = format{
@@ -104,13 +106,14 @@ type part struct {
 func Name(generation uint64) string { return fmt.Sprintf("%016x.head", generation) }
 
 // encodeHead returns the bytes of the head of generation in database db that holds the
-// sequence, limits, and intents of s, channels, and parts. The bytes depend on its
-// arguments alone.
+// sequence, limits, and intents of s, channels, parts, and kills. The bytes depend on
+// its arguments alone.
 func encodeHead(
 	db, generation uint64,
 	s *state.Snapshot,
 	channels []channel,
 	parts []part,
+	kills []state.Kill,
 ) []byte {
 	return headFormat.encode(db, body{
 		file:     generation,
@@ -119,17 +122,20 @@ func encodeHead(
 		channels: channels,
 		intents:  s.Intents,
 		parts:    parts,
+		kills:    kills,
 	})
 }
 
 // channel is the key and the segment records of one channel of a checkpoint file, in
 // rising order of identity. In a head, oldest and newest are the identities of the
-// oldest and newest part that hold live records of the key, or 0 when no part does.
+// oldest and newest part that hold live records of the key, or 0 when no part does, and
+// partedSize is the size of the samples of those records.
 type channel struct {
 	key            uint32
 	first          uint32
 	segs           []state.Segment
 	oldest, newest uint64
+	partedSize     telem.Size
 }
 
 // fileChannels returns channels as the channels of a checkpoint file. Their segments
@@ -159,6 +165,7 @@ func stateChannels(channels []channel) []*state.Channel {
 	for i, c := range channels {
 		out[i] = state.NewChannel(c.key, c.segs...)
 		out[i].Oldest, out[i].Newest = c.oldest, c.newest
+		out[i].PartedSize = c.partedSize
 	}
 	return out
 }
@@ -172,6 +179,9 @@ type body struct {
 	channels       []channel
 	intents        []uint32
 	parts          []part
+	// kills are the kills of a head that no dead mark holds, in the order the state
+	// logged them.
+	kills []state.Kill
 }
 
 func (f *format) encode(db uint64, bd body) []byte {
@@ -189,6 +199,7 @@ func (f *format) encodeBody(db uint64, bd body) []byte {
 	for _, p := range bd.parts {
 		l.counts[sectionDead] += uint64(len(p.Dead))
 	}
+	l.counts[sectionKills] = uint64(len(bd.kills))
 	l.counts[sectionChans] = uint64(len(bd.channels))
 	for _, c := range bd.channels {
 		l.counts[sectionSegs] += uint64(len(c.segs))
@@ -201,6 +212,7 @@ func (f *format) encodeBody(db uint64, bd body) []byte {
 	l.place()
 	b := make([]byte, l.length)
 	putParts(b, &l, bd.parts)
+	putKills(b[l.offsets[sectionKills]:], bd.kills)
 	putChannels(b, &l, bd.channels, bd.parts)
 	putUint32s(b[l.offsets[sectionClocks]:], clocks)
 	putUint32s(b[l.offsets[sectionIntent]:], bd.intents)
@@ -239,6 +251,19 @@ func (l *layout) place() {
 	l.length = l.chunks + 4*((l.chunks-bodyStart+chunkSize-1)/chunkSize)
 }
 
+// putKills puts the records of kills in b.
+func putKills(b []byte, kills []state.Kill) {
+	for i, k := range kills {
+		var flags uint32
+		if k.All {
+			flags = flagAll
+		}
+		r := b[i*int(headFormat.sizes[sectionKills]):]
+		putLE32(r, k.Key, flags)
+		putLE64(r[8:], k.Segment, k.Generation)
+	}
+}
+
 // putParts puts the part records of a head and their dead bitmaps.
 func putParts(b []byte, l *layout, parts []part) {
 	at, dead := l.offsets[sectionParts], l.offsets[sectionDead]
@@ -266,10 +291,10 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 				b[cAt:],
 				c.key,
 				segs,
-				0,
 				partIndex(parts, c.oldest),
 				partIndex(parts, c.newest),
 			)
+			putLE64(b[cAt+16:], uint64(c.partedSize))
 		} else {
 			putLE32(b[cAt:], c.key, segs)
 		}

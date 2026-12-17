@@ -149,6 +149,7 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 				_ []state.Tag,
 				_ []state.PartRange,
 				_ []state.Part,
+				_ []state.Kill,
 				ids []uint64,
 			) {
 				mu.Lock()

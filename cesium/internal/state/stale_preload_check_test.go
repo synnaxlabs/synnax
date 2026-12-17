@@ -86,6 +86,7 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 			[]state.Tag{{Part: 7, Segment: record}},
 			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
 			[]state.Part{{ID: 7}},
+			nil,
 			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())

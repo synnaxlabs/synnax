@@ -36,7 +36,9 @@ var _ = Describe("Kills", func() {
 	// parted hands ranges to s as the ranges of the head of generation.
 	parted := func(generation uint64, ranges ...state.PartRange) {
 		GinkgoHelper()
-		Expect(s.Parted(generation, nil, ranges, nil, func(uint64) {})).To(Succeed())
+		Expect(
+			s.Parted(generation, nil, ranges, nil, nil, func(uint64) {}),
+		).To(Succeed())
 	}
 	cut := &log.Tombstone{
 		Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
@@ -100,6 +102,7 @@ var _ = Describe("Kills", func() {
 			nil,
 			[]state.PartRange{{Key: 6, Oldest: 2, Newest: 3}},
 			parts,
+			nil,
 			onCount,
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
@@ -118,6 +121,24 @@ var _ = Describe("Kills", func() {
 		Expect(s.Channel(6).Newest).To(BeZero())
 	})
 
+	It("Should keep a kill that the head carries, and drop it at the first later head "+
+		"that folds it", func() {
+		Expect(s.Durable(11, []log.Record{cut})).To(Succeed())
+		want := []state.Kill{{Key: 6, Segment: 3, Generation: 4}}
+		Expect(s.Parted(5, nil, nil, nil, want, func(uint64) {})).To(Succeed())
+		Expect(kills()).To(Equal(want))
+		Expect(s.Channel(6).Kills).To(Equal(want))
+		parted(6)
+		Expect(kills()).To(BeEmpty())
+	})
+
+	It("Should give in a snapshot the generation of the head of the last Parted",
+		func() {
+			Expect(MustSucceed(s.Snapshot()).Parted).To(BeZero())
+			parted(5)
+			Expect(MustSucceed(s.Snapshot()).Parted).To(Equal(uint64(5)))
+		})
+
 	It("Should give no range to a key that a drop recreated after the snapshot of the "+
 		"head", func() {
 		Expect(s.Durable(11, []log.Record{
@@ -132,4 +153,33 @@ var _ = Describe("Kills", func() {
 		MustSucceed(s.Snapshot())
 		Expect(s.Channel(6).Oldest).To(Equal(uint64(2)))
 	})
+})
+
+var _ = Describe("Head kills", func() {
+	It("Should give each key the kills that its head keeps, and keep the kills of a "+
+		"dropped key", func() {
+		kills := []state.Kill{
+			{Key: 6, Segment: 3, Generation: 2},
+			{Key: 7, All: true, Generation: 2},
+		}
+		s := MustSucceed(state.Open(
+			config(&appended{}),
+			sample(func(d *draft) { d.Kills = kills }),
+		))
+		run(s)
+		Expect(s.Channel(6).Kills).To(Equal(kills[:1]))
+		Expect(MustSucceed(s.Snapshot()).Kills).To(Equal(kills))
+	})
+
+	It("Should keep a kill of a segment of a key that the head holds no segment of",
+		func() {
+			kills := []state.Kill{{Key: 9, Segment: 3, Generation: 2}}
+			s := MustSucceed(state.Open(
+				config(&appended{}),
+				sample(func(d *draft) { d.Kills = kills }),
+			))
+			run(s)
+			Expect(s.Channel(9).Kills).To(Equal(kills))
+			Expect(MustSucceed(s.Snapshot()).Kills).To(Equal(kills))
+		})
 })

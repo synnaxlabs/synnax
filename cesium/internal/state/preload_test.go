@@ -55,6 +55,7 @@ var _ = Describe("Preloads", func() {
 				{Key: 6, Oldest: 7, Newest: 7},
 			},
 			[]state.Part{{ID: 7}},
+			nil,
 			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
