@@ -196,6 +196,8 @@ type State struct {
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
 	deletes []*Delete
+	// rep is the Replace whose entry is in the log, or nil.
+	rep *replacing
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -468,6 +470,7 @@ func (r *durableRequest) run(s *State) {
 	}
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
+	s.endReplace(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}

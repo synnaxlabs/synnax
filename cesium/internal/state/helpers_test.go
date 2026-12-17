@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -157,6 +158,37 @@ func (a *appended) append(e *log.Entry) {
 	}
 	a.seq++
 	Expect(a.s.Durable(a.seq, records)).To(Succeed())
+}
+
+// all returns the records of each appended entry, in order.
+func (a *appended) all() [][]log.Record {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([][]log.Record, len(a.entries))
+	for i, b := range a.entries {
+		out[i] = decode(b)
+	}
+	return out
+}
+
+// replaceEntries returns the records of each appended entry that holds a Replace, in
+// order.
+func (a *appended) replaceEntries() [][]log.Record {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out [][]log.Record
+	for _, b := range a.entries {
+		records := decode(b)
+		if slices.ContainsFunc(records, func(r log.Record) bool {
+			_, ok := r.(*log.Replace)
+			return ok
+		}) {
+			out = append(out, records)
+		}
+	}
+	return out
 }
 
 // decode returns a copy of each record of the entry b, since the decoder reuses them.
