@@ -154,8 +154,8 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 		Entry(nil, 0, 1, true),
 		Entry(nil, 0, 2, true),
 		Entry(nil, 1, 1, true),
-		Entry(nil, 2, 1, true),
 		Entry(nil, 0, 1, false),
+		Entry(nil, 1, 1, false),
 		Entry(nil, 1, 2, false),
 	)
 
