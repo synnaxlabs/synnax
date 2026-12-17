@@ -91,8 +91,6 @@ AGENT_TEMPLATE = """{
 }
 """
 
-AGENT_RESTART = "systemd-run --on-active=60 systemctl restart amazon-ssm-agent"
-
 
 class Host:
     """A fake preview host with Docker, the AWS CLI, and flock on PATH."""
@@ -933,25 +931,23 @@ class TestUpgrade:
             f"docker update --cpus 0.25 synnax-pr-{pr}" for pr in (12, 13)
         ]
 
-    def test_should_raise_the_agent_buffer_and_restart_the_agent(
-        self, host: Host
-    ) -> None:
+    def test_should_raise_the_agent_buffer(self, host: Host) -> None:
         assert host.run("upgrade").returncode == 0
         assert host.agent_config.read_text() == AGENT_TEMPLATE.replace(
             '"CommandWorkerBufferLimit" : 5', '"CommandWorkerBufferLimit" : 100'
         )
-        assert host.calls().count(AGENT_RESTART) == 1
 
-    def test_should_not_restart_an_agent_that_has_the_buffer(self, host: Host) -> None:
+    def test_should_not_restart_the_agent(self, host: Host) -> None:
         assert host.run("upgrade").returncode == 0
-        assert host.run("upgrade").returncode == 0
-        assert host.calls().count(AGENT_RESTART) == 1
+        assert not any(c.startswith("systemd-run ") for c in host.calls())
 
-    def test_should_fail_when_the_template_has_no_buffer(self, host: Host) -> None:
+    def test_should_keep_the_agent_config_when_the_template_has_no_buffer(
+        self, host: Host
+    ) -> None:
+        host.agent_config.write_text("current\n")
         Path(f"{host.agent_config}.template").write_text("{}\n")
         assert host.run("upgrade").returncode != 0
-        assert not host.agent_config.exists()
-        assert AGENT_RESTART not in host.calls()
+        assert host.agent_config.read_text() == "current\n"
 
 
 class TestDown:

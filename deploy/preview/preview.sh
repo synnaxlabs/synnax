@@ -30,7 +30,8 @@
 #                             recreates it without its access log mount, and applies
 #                             the CPU limit to the running previews. Memory limits
 #                             apply from the next deploy. It also sets the command
-#                             buffer of the SSM agent.
+#                             buffer of the SSM agent, which takes effect when the
+#                             agent restarts.
 #   preview down <pr>         Removes the Core for a pull request.
 #   preview sweep             Removes every Core marked none and not deployed or
 #                             viewed for the TTL, and renews the certificate when due.
@@ -444,14 +445,10 @@ AGENT_BUFFER='"CommandWorkerBufferLimit" : 100'
 # holds: 5 that run and 5 in its buffer. The agent drops the next one, and SSM can send
 # it again later than CI waits.
 configure_agent() {
-    if grep -qF "$AGENT_BUFFER" "$AGENT_CONFIG" 2> /dev/null; then return; fi
     sed "s/\"CommandWorkerBufferLimit\" : [0-9]*/$AGENT_BUFFER/" \
         "$AGENT_CONFIG.template" > "$AGENT_CONFIG.new"
     grep -qF "$AGENT_BUFFER" "$AGENT_CONFIG.new"
     mv "$AGENT_CONFIG.new" "$AGENT_CONFIG"
-    # The restart waits, so the SSM command that runs this one can report its result.
-    # Commands that run keep running, as the agent stops only its own process.
-    systemd-run --on-active=60 systemctl restart amazon-ssm-agent > /dev/null
 }
 
 upgrade() {
