@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -23,10 +24,31 @@
 #include "driver/transport/errors.h"
 
 namespace driver::bus {
-Sink::Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands):
-    common::Sink(std::move(commands)),
-    acquire(std::move(acquire)),
-    sender(std::move(sender)) {}
+namespace {
+/// @returns the channel of each key in commands, or a channel with only its key when
+/// channels does not hold it.
+std::vector<synnax::channel::Channel> command_channels(
+    const std::set<synnax::channel::Key> &commands,
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+) {
+    std::vector<synnax::channel::Channel> out;
+    out.reserve(commands.size());
+    for (const auto key: commands) {
+        const auto it = channels.find(key);
+        out.push_back(
+            it != channels.end() ? it->second : synnax::channel::Channel{.key = key}
+        );
+    }
+    return out;
+}
+}
+
+Sink::Sink(
+    Acquire acquire,
+    Sender sender,
+    const std::vector<synnax::channel::Channel> &commands
+):
+    common::Sink(commands), acquire(std::move(acquire)), sender(std::move(sender)) {}
 
 x::errors::Error Sink::start(const std::string &, x::breaker::Breaker &) {
     auto [conn, err] = this->acquire();
@@ -140,7 +162,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
                 std::make_unique<Sink>(
                     std::move(acquire),
                     std::move(sender),
-                    std::vector(commands.begin(), commands.end())
+                    command_channels(commands, resources.channels)
                 )
             ),
             .auto_start = cfg.auto_start,

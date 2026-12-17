@@ -94,6 +94,8 @@ private:
     std::vector<synnax::channel::Key> cmd_channels;
     /// @brief the outputs of the sink. Several outputs may share a command channel.
     std::vector<Output> outputs;
+    /// @brief the name of each command channel that has one, which the task logs.
+    std::unordered_map<synnax::channel::Key, std::string> names;
     /// @brief the commands of the current write.
     Commands commands;
     /// @brief the keys of the state channels.
@@ -199,6 +201,16 @@ public:
         data_saving_disabled(false),
         state_rate(0) {}
 
+    /// @brief constructs a sink that takes commands from channels and writes no state.
+    /// The task names each channel in its log.
+    explicit Sink(const std::vector<synnax::channel::Channel> &channels):
+        Sink(std::vector<synnax::channel::Key>{}) {
+        for (const auto &ch: channels) {
+            this->cmd_channels.push_back(ch.key);
+            if (!ch.name.empty()) this->names.emplace(ch.key, ch.name);
+        }
+    }
+
     /// @brief constructs a sink whose outputs write no state.
     /// @throws std::invalid_argument when an output has no data type.
     explicit Sink(const std::vector<Output> &outputs):
@@ -222,6 +234,7 @@ public:
             if (ch.converted.empty()) {
                 this->cmd_channels.push_back(out.command);
                 ch.name = out.name;
+                if (!out.name.empty()) this->names.emplace(out.command, out.name);
             }
             if (std::ranges::none_of(ch.converted, [&](const auto &c) {
                     return c.data_type == out.data_type;
@@ -764,15 +777,6 @@ class WriteTask final : public driver::task::Task {
         return stopped;
     }
 
-    /// @returns the name of each command channel of sink that has one.
-    static std::unordered_map<synnax::channel::Key, std::string>
-    command_names(const Sink &sink) {
-        std::unordered_map<synnax::channel::Key, std::string> names;
-        for (const auto &out: sink.outputs)
-            if (!out.name.empty()) names.emplace(out.command, out.name);
-        return names;
-    }
-
     /// @brief answers every pending start with the current status. Requires state_mu.
     void answer_pending_starts() {
         for (const auto &key: this->pending_starts)
@@ -796,10 +800,7 @@ public:
         core_warning_delay(ctx->core_warning_delay()),
         cmd_wait(this->core_warning_delay),
         state_wait(this->core_warning_delay),
-        command_log(
-            task.name + " (" + task.key.to_string() + ")",
-            command_names(*sink)
-        ),
+        command_log(task.name + " (" + task.key.to_string() + ")", sink->names),
         sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
         state_source(std::make_shared<StateSource>(*this)),
         cmd_write_pipe(

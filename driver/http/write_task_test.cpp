@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -120,16 +121,21 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         .tls = {.verification_disabled = true},
     };
 
-    std::vector<synnax::channel::Key> cmd_keys;
+    std::vector<synnax::channel::Channel> commands;
     std::vector<driver::icd::Writer> writers;
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
         const auto &wm = ep.message.value();
         const auto ch = std::get<synnax::icd::ChannelWriteBinding>(wm.bindings[0])
                             .channel;
-        cmd_keys.push_back(ch);
+        const synnax::channel::Channel command{
+            .key = ch,
+            .name = "setpoint_" + std::to_string(ch),
+            .data_type = x::telem::FLOAT64_T,
+        };
+        commands.push_back(command);
         std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {ch, synnax::channel::Channel{.key = ch, .data_type = x::telem::FLOAT64_T}},
+            {ch, command},
         };
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
@@ -140,7 +146,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     auto processor = std::make_shared<Processor>();
     return {
         std::make_unique<WriteTaskSink>(
-            std::move(cmd_keys),
+            commands,
             processor,
             std::move(requests),
             std::move(writers),
@@ -478,7 +484,7 @@ TEST(HTTPWriteTask, LogsAnswerOfAcceptedCommand) {
     const auto write_task = start_task(std::move(sink), 42.5, cancel);
     ASSERT_EVENTUALLY_EQ(
         log.count(
-            "sent channel 1=42.5: ok; device answered: POST " + server.base_url() +
+            "sent setpoint_1=42.5: ok; device answered: POST " + server.base_url() +
             R"(/api/control 200 {"status":"ok"})"
         ),
         1
@@ -506,7 +512,7 @@ TEST(HTTPWriteTask, LogsAnswerOfRefusedCommand) {
     common::InfoSink log;
     x::breaker::Breaker cancel;
     const auto write_task = start_task(std::move(sink), 42.0, cancel);
-    ASSERT_EVENTUALLY_EQ(log.count("sent channel 1=42: failed: "), 1);
+    ASSERT_EVENTUALLY_EQ(log.count("sent setpoint_1=42: failed: "), 1);
     EXPECT_EQ(
         log.count(
             "; device answered: POST " + server.base_url() +
@@ -2224,11 +2230,21 @@ TEST(HTTPWriteTask, BuildWritersSendsEachEndpoint) {
     const auto client = new_test_client();
     const auto first = create_command_channel(client);
     const auto second = create_command_channel(client);
-    auto writers = ASSERT_NIL_P(build_writers(
+    auto built = ASSERT_NIL_P(build_writers(
         client,
         {create_icd_endpoint(client, "/a", first),
          create_icd_endpoint(client, "/b", second)}
     ));
+    std::vector<std::pair<synnax::channel::Key, std::string>> commands;
+    for (const auto &ch: built.commands)
+        commands.emplace_back(ch.key, ch.name);
+    std::vector<std::pair<synnax::channel::Key, std::string>> want{
+        {first.key, first.name},
+        {second.key, second.name},
+    };
+    std::ranges::sort(want);
+    EXPECT_EQ(commands, want);
+    auto &writers = built.writers;
     ASSERT_EQ(writers.size(), 2);
     const x::telem::Frame fr(second.key, x::telem::Series(2.5));
     EXPECT_EQ(sent(writers[1], fr), (std::vector<std::string>{R"({"v":2.5})"}));
@@ -2242,9 +2258,10 @@ TEST(HTTPWriteTask, BuildWritersSkipsDisabledEndpoint) {
     auto disabled = create_icd_endpoint(client, "/b", ch);
     disabled.disabled = true;
     disabled.icd = x::uuid::create();
-    auto writers = ASSERT_NIL_P(
+    auto built = ASSERT_NIL_P(
         build_writers(client, {create_icd_endpoint(client, "/a", ch), disabled})
     );
+    auto &writers = built.writers;
     ASSERT_EQ(writers.size(), 1);
     EXPECT_EQ(
         sent(writers[0], x::telem::Frame(ch.key, x::telem::Series(1.5))),

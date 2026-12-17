@@ -117,14 +117,14 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
 }
 
 WriteTaskSink::WriteTaskSink(
-    std::vector<synnax::channel::Key> cmd_keys,
+    const std::vector<synnax::channel::Channel> &commands,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
     std::vector<bool> idempotent,
     RetryConfig retry_cfg
 ):
-    Sink(std::move(cmd_keys)),
+    Sink(commands),
     processor(std::move(processor)),
     requests(std::move(requests)),
     writers(std::move(writers)),
@@ -401,8 +401,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     auto [cfg, parse_err] = WriteTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
-    auto [writers, writers_err] = build_writers(*ctx->client, cfg.endpoints);
+    auto [built, writers_err] = build_writers(*ctx->client, cfg.endpoints);
     if (writers_err) return {common::ConfigureResult{}, writers_err};
+    auto &writers = built.writers;
 
     auto [conn, conn_err] = device::retrieve_connection(
         *ctx->client,
@@ -412,9 +413,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
     auto requests = build_requests(conn, cfg.endpoints, writers);
-    const auto keys = command_keys(cfg.endpoints);
     auto sink = std::make_unique<WriteTaskSink>(
-        std::vector(keys.begin(), keys.end()),
+        built.commands,
         processor,
         std::move(requests),
         std::move(writers),
@@ -437,27 +437,29 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     };
 }
 
-std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
+std::pair<Writers, x::errors::Error> build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 ) {
     std::set<synnax::icd::Key> icd_keys;
     for (const auto &ep: endpoints)
         if (!ep.disabled && ep.icd.has_value()) icd_keys.insert(*ep.icd);
+    const auto keys = command_keys(endpoints);
     const auto [resources, retrieve_err] = driver::icd::retrieve(
         client,
         icd_keys,
-        command_keys(endpoints)
+        keys
     );
-    if (retrieve_err) return {std::vector<driver::icd::Writer>(), retrieve_err};
-    std::vector<driver::icd::Writer> writers;
+    if (retrieve_err) return {Writers(), retrieve_err};
+    Writers built;
+    auto &writers = built.writers;
     writers.reserve(endpoints.size());
     for (const auto &ep: endpoints) {
         if (ep.disabled) continue;
         const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || !ep.message.has_value())
             return {
-                std::vector<driver::icd::Writer>(),
+                Writers(),
                 x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
                     name + " sends no message. Open the task and pick a message for it."
@@ -470,7 +472,7 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
         );
         if (ic == resources.icds.end())
             return {
-                std::vector<driver::icd::Writer>(),
+                Writers(),
                 x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
                     name + ": ICD " + ep.icd->to_string() + " does not exist"
@@ -482,10 +484,17 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
             resources.channels,
             resources.enumerations
         );
-        if (err) return {std::vector<driver::icd::Writer>(), err.wrap(name)};
+        if (err) return {Writers(), err.wrap(name)};
         writers.push_back(std::move(writer));
     }
-    return {std::move(writers), x::errors::NIL};
+    for (const auto key: keys) {
+        const auto it = resources.channels.find(key);
+        built.commands.push_back(
+            it != resources.channels.end() ? it->second
+                                           : synnax::channel::Channel{.key = key}
+        );
+    }
+    return {std::move(built), x::errors::NIL};
 }
 
 std::vector<bool>
