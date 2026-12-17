@@ -37,14 +37,25 @@ const renderPane = async (t: task.Task): Promise<void> => {
   if (SearchListItem?.Pane == null) throw new Error("task search Pane is not defined");
   const { Pane } = SearchListItem;
   const item = createResource(t.resourceID, t.name);
+  const Harness = (): ReactElement => {
+    const staticProps = List.useStaticData<string, resource.Resource>({
+      data: [item],
+    });
+    return (
+      <Select.Frame<string, resource.Resource>
+        {...staticProps}
+        value={undefined}
+        onChange={() => {}}
+      >
+        <Task.RegistryProvider registry={Task.REGISTRY}>
+          <Pane item={item} />
+        </Task.RegistryProvider>
+      </Select.Frame>
+    );
+  };
   const { wrapper, store } = await createConsoleWrapper({ client });
   await selectTestProject(store, client);
-  render(
-    <Task.RegistryProvider registry={Task.REGISTRY}>
-      <Pane item={item} />
-    </Task.RegistryProvider>,
-    { wrapper },
-  );
+  render(<Harness />, { wrapper });
 };
 
 describe("task/search", () => {
