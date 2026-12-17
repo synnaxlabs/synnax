@@ -604,12 +604,7 @@ func newDependentsBenchRefs() []gorp.Reference[int32, *dependentsBenchHolder] {
 	return refs
 }
 
-// openDependentsBench opens an empty target table and a holder table with 3 holders for
-// each of n targets, which dependentsBenchRefs weak references point at.
-func openDependentsBench(
-	b *testing.B,
-	n int,
-) (
+func openReferenceTables(b *testing.B) (
 	*gorp.DB,
 	*gorp.Table[int32, *benchEntry],
 	*gorp.Table[int32, *dependentsBenchHolder],
@@ -641,11 +636,26 @@ func openDependentsBench(
 			b.Error(err)
 		}
 	})
+	return db, targets, holderTable
+}
+
+// openDependentsBench opens an empty target table and a holder table with 3 holders for
+// each of n targets, which dependentsBenchRefs weak references point at.
+func openDependentsBench(
+	b *testing.B,
+	n int,
+) (
+	*gorp.DB,
+	*gorp.Table[int32, *benchEntry],
+	*gorp.Table[int32, *dependentsBenchHolder],
+) {
+	b.Helper()
+	db, targets, holderTable := openReferenceTables(b)
 	held := make([]*dependentsBenchHolder, 3*n)
 	for i := range held {
 		held[i] = &dependentsBenchHolder{Key: int32(i), Targets: []int32{int32(i % n)}}
 	}
-	if err = holderTable.NewCreate().Entries(&held).Exec(ctx, db); err != nil {
+	if err := holderTable.NewCreate().Entries(&held).Exec(b.Context(), db); err != nil {
 		b.Fatal(err)
 	}
 	return db, targets, holderTable
@@ -794,37 +804,13 @@ func openReferencedBench(
 	n int,
 ) (*gorp.DB, *gorp.Table[int32, *benchEntry]) {
 	b.Helper()
-	db := openBenchDB(b)
+	db, targets, holderTable := openReferenceTables(b)
 	ctx := b.Context()
-	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, *benchEntry]{
-		DB:     db,
-		Name:   "target",
-		Issued: func(int32) bool { return true },
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	holderTable, err := gorp.OpenTable(
-		ctx,
-		gorp.TableConfig[int32, *dependentsBenchHolder]{
-			DB:         db,
-			Name:       "holder",
-			References: newDependentsBenchRefs(),
-		},
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() {
-		if err := errors.Join(holderTable.Close(), targets.Close()); err != nil {
-			b.Error(err)
-		}
-	})
 	entries := make([]*benchEntry, n)
 	for i := range entries {
 		entries[i] = &benchEntry{ID: int32(i), Data: "target-" + strconv.Itoa(i)}
 	}
-	if err = targets.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
+	if err := targets.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
 	held := int32(3 * n / 4)
@@ -836,7 +822,7 @@ func openReferencedBench(
 			Targets: []int32{1 + k%(held-1), 1 + (k+1)%(held-1), 0},
 		}
 	}
-	if err = holderTable.NewCreate().Entries(&holders).Exec(ctx, db); err != nil {
+	if err := holderTable.NewCreate().Entries(&holders).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
 	return db, targets

@@ -105,6 +105,7 @@ func openUsedHolder[E gorp.Entry[string]](
 
 var _ = Describe("FilterReferenced", func() {
 	var (
+		store    *commitHook
 		search   *gorp.SearchIndex[uint32, *usedChannel]
 		db       *gorp.DB
 		channels *gorp.Table[uint32, *usedChannel]
@@ -114,7 +115,8 @@ var _ = Describe("FilterReferenced", func() {
 		notes    *gorp.Table[string, *usedNote]
 		open     = func(ctx SpecContext) {
 			GinkgoHelper()
-			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			store = &commitHook{}
+			db = DeferClose(wrapMsgpack(store.open()))
 			StartRun(db.Run)
 			search = gorp.NewSearchIndex("name", func(c *usedChannel) []string {
 				return []string{c.Name}
@@ -180,11 +182,13 @@ var _ = Describe("FilterReferenced", func() {
 			case "task":
 				e := usedTask{Key: key, Channels: chs}
 				err = tasks.NewCreate().Entry(&e).Exec(ctx, tx)
-			default:
+			case "status":
 				e := usedStatus{Key: key, Channels: chs}
 				err = statuses.NewCreate().Entry(&e).Exec(ctx, tx)
+			default:
+				Fail("Unknown holder table " + table)
 			}
-			Expect(err).ToNot(HaveOccurred())
+			Expect(err).To(Succeed())
 		}
 		retrieve = func(
 			ctx SpecContext,
@@ -250,8 +254,7 @@ var _ = Describe("FilterReferenced", func() {
 
 	It("Should see the links staged in the transaction", func(ctx SpecContext) {
 		hold(ctx, db, "symbol", "a", 1)
-		tx := db.OpenTx()
-		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		tx := DeferClose(db.OpenTx())
 		hold(ctx, tx, "symbol", "a", 2)
 		hold(ctx, tx, "task", "b", 3)
 		Expect(retrieve(ctx, tx, used(true))).To(Equal([]uint32{2, 3}))
@@ -265,6 +268,29 @@ var _ = Describe("FilterReferenced", func() {
 		}
 	})
 
+	It("Should count a link while its holder commits", func(ctx SpecContext) {
+		var broad, point []uint32
+		store.during = func() {
+			GinkgoHelper()
+			broad = retrieve(ctx, db, used(true))
+			point = retrieve(ctx, db, gorp.And(key(1), used(true)))
+		}
+		hold(ctx, db, "symbol", "a", 1)
+		Expect(broad).To(Equal([]uint32{1}))
+		Expect(point).To(Equal([]uint32{1}))
+	})
+
+	It("Should skip missing keys and page in storage order", func(ctx SpecContext) {
+		hold(ctx, db, "symbol", "a", 3)
+		f := gorp.Or(gorp.And(key(3), used(true)), key(1, 42))
+		q := channels.NewRetrieve().Where(f)
+		Expect(q.Exists(ctx, db)).To(BeTrue())
+		Expect(retrieve(ctx, db, f)).To(Equal([]uint32{1, 3}))
+		var page []usedChannel
+		Expect(gorp.BindValues(q.Limit(1), &page).Exec(ctx, db)).To(Succeed())
+		Expect(page).To(Equal([]usedChannel{{Key: 1}}))
+	})
+
 	It("Should read only the channel candidates from storage", func(ctx SpecContext) {
 		hold(ctx, db, "symbol", "a", 1)
 		hold(ctx, db, "task", "b", 2)
@@ -275,7 +301,9 @@ var _ = Describe("FilterReferenced", func() {
 			Expect(snap.gets).To(Equal(gets))
 			Expect(snap.scans).To(Equal(scans))
 		}
-		// An empty candidate set still resolves every reference index.
+		count(gorp.Filter[uint32, *usedChannel]{}, 4, 0, 1)
+		count(key(1), 1, 1, 0)
+		count(gorp.And(used(true), key(1)), 1, 1, 0)
 		count(gorp.And(used(false), key()), 0, 0, 0)
 		count(gorp.And(used(false), key(1)), 0, 0, 0)
 		count(gorp.And(used(false), key(3)), 1, 1, 0)

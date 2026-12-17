@@ -287,7 +287,7 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. Table must be the table the reference is registered on.
 	Acyclic bool
-	// Tag is a value that Gorp stores and returns in each Dependent, and never reads.
+	// Tag groups references for FilterReferenced and appears in each Dependent.
 	Tag uint8
 	// Check returns an error when e may not hold target. A write of e calls it for each
 	// target that e holds after the write, and fails with its error at the path that
@@ -382,7 +382,7 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. The table must be one of Tables.
 	Acyclic bool
-	// Tag is a value that Gorp stores and returns in each Dependent, and never reads.
+	// Tag groups references for FilterReferenced and appears in each Dependent.
 	Tag uint8
 }
 
