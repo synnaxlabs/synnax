@@ -172,7 +172,7 @@ TEST(StatusWireTest, SetBatchBadVariant) {
     statuses[0].variant = "bogus";
     auto set = std::make_shared<MockSet>();
     const auto err = client_of(set).set(statuses);
-    ASSERT_TRUE(err);
+    ASSERT_OCCURRED_AS(err, "unrecognized Variant value: bogus");
     EXPECT_NE(err.data().find("status sample: "), std::string::npos);
     EXPECT_TRUE(set->requests.empty());
 }
