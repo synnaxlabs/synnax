@@ -11,6 +11,7 @@ package analyzer
 
 import (
 	"fmt"
+	"iter"
 	"math"
 	"regexp"
 	"slices"
@@ -442,13 +443,61 @@ func getPath(t resolution.Type, lang string) string {
 	return expr.Values[0].StringValue
 }
 
+// ruleOwners yields the types of table and, for each action with its own payload, a
+// struct type named after the action. The struct declares the action's own fields,
+// extends the action's bases, and keeps the output domains of the action's type.
+func ruleOwners(table *resolution.Table) iter.Seq[resolution.Type] {
+	return func(yield func(resolution.Type) bool) {
+		for _, t := range table.Types {
+			if !yield(t) {
+				return
+			}
+			for _, a := range t.Actions() {
+				if a.IsAlias() {
+					continue
+				}
+				payload := t
+				payload.Name = a.Name
+				payload.QualifiedName = t.QualifiedName + "." + a.Name
+				payload.Domains = withoutRules(t.Domains)
+				payload.Form = resolution.StructForm{
+					Fields:     a.Fields[a.Inherited:],
+					Extends:    a.Extends,
+					TypeParams: resolution.TypeParams(t.Form),
+				}
+				if !yield(payload) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// withoutRules returns a copy of domains with no validate domain or expression.
+func withoutRules(
+	domains map[string]resolution.Domain,
+) map[string]resolution.Domain {
+	out := make(map[string]resolution.Domain, len(domains))
+	for name, d := range domains {
+		if name == "validate" {
+			continue
+		}
+		d.Expressions = lo.Reject(
+			d.Expressions,
+			func(e resolution.Expression, _ int) bool { return e.Name == "validate" },
+		)
+		out[name] = d
+	}
+	return out
+}
+
 // validateLengthRules errors on a min_length or max_length rule on a field whose type
 // is not a string, bytes, or a T[] list, such as a uuid or a number. It also errors on
 // a max_length rule on a list or, in a type that generates Go, on bytes, which have no
 // check for it, and on a min_length rule on a list with a default, since an absent list
 // must fail.
 func validateLengthRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		form, ok := t.Form.(resolution.StructForm)
 		if !ok {
 			continue
@@ -512,7 +561,7 @@ func validateCollectionRules(table *resolution.Table, diag *diagnostics.Files) {
 			"%s has a required rule, but %s", name, problem,
 		))
 	}
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			ref := resolution.TypeRef{Name: t.QualifiedName}
@@ -552,7 +601,7 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 			))
 		}
 	}
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if validation.Parse(t.Domains["validate"]).Finite {
@@ -613,7 +662,7 @@ var comparisonLangs = []string{"go", "ts", "py", "cpp"}
 // two required numbers of one type in the same struct, and on a pattern rule outside a
 // string or with a bad regex.
 func validateComparisonRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		var problems []string
 		for _, lang := range comparisonLangs {
 			if _, set := t.Domains[lang].Expressions.Find("validate"); set {
@@ -798,7 +847,7 @@ func typeName(ref resolution.TypeRef, table *resolution.Table) string {
 // pattern, and on a field or a type that sets a pattern rule when its type chain
 // already sets one of the same kind.
 func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		report := func(p string) {
 			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
 		}
@@ -859,7 +908,7 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 // first empties the range, so a field or type without rules of its own never reports.
 // It does not check the type arguments of a generic struct used as a field type.
 func validateRuleRanges(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			own := validation.Parse(t.Domains["validate"])
@@ -920,7 +969,7 @@ func validateRestatedRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.StructForm:
 			check(t, form.Extends, form.Fields)
@@ -1120,7 +1169,7 @@ func validateByteRules(table *resolution.Table, diag *diagnostics.Files) {
 			))
 		}
 	}
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if validation.Parse(t.Domains["validate"]).MaxBytes != nil {
@@ -1139,7 +1188,7 @@ func validateByteRules(table *resolution.Table, diag *diagnostics.Files) {
 // validateUniqueRules errors on a unique rule outside a T[] struct field, and on one
 // whose key is not a required scalar field of the item struct.
 func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if len(validation.Parse(t.Domains["validate"]).Unique) > 0 {
@@ -1170,7 +1219,7 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 // one whose items are not numbers, and on one whose key is not a required number field
 // of the item struct.
 func validateIncreasingRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		form, ok := t.Form.(resolution.StructForm)
 		if !ok {
 			if validation.Parse(t.Domains["validate"]).Increasing != nil {
@@ -1322,7 +1371,7 @@ func validateMultipleOfRules(table *resolution.Table, diag *diagnostics.Files) {
 			))
 		}
 	}
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			ref := resolution.TypeRef{Name: t.QualifiedName}
@@ -1407,7 +1456,7 @@ func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
-	for _, t := range table.Types {
+	for t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			report(

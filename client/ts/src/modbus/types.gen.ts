@@ -22,12 +22,12 @@ const registerValueZSchema = z.object({
    * bytesSwapped is true when the byte order within each 16-bit word is swapped. When
    * absent, the device's byte order applies.
    */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
   /**
    * wordsSwapped is true when the word order of multi-register values is swapped. When
    * absent, the device's word order applies.
    */
-  wordsSwapped: z.boolean().optional(),
+  wordsSwapped: zod.nullToUndefined(z.boolean()),
 });
 type RegisterValueZSchema = typeof registerValueZSchema;
 export interface RegisterValueZ extends RegisterValueZSchema {}
@@ -90,7 +90,7 @@ const registerStringZSchema = z.object({
    * bytesSwapped is true when the two characters of each register are swapped. When
    * absent, the device's byte order applies.
    */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
 });
 type RegisterStringZSchema = typeof registerStringZSchema;
 export interface RegisterStringZ extends RegisterStringZSchema {}
@@ -340,7 +340,7 @@ export const READ_CHANNEL_SCHEMAS: {
 };
 
 const writeConfigZSchema = task.startConfigZ.extend({
-  device: modbusServer.keyZ.optional(),
+  device: zod.nullToUndefined(modbusServer.keyZ),
   channels: writeChannelZ.array().default(() => []),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;
@@ -350,7 +350,7 @@ export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 const readConfigZSchema = task.readConfigZ
   .extend({
-    device: modbusServer.keyZ.optional(),
+    device: zod.nullToUndefined(modbusServer.keyZ),
     channels: readChannelZ.array().default(() => []),
   })
   .refine(

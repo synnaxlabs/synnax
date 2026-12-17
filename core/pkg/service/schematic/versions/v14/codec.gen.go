@@ -1024,6 +1024,42 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.ImpellerHeight != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.ImpellerHeight))
+		} else {
+			w.Bool(false)
+		}
+		if v.StackHeight != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.StackHeight))
+		} else {
+			w.Bool(false)
+		}
+		if v.PortSpacing != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.PortSpacing))
+		} else {
+			w.Bool(false)
+		}
+		if v.MountingHeight != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.MountingHeight))
+		} else {
+			w.Bool(false)
+		}
+		if v.CoilDepth != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.CoilDepth))
+		} else {
+			w.Bool(false)
+		}
+		if v.CoilSpan != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.CoilSpan))
+		} else {
+			w.Bool(false)
+		}
 		if v.Turns != nil {
 			w.Bool(true)
 			w.Uint8(uint8(*v.Turns))
@@ -2290,6 +2326,84 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.ProbeDepth = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.ImpellerHeight = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.StackHeight = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.PortSpacing = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.MountingHeight = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.CoilDepth = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.CoilSpan = &hv
 			}
 		}
 		{

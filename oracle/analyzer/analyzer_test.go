@@ -1632,6 +1632,18 @@ Node union on variant {
 			Entry("with an escaped brace", `^\\{[a-z]+\\}$`),
 		)
 
+		It("Should accept a portable pattern on an action payload field", func() {
+			_, diag := Analyze(`
+				Device struct {
+					key uint32
+					action Rename {
+						host string { @validate pattern "^[a-z0-9-]+$" }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
 		It("Should accept a unique rule on a scalar field of the items", func() {
 			_, diag := Analyze(`
 				Mode enum { a = "a" }
@@ -1819,6 +1831,37 @@ Node union on variant {
 					name string { @validate pattern "^é+$" }
 				}
 			`, "test.Device.name has a pattern rule with é, which Go, JavaScript"),
+			Entry("with a portable pattern with a negated class in an action", `
+				Device struct {
+					key uint32
+					action Rename {
+						name string { @validate pattern "^[^/]+$" }
+					}
+				}
+			`, "test.Device.Rename.name has a pattern rule with [^, which Go"),
+			Entry(
+				"with a portable pattern with a Unicode class in an action with a base",
+				`
+				Named struct {
+					name string
+				}
+				Device struct {
+					key uint32
+					action Rename extends Named {
+						label string { @validate pattern "^\\p{L}+$" }
+					}
+				}
+			`,
+				"test.Device.Rename.label has a pattern rule with \\p, which Go",
+			),
+			Entry("with a portable pattern with non-ASCII text in a union action", `
+				Shape union on kind {
+					a {}
+					action Rename {
+						name string { @validate pattern "^é+$" }
+					}
+				}
+			`, "test.Shape.Rename.name has a pattern rule with é, which Go"),
 			Entry("with a portable pattern with a POSIX class", `
 				Device struct {
 					name string { @validate pattern "^[[:alpha:]]+$" }
@@ -2639,6 +2682,115 @@ Node union on variant {
 				}
 			`),
 		)
+	})
+
+	Describe("Action payload rules", func() {
+		DescribeTable(
+			"Should reject a rule on an action payload field that cannot apply",
+			func(fields, want string) {
+				_, diag := Analyze(`
+					Item struct { name string }
+					Decimal = float64 { @validate max 1 }
+					Device struct {
+						key uint32
+						action Set {
+							`+fields+`
+						}
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("a length rule on a number", `value int32 { @validate max_length 4 }`,
+				"test.Device.Set.value has a length rule, but its type is not"),
+			Entry("a required rule on a fixed-size array",
+				`values uint8[4] { @validate required }`,
+				"test.Device.Set.values has a required rule, but only a T[] field"),
+			Entry("a finite rule on an integer", `value int32 { @validate finite }`,
+				"test.Device.Set.value has a finite rule, but its type is not a float"),
+			Entry("a max_bytes rule on an integer",
+				`value int32 { @validate max_bytes 4 }`,
+				"test.Device.Set.value has a max_bytes rule, but its type is not"),
+			Entry("a unique rule on a field that is not a list",
+				`item Item { @validate unique name }`,
+				"test.Device.Set.item has a unique rule, but only a T[] field"),
+			Entry("an increasing rule on a field that is not a list",
+				`value float64 { @validate increasing }`,
+				"test.Device.Set.value has an increasing rule, but only a T[] field"),
+			Entry("a multiple_of rule on a float",
+				`value float64 { @validate multiple_of 2 }`,
+				"test.Device.Set.value has a multiple_of rule, but its type is a"),
+			Entry("a duration on an integer", `value int64 { @validate min 1s }`,
+				"test.Device.Set.value has a min rule of 1s, but its type is not"),
+			Entry("a pattern rule on a number",
+				`value float64 { @validate pattern "^a$" }`,
+				"test.Device.Set.value has a pattern rule, but only a string can"),
+			Entry("an lt rule naming no field", `min float64 { @go validate lt max }`,
+				"test.Device.Set.min is less than max, but test.Device.Set has no"),
+			Entry("a min above the max of its type",
+				`value Decimal { @validate min 2 }`,
+				"test.Device.Set.value has rules that no value can satisfy"),
+		)
+
+		It("Should reject an action field that loosens a rule of its base", func() {
+			_, diag := Analyze(`
+				Base struct { value int32 { @validate max 4 } }
+				Device struct {
+					key uint32
+					action Set extends Base {
+						value int32 { @validate max 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"test.Device.Set.value restates the max rule of its parent",
+			))
+		})
+
+		It("Should report a problem of a base field only on the base", func() {
+			_, diag := Analyze(`
+				Named struct { name string { @validate pattern "^[^/]+$" } }
+				Device struct {
+					key uint32
+					action Rename extends Named {}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("test.Named.name has a pattern"))
+			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
+		})
+
+		It("Should report a type-level rule only on the type", func() {
+			_, diag := Analyze(`
+				Device struct {
+					key uint32
+					@go validate lt key
+					action Rename { name string }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("test.Device has a @go validate"))
+			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
+		})
+
+		It("Should accept rules that apply to the action payload fields", func() {
+			_, diag := Analyze(`
+				Item struct { name string }
+				Device struct {
+					key uint32
+					action Set {
+						name string { @validate min_length 1 max_bytes 64 }
+						items Item[] { @validate required unique name }
+						rate float64 { @validate finite }
+						count int32 { @validate multiple_of 2 }
+						min float64 { @go validate lt max }
+						max float64
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
 	})
 
 	Describe("Number literals", func() {
