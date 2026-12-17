@@ -414,7 +414,9 @@ calculated channel whose expression compiles. Others get one at their next save.
 Pass the channel key as `primary` when you create the calculation. To change the primary
 input later, dispatch a `set` action to the calculation.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{ console: "The Console has no field for the primary input." }}
+>
 
   <Fragment slot="python">
 
