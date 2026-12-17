@@ -132,12 +132,14 @@ var _ = Describe("MovingAvg", func() {
 
 	It("Should not drift over many samples", func(ctx SpecContext) {
 		s := open(ctx, types.F64(), countParam(4))
-		values := make([]float64, 100_000)
-		for i := range values {
-			values[i] = 1e9 + float64(i%7)*0.1
+		const spikes = 100_000
+		values := make([]float64, 0, spikes+4)
+		for i := range spikes {
+			v := 1e9 + float64(i%7)*0.1
 			if i%100 == 0 {
-				values[i] = 1e15
+				v = 1e15
 			}
+			values = append(values, v)
 		}
 		values = append(values, 1, 2, 3, 4)
 		stamps := make([]telem.TimeStamp, len(values))
