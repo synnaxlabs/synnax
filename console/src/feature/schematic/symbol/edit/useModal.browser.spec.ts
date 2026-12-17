@@ -2053,8 +2053,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       showTab("Data");
       focusClick(getListItem("Go"));
       await expectHeading("Go");
-      // Only a key press of the user makes the list match :focus-visible.
-      await userEvent.keyboard("{ArrowDown}");
+      pressKey("ArrowDown", "ArrowDown");
       await expectHeading("Stop");
       const commands = getListOf(getListItem("Stop"));
       expect(document.activeElement).toBe(commands);
@@ -2063,7 +2062,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const ring = getComputedStyle(selected, "::before");
       expect([ring.borderTopStyle, ring.borderTopWidth]).toEqual(["solid", "1px"]);
       const states = getListOf(getListItem("Active"));
-      // A focus by script after a key press matches :focus-visible.
+      // A focus by script matches :focus-visible.
       states.focus();
       const outline = getComputedStyle(states);
       expect([outline.outlineStyle, outline.outlineWidth]).toEqual(["solid", "1px"]);
