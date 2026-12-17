@@ -606,8 +606,8 @@ describe("Box", () => {
     it("should re-root a crude box", () =>
       expect(box.reRoot(el, location.BOTTOM_LEFT).root).toEqual(location.BOTTOM_LEFT));
     it("should intersect crude boxes", () =>
-      expect(
-        box.intersection(el, { left: 5, top: 5, right: 15, bottom: 15 } as DOMRect),
-      ).toEqual(box.construct({ x: 5, y: 5 }, { x: 10, y: 15 })));
+      expect(box.intersection(el, { left: 5, top: 5, right: 15, bottom: 15 })).toEqual(
+        box.construct({ x: 5, y: 5 }, { x: 10, y: 15 }),
+      ));
   });
 });
