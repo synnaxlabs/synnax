@@ -330,13 +330,14 @@ jobs:
         env:
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         with:
           name: synnax
           image: ${{ inputs.core_image }}
           port: 9090
           token: ${{ github.token }}
-          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
 
       - name: Start the Freighter server
         if: env.SERVICES == 'docker' && inputs.freighter_image != ''
@@ -658,10 +659,12 @@ jobs:
           IMAGE: ${{ inputs.core_image }}
           SYNNAX_AUTO_CERT: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: |
           docker run --detach --name synnax-tls --publish 9091:9090 --no-healthcheck \
-            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_LICENSE_KEY "$IMAGE"
+            --env SYNNAX_AUTO_CERT --env SYNNAX_MEM --env SYNNAX_PASSWORD \
+            --env SYNNAX_LICENSE_KEY "$IMAGE"
           ca="$RUNNER_TEMP/ca.crt"
           for _ in $(seq 60); do
             if docker cp synnax-tls:/usr/local/synnax/certs/ca.crt "$ca" 2> /dev/null \

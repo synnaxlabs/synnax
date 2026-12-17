@@ -111,10 +111,12 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 		Eventually(func() []cesium.ChannelKey { return keysOf(re) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(image.Exists).WithArguments(dir).Should(BeFalse())
-		Expect(re.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		Eventually(re.CreateChannel).
+			WithArguments(
+				ctx,
+				cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
+			).
+			Should(Succeed())
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
 		Expect(fr.Get(breakData).Len()).To(BeZero())
 		mu.Lock()
