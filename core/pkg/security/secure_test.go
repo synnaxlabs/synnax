@@ -393,8 +393,8 @@ var _ = Describe("Key exchange", func() {
 
 		It("Should warn once when a client connects with a classical group", func() {
 			lis, handshakes := serve(security.KeyExchangeAny)
-			expectConnected(lis, handshakes, tls.X25519)
-			expectConnected(lis, handshakes, tls.X25519)
+			expectConnected(lis, handshakes, tls.CurveP256)
+			expectConnected(lis, handshakes, tls.CurveP256)
 			entries := warnings()
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].Message).To(And(
@@ -403,7 +403,7 @@ var _ = Describe("Key exchange", func() {
 			))
 			Expect(entries[0].ContextMap()).To(And(
 				HaveKeyWithValue("remote_host", "127.0.0.1"),
-				HaveKeyWithValue("group", "X25519"),
+				HaveKeyWithValue("group", "CurveP256"),
 				HaveKeyWithValue("cipher_suite", HavePrefix("TLS_")),
 			))
 		})
@@ -412,11 +412,11 @@ var _ = Describe("Key exchange", func() {
 			"Should warn again when a host connects with another classical group",
 			func() {
 				lis, handshakes := serve(security.KeyExchangeAny)
-				expectConnected(lis, handshakes, tls.X25519)
 				expectConnected(lis, handshakes, tls.CurveP256)
+				expectConnected(lis, handshakes, tls.CurveP384)
 				Expect(warnings()).To(HaveLen(2))
 				Expect(warnings()[1].ContextMap()).
-					To(HaveKeyWithValue("group", "CurveP256"))
+					To(HaveKeyWithValue("group", "CurveP384"))
 			},
 		)
 
