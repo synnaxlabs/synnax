@@ -1774,6 +1774,7 @@ jobs:
       artifact: ${{ needs.core-cross.outputs.artifact }}
       full: *full
     secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
