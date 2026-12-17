@@ -138,7 +138,11 @@ such as one that plots and schematics already show. Pass the key of the channel 
 another writer. Synnax keeps the channel's group and description and creates no index
 for it.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console creates a new output channel for each new calculation.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -264,7 +268,11 @@ Deleting a calculated channel also deletes its calculation. See
 To stop the calculation and keep the channel, delete the calculation in Python or
 TypeScript. The channel stays as a virtual channel that nothing writes.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console deletes the channel and its calculation together.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -529,10 +537,20 @@ starts again from the current value, 75.
 | Minimum of each cycle            | Min        | 0 s    | `cycle_complete` |
 | Rate of change                   | Derivative | None   | None             |
 
-To reset a maximum with a button, pass the key of the `boolean` channel that the button
-writes. The following calculation keeps the highest tank pressure since the last reset.
+The `peak_pressure` calculation keeps the highest tank pressure since the last reset.
+The reset button writes `true` to the `boolean` channel `reset_max_cmd`.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+When you create `peak_pressure`, enter the expression `return tank_pressure`.
+
+1. Under **Operation**, select **Max**.
+2. Set **Window** to `0s` to disable timed resets.
+3. Under **Reset channel**, select `reset_max_cmd`.
+
+  </Fragment>
 
   <Fragment slot="python">
 
@@ -573,9 +591,6 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
 
 ## Status
 
-The channels toolbar shows an icon for errors and warnings. Hover over the icon to see
-the message and the reason. An informational status has no icon.
-
 | Message                         | When                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
 | "Failed to compile calculation" | The expression has an error, or it names a channel that does not exist.               |
@@ -585,9 +600,14 @@ the message and the reason. An informational status has no icon.
 | "Primary input changed"         | Synnax picked another primary input. This status is informational.                    |
 | "Calculation running"           | The calculation computes values again after a failure, and the status icon goes away. |
 
-In Python and TypeScript, retrieve the calculation with its status:
+<Client.Tabs>
 
-<Client.Tabs exclude={["console"]}>
+  <Fragment slot="console">
+
+In the channels toolbar, hover over the error or warning icon next to the calculated
+channel to see the message and the reason. Informational messages have no icon.
+
+  </Fragment>
 
   <Fragment slot="python">
 
