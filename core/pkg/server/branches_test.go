@@ -84,7 +84,7 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 
 	Describe("Insecure", func() {
 		// serve serves the branches on an insecure Core and returns its address.
-		serve := func(ctx context.Context) string {
+		serve := func() string {
 			GinkgoHelper()
 			srv := MustSucceed(server.Serve(server.Config{
 				Listeners: []server.Listener{{Address: "localhost:0"}},
@@ -96,7 +96,7 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		}
 
 		It("Should serve a unary call over HTTP/1.1", func(ctx SpecContext) {
-			addr := serve(ctx)
+			addr := serve()
 			req := MustSucceed(http.NewRequestWithContext(
 				ctx,
 				http.MethodPost,
@@ -114,7 +114,7 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		})
 
 		It("Should serve a stream over HTTP/1.1", func(ctx SpecContext) {
-			echo(ctx, &ws.Dialer{}, "ws://"+serve(ctx)+"/api/echo")
+			echo(ctx, &ws.Dialer{}, "ws://"+serve()+"/api/echo")
 		})
 	})
 
