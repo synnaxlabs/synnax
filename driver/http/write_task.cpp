@@ -68,6 +68,25 @@ send_error(const Request &req, const Response &resp, const x::errors::Error &req
     if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
     return {status_err, msg};
 }
+
+/// @returns true when the sink may send a request again after its temporary failure:
+/// its endpoint is idempotent, it never reached the wire, or the server said that it
+/// did not act on it (408, 429, or 503).
+bool resendable(const bool idempotent, const Response &resp) {
+    if (idempotent || !resp.sent) return true;
+    const auto code = resp.status_code;
+    return code == 408 || code == 429 || code == 503;
+}
+
+/// @returns err with a note that the device may have run the command, which is not
+/// safe to send twice.
+x::errors::Error not_resent(const x::errors::Error &err) {
+    return {
+        err,
+        common::error_sentence(err) +
+            " The device may have run the command, and the endpoint is not idempotent."
+    };
+}
 }
 
 std::pair<WriteTaskConfig, x::errors::Error>
@@ -91,13 +110,16 @@ WriteTaskSink::WriteTaskSink(
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
+    std::vector<bool> idempotent,
     RetryConfig retry_cfg
 ):
     Sink(commands), processor(std::move(processor)), retry_cfg(retry_cfg) {
     for (std::size_t i = 0; i < writers.size(); i++)
-        this->endpoints.push_back(
-            {.request = std::move(requests[i]), .writer = std::move(writers[i])}
-        );
+        this->endpoints.push_back({
+            .request = std::move(requests[i]),
+            .writer = std::move(writers[i]),
+            .idempotent = idempotent.at(i),
+        });
     this->retry_thread = std::thread(&WriteTaskSink::run_retries, this);
 }
 
@@ -175,7 +197,8 @@ common::Warning WriteTaskSink::held_warning() {
         description.push_back(
             x::strings::join(dropped, " ") + " The task stopped sending the last " +
             commands + " on " + x::strings::join(names, ", ") +
-            ". Check the device, then send the " + commands + " again."
+            ". Check the device and whether it ran the " + commands +
+            ", then send the " + commands + " again if it did not."
         );
     }
     if (!waiting.empty())
@@ -212,7 +235,9 @@ void WriteTaskSink::run_retries() {
         this->retrying = due;
         lock.unlock();
         const auto [resp, req_err] = this->processor->execute(req);
-        const auto err = send_error(req, resp, req_err);
+        auto err = send_error(req, resp, req_err);
+        const bool resend = resendable(due->idempotent, resp);
+        if (err.matches(errors::TEMPORARY_ERROR) && !resend) err = not_resent(err);
         lock.lock();
         this->retrying = nullptr;
         this->cv.notify_all();
@@ -221,7 +246,7 @@ void WriteTaskSink::run_retries() {
             retry.err = err;
             retry.next = now + retry.wait.chrono();
             retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
-            if (retry.next < retry.deadline) continue;
+            if (resend && retry.next < retry.deadline) continue;
             due->drop();
         } else {
             if (err)
@@ -339,6 +364,17 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 messages.clear();
                 continue;
             }
+            if (!resendable(e->idempotent, resp)) {
+                // The device may have run the message, and each later message repeats
+                // its commands, so none of them goes out again.
+                for (auto &m: messages)
+                    e->dropped.merge(m.channels);
+                if (e->retry) e->dropped.merge(e->retry->message.channels);
+                e->drop_err = not_resent(err);
+                e->retry.reset();
+                messages.clear();
+                continue;
+            }
             const auto now = Clock::now();
             // The last message holds the latest command of each field.
             Retry retry{
@@ -415,6 +451,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         processor,
         std::move(requests),
         std::move(writers),
+        idempotent_endpoints(cfg.endpoints),
         retry_cfg
     );
 
@@ -484,6 +521,17 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
         writers.push_back(std::move(writer));
     }
     return {std::move(writers), x::errors::NIL};
+}
+
+std::vector<bool>
+idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
+    std::vector<bool> idempotent;
+    for (const auto &ep: endpoints)
+        if (!ep.disabled)
+            idempotent.push_back(
+                ep.idempotent || is_idempotent(parse_method(ep.method).first)
+            );
+    return idempotent;
 }
 
 std::vector<Request> build_requests(
