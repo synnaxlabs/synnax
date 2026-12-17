@@ -1646,46 +1646,52 @@ func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		}
 	}
 	for _, key := range keys {
-		c := w.claims[key]
-		start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
-		refusal := heldBy(
-			to,
-			key,
-			claimed(start, end),
-			claimed(c.start, c.end),
-			false,
-		)
-		to.types[key] = w.types[key]
-		if w.lists(key) {
-			w.unclaimed[key] = refusal
-		} else {
-			delete(w.types, key)
-		}
-		if pin, ok := to.claims[key]; ok {
-			to.pin = pin
-		}
-		if key == to.cfg.Clock && !to.lists(key) {
-			to.cfg.Keys = append(to.cfg.Keys, WriterKey{
-				Key:      key,
-				DataType: to.types[key],
-			})
-		}
-		c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
-		to.claims[key] = c
-		delete(w.claims, key)
-		delete(to.unclaimed, key)
-		if seg, ok := w.held[key]; ok {
-			seg.holder = to
-			to.held[key] = seg
-			delete(w.held, key)
-		}
-		// The next commit of the key can go on with the last pointer of w.
-		if p, ok := w.last[key]; ok {
-			to.last[key] = p
-			delete(w.last, key)
-		}
+		moveClaim(w, to, key)
 	}
 	return nil, true, nil
+}
+
+// moveClaim moves the claim of w on key, the segment that w holds for it, and its last
+// pointer to to.
+func moveClaim(w, to *Writer, key uint32) {
+	c := w.claims[key]
+	start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
+	refusal := heldBy(
+		to,
+		key,
+		claimed(start, end),
+		claimed(c.start, c.end),
+		false,
+	)
+	to.types[key] = w.types[key]
+	if w.lists(key) {
+		w.unclaimed[key] = refusal
+	} else {
+		delete(w.types, key)
+	}
+	if pin, ok := to.claims[key]; ok {
+		to.pin = pin
+	}
+	if key == to.cfg.Clock && !to.lists(key) {
+		to.cfg.Keys = append(to.cfg.Keys, WriterKey{
+			Key:      key,
+			DataType: to.types[key],
+		})
+	}
+	c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
+	to.claims[key] = c
+	delete(w.claims, key)
+	delete(to.unclaimed, key)
+	if seg, ok := w.held[key]; ok {
+		seg.holder = to
+		to.held[key] = seg
+		delete(w.held, key)
+	}
+	// The next commit of the key can go on with the last pointer of w.
+	if p, ok := w.last[key]; ok {
+		to.last[key] = p
+		delete(w.last, key)
+	}
 }
 
 // lists returns true when the config of w holds key. A writer also claims a key that it
