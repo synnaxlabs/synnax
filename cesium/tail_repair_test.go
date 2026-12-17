@@ -586,6 +586,37 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			},
 		)
 		It(
+			"Should keep the other key of a backfill of two keys when one tears",
+			func(ctx SpecContext) {
+				other := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key: other, Index: idx, DataType: telem.Int64T,
+				})).To(Succeed())
+				session(ctx, 0, 100, data)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{late, other},
+					Clock:    idx,
+					Start:    stamp(0),
+				}))
+				values := make([]int64, 100)
+				for i := range values {
+					values[i] = int64(i)
+				}
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{late, other},
+					[]telem.Series{telem.NewSeries(values), telem.NewSeries(values)},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				re, _ := reopen(ctx, 800)
+				expectSamples(ctx, re, late, 0, 0)
+				expectSamples(ctx, re, other, 0, 100)
+				expectSamples(ctx, re, idx, 0, 100)
+				expectSamples(ctx, re, data, 0, 100)
+			},
+		)
+		It(
 			"Should cut the other keys only over the Commits that held the clock",
 			func(ctx SpecContext) {
 				session(ctx, 0, 100, data)
