@@ -235,10 +235,12 @@ export class Tooltip
   draw({ region, cursor, hidden, values, marked, hovered }: Layout): void {
     if (cursor == null) return;
     if (hidden != null) return this.drawHidden(hidden, region, cursor);
-    if (marked.length === 0 || !bounds.contains(box.xBounds(region), cursor.x)) return;
+    if (values.length === 0 || !bounds.contains(box.xBounds(region), cursor.x)) return;
     const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
     const { upper2d } = this.internal.render;
-    const avgX = marked.reduce((p, c) => p + c.value.x, 0) / marked.length;
+    // With no line near the cursor, the heading takes the time of every value.
+    const timed = marked.length > 0 ? marked : values;
+    const avgX = timed.reduce((p, c) => p + c.value.x, 0) / timed.length;
     const timeValue = this.state.relative
       ? axis.formatRelativeTime(avgX, MILLISECOND)
       : new TimeStamp(avgX).toString("preciseDate", "local");

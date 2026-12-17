@@ -211,16 +211,18 @@ describe("Tooltip", () => {
     expect(texts(recorder)).toContain("T+1.000 s");
   });
 
-  it("should draw nothing when no line is near the cursor", () => {
-    const { recorder, component } = mount();
+  it("should list every value without a dot when no line is near the cursor", () => {
+    const { recorder, component } = mount({ relative: true });
+    const a = { ...FOUND, key: "a", label: "a", value: { x: 1e9, y: 2 }, near: false };
+    const b = { ...FOUND, key: "b", label: "b", value: { x: 3e9, y: 2 }, near: false };
     frame(component, {
       hiddenAt: noBreak,
-      findByXDecimal: () => [{ ...FOUND, near: false }],
+      findByXDecimal: () => [a, b],
       region: REGION,
     });
-    expect(ruleXs(recorder)).toEqual([]);
+    expect(ruleXs(recorder)).toEqual([CURSOR.x]);
     expect(arcs(recorder)).toBe(0);
-    expect(texts(recorder)).toEqual([]);
+    expect(texts(recorder)).toEqual(expect.arrayContaining(["a", "b", "T+2.000 s"]));
   });
 
   it("should list a non-finite value without a dot", () => {
