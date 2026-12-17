@@ -33,6 +33,11 @@ import (
 var (
 	busType    = resource.ID{Type: resource.TypeCANBus}
 	statusType = resource.ID{Type: resource.TypeStatus}
+	allWrites  = []access.Action{
+		access.ActionCreate,
+		access.ActionUpdate,
+		access.ActionDelete,
+	}
 )
 
 var _ = Describe("Service", func() {
@@ -54,19 +59,12 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any CAN bus, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), busType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		grant(ctx, u, allWrites, busType, statusType)
+		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, []access.Action{access.ActionRetrieve}, busType)
+		grant(ctx, u, []access.Action{access.ActionRetrieve}, busType)
 	}
 	deleteBus := func(ctx SpecContext, key bus.Key) {
 		GinkgoHelper()
