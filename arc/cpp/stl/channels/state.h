@@ -91,8 +91,8 @@ class State {
     /// @brief returns the index of key, or zero when key has none or is an index.
     [[nodiscard]] types::ChannelKey index_of(types::ChannelKey key) const;
 
-    /// @brief returns the buffers that body writes to key go into. Writes to an
-    /// indexed channel wait in unstamped until flush_into gives them timestamps.
+    /// @brief returns the buffers that body writes to key go into. Writes to an index
+    /// or an indexed channel wait in unstamped until flush_into stamps them.
     std::unordered_map<types::ChannelKey, Series> &body_writes(types::ChannelKey key);
 
     /// @brief records key as written this cycle, unless it already is.
@@ -133,6 +133,24 @@ class State {
         }
         buf->write(value);
     }
+
+    /// @brief buffers data for key and time for idx. Channels that share idx write the
+    /// same samples of it. Where the samples of key meet samples of idx that another
+    /// channel wrote this cycle, idx keeps the later of the two timestamps, or the
+    /// timestamp of time when named.
+    void stamp_write(
+        types::ChannelKey key,
+        types::ChannelKey idx,
+        const Series &data,
+        const Series &time,
+        bool named
+    );
+
+    /// @brief gives the timestamps that the program wrote to an index by name this
+    /// cycle to the body writes of each channel on the index, when they are as many.
+    /// When no channel takes them, they replace the timestamps of the index's other
+    /// writes, when they are as many, or else follow them.
+    void stamp_named();
 
     /// @brief gives every sample written this cycle a timestamp and returns the
     /// highest timestamp it synthesized.
