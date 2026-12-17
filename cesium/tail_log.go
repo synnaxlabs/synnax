@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"cmp"
+	"iter"
 	"maps"
 	"slices"
 
@@ -150,8 +151,8 @@ func (e *engine) repairTails(snapshot *state.Snapshot, t *tails) []log.Record {
 	return records
 }
 
-// A repair removes the same alignments from each timed key and then its clock.
-// The start stamp can lie in the damage, so a left cut uses the stamp before it.
+// A repair removes the same alignments from each of keys, with the clock last. The
+// start stamp can lie in the damage, so a left cut uses the stamp before it.
 type repair struct {
 	lo, hi     telem.Alignment
 	start, end telem.TimeStamp
@@ -176,10 +177,19 @@ func clockGroup(
 	return idx, append(keys, idx)
 }
 
+// damagedRanges returns the cuts of the damage that damaged holds for the segments of
+// keys, which the clock idx times, with idx last. A torn clock cuts every key that it
+// times. A torn key that is not a clock is cut alone, except over the replayed Commits
+// that held a slot of the clock and a slot in the damage: those cut every key, so that
+// a commit stays whole. Where no such Commit is left, a gap in one key is the worst
+// result, and the other keys keep their samples.
 func (e *engine) damagedRanges(
 	idx *state.Channel, keys []*state.Channel, damaged map[uint64]int64,
 ) ([]repair, error) {
-	var ranges []repair
+	var (
+		own = make(map[ChannelKey][]repair)
+		all []repair
+	)
 	for _, ch := range keys {
 		for seg := range ch.All() {
 			from, ok := damaged[seg.ID]
@@ -194,21 +204,55 @@ func (e *engine) damagedRanges(
 				if err != nil {
 					return nil, err
 				}
-				ranges = append(ranges, repair{
+				r := repair{
 					lo:     p.Alignment.AddSamples(k),
 					start:  p.First,
 					inside: k != 0,
 					hi:     p.Alignment.AddSamples(p.Samples),
 					end:    p.Last + 1,
-					clock:  idx,
-					keys:   keys,
-				})
+				}
+				if ch.Key == idx.Key {
+					all = append(all, r)
+					continue
+				}
+				own[ch.Key] = append(own[ch.Key], r)
+				all = e.links.cuts(all, seg.ID, from, r)
 			}
 		}
 	}
-	// Merge before reading a stamp. A lower cut of the clock can invalidate the stamp
-	// before the cut of a data key.
-	slices.SortFunc(ranges, func(a, b repair) int { return cmp.Compare(a.lo, b.lo) })
+	// Each key gets one cut per stretch of its merged ranges, and keys with the same
+	// stretch share a repair, in the order of keys.
+	var (
+		out []repair
+		at  = make(map[[2]telem.Alignment]int)
+	)
+	for _, ch := range keys {
+		for _, r := range mergeCuts(append(own[ch.Key], all...)) {
+			i, ok := at[[2]telem.Alignment{r.lo, r.hi}]
+			if !ok {
+				r.clock = idx
+				at[[2]telem.Alignment{r.lo, r.hi}], out = len(out), append(out, r)
+				i = len(out) - 1
+			} else if out[i].inside && !r.inside {
+				out[i].start, out[i].inside = r.start, false
+			}
+			out[i].keys = append(out[i].keys, ch)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b repair) int { return cmp.Compare(a.lo, b.lo) })
+	return out, nil
+}
+
+// mergeCuts merges the ranges of one key that overlap or touch, before a stamp is read:
+// a lower cut of the clock can invalidate the stamp before the cut of a data key.
+func mergeCuts(ranges []repair) []repair {
+	ranges = slices.Clone(ranges)
+	slices.SortFunc(ranges, func(a, b repair) int {
+		if c := cmp.Compare(a.lo, b.lo); c != 0 {
+			return c
+		}
+		return cmpBool(a.inside, b.inside)
+	})
 	merged := ranges[:0]
 	for _, r := range ranges {
 		if n := len(merged); n > 0 && r.lo <= merged[n-1].hi {
@@ -218,7 +262,112 @@ func (e *engine) damagedRanges(
 		}
 		merged = append(merged, r)
 	}
-	return merged, nil
+	return merged
+}
+
+// cmpBool orders false before true.
+func cmpBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+// commitLink is a replayed Commit that gave samples to the clock and to a segment of
+// another key: the length of that segment after the Commit, and the alignments and
+// stamps of the Commit.
+type commitLink struct {
+	length      uint32
+	lo, hi      telem.Alignment
+	first, last telem.TimeStamp
+}
+
+// commitLinks holds, by segment, the replayed Commits that held a slot of an open
+// segment of a key that is not a clock, and a slot of its clock. The state keeps only
+// pointers, so this is the one proof left of which samples of the other keys a torn
+// segment shares a Commit with.
+type commitLinks struct {
+	// clocks tells, while the log replays, whether each open segment is of a clock.
+	clocks map[uint64]bool
+	of     map[uint64][]commitLink
+}
+
+// begin starts the replay on the open segments of the head.
+func (l *commitLinks) begin(open iter.Seq2[uint32, state.Segment]) {
+	l.clocks, l.of = make(map[uint64]bool), make(map[uint64][]commitLink)
+	for key, seg := range open {
+		l.clocks[seg.ID] = key == seg.Clock
+	}
+}
+
+// replay adds the links of one replayed record.
+func (l *commitLinks) replay(rec log.Record) {
+	switch r := rec.(type) {
+	case *log.Create:
+		l.clocks[r.Segment] = r.Key == r.Clock
+	case *log.Seal:
+		delete(l.clocks, r.Segment)
+		delete(l.of, r.Segment)
+	case *log.Commit:
+		if !slices.ContainsFunc(
+			r.Slots,
+			func(s log.Slot) bool { return l.clocks[s.Segment] },
+		) {
+			return
+		}
+		lo := telem.Alignment(r.Alignment)
+		for _, s := range r.Slots {
+			if clock, open := l.clocks[s.Segment]; open && !clock {
+				l.of[s.Segment] = append(l.of[s.Segment], commitLink{
+					length: s.Length,
+					lo:     lo,
+					hi:     lo.AddSamples(r.Samples),
+					first:  telem.TimeStamp(r.First),
+					last:   telem.TimeStamp(r.Last),
+				})
+			}
+		}
+	}
+}
+
+// end keeps the links of the segments that stay open after the replay, the only ones
+// whose tails a repair can cut.
+func (l *commitLinks) end(open iter.Seq2[uint32, state.Segment]) {
+	kept := make(map[uint64][]commitLink)
+	for _, seg := range open {
+		if links, ok := l.of[seg.ID]; ok {
+			kept[seg.ID] = links
+		}
+	}
+	l.clocks, l.of = nil, kept
+}
+
+// cuts appends to out the parts of r, a cut of the damage of segment from stream offset
+// from on, that linked Commits with samples past from cover, and returns out.
+func (l *commitLinks) cuts(
+	out []repair,
+	segment uint64,
+	from int64,
+	r repair,
+) []repair {
+	for _, c := range l.of[segment] {
+		lo, hi := max(r.lo, c.lo), min(r.hi, c.hi)
+		if int64(c.length) <= from || lo >= hi {
+			continue
+		}
+		cut := repair{lo: lo, hi: hi, start: c.first, end: c.last + 1}
+		if lo == r.lo {
+			cut.start, cut.inside = r.start, r.inside
+		}
+		if hi == r.hi {
+			cut.end = r.end
+		}
+		out = append(out, cut)
+	}
+	return out
 }
 
 func (e *engine) repairs(snapshot *state.Snapshot, t *tails) []repair {
@@ -417,8 +566,13 @@ func (e *engine) repairHeld(t *tails) error {
 		if err != nil {
 			return errors.Join(err, d.Release())
 		}
-		clock := r.clock.Key
+		clock, want := r.clock.Key, r.keys
 		r.clock, r.keys = clockGroup(current, clock)
+		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
+			return !slices.ContainsFunc(want, func(w *state.Channel) bool {
+				return w.Key == ch.Key
+			})
+		})
 		if r.clock == nil {
 			return errors.Join(
 				errors.Newf("cannot repair missing clock %d", clock),

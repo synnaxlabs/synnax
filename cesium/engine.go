@@ -67,6 +67,9 @@ type engine struct {
 	log      *log.Log
 	ckpt     *checkpoint.Owner
 	budget   *segment.Budget
+	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
+	// writes them.
+	links commitLinks
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// reserve is the delete reserve of the log.
@@ -318,9 +321,11 @@ func (e *engine) recover(r *recovery) (err error) {
 		return err
 	}
 	e.clearDue.Store(true)
+	e.links.begin(e.state.Unsealed())
 	if err = r.replay(e.replay); err != nil {
 		return err
 	}
+	e.links.end(e.state.Unsealed())
 	if err = r.rewrite(); err != nil {
 		return err
 	}
@@ -771,6 +776,7 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		case *log.Drop:
 			e.stored.Remove(r.Key)
 		}
+		e.links.replay(r)
 	}
 	return e.state.Replay(sequence, records)
 }
