@@ -46,7 +46,7 @@ var _ = Describe("State.FinishRestart", func() {
 		replayed := s.EndReplay()
 		channels := make([]*state.Channel, len(keys))
 		before := s.Load(keys, channels)
-		var records []log.Record
+		records := make([]log.Record, 0, len(keys)+1)
 		for _, key := range []uint32{2, 1} {
 			records = append(records, &log.Tombstone{
 				Key: key, Start: 21, End: 31,
