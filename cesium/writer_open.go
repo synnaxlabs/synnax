@@ -62,9 +62,8 @@ type Group struct {
 type WriterConfig struct {
 	// Groups sets the groups of the writer on the pointer log layout, each with a clock
 	// of its own. A channel is in at most one group. Start, Bounded, Inheriting,
-	// Unstored, and Holder apply to every
-	// group.
-	// Leave Clock and Channels unset when you supply groups.
+	// Unstored, and Holder apply to every group. Leave Clock and Channels unset when
+	// you supply groups.
 	//
 	// [OPTIONAL]
 	Groups []Group

@@ -264,10 +264,9 @@ func (db *DB) openLogWriters(
 }
 
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
-// and
-// the channels of cfg and is not open yet. The config of its state writer has no start.
-// It holds db.mu only while it reads the channels of cfg, since the open of the state
-// writer can wait.
+// and the channels of cfg and is not open yet. The config of its state writer has no
+// start. It holds db.mu only while it reads the channels of cfg, since the open of the
+// state writer can wait.
 func (db *DB) newLogGroup(cfg WriterConfig, i int) (logGroup, error) {
 	w := &logWriter{
 		e:          db.engine,
