@@ -98,9 +98,8 @@ func openIndexedTable[K gorp.Key, E gorp.Entry[K]](
 // intercepted because tx OpenIterator dispatches off the underlying tx
 // rather than the wrapper. This is exactly the failure shape needed:
 // migrations open iterators via tx (so they succeed), populate opens
-// iterators via DB-as-Tx (so this trips them), and the post-failure
-// sequential-scan fallback in Retrieve also goes via DB-as-Tx and lands
-// on the second-call branch (success).
+// iterators via DB-as-Tx (so this trips them), and later reads go via
+// DB-as-Tx and land on the second-call branch (success).
 type failOnceDB struct {
 	kv.DB
 	calls atomic.Int32
@@ -1909,92 +1908,40 @@ var _ = Describe("Populate failure", func() {
 		).To(ContainSubstring("populate boom"))
 	})
 
-	It("Should fall back to a sequential scan from Retrieve via Filter",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should fail a retrieve that filters on the index",
+		func(ctx SpecContext, filter func() gorp.Filter[int32, *indexedEntry]) {
 			var got []*indexedEntry
 			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(nameIdx.Filter("alpha")).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(1), int32(3)))
-		})
-
-	It(
-		"Should preserve a MatchKeys sibling when the indexed child fails to populate",
-		func(ctx SpecContext) {
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.And(
+				Where(filter()).
+				Entries(&got).Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+		},
+		Entry("by Filter", func() gorp.Filter[int32, *indexedEntry] {
+			return nameIdx.Filter("alpha")
+		}),
+		Entry(
+			"by And with a MatchKeys sibling",
+			func() gorp.Filter[int32, *indexedEntry] {
+				return gorp.And(
 					nameIdx.Filter("alpha"),
 					gorp.MatchKeys[int32, *indexedEntry](1),
-				)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(1)))
-		},
-	)
-
-	It("Should fall back to a sequential scan for Or when populate fails",
-		func(ctx SpecContext) {
-			// The "gamma" branch matches nothing, so a fallback that matched every
-			// entry would include the "beta" entry.
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.Or(
-					nameIdx.Filter("alpha"),
-					nameIdx.Filter("gamma"),
-				)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(1), int32(3)))
-		})
-
-	It(
-		"Should fall back to a sequential scan for a sorted range",
-		func(ctx SpecContext) {
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(2), int32(3)))
-		},
-	)
-
-	It(
-		"Should narrow an And of ranges by the range whose index populated",
-		func(ctx SpecContext) {
-			healthy := gorp.NewSortedIndex(
-				"score", func(e *indexedEntry) int64 { return e.Score },
+				)
+			},
+		),
+		Entry("by Or", func() gorp.Filter[int32, *indexedEntry] {
+			return gorp.Or(nameIdx.Filter("alpha"), nameIdx.Filter("gamma"))
+		}),
+		Entry("by Not", func() gorp.Filter[int32, *indexedEntry] {
+			return gorp.Not(nameIdx.Filter("alpha"))
+		}),
+		Entry("by a sorted range", func() gorp.Filter[int32, *indexedEntry] {
+			return scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil)
+		}),
+		Entry("by an And of sorted ranges", func() gorp.Filter[int32, *indexedEntry] {
+			return gorp.And(
+				scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil),
+				scoreIdx.FilterRange(nil, &gorp.Bound[int64]{Value: 25}),
 			)
-			DeferClose(
-				MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *indexedEntry]{
-					DB:      db,
-					Name:    "healthy",
-					Indexes: []gorp.Index[int32, *indexedEntry]{healthy},
-				})),
-			)
-			Expect(healthy.Get(ctx, nil, 20)).To(ConsistOf(int32(2)))
-			read := 0
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.And(
-					gorp.Match(func(gorp.Context, *indexedEntry) (bool, error) {
-						read++
-						return true, nil
-					}),
-					scoreIdx.FilterRange(&gorp.Bound[int64]{Value: 15}, nil),
-					healthy.FilterRange(nil, &gorp.Bound[int64]{Value: 25}),
-				)).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(2)))
-			Expect(read).To(Equal(2))
-		},
+		}),
 	)
-
-	It("Should fall back to a sequential scan for Not when populate fails",
-		func(ctx SpecContext) {
-			// A fallback that matched every entry would make Not match none.
-			var got []*indexedEntry
-			Expect(gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(gorp.Not(nameIdx.Filter("alpha"))).
-				Entries(&got).Exec(ctx, db)).To(Succeed())
-			Expect(idsOf(got)).To(ConsistOf(int32(2)))
-		})
 })

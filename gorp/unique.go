@@ -201,8 +201,7 @@ func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 // one of the values that f returns when the query runs. A match is what storage holds:
 // the filter probes u for the keys of the values, with the changes staged against the
 // query's snapshot and the keys of each commit in flight, and checks the value of each
-// entry that the query decodes with the value function of u. When u failed to
-// populate, the filter checks every entry.
+// entry that the query decodes with the value function of u.
 func (u *UniqueIndex[K, E, V]) FilterFunc(
 	f func(ctx Context) ([]V, error),
 ) Filter[K, E] {
@@ -264,9 +263,6 @@ func (u *UniqueIndex[K, E, V]) stored(
 ) (Target, bool, error) {
 	keys, err := probe(ctx, u.store, snap, []V{v})
 	if err != nil {
-		if errors.Is(err, ErrIndexInvalid) {
-			return u.scanStored(ctx, snap, v)
-		}
 		return Target{}, false, err
 	}
 	if len(keys) == 0 {
@@ -291,24 +287,6 @@ func (u *UniqueIndex[K, E, V]) stored(
 		}
 	}
 	return Target{}, false, nil
-}
-
-// scanStored is stored for an index that failed to populate: it checks every entry.
-func (u *UniqueIndex[K, E, V]) scanStored(
-	ctx context.Context,
-	snap Snapshot,
-	v V,
-) (Target, bool, error) {
-	var held []E
-	r := NewRetrieve[K, E]()
-	r.keyPrefix = u.prefix
-	if err := r.
-		Where(u.FilterFunc(func(Context) ([]V, error) { return []V{v}, nil })).
-		Entries(&held).
-		Exec(ctx, snap); err != nil || len(held) == 0 {
-		return Target{}, false, err
-	}
-	return NewTarget(u.table, held[0].GorpKey()), true, nil
 }
 
 // spaceName implements checkedIndex.

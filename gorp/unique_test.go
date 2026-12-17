@@ -465,7 +465,7 @@ var _ = Describe("UniqueIndex", func() {
 				write(ctx, &uniqueItem{Key: 1, Name: "pt"})
 			})
 
-			It("Should scan the table when the index failed to populate", func(
+			It("Should fail a read when the index failed to populate", func(
 				ctx SpecContext,
 			) {
 				openShared(
@@ -476,15 +476,8 @@ var _ = Describe("UniqueIndex", func() {
 				Expect(itemIndex.Key(ctx, tx, uniqueSibling{Name: "pt"})).
 					Error().To(MatchError(gorp.ErrIndexInvalid))
 				Expect(tx.Close()).To(Succeed())
-				holder, found := MustSucceed2(
-					itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"}),
-				)
-				Expect(found).To(BeTrue())
-				Expect(holder).To(Equal(itemTarget(1)))
-				_, found = MustSucceed2(
-					itemIndex.Holder(ctx, db, uniqueSibling{Name: "free"}),
-				)
-				Expect(found).To(BeFalse())
+				Expect(itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"})).
+					Error().To(MatchError(gorp.ErrIndexInvalid))
 			})
 
 			It("Should find only what storage holds around a commit that fails", func(

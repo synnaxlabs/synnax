@@ -12,7 +12,6 @@ package gorp
 import (
 	"cmp"
 	"context"
-	"math"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/index"
@@ -21,15 +20,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrIndexInvalid indicates that a registered secondary index failed to populate. The
-// Filter of the index catches this sentinel and falls back to a sequential scan, so
-// queries continue to return correct results at scan cost. Direct callers of Get
-// receive the sentinel and are responsible for their own fallback.
-//
-// A populate failure is logged via the table's instrumentation and stays
-// sticky for the lifetime of the process: there is no automatic rebuild.
-// Operators should investigate the underlying error and restart the affected
-// node to retry population.
+// ErrIndexInvalid indicates that a registered secondary index failed to populate. Every
+// read of the index returns it, filters included. The failure stays for the life of the
+// process: restart to populate the index again.
 var ErrIndexInvalid = errors.New("gorp: index failed to populate")
 
 // Index is a registered secondary index on a Table. Implementations are provided by
@@ -141,8 +134,7 @@ func probeEach[K Key, V comparable](
 }
 
 // indexFilter returns a Filter matching entries that hold any of values. The filter
-// resolves its keys through store at Exec time. When store failed to populate, it
-// leaves its keys unbounded, so holds checks every entry.
+// resolves its keys through store at Exec time.
 func indexFilter[K Key, E Entry[K], V comparable](
 	store indexStore[K, V],
 	holds func(e E, in func(V) bool) bool,
@@ -154,9 +146,6 @@ func indexFilter[K Key, E Entry[K], V comparable](
 		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			// eval drops the keys of a commit in flight that fails.
 			keys, err := probe(ctx, store, snap, captured)
-			if errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{}, nil
-			}
 			if err != nil {
 				return resolved[K, E]{}, err
 			}
@@ -177,8 +166,8 @@ type funcIndex[K Key, E any, V comparable] interface {
 }
 
 // indexFilterFunc is indexFilter for the values that f returns when the query runs.
-// When the index failed to populate, idx checks every entry. idx is a type parameter
-// so that a filter allocates only its closure: a method value allocates on each call.
+// idx is a type parameter so that a filter allocates only its closure: a method value
+// allocates on each call.
 func indexFilterFunc[K Key, E Entry[K], V comparable, I funcIndex[K, E, V]](
 	idx I,
 	f func(ctx Context) ([]V, error),
@@ -195,9 +184,6 @@ func indexFilterFunc[K Key, E Entry[K], V comparable, I funcIndex[K, E, V]](
 				return idx.holds(e, in), nil
 			}
 			keys, err := probe(ctx, idx.readSide(), snap, values)
-			if errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{eval: eval}, nil
-			}
 			if err != nil {
 				return resolved[K, E]{}, err
 			}
@@ -278,9 +264,8 @@ func (l *LookupIndex[K, E, V]) Get(
 // only. A Retrieve that no other filter narrows, with no limit, cursor, or order,
 // returns the entries in the order of values.
 //
-// Filter blocks the Retrieve until the index has finished populating. If population
-// fails, the Filter falls back to a sequential scan, so queries continue to return
-// correct results at scan cost, in storage order instead of the order of values.
+// Filter blocks the Retrieve until the index has finished populating. The Retrieve
+// fails with ErrIndexInvalid if population failed.
 func (l *LookupIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](l.store, holdsValue(l.extract), values)
 }
@@ -351,22 +336,19 @@ func (s *SortedIndex[K, E, V]) Get(
 // LookupIndex.Filter. Ordered cursor iteration (SortedIndex.Ordered / OrderBy) is not
 // covered; only equality Filter.
 //
-// Filter blocks the Retrieve until the index has finished populating and falls back to
-// a sequential scan when populate fails. See LookupIndex.Filter for the
-// populate-failure contract.
+// Filter blocks the Retrieve until the index has finished populating. See
+// LookupIndex.Filter for the populate-failure contract.
 func (s *SortedIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](s.store, holdsValue(s.extract), values)
 }
 
 // FilterRange returns a Filter matching entries whose indexed value lies between lower
 // and upper. A nil bound leaves its end of the range open. Read-your-own-writes and the
-// populate-failure fallback match Filter.
+// populate-failure contract match Filter.
 func (s *SortedIndex[K, E, V]) FilterRange(lower, upper *Bound[V]) Filter[K, E] {
 	return Filter[K, E]{
 		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
-			if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{}, nil
-			} else if err != nil {
+			if err := s.store.Wait(ctx); err != nil {
 				return resolved[K, E]{}, err
 			}
 			// eval drops the keys of a commit in flight that fails.
@@ -385,17 +367,13 @@ func (s *SortedIndex[K, E, V]) FilterRange(lower, upper *Bound[V]) Filter[K, E] 
 		},
 		span: &span[K]{
 			count: func(ctx context.Context) (int, error) {
-				if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-					return math.MaxInt, nil
-				} else if err != nil {
+				if err := s.store.Wait(ctx); err != nil {
 					return 0, err
 				}
 				return s.store.Count(lower, upper), nil
 			},
 			keep: func(ctx context.Context, snap Snapshot, keys []K) ([]K, error) {
-				if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-					return keys, nil
-				} else if err != nil {
+				if err := s.store.Wait(ctx); err != nil {
 					return nil, err
 				}
 				return s.store.Keep(scopeOf(snap), keys, lower, upper), nil
