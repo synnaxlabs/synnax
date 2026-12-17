@@ -136,17 +136,18 @@ func addBodyCopy[T antlr.ParserRuleContext](
 	local parser.ILocalVariableContext,
 	body, origin *symbol.Symbol,
 ) {
-	if origin != nil {
-		body = origin.Target
-	}
-	if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
+	sym := symbol.Symbol{
 		Name:   local.IDENTIFIER().GetText(),
 		Kind:   symbol.KindVariable,
-		Type:   body.Type,
 		AST:    local,
-		Target: body,
 		Origin: origin,
-	}); err != nil {
+	}
+	if origin != nil {
+		sym.Type, sym.Target = origin.Type, origin.Target
+	} else {
+		sym.Type, sym.Target = body.Type, body
+	}
+	if _, err := ctx.Scope.Add(ctx, sym); err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, local))
 	}
 }
@@ -180,6 +181,13 @@ func copyOrigin[T antlr.ParserRuleContext](
 	}
 	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
 	if err != nil {
+		return nil, ""
+	}
+	if variable == nil {
+		// Only a call knows the stage or sequence that a parameter names.
+		if param := ctx.Scope.BodyInput(name.Head); param != nil {
+			return param, name.Tail
+		}
 		return nil, ""
 	}
 	if member == "" {
@@ -645,8 +653,7 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	}
 }
 
-// rejectParameterAlias reports a declaration that aliases a channel, stage, or sequence
-// parameter.
+// rejectParameterAlias reports a declaration that aliases a channel parameter.
 func rejectParameterAlias(
 	ctx context.Context[parser.ILocalVariableContext],
 	expr parser.IExpressionContext,
@@ -659,17 +666,11 @@ func rejectParameterAlias(
 		return
 	}
 	ref, err := ctx.Scope.ResolveName(ctx, n)
-	if err != nil || !ref.IsSequenceInput() {
-		return
-	}
-	kind := "channel"
-	if ref.IsBodyInput() {
-		kind = ref.Type.String()
-	} else if ref.Type.Kind != types.KindChan {
+	if err != nil || !ref.IsSequenceInput() || ref.Type.Kind != types.KindChan {
 		return
 	}
 	ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(ctx.AST,
-		"a %s parameter cannot have an alias, use '%s' directly", kind, ref.Name))
+		"a channel parameter cannot have an alias, use '%s' directly", ref.Name))
 }
 
 // getChannelSymbol checks if an expression is a simple identifier referencing

@@ -1368,6 +1368,16 @@ var _ = Describe("Parameters", func() {
 				0.0 -> valve
 			}
 		`),
+		Entry("a second name for a stage parameter", `
+			stage watch(target stage) {
+				a := target
+			}
+		`),
+		Entry("a second name for a sequence parameter", `
+			stage monitor(run sequence) {
+				a := run
+			}
+		`),
 		Entry("a parameter with a default", `
 			sequence main(valve chan f64, limit f64 = 50.0) {
 				stage press {
@@ -1662,16 +1672,6 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: a channel parameter cannot have an alias, use 'valve' directly"),
-		Entry("an alias of a stage parameter", `
-			stage watch(target stage) {
-				a := target
-			}
-		`, "invalid assignment: a stage parameter cannot have an alias, use 'target' directly"),
-		Entry("an alias of a sequence parameter", `
-			stage monitor(run sequence) {
-				a := run
-			}
-		`, "invalid assignment: a sequence parameter cannot have an alias, use 'run' directly"),
 		Entry("two parameters with one name", `
 			sequence main(limit f64, limit f64) {
 				stage press {

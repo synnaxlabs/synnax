@@ -11516,6 +11516,128 @@ start => holder()`}))
 		Entry("not when only a call gets it", "start => next"),
 	)
 
+	It("Should hold the copy of a call that is an argument in the stage that takes it",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				stage watch(run sequence) {
+					start => run
+				}
+				pressure > 80.0 => watch(main(50.0, valve))
+			`)
+			Expect(topLabels(inter)).To(ConsistOf("watch"))
+			copies := lo.Filter(
+				slices.Concat(findTopLevelScope(inter, "watch").Strata...),
+				func(m ir.Member, _ int) bool { return m.Scope != nil },
+			)
+			Expect(copies).To(HaveLen(1))
+			Expect(copies[0].Scope.Key).To(Equal("$run_0"))
+			Expect(copies[0].Scope.Label).To(Equal("main"))
+			Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessGated))
+			Expect(copies[0].Scope.Activations).To(HaveLen(1))
+		},
+	)
+
+	It("Should make the copy of a call that is an argument a step of the sequence "+
+		"that takes it", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			sequence holder(run sequence) {
+				stage idle {
+					start => run
+				}
+			}
+			pressure > 80.0 => holder(main(50.0, valve))
+		`)
+		holder := findTopLevelScope(inter, "holder")
+		Expect(lo.Map(holder.Steps, func(m ir.Member, _ int) string {
+			return m.Scope.Key
+		})).To(Equal([]string{"idle", "$run_0"}))
+		Expect(holder.Transitions).To(HaveLen(1))
+		Expect(holder.Transitions[0].Target.Variant).To(
+			Equal(ir.StepTarget{Key: "$run_0"}),
+		)
+	})
+
+	It("Should lower one copy of a call that is an argument at the place of its "+
+		"parameter", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			stage watch(run sequence) {
+				run
+			}
+			pressure > 80.0 => watch(main(50.0, valve))
+		`)
+		copies := lo.Filter(
+			slices.Concat(findTopLevelScope(inter, "watch").Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(copies).To(HaveLen(1))
+		Expect(copies[0].Scope.Label).To(Equal("main"))
+		Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessAlways))
+	})
+
+	It("Should keep the copy of a call with the stage that takes it when a "+
+		"parameter passes it on", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			stage inner(body sequence) {
+				start => body
+			}
+			stage watch(run sequence) {
+				inner(run)
+			}
+			pressure > 80.0 => watch(main(50.0, valve))
+		`)
+		copies := lo.Filter(
+			slices.Concat(findTopLevelScope(inter, "watch").Strata...),
+			func(m ir.Member, _ int) bool {
+				return m.Scope != nil && m.Scope.Label == "main"
+			},
+		)
+		Expect(copies).To(HaveLen(1))
+		Expect(copies[0].Scope.Activations).To(HaveLen(1))
+	})
+
+	It("Should report the copy of a call with no place that can end", func(
+		ctx SpecContext,
+	) {
+		parsed := MustSucceed(text.Parse(text.Text{Raw: `sequence fill() {
+    stage open {
+        start => next
+    }
+}
+sequence holder(last sequence) {
+    stage idle {
+        start => last
+    }
+}
+start => holder(fill())`}))
+		_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		errs := diagnostics.Errors()
+		Expect(errs).To(HaveLen(1), diagnostics.String())
+		Expect(errs[0].Message).To(Equal(
+			"invalid transition target: 'last' unused in sequence 'holder'",
+		))
+		Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(11))
+	})
+
+	It("Should lower a second name for a parameter as the parameter", func(
+		ctx SpecContext,
+	) {
+		lower := func(name string) ir.IR {
+			return analyze(ctx, declaration+`
+				stage watch(run sequence) {
+					r := run
+					start => `+name+`
+					pressure > 90.0 => `+name+`.vent
+				}
+				a := main(50.0, valve)
+				pressure > 80.0 => watch(a)
+			`)
+		}
+		second, first := lower("r"), lower("run")
+		Expect(second.Root).To(Equal(first.Root))
+		Expect(second.Nodes).To(Equal(first.Nodes))
+		Expect(second.Edges).To(Equal(first.Edges))
+	})
+
 	It(
 		"Should give each variable of one name that two stages declare its own scope",
 		func(

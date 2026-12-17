@@ -159,6 +159,8 @@ type shellBuilder struct {
 	rootNodes []*ir.Node
 	// declaring holds each declaration whose copy of a body is being lowered.
 	declaring set.Set[declaration]
+	// callCopies maps each call that is an argument to the variable of its copy.
+	callCopies map[antlr.ParserRuleContext]*symbol.Symbol
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -225,6 +227,8 @@ type bodyRef struct {
 	variable *symbol.Symbol
 	// path is the member of that copy of a body that the parameter names, or empty.
 	path string
+	// owned is true for a call, whose copy the stage or sequence that takes it owns.
+	owned bool
 	// bind returns the arguments of a new copy of the body of variable.
 	bind func() (map[*symbol.Symbol]argument, bool)
 }
@@ -323,7 +327,28 @@ func newShellBuilder(
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
 		declaring:   set.Set[declaration]{},
+		callCopies:  map[antlr.ParserRuleContext]*symbol.Symbol{},
 	}
+}
+
+// callCopy returns the variable of the copy of body that the call expr makes for param.
+func (s *shellBuilder) callCopy(
+	expr antlr.ParserRuleContext,
+	param, body *symbol.Symbol,
+) *symbol.Symbol {
+	variable, ok := s.callCopies[expr]
+	if !ok {
+		// No line outside the stage or sequence of param can name the variable.
+		variable = &symbol.Symbol{
+			Name:   param.Name,
+			Kind:   symbol.KindVariable,
+			Type:   body.Type,
+			Target: body,
+			Parent: param.Parent,
+		}
+		s.callCopies[expr] = variable
+	}
+	return variable
 }
 
 // registerVar records sym's nodes for the end-of-analysis flush.
@@ -964,8 +989,8 @@ func bindArg[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (argument, bool) {
-	if body.FindChild(param.Name).IsBodyInput() {
-		ref, ok := bindBody(ctx, expr, kg, shell)
+	if sym := body.FindChild(param.Name); sym.IsBodyInput() {
+		ref, ok := bindBody(ctx, expr, sym, kg, shell)
 		return argument{body: ref}, ok
 	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
@@ -1033,17 +1058,35 @@ func (s *shellBuilder) here(
 	}
 }
 
-// passedBody returns what the argument expr names for a stage or sequence parameter.
+// passedBody returns what the argument expr names for the parameter param.
 func passedBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
+	param *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (*bodyRef, bool) {
+	if body, name, call := flow.CopiedBody(ctx, expr); body != nil && call != nil {
+		return &bodyRef{
+			site:     expr,
+			name:     name.String() + "()",
+			variable: shell.callCopy(expr, param, body),
+			owned:    true,
+			bind: shell.here(func() (map[*symbol.Symbol]argument, bool) {
+				return bindCopy(ctx, body, expr, kg, shell)
+			}),
+		}, true
+	}
 	n := parser.ExpressionName(expr)
 	if passed := ctx.Scope.BodyInput(n.Head); passed != nil {
-		// A parameter of the caller passes on what it names.
-		return boundBody(ctx, passed, n.Tail, shell)
+		// A parameter of the caller passes on what it names, and its owner keeps it.
+		ref, ok := boundBody(ctx, passed, n.Tail, shell)
+		if ok && ref.owned {
+			lent := *ref
+			lent.owned = false
+			ref = &lent
+		}
+		return ref, ok
 	}
 	variable, tail, err := ctx.Scope.CopyVariable(ctx, n)
 	if err != nil {
@@ -1069,14 +1112,15 @@ func passedBody[T antlr.ParserRuleContext](
 	}, true
 }
 
-// bindBody returns the stage or sequence that expr passes to a call.
+// bindBody returns the stage or sequence that expr passes to param of a call.
 func bindBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
+	param *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (*bodyRef, bool) {
-	ref, ok := passedBody(ctx, expr, kg, shell)
+	ref, ok := passedBody(ctx, expr, param, kg, shell)
 	// A transition on the frame needs the callee to stay inside the step that holds it.
 	if !ok || ref.step == "" || slices.Contains(shell.stack, ref.frame) {
 		return ref, ok
@@ -1737,7 +1781,7 @@ func lowerVarDecl(
 	if err != nil || expr == nil {
 		return varEntry{}, true
 	}
-	if sym.Origin != nil {
+	if sym.Origin != nil || sym.IsBodyInput() {
 		return varEntry{}, true
 	}
 	if sym.NamesBodyCopy() {
@@ -1880,6 +1924,40 @@ func lowerPlace[T antlr.ParserRuleContext](
 	frame := shell.varNodes[variable].frame
 	e, ok := lowerCopy(ctx.Child(use), variable, site, frame, kg, shell, bind)
 	return e.scope, true, ok
+}
+
+// lowerCallCopies lowers the copy of each call argument of body that has no place.
+func lowerCallCopies[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	body *symbol.Symbol,
+	frame *seqFrame,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, bool) {
+	var copies ir.Members
+	for _, input := range body.Type.Inputs {
+		param := body.FindChild(input.Name)
+		ref := shell.args[param].body
+		if ref == nil || !ref.owned || shell.varNodes[ref.variable].key != "" {
+			continue
+		}
+		if frame != nil {
+			frame.ends = false
+		}
+		e, ok := lowerCopy(
+			ctx.Child(ref.site), ref.variable, ref.site, frame, kg, shell, ref.bind,
+		)
+		if !ok {
+			return nil, false
+		}
+		// A line outside names the copy by the parameter.
+		shell.varNodes[param] = e
+		copies = append(copies, ir.Member{Scope: e.scope})
+		if frame != nil && frame.ends {
+			shell.loose[e.key] = ref.site
+		}
+	}
+	return copies, true
 }
 
 // lowerCopy lowers the copy of a body that sym names at site, with what bind returns.
@@ -4180,6 +4258,11 @@ func lowerSequence(
 			}
 		}
 	}
+	owned, ok := lowerCallCopies(ctx, seqScope, frame, kg, shell)
+	if !ok {
+		return ir.Scope{}, nil, nil, false
+	}
+	copies = append(copies, owned...)
 	if vm := scopeVarMembers(seqScope, shell); len(vm) > 0 {
 		scope.Strata = []ir.Members{vm}
 	}
@@ -4332,6 +4415,11 @@ func lowerStage(
 		if _, ok := reservePlace(ctx, item, nil, kg, shell); !ok {
 			return ir.Scope{}, nil, nil, false
 		}
+	}
+	// The stage holds the copy of a call that is an argument, and a go to starts it.
+	members, ok := lowerCallCopies(ctx, stageScope, nil, kg, shell)
+	if !ok {
+		return ir.Scope{}, nil, nil, false
 	}
 	for _, item := range parser.BodyItems(ctx.AST.Body()) {
 		itemMembers, itemNodes, itemEdges, ok := lowerStageItem(ctx, item, kg, shell)

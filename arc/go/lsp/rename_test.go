@@ -220,6 +220,28 @@ var _ = Describe("Rename", func() {
 			}
 		})
 
+		DescribeTable("should rename a parameter and its second name apart",
+			func(ctx SpecContext, line, character uint32, lines ...uint32) {
+				OpenArcDocument(server, ctx, docURI, `stage watch(run sequence) {
+    r := run
+    r
+}`)
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: line, Character: character},
+					NewName:      "target",
+				}))
+				edits := result.Changes[docURI]
+				Expect(edits).To(HaveLen(len(lines)))
+				for i, edit := range edits {
+					Expect(edit.NewText).To(Equal("target"))
+					Expect(edit.Range.Start.Line).To(Equal(lines[i]))
+				}
+			},
+			Entry("the second name", uint32(2), uint32(4), uint32(1), uint32(2)),
+			Entry("the parameter", uint32(1), uint32(9), uint32(0), uint32(1)),
+		)
+
 		It(
 			"should not rename variables across different functions",
 			func(ctx SpecContext) {

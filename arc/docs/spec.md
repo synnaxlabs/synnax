@@ -729,11 +729,11 @@ parentheses in each call. The list can be empty.
 - A sequence or stage cannot hold a copy of itself, directly or through other sequences
   or stages.
 - A `stage` or `sequence` parameter takes a variable that
-  [names a copy](#members-of-a-stage-or-sequence) of a stage or sequence, or a `stage`
-  or `sequence` parameter of the caller. A call in a sequence can also pass a step of
-  that sequence. A line that names the parameter acts on the argument.
-- A top-level sequence or stage cannot be an argument. Declare a variable for it and
-  pass the variable.
+  [names a copy](#members-of-a-stage-or-sequence), a `stage` or `sequence` parameter of
+  the caller, or a call such as `hotfire()`, whose new copy the callee owns. A call in a
+  sequence can also pass a step of that sequence. A line that names the parameter acts
+  on the argument.
+- A variable can alias a `stage` or `sequence` parameter, such as `t := target`.
 
 ## Sequences
 

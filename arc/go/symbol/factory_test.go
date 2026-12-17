@@ -516,6 +516,24 @@ var _ = Describe("Sequence parameters", func() {
 		Expect(root.BodyInput("target")).To(BeNil())
 	})
 
+	It("Should find a stage or sequence input by a second name", func(
+		bCtx SpecContext,
+	) {
+		root := symbol.NewRoot(nil, nil)
+		main := MustSucceed(
+			root.Add(bCtx, symbol.Symbol{Name: "main", Kind: symbol.KindStage}),
+		)
+		target := MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "target", Kind: symbol.KindInput, Type: types.Stage(),
+		}))
+		MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "t", Kind: symbol.KindVariable, Type: types.Stage(), Origin: target,
+		}))
+		Expect(main.BodyInput("t")).To(BeIdenticalTo(target))
+		Expect(main.Resolve(bCtx, "t")).To(BeIdenticalTo(target))
+		Expect(main.Resolve(bCtx, "t", symbol.AsDeclared)).To(HaveField("Name", "t"))
+	})
+
 	Describe("ResolveMember", func() {
 		var root *symbol.Symbol
 		add := func(bCtx SpecContext, t types.Type) {

@@ -470,16 +470,6 @@ func isBodyType(t types.Type) bool {
 	return t.Kind == types.KindStage || t.Kind == types.KindSequence
 }
 
-// variableNote returns the note that tells the user to pass a variable of body.
-func variableNote(body string, args bool) string {
-	call := "()"
-	if args {
-		call = "(...)"
-	}
-	return "declare a variable, such as x := " + body + call +
-		", and pass the variable"
-}
-
 // checkPassedBody reports an argument that is not the stage or sequence param takes.
 func checkPassedBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -487,21 +477,16 @@ func checkPassedBody[T antlr.ParserRuleContext](
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
-	var passed types.Type
+	var (
+		passed types.Type
+		errs   = len(ctx.Diagnostics.Errors())
+	)
 	if d, ok := partialStart(ctx, arg.AST, parser.ExpressionName(arg.Expr)); ok {
 		ctx.Diagnostics.Add(d)
 		return false
 	}
-	if body, bodyName, call := CopiedBody(ctx, arg.Expr); body != nil {
-		// A copy of a body with no variable has no name for a line to reach or stop.
-		if body.Type.Kind == param.Type.Kind {
-			declared := bodyName.String()
-			args := call != nil && len(symbol.CallArguments(call)) > 0
-			ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
-				"argument for parameter '%s' of %s '%s' cannot be the top-level "+
-					"%s '%s'",
-				param.Name, noun, name, BodyNoun(body), declared,
-			).WithNote(variableNote(declared, args)))
+	if body := AnalyzeBodyCopy(ctx.Child(arg.Expr)); body != nil {
+		if len(ctx.Diagnostics.Errors()) > errs {
 			return false
 		}
 		passed = body.Type

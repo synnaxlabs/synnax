@@ -333,10 +333,17 @@ func bodyUses(
 	node antlr.Tree,
 	visit func(holder, callee *symbol.Symbol, site antlr.ParserRuleContext),
 ) {
-	var use antlr.ParserRuleContext
+	var (
+		use    antlr.ParserRuleContext
+		passed []symbol.Argument
+	)
 	switch n := node.(type) {
 	case parser.IFunctionDeclarationContext:
 		return
+	case parser.IFunctionContext:
+		passed = symbol.FunctionArguments(n)
+	case parser.IFunctionCallSuffixContext:
+		passed = symbol.CallArguments(n)
 	case parser.ISequenceDeclarationContext:
 		scope, holder = declaredBody(scope, holder, n)
 	case parser.IStageDeclarationContext:
@@ -359,6 +366,13 @@ func bodyUses(
 	if use != nil {
 		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
 			visit(holder, callee, use)
+		}
+	}
+	for _, arg := range passed {
+		// The line holds the copy of a call that is an argument, through its callee.
+		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), arg.Expr)
+		if callee != nil {
+			visit(holder, callee, arg.Expr)
 		}
 	}
 	for i := range node.GetChildCount() {

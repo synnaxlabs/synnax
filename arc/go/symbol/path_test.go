@@ -194,6 +194,19 @@ var _ = Describe("Paths", func() {
 			Entry("a member of a member", "s1.inner"),
 		)
 
+		It("Should resolve a member of a second name for the parameter to the "+
+			"parameter", func(ctx SpecContext) {
+			hf := body.FindChild("hf")
+			MustSucceed(body.Add(ctx, symbol.Symbol{
+				Name:   "h",
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Origin: hf,
+			}))
+			Expect(body.ResolveName(ctx, parser.Name{Head: "h", Tail: "s1"})).
+				To(BeIdenticalTo(hf))
+		})
+
 		It(
 			"Should fail a member of the parameter that is also a channel path",
 			func(ctx SpecContext) {
@@ -381,6 +394,23 @@ var _ = Describe("Paths", func() {
 				Entry("a parameter with its place", "kept", "kept"),
 				Entry("a member of the body of a variable", "v.open.inner", "inner"),
 			)
+
+			It("Should return a parameter with its place at a second name", func() {
+				kept := &symbol.Symbol{
+					Name: "kept",
+					Kind: symbol.KindInput,
+					Type: types.Stage(),
+				}
+				held := body(
+					"held", "sequence held(kept stage) {\nk := kept\nk\n}",
+				).AddChild(kept, &symbol.Symbol{
+					Name:   "k",
+					Kind:   symbol.KindVariable,
+					Type:   types.Stage(),
+					Origin: kept,
+				})
+				Expect(held.BodyMember("kept")).To(BeIdenticalTo(kept))
+			})
 
 			DescribeTable("Should return nil for a path with no member",
 				func(ctx SpecContext, path string) {

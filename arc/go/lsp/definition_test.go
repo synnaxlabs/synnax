@@ -159,6 +159,18 @@ func main() {
 			// Line 1: x i32 := 42
 		})
 
+		It("should jump to the declaration of a second name for a parameter", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, uri, `stage watch(run sequence) {
+    r := run
+    r
+}`)
+			locations := Definition(server, ctx, uri, 2, 4)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(uint32(1)))
+		})
+
 		It("should jump to stateful variable declaration", func(ctx SpecContext) {
 			content := `func counter() u32 {
     count u32 $= 0

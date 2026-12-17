@@ -496,7 +496,7 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 // ID from the nearest ancestor counter.
 func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	if sym.Name != "" && !sym.Internal {
-		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking)
+		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking, AsDeclared)
 		if err != nil && !isUndefined(err) {
 			return nil, err
 		}
@@ -723,6 +723,8 @@ type resolveOpts struct {
 	// channels, when not nil, finds the channel at a path in place of the resolver that
 	// NewRoot gave the root.
 	channels Resolver
+	// declared makes Resolve return a second name for a parameter as its variable.
+	declared bool
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -744,6 +746,9 @@ func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
 // withoutGlobals causes Resolve to skip the global resolver, so it finds only the
 // symbols of the tree. A scope that SetLexicalResolver links stays in the walk.
 func withoutGlobals(o *resolveOpts) { o.excludeGlobals = true }
+
+// AsDeclared causes Resolve to return a second name for a parameter as its variable.
+func AsDeclared(o *resolveOpts) { o.declared = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -1028,9 +1033,15 @@ func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
 }
 
-// BodyInput returns the parameter named name that takes a stage or a sequence, or nil.
+// BodyInput returns the stage or sequence parameter that name names, or nil.
 func (s *Symbol) BodyInput(name string) *Symbol {
-	return s.findDeclared(name, (*Symbol).IsBodyInput)
+	named := s.findDeclared(name, func(c *Symbol) bool {
+		return c.CopyOrigin().IsBodyInput()
+	})
+	if named == nil {
+		return nil
+	}
+	return named.CopyOrigin()
 }
 
 // CopyVariable returns the variable of a copy of a body that starts n, and the rest.
@@ -1091,7 +1102,8 @@ func (s *Symbol) isBodyMember() bool {
 	return ok && s.IsBodyInput() && slices.ContainsFunc(
 		parser.BodyItems(holder.Body()),
 		func(item parser.IBodyItemContext) bool {
-			return parser.PlacedName(item) == parser.Name{Head: s.Name}
+			n := parser.PlacedName(item)
+			return n.Head != "" && n.Tail == "" && s.Parent.BodyInput(n.Head) == s
 		},
 	)
 }
@@ -1308,6 +1320,10 @@ func (s *Symbol) resolveLexical(
 		if opts.includeInternal || (!child.Internal && child.Kind != KindModule) {
 			if child.Kind == KindModuleAlias && !opts.suppressUsage {
 				child.Used = true
+			}
+			// A second name for a parameter is the parameter.
+			if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
+				return child.Origin, nil
 			}
 			return child, nil
 		}
