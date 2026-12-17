@@ -56,12 +56,6 @@ variable "repository" {
   default     = "synnaxlabs/synnax"
 }
 
-variable "oidc_provider_created" {
-  description = "Create the GitHub Actions OIDC provider, for an account without one."
-  type        = bool
-  default     = false
-}
-
 variable "license_parameter" {
   description = "SSM SecureString parameter that holds the Core license key."
   type        = string
@@ -390,24 +384,12 @@ resource "aws_route53_record" "previews" {
   records = [aws_eip.host.public_ip]
 }
 
-# The account has one GitHub Actions OIDC provider, shared with other configs. A
-# lookup keeps it out of this state, so a destroy does not delete it.
+# The account's one GitHub Actions OIDC provider is shared with other configs, so it
+# stays out of this state and a destroy cannot delete it. A new account creates it once:
+#   aws iam create-open-id-connect-provider --client-id-list sts.amazonaws.com \
+#     --url https://token.actions.githubusercontent.com
 data "aws_iam_openid_connect_provider" "github" {
-  count = var.oidc_provider_created ? 0 : 1
-  url   = "https://token.actions.githubusercontent.com"
-}
-
-resource "aws_iam_openid_connect_provider" "github" {
-  count          = var.oidc_provider_created ? 1 : 0
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
-}
-
-locals {
-  oidc_provider_arn = one(concat(
-    data.aws_iam_openid_connect_provider.github[*].arn,
-    aws_iam_openid_connect_provider.github[*].arn,
-  ))
+  url = "https://token.actions.githubusercontent.com"
 }
 
 # GitHub gives an OIDC token to a pull request workflow only for a branch in this
@@ -417,7 +399,7 @@ data "aws_iam_policy_document" "ci_trust" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [local.oidc_provider_arn]
+      identifiers = [data.aws_iam_openid_connect_provider.github.arn]
     }
     condition {
       test     = "StringEquals"
