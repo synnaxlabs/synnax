@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -659,6 +660,26 @@ var _ = Describe("Writes across a handoff", func() {
 			}
 		},
 	)
+
+	It("Should make durable at its close the samples of the last holder of a clock "+
+		"that a commit refused before a handoff", func(ctx SpecContext) {
+		fsys := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenLogDBOnFS(ctx, fsys)
+		keys := clockKeys()
+		createClock(ctx, db, keys, control.ConcurrencyExclusive)
+		last := MustSucceed(open(ctx, db, "last", 1, keys))
+		for s := telem.TimeStamp(10); s <= 13; s++ {
+			Expect(last.Write(frameOf(keys, s, int64(s)))).To(BeTrue())
+		}
+		next := MustSucceed(open(ctx, db, "next", 2, keys))
+		Expect(last.Commit()).To(BeZero())
+		Expect(next.Write(frameOf(keys, 14, 14))).To(BeTrue())
+		Expect(last.Close()).To(Succeed())
+		image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
+		Expect(next.Close()).To(Succeed())
+		reopened := mustOpenLogDBOnFS(ctx, image)
+		Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10, 11, 12, 13}))
+	})
 
 	It(
 		"Should finish two writes that each lost a channel that the other then reads",

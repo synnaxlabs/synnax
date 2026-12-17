@@ -162,6 +162,7 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 		if end, refused, err = s.w.Commit(ctx, s.skipLacked); err != nil {
 			err = s.fail(err)
 		}
+		s.kept = refused
 	}
 	unlock()
 	if err != nil {
@@ -188,7 +189,7 @@ func (s *session) syncShared(ctx context.Context) error {
 	err := s.w.Sync(ctx)
 	if ended := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()); !ended {
 		for i, c := range s.ws {
-			if err == nil {
+			if err == nil && !s.kept {
 				c.member.dirty.Store(false)
 			}
 			c.entry.syncedBy(c.member, moves[i], err)

@@ -38,6 +38,9 @@ type session struct {
 	// w is the shared writer of the session, through which it writes every clock, or
 	// nil when each handle holds an own writer.
 	w *cesium.Writer
+	// kept is true when the last commit of w refused channels that the session lacks,
+	// so w still holds their samples and a sync does not make them durable.
+	kept bool
 	// route maps each key of a handle, and the clock of each handle, to the handle.
 	route map[cesium.ChannelKey]*clockWriter
 	// clocks splits each written frame by handle. It is nil with one handle.
