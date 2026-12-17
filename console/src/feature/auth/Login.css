@@ -12,8 +12,13 @@
 .console-login__form {
     width: 100%;
     height: 100%;
-    padding: 6rem 8rem;
+    padding: 4rem 8rem;
     overflow-y: auto;
+}
+
+/* the tallest login fits the card only without the mark's margin */
+.console-login__content .console-shell__mark-ring {
+    margin: 0;
 }
 
 /* never shrinks below its content, so a long provider list scrolls instead of being cut

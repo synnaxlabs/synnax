@@ -39,7 +39,7 @@ const LONGEST_NOTE =
   "/home/operator/.config/synnax/certificates/ca-bundle.pem, which " +
   "SYNNAX_CLIENT_CA_CERT names, does not exist. Restart the Console after you fix it.";
 const TWO_LINE_NOTE = "This user already has a password. Log in with it instead.";
-const CARD_HEIGHT = 740;
+const CARD_HEIGHT = 700;
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   provider: `idp-${i}`,
@@ -132,9 +132,9 @@ describe("auth/Login", () => {
     await screen.findByText("Log in with idp-9");
     const last = buttonOf("Log in with idp-9");
     const list = scrollParent(last);
-    const card = scrollParent(list);
-    // the card grows to fit the form and the window, over a short transition
-    await vi.waitFor(() => expect(card.scrollHeight).toBe(card.clientHeight));
+    const form = scrollParent(list);
+    // three whole buttons and the rest of the login fit the card with no scroll
+    await vi.waitFor(() => expect(form.scrollHeight).toBe(form.clientHeight));
     const bottom = (el: HTMLElement): number => el.getBoundingClientRect().bottom;
     list.scrollTop = 0;
     expect(bottom(buttonOf("Log in with idp-2"))).toBeCloseTo(bottom(list), 0);
