@@ -93,21 +93,21 @@ Synnax makes one message for each `BO_` definition in the file, with its CAN ID,
 field for each signal of the message. It skips `VECTOR__INDEPENDENT_SIG_MSG`, which
 holds the signals that no message sends.
 
-| In the DBC file                                             | In the ICD                                                        |
-| ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| Message name, or its long name when the file gives one      | Message name                                                      |
-| Signal name, or its long name when the file gives one       | Field name                                                        |
-| Start bit, size, and byte order (`@1` Intel, `@0` Motorola) | Start bit, bit length, and byte order (little endian, big endian) |
-| Factor and offset                                           | Scale and offset                                                  |
-| Minimum and maximum, unless both are 0                      | Min and max                                                       |
-| Unit                                                        | Units                                                             |
-| Float value type, or signed (`-`), or unsigned (`+`)        | Type: float, integer, or unsigned                                 |
-| Multiplexor signals (`M`, `m<N>`, `SG_MUL_VAL_`)            | Multiplexor and multiplex values                                  |
-| `VFrameFormat`, `BusType`, or a message longer than 8 bytes | CAN FD                                                            |
-| A J1939 message longer than 8 bytes on a classic bus        | The J1939 transport                                               |
-| `TransportProtocolType` of `NMEATP`                         | The NMEA 2000 fast packet transport                               |
-| `CANFD_BRS` of 1                                            | Bitrate switch                                                    |
-| J1939 `VFrameFormat` or `ProtocolType`                      | A mask that matches the parameter group                           |
+| In the DBC file                                                   | In the ICD                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Message name, or its long name when the file gives one            | Message name                                                      |
+| Signal name, or its long name when the file gives one             | Field name                                                        |
+| Start bit, size, and byte order (`@1` Intel, `@0` Motorola)       | Start bit, bit length, and byte order (little endian, big endian) |
+| Factor and offset                                                 | Scale and offset                                                  |
+| Minimum and maximum, unless both are 0                            | Min and max                                                       |
+| Unit                                                              | Units                                                             |
+| Float value type, or signed (`-`), or unsigned (`+`)              | Type: float, integer, or unsigned                                 |
+| Multiplexor signals (`M`, `m<N>`, `SG_MUL_VAL_`)                  | Multiplexor and multiplex values                                  |
+| `VFrameFormat`, `BusType`, or another message longer than 8 bytes | CAN FD                                                            |
+| A J1939 message longer than 8 bytes on a classic bus              | The J1939 transport                                               |
+| `TransportProtocolType` of `NMEATP`                               | The NMEA 2000 fast packet transport                               |
+| `CANFD_BRS` of 1                                                  | Bitrate switch                                                    |
+| J1939 `VFrameFormat` or `ProtocolType`                            | A mask that matches the parameter group                           |
 
 The mask of a J1939 message leaves out the priority and the source address, and for a
 PDU1 group the destination address. When two messages share a parameter group, the mask
