@@ -88,7 +88,13 @@ TEST(PersistConfig, testParseWithAutoStartOnly) {
 
 /// @brief it should parse a task with no rack as a draft.
 TEST(Task, testParseWithoutRack) {
-    auto parser = x::json::Parser(nlohmann::json{{"name", "Draft"}});
+    auto parser = x::json::Parser(
+        nlohmann::json{
+            {"name", "Draft"},
+            {"type", "ni_analog_read"},
+            {"config", nlohmann::json::object()},
+        }
+    );
     const auto t = Task::parse(parser);
     ASSERT_NIL(parser.error());
     EXPECT_FALSE(t.rack.has_value());
