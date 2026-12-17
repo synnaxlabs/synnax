@@ -14,7 +14,12 @@ import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 import { udp } from "@/udp";
 
 const client = createTestClient();
@@ -367,9 +372,7 @@ describe("UDP socket", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["udp_socket" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.udp.sockets.dispatch(
         s.key,
         udp.socket.set({ path: ["name"], value: `${token} renamed` }),

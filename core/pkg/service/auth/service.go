@@ -403,7 +403,9 @@ func (s *Service) Accepts(method Method) error {
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error.
+// proof for a method with no authenticator is a validation error. It returns
+// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
+// logging in after the check.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -424,6 +426,18 @@ func (s *Service) LogIn(
 		token   string
 	)
 	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		// The proof check ran outside the write lock, since a check can be slow.
+		v, err := s.version(ctx, tx, identity.Credential)
+		if errors.Is(err, query.ErrNotFound) ||
+			(err == nil && v != identity.Version) {
+			return errors.Wrap(
+				ErrInvalidCredentials,
+				"the credential changed after its proof",
+			)
+		}
+		if err != nil {
+			return err
+		}
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
 		return err
 	}); err != nil {

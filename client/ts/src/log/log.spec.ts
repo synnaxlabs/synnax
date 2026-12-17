@@ -89,6 +89,7 @@ describe("store", () => {
       project: project.key,
       name: `log-${id.create()}`,
     });
+    await waitForStreamLive(client.connection);
     await client.logs.delete(log.key);
     await expect
       .poll(() => query.Deleted.matches(client.logs.watch(log.key).getCached()))
@@ -112,6 +113,7 @@ describe("store", () => {
         { channel: deleted.key, color: { type: "fixed", value: "#000000" } },
       ],
     });
+    await waitForStreamLive(client.connection);
     await client.channels.delete(deleted.key);
     await expect
       .poll(() =>

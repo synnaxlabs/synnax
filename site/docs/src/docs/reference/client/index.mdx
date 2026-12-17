@@ -235,6 +235,13 @@ The TypeScript client supports:
   or find Synnax Desktop. `caCert` in a renderer throws a `ValidationError`. To trust a
   CA certificate of your own, connect from the main process.
 
+The client has best-effort support in React Native apps built with Expo 58 or later. No
+test runs on a phone, and we fix problems that users report. Install
+`react-native-get-random-values`, and import it before you create the client. Without
+it, the constructor throws `UnsupportedRuntimeError`. Do not set
+`EXPO_PUBLIC_USE_RN_FETCH`: the client reads stored data through the `fetch` of Expo,
+which Expo installs by default.
+
 We test the client on these platforms. Each pull request that changes the client or the
 Core runs the tests in the second column. A nightly run also runs the tests in the third
 column. The last column shows which of these tests connect to a Core. We do not test the
@@ -269,4 +276,5 @@ The TypeScript client does not support:
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection
   check loop and opens a stream that stays open. These runtimes stop the work of a
   request when it ends. The constructor throws `UnsupportedRuntimeError` in them.
-- **React Native** -> it does not have the stream APIs that file downloads use.
+- **React Native without Expo** -> its `fetch` cannot stream a response, so reads of
+  stored data and file downloads fail.
