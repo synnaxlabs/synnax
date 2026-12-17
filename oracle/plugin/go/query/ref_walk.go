@@ -519,8 +519,8 @@ type nestedRef struct {
 	entryForm
 	// TargetsBody is the body of the reference's Targets function.
 	TargetsBody string
-	// DetachBody is the body of the reference's Detach function, empty when the
-	// reference cannot drop a target.
+	// DetachBody is the body of the reference's Detach function, empty when a site of
+	// the reference can neither drop a target nor reset the union that holds it.
 	DetachBody string
 	// DropBody is the body of the reference's Drop function, empty when a site of the
 	// reference holds its field outside every array and map.
@@ -887,8 +887,9 @@ func (rd *renderer) locateLeaf(
 	}
 }
 
-// detachBody returns the code that removes the target t from e, or nothing when the
-// sites of ref hold no array or map to remove a required field's element or entry from.
+// detachBody returns the code that removes the target t from e or resets the union
+// that holds it to its empty default. It returns nothing when a site of ref can do
+// neither.
 func (rd *renderer) detachBody(ref *walkedRef) string {
 	if mode := ref.sites[0].mode; mode != leafRequired {
 		return rd.detachLeafBody(ref, mode)
