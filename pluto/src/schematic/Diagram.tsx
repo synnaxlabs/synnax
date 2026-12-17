@@ -127,27 +127,7 @@ const NodeRenderer = ({
   const highlighted = useHighlighted(nodeKey);
   const lock = useLock();
   const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
-  // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
-  // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
-  // to the old handles. This measures before paint.
-  const { optionsStore } = useReactFlowStoreApi();
-  const handlesKey = handlesKeyOf(config);
-  const prevHandlesKey = useRef(handlesKey);
-  useLayoutEffect(() => {
-    if (prevHandlesKey.current === handlesKey) return;
-    prevHandlesKey.current = handlesKey;
-    const { domNode, updateNodeInternals } = optionsStore.getState();
-    const nodeElement = domNode?.querySelector<HTMLDivElement>(
-      `.react-flow__node[data-id="${nodeKey}"]`,
-    );
-    if (nodeElement == null) return;
-    updateNodeInternals(
-      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
-      {
-        triggerFitView: false,
-      },
-    );
-  }, [handlesKey, nodeKey, optionsStore]);
+  Node.Handle.useRefresh(nodeKey, handlesKeyOf(config));
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   let content: ReactElement;

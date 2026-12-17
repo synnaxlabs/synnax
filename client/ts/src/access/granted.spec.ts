@@ -16,6 +16,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   type TestPolicy,
+  waitForStreamLive,
 } from "@/testutil";
 import { user } from "@/user";
 
@@ -99,6 +100,7 @@ describe("Granted", () => {
         timeout: 5000,
       })
       .toBe(true);
+    await waitForStreamLive(client.connection);
     await client.access.policies.delete(p.key);
     await expect
       .poll(() => client.access.granted.watch(grantee, q).getCached(), {
@@ -128,6 +130,7 @@ describe("Granted", () => {
       .toBeGreaterThan(0);
     expect(handler).toHaveBeenLastCalledWith(true);
     const settled = handler.mock.calls.length;
+    await waitForStreamLive(client.connection);
     // Policy churn that cannot change the answer must not reach the handler.
     await client.access.policies.create({
       role: r.key,

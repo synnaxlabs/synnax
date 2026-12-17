@@ -11,7 +11,7 @@ import { DataType, id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const remote = createTestClient();
 
@@ -30,6 +30,7 @@ describe("channel paths of a channel that joins an answer", () => {
     let latest: channel.Channel[] = [];
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     await live.retrieve();
+    await waitForStreamLive(later.connection);
     const ch = await remote.channels.create({
       name: `path_${id.create()}`,
       dataType: DataType.FLOAT32,
