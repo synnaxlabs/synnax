@@ -16,6 +16,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -328,7 +329,7 @@ private:
     /// copied buf to active. A failed write keeps these outputs. Guarded by mu.
     std::vector<bool> staged;
 
-    /// @brief guards buf, staged, pending, stopping, held_err, and late.
+    /// @brief guards buf, staged, pending, stopping, held_err, refused, and late.
     std::mutex mu;
     /// @brief wakes the loop thread when values are pending or the sink stops.
     std::condition_variable cv;
@@ -339,6 +340,9 @@ private:
     /// @brief the error of the last write of the loop thread, until write() or flush()
     /// returns it. A later write that succeeds clears it.
     x::errors::Error held_err = x::errors::NIL;
+    /// @brief the warning about the commands that the last write of the loop thread
+    /// refused as out of range. A later write that succeeds clears it.
+    common::Warning refused;
     /// @brief whether the loop thread missed a tick since the sink started.
     bool late = false;
     /// @brief writes at the ticks of the hardware clock.
@@ -364,6 +368,7 @@ private:
             this->pending = false;
             this->stopping = false;
             this->held_err = x::errors::NIL;
+            this->refused = {};
             this->late = false;
         }
         this->loop = std::thread(&WriteTaskSink::run, this);
@@ -400,8 +405,8 @@ private:
     }
 
     /// @brief implements common::Sink to show the error of the last write of the loop
-    /// thread until write() or flush() returns it, then a missed tick until the task
-    /// restarts.
+    /// thread until write() or flush() returns it, then the commands it refused as out
+    /// of range, then a missed tick until the task restarts.
     [[nodiscard]] common::Warning held_warning() override {
         std::lock_guard lock(this->mu);
         if (this->held_err)
@@ -409,6 +414,7 @@ private:
                 .message = "Failed to write commands",
                 .description = common::error_sentence(this->held_err),
             };
+        if (!this->refused.empty()) return this->refused;
         if (this->late) return MISSED_CLOCK_TICKS;
         return {};
     }
@@ -421,12 +427,82 @@ private:
         if (this->cfg.clocked()) return this->stage(frame);
         if (!this->copy_commands(frame)) return x::errors::NIL;
         if (const auto err = this->hw_writer->write(buf)) {
+            if (err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS))
+                return this->write_in_range();
             this->buf = this->written;
             return translate_error(err);
         }
         this->written = this->buf;
         this->set_state();
         return x::errors::NIL;
+    }
+
+    /// @brief writes each changed output of buf alone after DAQmx refused buf as out
+    /// of range, so that the outputs DAQmx accepts apply. Warns with the outputs it
+    /// refuses, and keeps their state.
+    x::errors::Error write_in_range() {
+        auto positions = this->changed(this->buf);
+        auto err = x::errors::NIL;
+        if (positions.size() > 1) {
+            const auto tried = std::exchange(positions, {});
+            for (const auto i: tried) {
+                auto next = this->written;
+                next[i] = this->buf[i];
+                err = this->hw_writer->write(next);
+                if (!err) {
+                    this->written[i] = this->buf[i];
+                    continue;
+                }
+                if (!err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS)) break;
+                positions.push_back(i);
+                err = x::errors::NIL;
+            }
+        }
+        const auto warning = this->out_of_range(positions, this->buf);
+        {
+            std::lock_guard lock(this->mu);
+            this->roll_back_locked();
+        }
+        if (err) return translate_error(err);
+        this->warn(warning);
+        return x::errors::NIL;
+    }
+
+    /// @returns the positions of the commanded outputs whose value in values differs
+    /// from the last write that the hardware accepted, in order.
+    [[nodiscard]] std::vector<std::size_t> changed(const std::vector<T> &values) const {
+        std::vector<std::size_t> out;
+        for (const auto &[_, i]: this->cfg.buf_indexes)
+            if (values[i] != this->written[i]) out.push_back(i);
+        std::ranges::sort(out);
+        return out;
+    }
+
+    /// @returns the warning that DAQmx refused the values at positions as out of
+    /// range.
+    [[nodiscard]] common::Warning out_of_range(
+        const std::vector<std::size_t> &positions,
+        const std::vector<T> &values
+    ) const {
+        std::ostringstream commands;
+        for (const auto i: positions)
+            for (const auto &[key, pos]: this->cfg.buf_indexes) {
+                if (pos != i) continue;
+                if (commands.tellp() > 0) commands << ", ";
+                commands << static_cast<double>(values[i]) << " for channel "
+                         << this->cfg.channels.at(key)->cmd_ch_name;
+            }
+        if (commands.tellp() == 0) commands << "a command";
+        return {
+            .message = "Skipped out-of-range command",
+            .description = "The hardware refused " + commands.str() + ". " +
+                           (positions.size() > 1
+                                ? "One or more of the values are outside the range "
+                                  "of their output."
+                                : "The value is outside the range of the output.") +
+                           " Send a value inside the range, or change the range of "
+                           "the output.",
+        };
     }
 
     /// @brief copies the latest value of each commanded output in frame into buf. A
@@ -528,11 +604,17 @@ private:
             }
             if (!err && !failed) continue;
             failed = static_cast<bool>(err);
+            common::Warning refusal;
+            if (err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS)) {
+                refusal = this->out_of_range(this->changed(this->active), this->active);
+                err = x::errors::NIL;
+            }
             {
                 std::lock_guard lock(this->mu);
-                if (err) this->roll_back_locked();
+                if (failed) this->roll_back_locked();
                 // A write that succeeds after a failed one clears its error.
                 this->held_err = translate_error(err);
+                this->refused = std::move(refusal);
             }
             this->warning_changed();
         }
