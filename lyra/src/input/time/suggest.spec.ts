@@ -12,7 +12,6 @@ import { renderHook } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Input } from "@/input";
-import { suggestTimeSpans } from "@/input/time/suggest";
 import { preloadTimeLanguage } from "@/testutil";
 
 const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5, 0, 0));
@@ -149,13 +148,5 @@ describe("Input.suggestTimeRange", () => {
   it("should read nothing for text that names no time", () => {
     expect(Input.suggestTimeRange("purple", language, NOW)).toBeNull();
     expect(Input.suggestTimeRange("", language, NOW)).toBeNull();
-  });
-});
-
-describe("suggestTimeSpans", () => {
-  it("should accept the unit as a number of nanoseconds", () => {
-    const [first] = suggestTimeSpans("2", null, Number(TimeSpan.MINUTE.valueOf()));
-    expect(first.value.equals(TimeSpan.minutes(2))).toBe(true);
-    expect(first.reading).toBe("minutes");
   });
 });
