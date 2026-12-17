@@ -20,7 +20,6 @@ import { Tag } from "@synnaxlabs/lyra/tag";
 import type { ReactElement, ReactNode } from "react";
 
 import { ContextMenu } from "@/feature/range/tree/ContextMenu";
-import { DropProvider } from "@/feature/range/tree/drop";
 import {
   CaretlessContext,
   FlatItem,
@@ -167,9 +166,7 @@ export const Layout = ({
       <HighlightContext value={highlight}>
         <CaretlessContext value={caretless}>
           <Menu.ContextMenu menu={contextMenu} {...menuProps}>
-            <Tag.StepProvider>
-              <DropProvider>{content}</DropProvider>
-            </Tag.StepProvider>
+            <Tag.StepProvider>{content}</Tag.StepProvider>
           </Menu.ContextMenu>
         </CaretlessContext>
       </HighlightContext>

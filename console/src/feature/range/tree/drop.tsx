@@ -52,22 +52,11 @@ export const DropProvider = ({ children }: PropsWithChildren): ReactElement => {
   return <Context value={{ refused, resolveColorRef }}>{children}</Context>;
 };
 
-export interface UseDragAndDropReturn extends Haul.UseDropTargetReturn {
-  /** Starts a drag of the range. */
-  start: (event: DragEvent, range: ranger.Range) => void;
-  onDragEnd: (event: DragEvent) => void;
-}
-
-/**
- * Makes a range a drag source and a drop target. A range dropped on it becomes its
- * child. It refuses a drag of itself, of a range it is nested in, of its own children,
- * and of a range the user cannot update.
- */
-export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
-  const { refused, resolveColorRef } = useContext("Tree.useDragAndDrop");
+const useDropProps = (key: ranger.Key, hookName: string): Haul.UseDropProps => {
+  const { refused } = useContext(hookName);
   const { update } = Ranger.useSetParent();
   const client = Synnax.use();
-  const { startDrag, onDragEnd, ...drop } = Haul.useDragAndDrop({
+  return {
     type: Ranger.HAUL_TYPE,
     key,
     canDrop: ({ items }) =>
@@ -82,7 +71,32 @@ export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
       dropped.forEach((item) => update({ key: item.key, parent: key }));
       return dropped;
     },
-  });
+  };
+};
+
+/**
+ * Makes an element a drop target for the range with the key. A range dropped on it
+ * becomes a child of that range. It refuses a drag of that range, of a range it is
+ * nested in, of its own children, and of a range the user cannot update.
+ */
+export const useDropTarget = (key: ranger.Key): Haul.UseDropTargetReturn =>
+  Haul.useDropTarget(useDropProps(key, "Tree.useDropTarget"));
+
+export interface UseDragAndDropReturn extends Haul.UseDropTargetReturn {
+  /** Starts a drag of the range. */
+  start: (event: DragEvent, range: ranger.Range) => void;
+  onDragEnd: (event: DragEvent) => void;
+}
+
+/**
+ * Makes a range a drag source and a drop target that refuses the drags that
+ * {@link useDropTarget} refuses.
+ */
+export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
+  const { resolveColorRef } = useContext("Tree.useDragAndDrop");
+  const { startDrag, onDragEnd, ...drop } = Haul.useDragAndDrop(
+    useDropProps(key, "Tree.useDragAndDrop"),
+  );
   const start = (event: DragEvent, range: ranger.Range): void =>
     startDrag({
       event,
@@ -95,4 +109,29 @@ export const useDragAndDrop = (key: ranger.Key): UseDragAndDropReturn => {
       ),
     });
   return { ...drop, start, onDragEnd };
+};
+
+export interface UseRowDragAndDropReturn extends Omit<UseDragAndDropReturn, "start"> {
+  draggable: boolean;
+  onDragStart: (event: DragEvent) => void;
+}
+
+/**
+ * Makes the row of a range a drag source and a drop target. Only a user who can update
+ * the range can drag it.
+ */
+export const useRowDragAndDrop = (
+  key: ranger.Key,
+  range: ranger.Range | undefined,
+): UseRowDragAndDropReturn => {
+  const { start, ...dragAndDrop } = useDragAndDrop(key);
+  const draggable = Access.useUpdateGranted(ranger.resourceID(key));
+  return {
+    ...dragAndDrop,
+    draggable,
+    // A control in the row, such as the color swatch, starts its own drag.
+    onDragStart: (event) => {
+      if (range != null && event.target === event.currentTarget) start(event, range);
+    },
+  };
 };

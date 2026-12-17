@@ -48,13 +48,15 @@ const Harness = ({ label, layout }: HarnessProps): ReactElement => {
       value={[]}
       onChange={noop}
     >
-      <Tree.Layout
-        layout={layout}
-        nodes={tree.nodes}
-        expanded={expanded}
-        onExpand={toggle}
-        more={tree.more}
-      />
+      <Tree.DropProvider>
+        <Tree.Layout
+          layout={layout}
+          nodes={tree.nodes}
+          expanded={expanded}
+          onExpand={toggle}
+          more={tree.more}
+        />
+      </Tree.DropProvider>
     </Select.Frame>
   );
 };
@@ -90,7 +92,7 @@ const createLabel = async (): Promise<label.Key> =>
   ).key;
 
 describe("range tree drop", () => {
-  it.each<view.RangeLayout>(["tree", "list"])(
+  it.each<view.RangeLayout>(["tree", "list", "timeline"])(
     "should make the dropped range a child of the target in the %s layout",
     async (layout) => {
       const label = await createLabel();

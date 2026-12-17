@@ -27,6 +27,7 @@ import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   CaptureStatuses,
   createTestStore,
+  HaulProvider,
   renderLazy,
   type TestStore,
 } from "@/testutil";
@@ -77,7 +78,7 @@ export const renderOverview = async (
   assert(Guard != null);
   let statuses: Status.NotificationSpec[] = [];
   await renderLazy(
-    <>
+    <HaulProvider>
       <div style={{ width }}>
         <Guard FallbackComponent={Deleted}>
           <Content />
@@ -85,7 +86,7 @@ export const renderOverview = async (
       </div>
       <Modals.Stack />
       <CaptureStatuses onStatuses={(next) => (statuses = next)} />
-    </>,
+    </HaulProvider>,
     { wrapper },
   );
   const setTabResource = async (next: ranger.Key): Promise<void> =>
