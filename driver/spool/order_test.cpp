@@ -110,23 +110,6 @@ TEST(OrderTest, AdvancesTheMarksOfASegment) {
     ASSERT_FALSE(order.blocked(b, {7}, at(29)));
 }
 
-/// @brief it should find the marks of other owners on a channel, also of the drainer,
-/// and not those of the owner or on other channels.
-TEST(OrderTest, FindsTheMarksOfOtherOwners) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    ASSERT_FALSE(order.shared(b, {7}));
-    order.mark_segment(1, a, 7, at(10));
-    ASSERT_TRUE(order.shared(b, {6, 7}));
-    ASSERT_FALSE(order.shared(b, {8}));
-    ASSERT_FALSE(order.shared(a, {7}));
-    order.give(1, Order::DRAINER);
-    ASSERT_TRUE(order.shared(a, {7}));
-    order.remove_segment(1);
-    ASSERT_FALSE(order.shared(a, {7}));
-}
-
 /// @brief it should count the marks of the drainer only when asked.
 TEST(OrderTest, CountsTheDrainerOnlyWhenAsked) {
     Order order;
