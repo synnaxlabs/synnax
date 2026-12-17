@@ -310,8 +310,10 @@ public:
         for (auto &ser: *fr.series)
             ser.clear();
         this->times.clear();
-        if (res.error = this->reader->read(breaker, fr, this->times); res.error)
+        if (res.error = this->reader->read(breaker, fr, this->times); res.error) {
+            fr.clear();
             return res;
+        }
         if (!breaker.running()) {
             fr.clear();
             return res;
@@ -327,8 +329,12 @@ public:
             fr.clear();
             return res;
         }
-        if (res.error = this->calibrations.transform(fr); res.error) return res;
-        if (res.error = this->cfg.scales.transform(fr); res.error) return res;
+        if (res.error = this->calibrations.transform(fr); !res.error)
+            res.error = this->cfg.scales.transform(fr);
+        if (res.error) {
+            fr.clear();
+            return res;
+        }
         for (size_t i = this->cfg.channels.size(); i < fr.series->size(); ++i)
             fr.series->at(i).write(this->times);
         return res;

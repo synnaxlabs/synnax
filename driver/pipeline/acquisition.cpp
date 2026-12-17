@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <utility>
 
 #include "absl/log/log.h"
 
@@ -164,24 +165,26 @@ bool Acquisition::run_once(Run &run) {
     // normal end clears it earlier, before the close.
     x::defer::defer forget([this] { this->set_writer(nullptr); });
     x::errors::Error source_err;
+    // A temporary read error whose frame the loop writes before it waits on the
+    // breaker.
+    x::errors::Error read_err;
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
         if (fr.empty() && authorities.empty()) {
             if (auto err = this->source->read(this->breaker, fr, authorities)) {
-                fr.clear();
-                authorities = Authorities{};
                 if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
                     LOG(ERROR)
                         << "[acquisition] failed to read source: " << err.message();
-                // With a temporary error, we just continue the loop. With any other
-                // error we break and shut things down.
-                if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                    this->breaker.wait(err.message()))
-                    continue;
-                source_err = err;
-                break;
-            }
-            if (fr.empty() && authorities.empty()) {
+                const bool temporary = err.matches(errors::TEMPORARY_HARDWARE_ERROR);
+                if (!temporary || (fr.empty() && authorities.empty())) {
+                    fr.clear();
+                    authorities = Authorities{};
+                    if (temporary && this->breaker.wait(err.message())) continue;
+                    source_err = err;
+                    break;
+                }
+                read_err = err;
+            } else if (fr.empty() && authorities.empty()) {
                 this->breaker.reset();
                 continue;
             }
@@ -212,6 +215,12 @@ bool Acquisition::run_once(Run &run) {
             }
             fr.clear();
             run.rewrite = false;
+        }
+        if (read_err) {
+            const auto err = std::exchange(read_err, x::errors::NIL);
+            if (this->breaker.wait(err.message())) continue;
+            source_err = err;
+            break;
         }
         this->breaker.reset();
     }

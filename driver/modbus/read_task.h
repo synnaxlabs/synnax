@@ -495,6 +495,7 @@ public:
             const auto start = this->sample_clock.wait(breaker);
             for (const auto &op: this->config.readers)
                 if (res.error = op->read(this->dev, fr, offset); res.error) {
+                    fr.clear();
                     if (!breaker.running())
                         res.error = driver::errors::NOMINAL_SHUTDOWN_ERROR;
                     return res;

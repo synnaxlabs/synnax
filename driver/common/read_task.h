@@ -155,6 +155,8 @@ struct Source {
     /// @brief an optional function called to stop the source.
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
+    /// @brief reads the next frame into data. With a temporary error, the task writes
+    /// data before it backs off, so clear data unless it holds samples to keep.
     virtual ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &data) = 0;
 
     /// @brief unblocks a read when the task stops. Called on the stopping thread after
@@ -265,6 +267,8 @@ class ReadTask final : public driver::task::Task {
                     LOG(WARNING)
                         << this->p.name() << ": [" << err.type() << "] " << description;
                     this->p.state.send_warning("Failed to read data", description);
+                    if (const auto tare_err = this->p.tare.transform(fr))
+                        return tare_err;
                 } else if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
                     LOG(ERROR) << this->p.name() << ": " << err.message();
                 return err;
