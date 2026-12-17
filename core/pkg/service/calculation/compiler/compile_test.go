@@ -139,6 +139,40 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 	})
 
+	It("Should compile an operation with no window duration that a channel resets",
+		func(ctx SpecContext) {
+			channels := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+				{Name: UniqueChannelName(), DataType: telem.BooleanT, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+			})).To(Succeed())
+			base, reset := channels[0], channels[1]
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base.Name,
+				Operations: []calculation.Operation{{
+					Variant: calculation.MaxOperation{
+						Window: calculation.Window{Reset: new(reset.Key())},
+					},
+				}},
+			}))
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			Expect(mod.Dependencies.Reads.Slice()).
+				To(ContainElements(base.Key(), reset.Key()))
+			Expect(mod.Nodes).To(ContainElement(HaveField(
+				"Key",
+				"on_reset_"+reset.Key().String(),
+			)))
+		},
+	)
+
 	It("Should compile with multiple dependencies", func(ctx SpecContext) {
 		channels := []channel.Channel{
 			{Name: "base3", DataType: telem.Int64T, Virtual: true},

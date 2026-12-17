@@ -723,5 +723,28 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(got[len(got)-1]).To(Equal(secs(10)))
 			Expect(values(out[calc.Key()])).To(HaveEach(float32(14)))
 		})
+
+		It("Should start a derivative at the start of the read", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "slope_fast", span(1, 10), tens)
+			create(ctx, "slope_slow", span(1, 10), func(float64) float32 { return 0 })
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "slope",
+				Expression: "return slope_fast + slope_slow",
+				Operations: []calculation.Operation{{
+					Variant: calculation.DerivativeOperation{},
+				}},
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key(), calc.Index()},
+				Bounds: telem.TimeRange{Start: secs(6), End: telem.TimeStampMax},
+			}, iterator.AutoSpan)
+			// A derivative has no window, so the read takes no sample before 6 s, and
+			// its first value is 0.
+			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(6, 7, 8, 9, 10)))
+			Expect(merged(out[calc.Key()]).Unmarshal[float64]()).
+				To(Equal([]float64{0, 10, 10, 10, 10}))
+		})
 	})
 })
