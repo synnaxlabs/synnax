@@ -33,12 +33,12 @@ var ErrNoText = errors.New("graph has no text form")
 
 // ToText returns Arc text whose program, compiled against root, writes the values that
 // the program of g writes. root must resolve the channels that the nodes of g name. The
-// text leaves out each node with no edges that is Inert. A constant that an edge
-// carries into a param other than the trigger becomes a value of that param, and a not
-// becomes a call of a function that the text declares, so the programs then differ.
-// ToText returns an error that wraps ErrNoText and names each node and function with no
-// text form. It returns a lookup error of root that is not about a missing symbol as it
-// is.
+// text leaves out each node with no edges that reads a channel, holds a constant, or
+// writes a channel. A constant that an edge carries into a param other than the trigger
+// becomes a value of that param, and a not becomes a call of a function that the text
+// declares, so the programs then differ. ToText returns an error that wraps ErrNoText
+// and names each node and function with no text form. It returns a lookup error of root
+// that is not about a missing symbol as it is.
 func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	w := textWriter{
 		ctx:     ctx,
@@ -81,9 +81,9 @@ func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	return b.String(), nil
 }
 
-// Inert reports whether a node of type typ with no edges does nothing: it reads a
+// inert reports whether a node of type typ with no edges does nothing: it reads a
 // channel, holds a constant, or writes a value it never gets.
-func Inert(typ string) bool {
+func inert(typ string) bool {
 	return typ == "on" || typ == "constant" || typ == "write"
 }
 
@@ -405,7 +405,7 @@ func (w *textWriter) writeFlows() {
 			continue
 		}
 		if len(n.out) == 0 {
-			if !Inert(n.name) {
+			if !inert(n.name) {
 				w.failf("node %s (%s) has no edges", n.key, n.name)
 			}
 			written.Add(key)
@@ -418,7 +418,7 @@ func (w *textWriter) writeFlows() {
 		written.Add(key)
 		// A routing table cannot follow a channel or a literal, so each edge that
 		// leaves one starts a flow of its own.
-		if Inert(n.name) && len(n.out) > 1 {
+		if inert(n.name) && len(n.out) > 1 {
 			for _, e := range n.out {
 				if tail, ok := w.edge(e, written, false); ok {
 					w.flows = append(w.flows, head+tail)
@@ -608,22 +608,30 @@ func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	return ch.Name, true
 }
 
-// names reports whether name, in text, resolves to the channel key. A name in a
-// folder resolves only to a top-level channel, and a module or function can capture
-// it.
+// names reports whether name, a channel name or path in text, resolves to the channel
+// key. A bare name resolves only to a top-level channel, and a module or function can
+// capture it.
 func (w *textWriter) names(name string, key uint32) bool {
-	if token(name) != parser.ArcLexerIDENTIFIER || w.imports.Contains(name) ||
-		w.isFunction(name) {
+	head, tail, _ := strings.Cut(name, ".")
+	if w.imports.Contains(head) || w.isFunction(head) {
 		return false
 	}
-	sym, err := w.root.Resolve(w.ctx, name)
-	if err != nil {
-		if !missing(err) && w.err == nil {
-			w.err = err
+	reads, err := w.root.ReadsPath(w.ctx, name)
+	if err == nil && reads {
+		var sym *symbol.Symbol
+		sym, err = w.root.ResolveName(
+			w.ctx,
+			parser.Name{Head: head, Tail: tail},
+			symbol.WithoutUsageTracking,
+		)
+		if err == nil {
+			return uint32(sym.ID) == key
 		}
-		return false
 	}
-	return sym.Kind == symbol.KindChannel && uint32(sym.ID) == key
+	if err != nil && w.err == nil {
+		w.err = err
+	}
+	return false
 }
 
 // literal returns the Arc literal of the value v of a param of type t.

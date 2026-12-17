@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	graphtestutil "github.com/synnaxlabs/arc/graph/testutil"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -98,6 +100,13 @@ type failingResolver struct{ StaticResolver }
 var errStorage = errors.New("storage failed")
 
 func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, errStorage
+}
+
+// failingNames is a channel resolver whose storage fails at each lookup by name.
+type failingNames struct{ StaticResolver }
+
+func (failingNames) Resolve(context.Context, string) (*symbol.Symbol, error) {
 	return nil, errStorage
 }
 
@@ -531,6 +540,38 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
+	DescribeTable("Should write a channel name that the root reads",
+		func(ctx SpecContext, ch symbol.Symbol, cfg parser.Config) {
+			ch.Kind, ch.Type, ch.ID = symbol.KindChannel, types.Chan(types.F32()), 20
+			root := symbol.NewRoot(
+				textChannels.With(ch),
+				stl.NewSymbols(),
+				symbol.WithParserConfig(cfg),
+			)
+			g := flow(
+				[]graph.Edge{edge("a", "output", "b", "input")},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 20}},
+				nodeSpec{key: "b", typ: "write", cfg: map[string]any{"channel": 2}},
+			)
+			text := MustSucceed(graph.ToText(ctx, g, root))
+			Expect(text).To(Equal(ch.Name + " -> valve\n"))
+			Expect(arc.CompileText(
+				ctx,
+				arc.Text{Raw: text},
+				root,
+				arc.WithAllowDashedNames(cfg.AllowDashedNames),
+			)).Error().ToNot(HaveOccurred())
+		},
+		Entry("the path of a channel in a folder",
+			symbol.Symbol{Name: "tanks.sensor"},
+			parser.Config{},
+		),
+		Entry("a dashed name, when the root allows one",
+			symbol.Symbol{Name: "my-sensor"},
+			parser.Config{AllowDashedNames: true},
+		),
+	)
+
 	DescribeTable(
 		"Should not write a channel name that does not resolve to its channel",
 		func(ctx SpecContext, ch symbol.Symbol, g graph.Graph) {
@@ -569,21 +610,12 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
-	It(
-		"Should return a lookup error that is not about a missing symbol",
-		func(ctx SpecContext) {
-			root := NewRoot(failingResolver{textChannels})
-			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), root)).
+	DescribeTable("Should return a lookup error that is not about a missing symbol",
+		func(ctx SpecContext, r symbol.Resolver) {
+			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), NewRoot(r))).
 				Error().To(MatchError(errStorage))
 		},
-	)
-
-	DescribeTable("Inert", func(typ string, inert bool) {
-		Expect(graph.Inert(typ)).To(Equal(inert))
-	},
-		Entry("a channel read", "on", true),
-		Entry("a constant", "constant", true),
-		Entry("a channel write", "write", true),
-		Entry("a select", "select", false),
+		Entry("a lookup by key", failingResolver{textChannels}),
+		Entry("a lookup by name", failingNames{textChannels}),
 	)
 })

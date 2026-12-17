@@ -1615,6 +1615,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
 			newPathMigration(storedArcConfig, l.Status),
+			newGraphMigration(l.Arc, l.Task, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err
