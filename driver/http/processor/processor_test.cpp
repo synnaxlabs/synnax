@@ -462,7 +462,7 @@ void PrintTo(const RedirectCase &c, std::ostream *os) {
 class RedirectTest : public ::testing::TestWithParam<RedirectCase> {};
 
 /// @brief it should send the method and body again to the redirect target, except
-/// after a 303, where it sends a GET with no body.
+/// that a 303, or a 302 after a POST, sends a GET with no body.
 TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
     const auto
         &[method, body, status_code, received_method, received_body] = GetParam();
@@ -496,14 +496,22 @@ TEST_P(RedirectTest, SendsMethodAndBodyToTarget) {
 std::vector<RedirectCase> redirect_cases() {
     std::vector<RedirectCase> cases;
     for (const auto code: {301, 302, 307, 308}) {
-        for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
-            cases.push_back({method, R"({"on":1})", code, method, R"({"on":1})"});
-        cases.push_back({Method::POST, "", code, Method::POST, ""});
+        for (const std::string body: {R"({"on":1})", ""})
+            for (const auto method: {Method::POST, Method::PUT, Method::PATCH}) {
+                if (method == Method::POST && code == 302)
+                    cases.push_back({method, body, code, Method::GET, ""});
+                else
+                    cases.push_back({method, body, code, method, body});
+            }
         cases.push_back({Method::DEL, "", code, Method::DEL, ""});
     }
-    for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
-        cases.push_back({method, R"({"on":1})", 303, Method::GET, ""});
+    for (const std::string body: {R"({"on":1})", ""})
+        for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
+            cases.push_back({method, body, 303, Method::GET, ""});
     cases.push_back({Method::DEL, "", 303, Method::GET, ""});
+    cases.push_back(
+        {Method::OPTIONS, R"({"on":1})", 302, Method::OPTIONS, R"({"on":1})"}
+    );
     return cases;
 }
 
@@ -512,6 +520,35 @@ INSTANTIATE_TEST_SUITE_P(
     RedirectTest,
     ::testing::ValuesIn(redirect_cases())
 );
+
+/// @brief it should send a command once to a device that answers a POST with a 302
+/// to a status page.
+TEST(ProcessorTest, RedirectPostRedirectGetSendsCommandOnce) {
+    const auto server = serve({
+        {
+            .method = Method::POST,
+            .path = "/command",
+            .status_code = 302,
+            .redirect_to = "/status",
+        },
+        route("/status"),
+    });
+    auto req = make_request(server->base_url(), "/command", Method::POST);
+    req.body = R"({"on":1})";
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(resp.body, "ok");
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[0].path, "/command");
+    EXPECT_EQ(reqs[0].method, Method::POST);
+    EXPECT_EQ(reqs[0].body, R"({"on":1})");
+    EXPECT_EQ(reqs[1].path, "/status");
+    EXPECT_EQ(reqs[1].method, Method::GET);
+    EXPECT_EQ(reqs[1].body, "");
+}
 
 /// @brief it should refuse a redirect to another origin without sending the API key.
 TEST(ProcessorTest, RedirectToAnotherOriginDoesNotSendAPIKey) {

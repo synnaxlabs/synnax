@@ -130,13 +130,15 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     curl_easy_setopt(handle, CURLOPT_URL, req.url.c_str());
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-    // A 301 or 302 keeps the method and body, as a 307 or 308 does. Only a 303
-    // changes the request to a GET with no body.
+    // A redirect keeps the method and body, except that a 303 becomes a GET with no
+    // body. A POST also becomes a GET on a 302, as browsers do, so a device that
+    // answers a command with Post/Redirect/Get does not get the command twice.
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, CURLFOLLOW_OBEYCODE);
     curl_easy_setopt(
         handle,
         CURLOPT_POSTREDIR,
-        CURL_REDIR_POST_301 | CURL_REDIR_POST_302
+        req.method == Method::POST ? CURL_REDIR_POST_301
+                                   : CURL_REDIR_POST_301 | CURL_REDIR_POST_302
     );
     curl_easy_setopt(
         handle,
