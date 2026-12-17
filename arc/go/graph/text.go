@@ -31,9 +31,12 @@ import (
 // ErrNoText is the error that ToText returns for a graph with no text form.
 var ErrNoText = errors.New("graph has no text form")
 
-// ToText returns Arc text that compiles against root to the program that g compiles
-// to against root. root must resolve the channels that the nodes of g name. The text
-// leaves out each node with no edges that is Inert. ToText returns an error that wraps
+// ToText returns Arc text whose program, compiled against root, writes the values that
+// the program of g writes. root must resolve the channels that the nodes of g name. The
+// text leaves out each node with no edges that is Inert. A constant that an edge
+// carries into a param other than the trigger becomes a value of that param, and a not
+// becomes a call of a function that the text declares, so the programs then differ.
+// ToText returns an error that wraps
 // ErrNoText and names each node and function with no text form. It returns a lookup
 // error of root that is not about a missing symbol as it is.
 func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {

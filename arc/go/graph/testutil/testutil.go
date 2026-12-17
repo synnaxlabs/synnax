@@ -35,6 +35,9 @@ import (
 //   - An edge with no kind counts as continuous. An edge into a param that its node
 //     does not declare counts as a trigger edge, whatever the param name.
 //   - Function bodies compare without whitespace, which text analysis drops.
+//
+// Diff does not hold for text in which graph.ToText inlined a constant or declared a
+// function for a not: compare what those programs write.
 func Diff(root *symbol.Symbol, a, b ir.IR) string {
 	a, b = active(root, a), active(root, b)
 	la, lb := labels(a), labels(b)
