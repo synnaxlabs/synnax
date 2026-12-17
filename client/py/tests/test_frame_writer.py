@@ -241,15 +241,14 @@ class TestWriter:
             data = np.random.rand(10).astype(np.float64)
             w.write(pd.DataFrame({data_ch.key: data}))
 
-    def test_auto_index_generates_timestamps_for_data_only_writer(
+    def test_arrival_timed_stamps_data_only_writer(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should generate timestamps for a writer opened with only a data channel
-        when auto_index is true."""
+        """Should stamp the writes of a writer that is open on a data channel alone."""
         idx_ch, data_ch = indexed_pair
         before = sy.Timestamp.now()
         with client.open_writer(
-            start=before, channels=[data_ch.key], auto_index=True
+            start=before, channels=[data_ch.key], arrival_timed=True
         ) as w:
             data = np.random.rand(4).astype(np.float64)
             w.write({data_ch.key: data})
@@ -259,15 +258,15 @@ class TestWriter:
         )
         assert len(f) == 4
 
-    def test_auto_index_omitted_index_in_mixed_writer(
+    def test_arrival_timed_stamps_listed_index(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should auto-stamp the index when the caller opens with both index and data
-        channels but omits the index series from a write."""
+        """Should stamp the writes of a writer that is open on an index channel and its
+        data channel."""
         idx_ch, data_ch = indexed_pair
         before = sy.Timestamp.now()
         with client.open_writer(
-            start=before, channels=[idx_ch.key, data_ch.key], auto_index=True
+            start=before, channels=[idx_ch.key, data_ch.key], arrival_timed=True
         ) as w:
             data = np.random.rand(3).astype(np.float64)
             w.write({data_ch.key: data})
@@ -277,60 +276,20 @@ class TestWriter:
         )
         assert len(f) == 3
 
-    def test_auto_index_mixes_user_provided_and_generated_in_one_writer(
+    def test_arrival_timed_refuses_given_times(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should let a single writer alternate between user-provided and auto-stamped
-        index series across separate write calls."""
+        """Should refuse a write that holds the index channel and store nothing."""
         idx_ch, data_ch = indexed_pair
-        user_stamps = seconds_linspace(200, count=2)
-        before_auto = sy.Timestamp.now()
-        with client.open_writer(
-            start=200 * sy.TimeSpan.SECOND,
-            channels=[idx_ch.key, data_ch.key],
-            auto_index=True,
-        ) as w:
-            w.write(
-                {
-                    idx_ch.key: user_stamps,
-                    data_ch.key: np.random.rand(2).astype(np.float64),
-                }
-            )
-            w.write({data_ch.key: np.random.rand(3).astype(np.float64)})
-            w.commit()
-        user_f = client.read(
-            sy.TimeRange(200 * sy.TimeSpan.SECOND, 202 * sy.TimeSpan.SECOND), idx_ch.key
-        )
-        assert list(user_f) == user_stamps
-        auto_f = client.read(
-            sy.TimeRange(before_auto, sy.Timestamp.now() + sy.TimeSpan.SECOND),
-            idx_ch.key,
-        )
-        assert len(auto_f) == 3
-
-    def test_auto_index_leaves_user_provided_index_untouched(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should leave user-provided index timestamps exactly as written when
-        auto_index is enabled."""
-        idx_ch, data_ch = indexed_pair
-        expected = seconds_linspace(200, count=3)
-        with client.open_writer(
-            start=200 * sy.TimeSpan.SECOND,
-            channels=[idx_ch.key, data_ch.key],
-            auto_index=True,
-        ) as w:
-            w.write(
-                {
-                    idx_ch.key: expected,
-                    data_ch.key: np.random.rand(3).astype(np.float64),
-                }
-            )
-            w.commit()
-        f = client.read(
-            sy.TimeRange(200 * sy.TimeSpan.SECOND, 203 * sy.TimeSpan.SECOND), idx_ch.key
-        )
-        assert list(f) == expected
+        with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
+            with client.open_writer(
+                channels=[idx_ch.key, data_ch.key], arrival_timed=True
+            ) as w:
+                w.write(
+                    {idx_ch.key: seconds_linspace(200, count=3), data_ch.key: [1, 2, 3]}
+                )
+                w.commit()
+        assert len(client.read(sy.TimeRange.MAX, idx_ch.key)) == 0
 
     def test_client_write_non_dict_mapping(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -869,7 +828,7 @@ class TestWriter:
         samples"""
         _, js = create_indexed(client, sy.DataType.JSON)
         with client.open_writer(
-            start=sy.Timestamp.now(), channels=[js.key], auto_index=True
+            start=sy.Timestamp.now(), channels=[js.key], arrival_timed=True
         ) as w:
             w.write(js.key, values)
             w.commit()

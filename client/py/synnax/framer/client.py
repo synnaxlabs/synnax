@@ -129,7 +129,6 @@ class Client:
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
-        auto_index: bool = False,
         time_groups: Sequence[channel.Params] | None = None,
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
@@ -169,21 +168,14 @@ class Client:
         :param auto_index_persist_interval: interval at which commits to the index will
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
-        :param auto_index: when True, Synnax automatically generates timestamps for any
-        index channel that is not included in a write call. The first sample in each
-        write is stamped at the time the write is received, and subsequent samples are
-        spaced 1 nanosecond apart. Generated timestamps are guaranteed to be strictly
-        monotonic across all writes on the writer. If you open the writer with data
-        channels whose index channels are not included, those index channels are added
-        to the writer implicitly.
         :param time_groups: The channels that share their times. Each item is one group,
         and each stored data channel is in exactly one group. A write holds all or none
         of the channels of a group. Without it, the channels that have one index channel
         share their times.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
-        its arrival, and each later sample is 1 nanosecond after the last. The stamps of
-        a writer always increase.
+        its arrival, and each later sample is 1 nanosecond after the one before it. The
+        stamps of a writer always increase.
         :param time_of: A stored channel whose stamps the samples take, in order, from
         start. Use it to add data to times that are already stored.
         """
@@ -208,7 +200,6 @@ class Client:
             err_on_unauthorized=err_on_unauthorized,
             enable_auto_commit=enable_auto_commit,
             auto_index_persist_interval=auto_index_persist_interval,
-            auto_index=auto_index,
             arrival_timed=arrival_timed,
         )
 
@@ -226,7 +217,6 @@ class Client:
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
-        auto_index: bool = False,
         time_groups: Sequence[channel.Params] | None = None,
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
@@ -264,7 +254,6 @@ class Client:
                 err_on_unauthorized=err_on_unauthorized,
                 enable_auto_commit=enable_auto_commit,
                 auto_index_persist_interval=auto_index_persist_interval,
-                auto_index=auto_index,
                 arrival_timed=arrival_timed,
             )
         )

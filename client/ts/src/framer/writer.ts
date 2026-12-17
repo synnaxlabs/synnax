@@ -101,15 +101,6 @@ const baseWriterConfigZ = z.object({
    * disk. */
   autoIndexPersistInterval: TimeSpan.z.default(TimeSpan.SECOND),
   /**
-   * autoIndex causes Synnax to automatically generate timestamps for any index channel
-   * that is not included in a write call. The first sample in each write is stamped at
-   * the time the write is received, and subsequent samples are spaced 1 nanosecond
-   * apart. Generated timestamps are guaranteed to be strictly monotonic across all
-   * writes on the writer. If the writer is opened with data channels whose index
-   * channels are not included, those index channels are added implicitly.
-   */
-  autoIndex: z.boolean().default(false),
-  /**
    * arrivalTimed causes the Core to stamp the samples when a write arrives, so a write
    * holds no time. The first sample of a write gets the time of its arrival, and each
    * later sample is 1 nanosecond after the one before it. The stamps of a writer always
@@ -293,7 +284,7 @@ export class Writer {
    *       samples, and each channel of the writer that shares the index is in the
    *       write.
    *    2. The writer writes an index channel before or together with its data
-   *       channels, unless autoIndex is on.
+   *       channels, unless arrivalTimed is on. Then no write holds an index channel.
    *    3. The values of an index channel increase monotonically.
    *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
