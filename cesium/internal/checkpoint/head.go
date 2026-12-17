@@ -123,8 +123,9 @@ func encodeHead(
 }
 
 // channel is the key and the segment records of one channel of a checkpoint file, in
-// rising order of identity. In a head, oldest and newest are the identities of the
-// oldest and newest part that hold live records of the key, or 0 when no part does.
+// rising order of identity. first is the index of its first segment record in the file.
+// In a head, oldest and newest are the identities of the oldest and newest part that
+// hold live records of the key, or 0 when no part does.
 type channel struct {
 	key            uint32
 	first          uint32
