@@ -59,7 +59,8 @@ struct ResponseChannels {
 
 /// @brief Readers reads the responses of the endpoints of a read task.
 struct Readers {
-    /// @brief endpoints holds the reader of each endpoint, in endpoint order.
+    /// @brief endpoints holds the reader of each endpoint, in endpoint order. The
+    /// reader of an endpoint that reads no messages is empty.
     std::vector<driver::icd::Reader> endpoints;
     /// @brief responses holds the response channels of each endpoint, in endpoint
     /// order.
@@ -121,13 +122,14 @@ public:
 /// @brief builds the message reader of each read endpoint from the messages of its ICD.
 /// @param client the client that retrieves the ICDs and the channels of the endpoints.
 /// @param endpoints the endpoints to build readers for.
-/// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages, when
-/// its ICD does not exist, when driver::icd::Reader rejects its messages, or when its
-/// status or header channel does not exist, is an index channel, or (for the status) is
-/// not a number channel. Returns CONFIGURATION_ERROR that names both endpoints when two
-/// of them write to one channel (an index channel included). The status and header
-/// channels of one endpoint may share an index channel. Returns the error of a failed
-/// retrieve as is.
+/// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages and
+/// writes no status code or header, when its ICD does not exist, when
+/// driver::icd::Reader rejects its messages, or when its status or header channel does
+/// not exist, is an index channel, or cannot hold the value. Returns
+/// CONFIGURATION_ERROR that names both endpoints when two of them write to one channel
+/// (an index channel included). The status and header channels of one endpoint may
+/// share an index channel, but not with its message channels. Returns the error of a
+/// failed retrieve as is.
 [[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints

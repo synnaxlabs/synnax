@@ -1594,7 +1594,8 @@ TEST(HTTPReadTask, BuildReadersReadsEachEndpoint) {
     EXPECT_FALSE(fr.contains(a.channels[0].key));
 }
 
-/// @brief it should reject an endpoint with no ICD or no messages, and name it.
+/// @brief it should reject an endpoint with no ICD or no messages that writes no
+/// response value, and name it.
 TEST(HTTPReadTask, BuildReadersRejectsEndpointWithNoMessages) {
     const auto client = new_test_client();
     ReadEndpoint no_icd;
@@ -1607,7 +1608,7 @@ TEST(HTTPReadTask, BuildReadersRejectsEndpointWithNoMessages) {
         EXPECT_EQ(
             err.data(),
             "endpoint GET /a reads no messages. Open the task and pick a message "
-            "for it."
+            "or a response channel for it."
         );
     }
 }
@@ -1723,8 +1724,8 @@ TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
-            "endpoint GET /a reads no messages. Open the task and pick a message for "
-            "it."
+            "endpoint GET /a reads no messages. Open the task and pick a message or "
+            "a response channel for it."
         );
     }
 }
@@ -1835,9 +1836,10 @@ TEST(HTTPReadTask, StatusChannelWrites2xx) {
     EXPECT_GT(fr.at<std::int64_t>(idx.key, 0), 0);
 }
 
-/// @brief it should write the status code of a 500 response, and warn instead of
-/// failing the read, so a device that rejects every request still writes it.
-TEST(HTTPReadTask, StatusChannelWrites5xxWithoutError) {
+/// @brief it should fill the frame with the status code of a 500 response, and still
+/// return a temporary error so the task backs off from a device that rejects every
+/// request.
+TEST(HTTPReadTask, StatusChannelWrites5xxAndBacksOff) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/a", "overheated", 500)}}
     );
@@ -1848,12 +1850,9 @@ TEST(HTTPReadTask, StatusChannelWrites5xxWithoutError) {
     const auto [status, idx] = create_indexed_channel(client, x::telem::INT32_T);
     ep.endpoint.status_channel = status.key;
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
-    ASSERT_NIL(res.error);
-    EXPECT_EQ(res.warning.message, "Failed to read some data");
-    EXPECT_NE(
-        res.warning.description.find("/a returned 500: overheated"),
-        std::string::npos
-    ) << res.warning.description;
+    ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
+    EXPECT_NE(res.error.data().find("/a returned 500: overheated"), std::string::npos)
+        << res.error.data();
     EXPECT_EQ(fr.size(), 2);
     EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 500);
     EXPECT_TRUE(fr.contains(idx.key));
@@ -1993,8 +1992,9 @@ TEST(HTTPReadTask, BuildReadersRejectsStatusOnMessageIndex) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
-        "endpoint GET /a and endpoint GET /a write to the same channel " +
-            std::to_string(ep.index.key)
+        "endpoint GET /a: channel " + status.name +
+            " shares its index channel with the message channels of this endpoint. "
+            "Pick a channel with another index."
     );
 }
 
@@ -2017,5 +2017,203 @@ TEST(HTTPReadTask, ParseConfigResponseHeaderMissingNameErrors) {
     }}));
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_NE(err.data().find("response_headers"), std::string::npos) << err.data();
+}
+
+/// @brief it should fail to parse a response header with no channel.
+TEST(HTTPReadTask, ParseConfigResponseHeaderMissingChannelErrors) {
+    auto [_, err] = ReadTaskConfig::parse(create_task({{
+        {"method", "GET"},
+        {"path", "/api/data"},
+        {"response_headers", {{{"name", "X-Mode"}, {"channel", 0}}}},
+    }}));
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("response_headers.channel"), std::string::npos)
+        << err.data();
+}
+
+namespace {
+/// @brief returns a GET endpoint at path with no ICD and no messages.
+Endpoint create_response_endpoint(const std::string &path) {
+    Endpoint ep;
+    ep.endpoint.key = path;
+    ep.endpoint.method = "GET";
+    ep.endpoint.path = path;
+    return ep;
+}
+}
+
+/// @brief it should write the status code of an endpoint that has no ICD and reads no
+/// messages, and not read its body.
+TEST(HTTPReadTask, EndpointWithNoMessagesWritesStatus) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/health", "not json")}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_response_endpoint("/health");
+    const auto [status, idx] = create_indexed_channel(client, x::telem::UINT16_T);
+    ep.endpoint.status_channel = status.key;
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.at<std::uint16_t>(status.key, 0), 200);
+    EXPECT_TRUE(fr.contains(idx.key));
+}
+
+/// @brief it should configure a task whose only endpoint writes a header and reads no
+/// messages.
+TEST(HTTPReadTask, ConfigureAcceptsEndpointWithOnlyResponseHeaders) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, "http://localhost:1")
+    );
+    auto ep = create_response_endpoint("/a");
+    const auto [mode, _] = create_indexed_channel(*client, x::telem::STRING_T);
+    ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    const auto res = ASSERT_NIL_P(configure_read(
+        std::make_shared<task::MockContext>(client),
+        create_task(
+            x::json::json::array({ep.endpoint.to_json()}),
+            server.key.to_string()
+        ),
+        std::make_shared<Processor>(),
+        secret::Reader(client, secret::Config{})
+    ));
+    EXPECT_NE(res.task, nullptr);
+}
+
+/// @brief it should back off from an endpoint that writes only headers when every
+/// response is rejected, and write no header that the response does not hold.
+TEST(HTTPReadTask, HeaderOnlyEndpointBacksOffOnRejection) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/a", "unauthorized", 401)}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_response_endpoint("/a");
+    const auto [mode, idx] = create_indexed_channel(client, x::telem::STRING_T);
+    ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
+    EXPECT_NE(res.error.data().find("401"), std::string::npos) << res.error.data();
+    EXPECT_FALSE(fr.contains(mode.key));
+    EXPECT_FALSE(fr.contains(idx.key));
+}
+
+/// @brief it should write each digit of an integer header above 2^53 to an integer
+/// channel.
+TEST(HTTPReadTask, IntegerHeaderKeepsPrecision) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {header_route(
+                "/a",
+                200,
+                {{"X-Time", "1765929600123456789"}, {"X-Count", "18446744073709551615"}}
+            )},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_response_endpoint("/a");
+    const auto [time, idx] = create_indexed_channel(client, x::telem::TIMESTAMP_T);
+    const auto count = create_channel_on(client, x::telem::UINT64_T, idx.key);
+    ep.endpoint.response_headers = {
+        {.name = "X-Time", .channel = time.key},
+        {.name = "X-Count", .channel = count.key},
+    };
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_EQ(fr.at<std::int64_t>(time.key, 0), 1765929600123456789);
+    EXPECT_EQ(fr.at<std::uint64_t>(count.key, 0), 18446744073709551615ULL);
+}
+
+/// @brief it should reject a status channel that does not hold numbers, and a header
+/// channel that holds neither text, numbers, nor timestamps.
+TEST(HTTPReadTask, BuildReadersRejectsResponseChannelOfWrongType) {
+    const auto client = new_test_client();
+    for (const auto &dt: {x::telem::UUID_T, x::telem::JSON_T, x::telem::TIMESTAMP_T}) {
+        auto ep = create_float_endpoint(client, "/a");
+        const auto [status, _] = create_indexed_channel(client, dt);
+        ep.endpoint.status_channel = status.key;
+        const auto err = build_readers(client, {ep.endpoint}).second;
+        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+        EXPECT_EQ(
+            err.data(),
+            "endpoint GET /a: channel " + status.name + " holds " + dt.name() +
+                " values, so it cannot hold a status code. Pick a number channel."
+        );
+    }
+    for (const auto &dt: {x::telem::UUID_T, x::telem::JSON_T, x::telem::BYTES_T}) {
+        auto ep = create_float_endpoint(client, "/a");
+        const auto [header, _] = create_indexed_channel(client, dt);
+        ep.endpoint.response_headers = {{.name = "X-Mode", .channel = header.key}};
+        const auto err = build_readers(client, {ep.endpoint}).second;
+        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+        EXPECT_EQ(
+            err.data(),
+            "endpoint GET /a: channel " + header.name + " holds " + dt.name() +
+                " values, so it cannot hold a header value. Pick a string, number, or "
+                "timestamp channel."
+        );
+    }
+}
+
+/// @brief it should reject a header channel that is an index channel.
+TEST(HTTPReadTask, BuildReadersRejectsIndexHeaderChannel) {
+    const auto client = new_test_client();
+    auto ep = create_float_endpoint(client, "/a");
+    const auto [_, idx] = create_indexed_channel(client, x::telem::INT32_T);
+    ep.endpoint.response_headers = {{.name = "X-Time", .channel = idx.key}};
+    const auto err = build_readers(client, {ep.endpoint}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /a: channel " + idx.name +
+            " is an index channel, so it cannot hold a response value"
+    );
+}
+
+/// @brief it should reject a header channel that another endpoint also writes.
+TEST(HTTPReadTask, BuildReadersRejectsHeaderChannelOfTwoEndpoints) {
+    const auto client = new_test_client();
+    auto a = create_response_endpoint("/a");
+    auto b = create_response_endpoint("/b");
+    const auto [mode, _] = create_indexed_channel(client, x::telem::STRING_T);
+    a.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    b.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /b: channel " + mode.name + " is also written by endpoint GET /a"
+    );
+}
+
+/// @brief it should reject two endpoints whose response channels share one index
+/// channel, since each would write it with its own arrival time.
+TEST(HTTPReadTask, BuildReadersRejectsResponseIndexOfTwoEndpoints) {
+    const auto client = new_test_client();
+    auto a = create_response_endpoint("/a");
+    auto b = create_response_endpoint("/b");
+    const auto [status_a, idx] = create_indexed_channel(client, x::telem::INT32_T);
+    const auto status_b = create_channel_on(client, x::telem::INT32_T, idx.key);
+    a.endpoint.status_channel = status_a.key;
+    b.endpoint.status_channel = status_b.key;
+    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /b: channel " + status_b.name +
+            " shares its index channel with the response channels of endpoint GET "
+            "/a. Pick a channel with another index."
+    );
 }
 }
