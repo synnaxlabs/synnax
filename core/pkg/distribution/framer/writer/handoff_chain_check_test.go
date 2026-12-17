@@ -40,7 +40,7 @@ var _ = Describe(
 				release: make(chan struct{}),
 			}
 			DeferCleanup(hold.Free)
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),

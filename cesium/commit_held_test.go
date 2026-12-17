@@ -144,7 +144,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					Expect(stored(ctx, other)).To(Equal([]int64{10, 11}))
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{10, 11}))
 					fr := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(11, 12), data))
 					Expect(fr.Get(data).Series).To(HaveLen(1))
@@ -167,7 +167,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						ctx,
 						[]cesium.ChannelKey{idx, data},
 					)).To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stamps(ctx)).To(Equal(int64(2)))
 					Expect(stored(ctx, data)).To(Equal([]int64{10, 11}))
 				},
@@ -191,7 +191,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					Expect(stamps(ctx)).To(BeZero())
 					Expect(stored(ctx, data)).To(BeEmpty())
 					Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{10}))
 				},
 			)
@@ -210,7 +210,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						ctx,
 						[]cesium.ChannelKey{idx, data},
 					)).To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stamps(ctx)).To(Equal(int64(1)))
 					Expect(stored(ctx, data)).To(Equal([]int64{10}))
 				},
@@ -226,7 +226,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						clock.Write(ctx, clockFrame(11, data), skipData),
 					)
 					Expect(skipped).To(BeTrue())
-					values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					values := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{data},
 						Clock:    idx,
 						Start:    11 * telem.SecondTS,
@@ -242,7 +242,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					Expect(stored(ctx, data)).To(Equal([]int64{10, 110}))
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{10, 110}))
 				},
 			)
@@ -261,10 +261,10 @@ var _ = Describe("Writer CommitHeld", func() {
 					}))
 					mustWrite(ctx, streamer, clockFrame(11, data))
 					Expect(mustCommit(ctx, streamer)).To(Equal(11*telem.SecondTS + 1))
-					Expect(streamer.Close()).To(Succeed())
+					Expect(streamer.Close(ctx)).To(Succeed())
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{idx, data})).
 						To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stamps(ctx)).To(Equal(int64(1)))
 					Expect(stored(ctx, data)).To(Equal([]int64{10}))
 				},
@@ -291,7 +291,7 @@ var _ = Describe("Writer CommitHeld", func() {
 							telem.NewSeriesSecondsTSV(10, 11),
 						))
 						mustCommit(ctx, stamper)
-						Expect(stamper.Close()).To(Succeed())
+						Expect(stamper.Close(ctx)).To(Succeed())
 					}
 					holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: holderKeys,
@@ -306,8 +306,8 @@ var _ = Describe("Writer CommitHeld", func() {
 					}))
 					Expect(w.CommitHeld(ctx, []cesium.ChannelKey{unwritten})).
 						To(Succeed())
-					Expect(w.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(holder.Close(ctx)).To(Succeed())
 					Expect(stamps(ctx)).To(Equal(wantStamps))
 					Expect(stored(ctx, data)).To(BeEmpty())
 				},
@@ -328,7 +328,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					Expect(end).To(BeZero())
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{10}))
 					Expect(stored(ctx, other)).To(BeEmpty())
 				},
@@ -351,7 +351,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					)
 					Expect(skipped).To(BeTrue())
 					Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{10, 11}))
 					Expect(stored(ctx, other)).To(Equal([]int64{10, 11, 12}))
 				},
@@ -376,7 +376,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					}
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					fr := MustSucceed(reportDB.Read(ctx, telem.TimeRangeMax, keys...))
 					Expect(fr.Get(idx).Series).To(wantStamps)
 					Expect(fr.Get(data).Series).To(wantData)
@@ -405,7 +405,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						clock := openIn(ctx, reportDB, idx)
 						mustWrite(ctx, clock, telem.UnaryFrame(idx, stamped))
 						mustCommit(ctx, clock)
-						Expect(clock.Close()).To(Succeed())
+						Expect(clock.Close(ctx)).To(Succeed())
 					}
 					keys := []cesium.ChannelKey{data, other}
 					values := openIn(ctx, reportDB, keys...)
@@ -416,7 +416,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					Expect(values.CommitHeld(ctx, keys)).To(Succeed())
 					Expect(storedIn(ctx, reportDB, data)).To(Equal(want))
 					Expect(storedIn(ctx, reportDB, other)).To(Equal(want))
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(storedIn(ctx, reportDB, data)).To(Equal(want))
 					Expect(storedIn(ctx, reportDB, other)).To(Equal(want))
 					Expect(reports).To(Receive(matchDiscontinuous(report)))
@@ -457,11 +457,11 @@ var _ = Describe("Writer CommitHeld", func() {
 						telem.NewSeriesSecondsTSV(12),
 					))
 					mustCommit(ctx, clock)
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(storedIn(ctx, reportDB, data)).
 						To(Equal([]int64{100, 110, 120}))
-					Expect(holder.Close()).To(Succeed())
-					Expect(clock.Close()).To(Succeed())
+					Expect(holder.Close(ctx)).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(storedIn(ctx, reportDB, data)).
 						To(Equal([]int64{100, 110, 120}))
 					Expect(reports).ToNot(Receive())
@@ -476,7 +476,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						clock := openClock(ctx)
 						mustWrite(ctx, clock, telem.UnaryFrame(idx, stamped))
 						mustCommit(ctx, clock)
-						Expect(clock.Close()).To(Succeed())
+						Expect(clock.Close(ctx)).To(Succeed())
 					}
 					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{data},
@@ -490,7 +490,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					))
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(BeEmpty())
 				},
 				Entry(
@@ -510,7 +510,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						Start:    10 * telem.SecondTS,
 						Bounded:  true,
 					}))
-					MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{data},
 						Clock:    idx,
 						Start:    12 * telem.SecondTS,
@@ -530,7 +530,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						ctx,
 						[]cesium.ChannelKey{idx, data},
 					)).To(matchRefused)
-					Expect(clock.Close()).To(matchRefused)
+					Expect(clock.Close(ctx)).To(matchRefused)
 					Expect(stamps(ctx)).To(Equal(int64(3)))
 					Expect(stored(ctx, data)).To(BeEmpty())
 				},
@@ -547,7 +547,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						telem.NewSeriesSecondsTSV(10, 11),
 					))
 					mustCommit(ctx, clock)
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					keys := []cesium.ChannelKey{data, other}
 					values := openIn(ctx, reportDB, keys...)
 					mustWrite(ctx, values, telem.MultiFrame(keys, []telem.Series{
@@ -564,7 +564,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					))
 					Expect(skipped).To(BeTrue())
 					Expect(values.CommitHeld(ctx, keys)).To(Succeed())
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(storedIn(ctx, reportDB, data)).To(Equal([]int64{100, 110}))
 					Expect(storedIn(ctx, reportDB, other)).To(Equal([]int64{100, 110}))
 					Expect(reports).To(Receive(matchDiscontinuous("samples 2 to 2")))
@@ -582,7 +582,7 @@ var _ = Describe("Writer CommitHeld", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					))
 					mustCommit(ctx, clock)
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{data},
 						Clock:    idx,
@@ -601,7 +601,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					)
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(matchUnstampable)
-					Expect(values.Close()).To(matchUnstampable)
+					Expect(values.Close(ctx)).To(matchUnstampable)
 					Expect(stored(ctx, data)).To(BeEmpty())
 				},
 			)
@@ -629,13 +629,13 @@ var _ = Describe("Writer CommitHeld", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					))
 					mustCommit(ctx, clock)
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, other)).To(BeEmpty())
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120}))
 					Expect(stored(ctx, other)).To(BeEmpty())
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120}))
 					Expect(stored(ctx, other)).To(Equal([]int64{100, 110, 120}))
 				},
@@ -656,7 +656,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					end, refused := MustSucceed2(clock.Commit(ctx, skipData))
 					Expect(refused).To(BeFalse())
 					Expect(end).To(Equal(10*telem.SecondTS + 1))
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{10, 11}))
 					Expect(stored(ctx, other)).To(Equal([]int64{10, 11}))
 				},
@@ -694,12 +694,12 @@ var _ = Describe("Writer CommitHeld", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					))
 					mustCommit(ctx, clock)
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120, 130}))
 					Expect(stored(ctx, other)).To(BeEmpty())
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120, 130}))
 					Expect(stored(ctx, other)).To(Equal([]int64{100, 110, 120}))
 				},
@@ -723,7 +723,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					fr := MustSucceed(logDB.Read(ctx, telem.TimeRangeMax, idx, data))
 					Expect(fr.Get(idx).Len()).To(BeZero())
 					Expect(fr.Get(data).Len()).To(BeZero())
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 				},
 			)
 		})

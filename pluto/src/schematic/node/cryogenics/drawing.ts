@@ -12,14 +12,13 @@ import type { location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
-/** WALL is the width of a pipe's wall, and of the walls of a body. */
-const WALL = 1.5;
-/** PIPE is the outer width of a nozzle's pipe when it names none. */
-const PIPE = 10;
+const { WALL } = Tube;
 /** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind
  * flange, as a tank's does. */
 const STUB = 12;
@@ -112,9 +111,33 @@ const tube = (d: string, w: number, opacity: number): string =>
   });
 
 /** passage draws a vacuum passage w wide along d: hollow walls around the ground. */
-const passage = (d: string, w: number = PIPE): string =>
+const passage = (d: string, w: number = Tube.DEFAULT_WIDTH): string =>
   Sketch.stroke(d, Sketch.HOLLOW, w, { cap: "butt" }) +
   Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap: "butt" });
+
+const TAPER = 6;
+
+const adapter = (
+  at: Point,
+  side: location.Outer,
+  size: number,
+  width: number | undefined,
+  px: number,
+  opacity?: number,
+): string => {
+  if (width == null || width === size) return "";
+  const { outer, inner } = Sketch.taper(at, side, TAPER, size, width, px);
+  const hollow = opacity == null;
+  return (
+    Sketch.fill(
+      outer,
+      hollow ? Sketch.HOLLOW : Sketch.COLOR,
+      hollow ? undefined : Custom.SOLID,
+    ) +
+    Sketch.fill(inner, Sketch.GROUND) +
+    (hollow ? "" : tint(inner, opacity))
+  );
+};
 
 /** zigzag is a heater's element from x0 to x1 along y, a either side of it. */
 const zigzag = (x0: number, x1: number, y: number, a: number = 3): string => {
@@ -181,6 +204,7 @@ interface Nozzle {
   at: number;
   /** size is the outer width of its pipe. */
   size?: number;
+  portSize?: number;
   /** blind closes it with a blind flange STUB out of the wall. */
   blind?: boolean;
   /** flanged ends it in a flange pair past its fillets. */
@@ -215,9 +239,12 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
     nozzles.map((z) => ({
       side: z.side,
       at: z.at,
-      size: z.size,
-      fillet: Sketch.VESSEL_FILLET,
-      reach: reach(z),
+      ...Sketch.fit(
+        z.portSize ?? z.size ?? Tube.DEFAULT_WIDTH,
+        z.size ?? Tube.DEFAULT_WIDTH,
+        Sketch.VESSEL_FILLET,
+      ),
+      reach: reach(z) ?? Sketch.VESSEL_FILLET,
     })),
   );
   return {
@@ -227,7 +254,13 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
     ports: opened.ports.filter((_, i) => nozzles[i].blind !== true),
     flanges: nozzles.flatMap((z, i) =>
       z.blind === true || z.flanged === true
-        ? [{ at: opened.ports[i], side: z.side, a: (z.size ?? PIPE) / 2 }]
+        ? [
+            {
+              at: opened.ports[i],
+              side: z.side,
+              a: (z.portSize ?? z.size ?? Tube.DEFAULT_WIDTH) / 2,
+            },
+          ]
         : [],
     ),
   };
@@ -237,7 +270,7 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
  * with its flanges and any others in the same gray. */
 const evacuated = (b: Body, others: Flange[] = []): string =>
   Sketch.fill(b.inside, VACUUM) +
-  Sketch.stroke(b.walls, Sketch.HOLLOW, WALL) +
+  Sketch.stroke(b.walls, Sketch.HOLLOW, WALL, { cap: "butt" }) +
   flanges([...b.flanges, ...others]);
 
 interface Held {
@@ -258,7 +291,11 @@ const held = (b: Body, { surface, full = false }: Held = {}): string =>
   (surface == null
     ? ""
     : tint(`${polyline(Sketch.cut(b.points, "y", surface))}Z`, LIQUID)) +
-  walls(b.walls + (surface == null ? "" : Sketch.chord(b.points, surface)));
+  walls(
+    b.walls + (surface == null ? "" : Sketch.chord(b.points, surface)),
+    WALL,
+    "butt",
+  );
 
 /** surfaceOf is the height of the surface of a liquid that fills the share level of a
  * body from y0 to y1. */
@@ -311,11 +348,11 @@ const BLIND_REACH = STUB + Part.FLANGE / 2;
  * behind a hollow wall. Its right head is a door on a flange pair, with a viewport in
  * its blanked port. Its pumping port is below, and its spare ports are blanked.
  */
-const chamber = (): Sketch.Sketch => {
+const chamber = (width: Sketch.Width): Sketch.Sketch => {
   const [w, h] = [168, 104];
   const [a, dome] = [h / 2, h / 4];
   const b = body(Sketch.capsulePoints(0, 0, w, h, dome), [
-    { side: "bottom", at: -6, flanged: true },
+    { side: "bottom", at: -6, flanged: true, portSize: width("1") },
     { side: "top", at: -44, blind: true },
     { side: "top", at: 4, blind: true },
     { side: "left", at: 0, blind: true },
@@ -351,20 +388,21 @@ const chamber = (): Sketch.Sketch => {
  * electronics and a display that lights up to the value it reads. Pirani, ion, cold
  * cathode, and capacitance gauges share it.
  */
-const gauge = (): Sketch.Sketch => {
+const gauge = (width: Sketch.Width): Sketch.Sketch => {
   const [x, y, w, h] = [-8, -43, 16, 7];
   const lit = segments(x, y, w, h, 5, [0, 5]);
+  const half = Math.max(11.5, width("1") / 2 + Part.OUT);
   return {
     shapes:
       F(plate(-5.5, -15, 11, 14, 1)) +
-      flanges([{ at: [0, 0], side: "bottom", a: 5 }]) +
+      flanges([{ at: [0, 0], side: "bottom", a: width("1") / 2 }]) +
       F(plate(-11, -48, 22, 34, 3.5), plate(-3.5, -52, 7, 4, 1)) +
       screen(x, y, w, h) +
       Sketch.fill(lit, Sketch.QUIET) +
       Sketch.fill(lit, Sketch.KEY, READING) +
       Sketch.stroke("M-6 -24H6M-6 -20.5H6", Sketch.STEEL.edge, 1),
-    x0: -11.5,
-    x1: 11.5,
+    x0: -half,
+    x1: half,
     y0: -52.5,
     y1: Part.FLANGE / 2,
     handles: [["1", "bottom", [0, 0]]],
@@ -477,10 +515,10 @@ const coldHeadKind = (): Sketch.Sketch => ({
  * on the first stage shield, and a stack of array fins on the second stage. A cold
  * head from below cools both. While it runs, frozen gas whitens the arrays.
  */
-const cryopump = (): Sketch.Sketch => {
+const cryopump = (width: Sketch.Width): Sketch.Sketch => {
   const [w, h] = [66, 64];
   const b = body(Sketch.boxPoints(0, 0, w, h, 8), [
-    { side: "top", at: 0, flanged: true },
+    { side: "top", at: 0, flanged: true, portSize: width("1") },
     { side: "right", at: -12, blind: true },
   ]);
   const louvers = [-18, -9, 0, 9, 18].map((x) => `M${x - 3} -20L${x + 3} -25`).join("");
@@ -515,10 +553,10 @@ const cryopump = (): Sketch.Sketch => {
  * to show its anode cells between the titanium cathodes. While high voltage is on, a
  * discharge glows in each cell. The feedthrough below takes the high voltage cable.
  */
-const ionPump = (): Sketch.Sketch => {
+const ionPump = (width: Sketch.Width): Sketch.Sketch => {
   const [w, h] = [28, 50];
   const b = body(Sketch.boxPoints(0, 0, w, h, 8), [
-    { side: "top", at: 0, flanged: true },
+    { side: "top", at: 0, flanged: true, portSize: width("1") },
   ]);
   const cells = [-14, 0, 14].map((y) => rect(-5.5, y - 5, 5.5, y + 5, 1)).join("");
   const magnet = (x: number): Sketch.Shape => ({
@@ -550,11 +588,11 @@ const ionPump = (): Sketch.Sketch => {
  * nitrogen hangs from the top flange, and the gas passes around it. Vapor freezes on
  * its cold wall. The nitrogen boils off through the neck.
  */
-const coldTrap = (): Sketch.Sketch => {
+const coldTrap = (width: Sketch.Width): Sketch.Sketch => {
   const [w, h] = [54, 84];
   const b = body(Sketch.boxPoints(0, 0, w, h, 8), [
-    { side: "left", at: -20, flanged: true },
-    { side: "bottom", at: 0, flanged: true },
+    { side: "left", at: -20, flanged: true, portSize: width("1") },
+    { side: "bottom", at: 0, flanged: true, portSize: width("2") },
   ]);
   const [cy, rh] = [6, 56];
   const reservoir = body(Sketch.boxPoints(0, cy, 30, rh, 8), []);
@@ -585,20 +623,22 @@ const coldTrap = (): Sketch.Sketch => {
  * open end and the quadrupole rods behind it, and the electronics above. While the
  * filament is on, it glows and the display shows the spectrum.
  */
-const rga = (): Sketch.Sketch => {
+const rga = (width: Sketch.Width, px: number, tubes?: Custom.Tubes): Sketch.Sketch => {
+  const pipe = tubes?.get("1") ?? Tube.DEFAULT_WIDTH;
   const spectrum = [3, 10, 5, 13, 4, 7]
     .map((t, i) => rect(-6.6 + i * 2.3, -70 - t, -5.1 + i * 2.3, -70))
     .join("");
   return {
     shapes:
-      passage("M0 1V-40") +
+      passage(pipe === Tube.DEFAULT_WIDTH ? "M0 1V-40" : `M0 ${-TAPER}V-40`) +
+      adapter([0, 0], "bottom", Tube.DEFAULT_WIDTH, pipe, px) +
       Sketch.stroke("M-1.6 -11V-37M1.6 -11V-37", Sketch.REST, 1, { cap: "butt" }) +
       Sketch.stroke(rect(-2.9, -11, 2.9, -3, 1), Sketch.REST, 0.9) +
       Sketch.stroke("M-1.6 -6.4Q0 -4.6 1.6 -6.4", Sketch.KEY, 1.2, {
         className: GLOW_CLASS,
       }) +
       flanges([
-        { at: [0, 0], side: "bottom", a: 5 },
+        { at: [0, 0], side: "bottom", a: width("1") / 2 },
         { at: [0, -40], side: "bottom", a: 5 },
       ]) +
       F(plate(-12, -92, 24, 49, 3.5)) +
@@ -619,7 +659,7 @@ const rga = (): Sketch.Sketch => {
  * A window shows the turbo that pumps the test port, lit while it runs, and the
  * display shows the leak rate.
  */
-const leakDetector = (): Sketch.Sketch => {
+const leakDetector = (width: Sketch.Width): Sketch.Sketch => {
   const xp = -24;
   const blades = Array.from({ length: 10 }, (_, k) => {
     const t = (k * Math.PI) / 5;
@@ -647,7 +687,7 @@ const leakDetector = (): Sketch.Sketch => {
       passage(`M${xp} -28V-7M${xp} 7V21`, 8) +
       solid(dot(xp, 0, 9.2), Sketch.GROUND, Sketch.HOLLOW, WALL) +
       Sketch.stroke(blades + dot(xp, 0, 2.6), Sketch.REST, 1.1, { className: ROTOR }) +
-      flanges([{ at: [xp, -35], side: "top", a: 4.5 }]) +
+      flanges([{ at: [xp, -35], side: "top", a: width("1", 9) / 2 }]) +
       screen(x, y, w, h) +
       Sketch.fill(segments(x, y, w, h, 8, [5, 8]), Sketch.QUIET) +
       Sketch.fill(segments(x, y, w, h, 8, [0, 5]) + dot(1, 7, 2), Sketch.QUIET, LAMP) +
@@ -780,17 +820,21 @@ const heatSwitch = (): Sketch.Sketch => {
  * boundary. The dilute phase rises to the still, where a heater, lit while it heats,
  * boils off the helium-3 into the pumping line.
  */
-const dilution = (): Sketch.Sketch => {
+const dilution = (
+  width: Sketch.Width,
+  px: number,
+  tubes?: Custom.Tubes,
+): Sketch.Sketch => {
   const [span, cond] = [176, 30];
   const still = body(Sketch.boxPoints(0, 18, 46, 36, 8), [
-    { side: "top", at: -8, size: 10 },
+    { side: "top", at: -8, portSize: width("1") },
     { side: "bottom", at: -8, size: 7 },
   ]);
   const cy = span + 16;
   const [mw, mh] = [60, 32];
   const mixer = body(Sketch.capsulePoints(0, cy, mw, mh), [
     { side: "top", at: -8, size: 7 },
-    { side: "top", at: 8, size: 5 },
+    { side: "top", at: 8, size: Tube.SMALL },
   ]);
   const boundary = cy - 2;
   const [y0, y1, pitch] = [50, span - 14, 15];
@@ -798,14 +842,17 @@ const dilution = (): Sketch.Sketch => {
     -8 + 11 * Math.sin((2 * Math.PI * i) / pitch),
     y0 + i,
   ]);
+  const pipe = tubes?.get("2") ?? Tube.SMALL;
+  const start = pipe === Tube.SMALL ? -24 : -24 + TAPER;
   const condensing =
-    `M${cond} -24L${cond} ${y0 - 12}Q${cond} ${y0 - 2} ${n(coil[0][0] + 6)} ${y0 - 2}` +
+    `M${cond} ${start}L${cond} ${y0 - 12}Q${cond} ${y0 - 2} ${n(coil[0][0] + 6)} ${y0 - 2}` +
     `L${polyline(coil.slice(1)).slice(1)}` +
     `Q8 ${y1 + 2} 8 ${y1 + 8}L8 ${boundary - 4}`;
   return {
     shapes:
       held(mixer, { full: true }) +
-      tube(condensing, 5, LIQUID) +
+      tube(condensing, Tube.SMALL, LIQUID) +
+      adapter([cond, -24], "top", Tube.SMALL, pipe, px, LIQUID) +
       tube(`M-8 ${cy + 9}V34`, 7, LIQUID) +
       held(still, { surface: surfaceOf(0, 36, 0.42) }) +
       heater(zigzag(4, 18, 30, 2.4), 1.2) +
@@ -819,6 +866,12 @@ const dilution = (): Sketch.Sketch => {
       ),
     x0: -mw / 2 - WALL / 2,
     x1: cond + 2.5,
+    padding: {
+      left: 0,
+      right: 2.5 - Math.max(Tube.SMALL, pipe) / (2 * px),
+      top: 0,
+      bottom: 0,
+    },
     y0: -24,
     y1: cy + mh / 2 + WALL / 2,
     handles: [
@@ -879,6 +932,13 @@ const magnet = (): Sketch.Sketch => {
     y0: -66.5,
     // The loops of the field reach 57 px below the middle.
     y1: 57.5,
+    padding: {
+      left: X - (ro + 3),
+      right: X - (ro + 3),
+      top: 0,
+      bottom: 57 - (hl + 4),
+      effects: true,
+    },
     handles: [
       ["1", "top", [-24, -52]],
       ["2", "top", [24, -52]],
@@ -890,32 +950,42 @@ const magnet = (): Sketch.Sketch => {
  * shield draws a radiation shield cut open: a can hung from its flange, cooled by a
  * tube of coolant brazed down one side, under the floor, and up the other.
  */
-const shield = (): Sketch.Sketch => {
+const shield = (_: Sketch.Width, px: number, tubes?: Custom.Tubes): Sketch.Sketch => {
   const [hw, top, floor] = [56, -58, 62];
   const x = hw + WALL + 3.2;
   const end = top - 16;
   const out = x + 18;
   const low = floor + x - hw;
+  const left = tubes?.get("1") ?? Tube.SMALL;
+  const right = tubes?.get("2") ?? Tube.SMALL;
   const coolant = Sketch.curve(
     [
-      [-out, end],
+      [left === Tube.SMALL ? -out : -out + TAPER, end],
       [-x, end],
       [-x, low],
       [x, low],
       [x, end],
-      [out, end],
+      [right === Tube.SMALL ? out : out - TAPER, end],
     ],
     10,
   );
   return {
     shapes:
-      tube(coolant, 6, LIQUID) +
+      tube(coolant, Tube.SMALL, LIQUID) +
+      adapter([-out, end], "left", Tube.SMALL, left, px, LIQUID) +
+      adapter([out, end], "right", Tube.SMALL, right, px, LIQUID) +
       shell(can(-hw, hw, top + 6, floor, 10)) +
       F(plate(-hw - 1, top, 2 * hw + 2, 7, 1.5)),
     x0: -out,
     x1: out,
-    y0: end - 3,
-    y1: low + 3,
+    padding: {
+      left: 0,
+      right: 0,
+      top: Tube.SMALL / 2 - Math.max(Tube.SMALL, left, right) / (2 * px),
+      bottom: 0,
+    },
+    y0: end - Tube.SMALL / 2,
+    y1: low + Tube.SMALL / 2,
     handles: [
       ["1", "left", [-out, end]],
       ["2", "right", [out, end]],
@@ -967,13 +1037,13 @@ const dewar = (): Sketch.Sketch => {
  * side, gas rises to the vent through a float valve, and liquid leaves from the
  * bottom.
  */
-const separator = (): Sketch.Sketch => {
+const separator = (width: Sketch.Width): Sketch.Sketch => {
   const [w, h] = [44, 82];
   const vessel = Sketch.capsulePoints(0, 0, w, h, w / 4);
   const nozzles: Nozzle[] = [
-    { side: "left", at: 6 },
-    { side: "bottom", at: 0 },
-    { side: "top", at: 0 },
+    { side: "left", portSize: width("1"), at: 6 },
+    { side: "bottom", portSize: width("2"), at: 0 },
+    { side: "top", portSize: width("3"), at: 0 },
   ];
   const jacket = body(Sketch.capsulePoints(0, 0, 60, 100, 15), nozzles);
   const inner = body(
@@ -1025,7 +1095,7 @@ const FIXED = {
   shield,
   dewar,
   separator,
-} as const satisfies Record<string, () => Sketch.Sketch>;
+} as const satisfies Record<string, (width: Sketch.Width, px: number) => Sketch.Sketch>;
 
 /** FixedKindName names a kind of body that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
@@ -1140,10 +1210,6 @@ const ON_LINE: readonly Sketch.Port[] = [
   ["3", "top"],
 ];
 
-/** TUBE is the outer width of the pipe a body on a line draws for when none holds
- * it. */
-const TUBE = 10;
-
 /**
  * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
  * drawing centers on the point where the pipe meets it, so the pipe runs under it to
@@ -1152,9 +1218,11 @@ const TUBE = 10;
 export const drawOnLine = (
   kind: LineKindName,
   behavior: Behavior,
-  tube: number = TUBE,
+  tube: number = Tube.DEFAULT_WIDTH,
+  scale?: number,
 ): schematic.symbol.Spec => {
-  const sketch = LINE[kind](tube / 2);
+  const px = Primitive.resolveScale(scale);
+  const sketch = LINE[kind](tube / (2 * px));
   return build(Sketch.layoutOnLine(sketch, ON_LINE), sketch.shapes, behavior);
 };
 
@@ -1163,6 +1231,9 @@ export const drawFixed = (
   kind: FixedKindName,
   behavior: Behavior,
 ): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]();
+  const sketch = FIXED[kind]((_, fallback = Tube.DEFAULT_WIDTH) => fallback, 1);
   return build(Sketch.layout(sketch), sketch.shapes, behavior);
 };
+
+export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized =>
+  Sketch.sized(FIXED[kind], (layout, shapes) => build(layout, shapes, behavior));

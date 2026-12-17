@@ -21,7 +21,7 @@ import (
 // Retrieve is used to retrieve Password records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Password]
+	gorp    gorp.Retrieve[Key, *Password]
 	indexes indexes
 }
 
@@ -30,8 +30,8 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	username *gorp.LookupIndex[Key, Password, string]
-	subject  *gorp.TargetReference[Key, Password]
+	username *gorp.LookupIndex[Key, *Password, string]
+	subject  *gorp.TargetReference[Key, *Password]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -39,11 +39,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		username: gorp.NewLookupIndex[Key, Password, string](
+		username: gorp.NewLookupIndex[Key, *Password, string](
 			"username",
 			func(e *Password) string { return e.Username },
 		),
-		subject: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, Password]{
+		subject: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *Password]{
 			Name:     "subject",
 			Tables:   []string{"user"},
 			OnDelete: gorp.Cascade,
@@ -68,16 +68,16 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Password] {
-	return []gorp.Index[Key, Password]{
+func (i indexes) all() []gorp.Index[Key, *Password] {
+	return []gorp.Index[Key, *Password]{
 		i.username,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Password] {
-	return []gorp.Reference[Key, Password]{
+func (i indexes) references() []gorp.Reference[Key, *Password] {
+	return []gorp.Reference[Key, *Password]{
 		i.subject,
 	}
 }
@@ -96,27 +96,27 @@ func resourceTarget(id resource.ID) gorp.Target {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Password]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Password]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Password) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Password](f)
+	return gorp.MatchBound[Retrieve, Key, *Password](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Password](fs...)
+	return gorp.AndBound[Retrieve, Key, *Password](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Password](fs...)
+	return gorp.OrBound[Retrieve, Key, *Password](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Password](f)
+	return gorp.NotBound[Retrieve, Key, *Password](f)
 }
 
 // MatchKeys returns a filter that restricts results to
@@ -125,8 +125,8 @@ func Not(f Filter) Filter {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Password] {
-		return gorp.MatchKeys[Key, Password](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Password] {
+		return gorp.MatchKeys[Key, *Password](keys...)
 	}
 }
 
@@ -134,7 +134,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Subject matches any of the provided
 // values.
 func MatchSubjects(vals ...resource.ID) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Password] {
+	return func(r Retrieve) gorp.Filter[Key, *Password] {
 		targets := make([]gorp.Target, len(vals))
 		for i, v := range vals {
 			targets[i] = resourceTarget(v)
@@ -147,7 +147,7 @@ func MatchSubjects(vals ...resource.ID) Filter {
 // passwords whose Username matches any of the
 // provided values.
 func MatchUsernames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Password] {
+	return func(r Retrieve) gorp.Filter[Key, *Password] {
 		return r.indexes.username.Filter(vals...)
 	}
 }
@@ -165,14 +165,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple passwords match, the first one is
 // used.
 func (r Retrieve) Entry(e *Password) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of passwords as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Password) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

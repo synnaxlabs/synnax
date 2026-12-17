@@ -46,7 +46,7 @@ var (
 
 func syncWriter(ctx context.Context, w *cesium.Writer) error { return w.Sync(ctx) }
 
-func closeWriter(_ context.Context, w *cesium.Writer) error { return w.Close() }
+func closeWriter(ctx context.Context, w *cesium.Writer) error { return w.Close(ctx) }
 
 var _ = Describe("Writer storage faults on the pointer log", func() {
 	var (
@@ -76,12 +76,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		go func() { ran <- db.Run(runCtx) }()
 	}
 	// shut stops Run and closes the DB, and returns the errors of both.
-	shut := func() error {
+	shut := func(ctx context.Context) error {
 		GinkgoHelper()
 		cancel()
 		var runErr error
 		Eventually(ran).Should(Receive(&runErr))
-		return xerrors.Join(runErr, db.Close())
+		return xerrors.Join(runErr, db.Close(ctx))
 	}
 	create := func(ctx context.Context) {
 		GinkgoHelper()
@@ -99,7 +99,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults = syncFaults{}
 		mem = xfs.NewMem()
 		open(ctx)
-		DeferCleanup(func() { Expect(shut()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		create(ctx)
@@ -119,7 +119,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Clock:    idx,
 			Start:    stamps[0],
 		}))
-		defer func() { err = xerrors.Join(err, w.Close()) }()
+		defer func() { err = xerrors.Join(err, w.Close(ctx)) }()
 		if _, _, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
@@ -153,7 +153,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			return strings.HasSuffix(info.Name(), ".seg")
 		})).To(Equal(2))
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		open(ctx)
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
 	})
@@ -190,8 +190,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 			release()
 			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
-			Expect(shut()).To(Succeed())
-			Expect(w.Close()).To(MatchError(errSyncFault))
+			Expect(shut(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 			faults.segmentHold.Store(nil)
 			faults.segmentSyncs.Store(false)
 			open(ctx)
@@ -205,14 +205,14 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("a Sync", func(ctx context.Context, w *cesium.Writer) error {
 			return w.Sync(ctx)
 		}),
-		Entry("a writer Close", func(_ context.Context, w *cesium.Writer) error {
-			return w.Close()
+		Entry("a writer Close", func(ctx context.Context, w *cesium.Writer) error {
+			return w.Close(ctx)
 		}),
 	)
 
 	It("Should finish the sync of a commit that fills a segment before Run closes the "+
 		"log, so the Seals of the commit never reach a closed log", func(ctx SpecContext) {
-		Expect(shut()).To(Succeed())
+		Expect(shut(ctx)).To(Succeed())
 		open(ctx, cesium.WithFileSizeCap(32*telem.Byte))
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
@@ -243,8 +243,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Succeed(),
 			MatchError(ContainSubstring("state is closed")),
 		)))
-		Expect(shut()).To(Succeed())
-		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
+		Expect(shut(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 		faults.segmentHold.Store(nil)
 		open(ctx)
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
@@ -274,11 +274,11 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MatchError(ContainSubstring("does not write channel")),
 			beMarked(cesium.ErrHandoffRefused),
 		))
-		Expect(gainer.Close()).To(Succeed())
+		Expect(gainer.Close(ctx)).To(Succeed())
 		faults.segmentSyncs.Store(true)
-		Expect(w.Close()).To(MatchError(errSyncFault))
+		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 		faults.segmentSyncs.Store(false)
-		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close()).To(Succeed())
+		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close(ctx)).To(Succeed())
 	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+
@@ -298,7 +298,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		func() {
 			var disk *fault.FS
 			BeforeEach(func(ctx SpecContext) {
-				Expect(shut()).To(Succeed())
+				Expect(shut(ctx)).To(Succeed())
 				disk = MustSucceed(fault.New(fault.Config{}))
 				mem = disk
 				open(ctx)
@@ -308,7 +308,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			losePower := func(ctx context.Context) {
 				GinkgoHelper()
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				Expect(shut()).To(Succeed())
+				Expect(shut(ctx)).To(Succeed())
 				mem = image
 				open(ctx)
 			}
@@ -366,7 +366,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MatchError(cesium.ErrLogSyncFailed),
 		))
 		Consistently(ran).ShouldNot(Receive())
-		Expect(shut()).To(MatchError(errSyncFault))
+		Expect(shut(ctx)).To(MatchError(errSyncFault))
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
 		segments := func() int {
@@ -405,7 +405,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 40, 41)).To(MatchError(errSyncFault))
 		Expect(failedSyncs()).To(Equal(1))
 		faults.logSyncs.Store(false)
-		Expect(shut()).To(MatchError(errSyncFault))
+		Expect(shut(ctx)).To(MatchError(errSyncFault))
 		open(ctx)
 	})
 
@@ -423,20 +423,20 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Eventually(failedSyncs).Should(Equal(1))
-			Expect(w.Close()).To(MatchError(errSyncFault))
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 			faults.markSyncs.Store(false)
 			Expect(failedSyncs()).To(Equal(1))
-			Expect(shut()).To(MatchError(errSyncFault))
+			Expect(shut(ctx)).To(MatchError(errSyncFault))
 			open(ctx)
 		})
 
 	It("Should not log a failed sync of the mark of Close, which Close returns",
 		func(ctx SpecContext) {
 			Expect(write(ctx, 10, 11)).To(Succeed())
-			Expect(shut()).To(Succeed())
+			Expect(shut(ctx)).To(Succeed())
 			open(ctx)
 			faults.markSyncs.Store(true)
-			Expect(shut()).To(MatchError(errSyncFault))
+			Expect(shut(ctx)).To(MatchError(errSyncFault))
 			faults.markSyncs.Store(false)
 			Expect(failedSyncs()).To(BeZero())
 			open(ctx)
@@ -455,7 +455,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 200_000, 200_001)).To(MatchError(errCloseFault))
 		Expect(reported("the log failed, and no write is durable")).To(Equal(1))
 		Expect(failedSyncs()).To(BeZero())
-		Expect(shut()).To(MatchError(errCloseFault))
+		Expect(shut(ctx)).To(MatchError(errCloseFault))
 		open(ctx)
 	})
 
@@ -501,7 +501,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		))
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12}))
 		if restart {
-			Expect(shut()).To(MatchError(errSyncFault))
+			Expect(shut(ctx)).To(MatchError(errSyncFault))
 			open(ctx)
 		}
 	},
@@ -551,7 +551,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(stored(ctx)).To(Equal([]int64{10, 11}))
 			faults.segmentSyncs.Store(true)
-			Expect(clock.Close()).To(MatchError(errSyncFault))
+			Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
 			faults.segmentSyncs.Store(false)
 			Expect(stored(ctx)).To(BeEmpty())
 			if take {
@@ -565,7 +565,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				MatchError(ContainSubstring("clock %d took back the stamps", idx)),
 			)
 			Expect(call(ctx, w)).To(tookBack)
-			Expect(w.Close()).To(tookBack)
+			Expect(w.Close(ctx)).To(tookBack)
 			Expect(calls).To(BeZero())
 			Expect(stored(ctx)).To(BeEmpty())
 		},
@@ -617,8 +617,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			ContainSubstring("took back the stamps"),
 		))
 		Expect(stored(ctx)).To(BeEmpty())
-		Expect(values.Close()).To(MatchError(ContainSubstring("took back the stamps")))
-		Expect(clock.Close()).To(MatchError(errSyncFault))
+		Expect(
+			values.Close(ctx),
+		).To(MatchError(ContainSubstring("took back the stamps")))
+		Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
 		Expect(changes).To(HaveLen(2))
 	})
 })

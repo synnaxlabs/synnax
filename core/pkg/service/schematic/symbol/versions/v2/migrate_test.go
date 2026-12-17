@@ -32,7 +32,7 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		legacyDB := gorp.Wrap(db.DB, gorp.WithCodec(msgpack.Codec))
 		t := MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[uuid.UUID, v0.Symbol]{DB: legacyDB},
+			ctx, gorp.TableConfig[uuid.UUID, *v0.Symbol]{DB: legacyDB},
 		))
 		Expect(t.NewCreate().Entry(&s).Exec(ctx, legacyDB)).To(Succeed())
 		return s
@@ -43,15 +43,15 @@ var _ = Describe("Migration", func() {
 	retrieveMigrated := func(ctx SpecContext, db *gorp.DB, key v2.Key) v2.Symbol {
 		GinkgoHelper()
 		t := MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[v2.Key, v2.Symbol]{
+			ctx, gorp.TableConfig[v2.Key, *v2.Symbol]{
 				DB:         db,
 				Migrations: []gorp.Migration{v2.Migration},
 			},
 		))
 		var got v2.Symbol
-		Expect(t.NewRetrieve().
-			Where(gorp.MatchKeys[v2.Key, v2.Symbol](key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(t.NewRetrieve().
+			Where(gorp.MatchKeys[v2.Key, *v2.Symbol](key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 

@@ -58,7 +58,7 @@ func (s *Service) NewPendingMigration(name string, t resource.Type) gorp.Migrati
 			for _, st := range held {
 				st.Variant = VariantInfo
 				st.Message = pendingMessage
-				if err := w.Set(ctx, st); err != nil {
+				if err := w.Set(ctx, &st); err != nil {
 					return err
 				}
 			}

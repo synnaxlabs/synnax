@@ -574,7 +574,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write each command that arrives within one step of the clock",
 			func(ctx SpecContext) {
 				stamp := telem.Now()
-				factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+				factory = runFactory(mqtt.FactoryConfig{
 					Brokers:     mqttSvc.Brokers,
 					Secret:      secretSvc,
 					Certificate: certSvc,
@@ -584,7 +584,7 @@ var _ = Describe("Edge task", func() {
 					Status:      statusSvc,
 					ICD:         icdSvc,
 					Now:         func() telem.TimeStamp { return stamp },
-				}))
+				})
 				_, cmdData := createIndexed(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
@@ -863,7 +863,7 @@ var _ = Describe("Edge task", func() {
 					ctx,
 					edgeConfig(dev, edgeTag("temp", ch, "double")),
 				)
-				Expect(configured.Stop()).To(Succeed())
+				Expect(configured.Stop(ctx)).To(Succeed())
 				Eventually(host.deaths).Should(HaveLen(1))
 				death := host.deaths()[0]
 				Expect(death.topic).To(Equal("spBv1.0/plant/NDEATH/line1"))

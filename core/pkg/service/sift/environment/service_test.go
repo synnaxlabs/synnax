@@ -444,10 +444,10 @@ var _ = Describe("Service", func() {
 			changed := make(chan environment.Environment, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[environment.Key, environment.Environment],
+				r gorp.TxReader[environment.Key, *environment.Environment],
 			) {
 				for ch := range r {
-					changed <- ch.Value
+					changed <- *ch.Value
 				}
 			}))
 			e := create(ctx)
@@ -697,58 +697,34 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a environment only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := environment.NewSetAction(environment.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got environment.Environment
-				Expect(svc.NewRetrieve().
-					Where(environment.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := createRack(ctx, environment.Integration)
-				toOther := environment.NewSetAction(environment.SetPayload{
-					Path:  []string{"rack"},
-					Value: other,
-				})
-				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
-				got = environment.Environment{}
-				Expect(svc.NewRetrieve().
-					Where(environment.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+	racktestutil.DescribeGroups(
+		"environment",
+		func() racktestutil.Groups[environment.Key, environment.Action] {
+			return racktestutil.Groups[environment.Key, environment.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{environment.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (environment.Key, rack.Key, error) {
+					e := newEnvironment(ctx)
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) environment.Action {
+					return environment.NewSetAction(
+						environment.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key environment.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

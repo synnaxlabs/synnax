@@ -32,6 +32,9 @@ import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
 import { Part } from "@/schematic/node/common/part";
 import { GroupBox } from "@/schematic/node/groupBox";
+import { Tube } from "@/schematic/tube";
+
+const { WALL } = Tube;
 
 /** TINT is the opacity of the medium's color inside a tube. */
 const TINT = 0.28;
@@ -96,7 +99,7 @@ export interface LayerProps {
 /** Layer draws the lines of the schematic's store under its symbols. */
 export const Layer = ({ drawOf }: LayerProps): ReactElement => {
   const store = useStore("Lines.Layer");
-  const lines = useSyncExternalStore(store.subscribe, store.get);
+  const lines = useSyncExternalStore(store.subscribe, store.drawn);
   const draft = useSyncExternalStore(store.subscribeInput, store.draft);
   const guides = useSyncExternalStore(store.subscribeGuides, store.guides);
   const selected = useEdgesStore(selectSelected);
@@ -227,20 +230,29 @@ const sameInput = (a: Input, b: Input): boolean =>
  * double where tubes meet, and draws every other variant with its own path. Where lines
  * cross, the line on top bridges a gap in the line below.
  */
-export const Drawing = ({
+export const Drawing = (props: DrawingProps): ReactElement => (
+  <Paths {...props} resolve={Color.useResolve()} />
+);
+
+interface PathsProps extends DrawingProps {
+  resolve?: ReturnType<typeof Color.useResolve>;
+}
+
+// Drag previews draw in the default ink outside the color library.
+export const Paths = ({
+  resolve,
   lines,
   drawOf,
   selected = NONE,
   draftInvalid = false,
-}: DrawingProps): ReactElement => {
+}: PathsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
-  const resolve = Color.useResolve();
   const lookOf = (ln: Line): Look => {
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
       return { fill: undefined, stroke: error, label: error };
     }
-    const fill = resolve(ln.color);
+    const fill = resolve?.(ln.color);
     if (fill != null) {
       const hex = color.hex(fill);
       return { fill, stroke: hex, label: hex };
@@ -271,12 +283,7 @@ export const Drawing = ({
         <path key={key} {...base} stroke={stroke} strokeWidth={ln.width} />,
       );
       into.linings.push(
-        <path
-          key={key}
-          {...base}
-          className={core}
-          strokeWidth={ln.width - 2 * joints.WALL}
-        />,
+        <path key={key} {...base} className={core} strokeWidth={ln.width - 2 * WALL} />,
       );
     }
     into.walls.push(<path key={key} {...base} stroke={stroke} strokeWidth={tube} />);
@@ -287,7 +294,7 @@ export const Drawing = ({
           d={Strokes.ribs(
             ln.drawn ?? ln.points,
             radius,
-            tube / 2 - joints.WALL,
+            tube / 2 - WALL,
             RIB * Math.sqrt(ln.strokeWidth / 2),
             [clearOf(ln.joint?.ends[0]), clearOf(ln.joint?.ends[1])],
           )}
@@ -297,12 +304,7 @@ export const Drawing = ({
         />,
       );
     into.cores.push(
-      <path
-        key={key}
-        {...base}
-        className={core}
-        strokeWidth={tube - 2 * joints.WALL}
-      />,
+      <path key={key} {...base} className={core} strokeWidth={tube - 2 * WALL} />,
     );
     if (fill != null) {
       const tint = joints.centerline(
@@ -317,7 +319,7 @@ export const Drawing = ({
           {...base}
           d={tint}
           stroke={stroke}
-          strokeWidth={tube - 2 * joints.WALL}
+          strokeWidth={tube - 2 * WALL}
         />,
       );
     }

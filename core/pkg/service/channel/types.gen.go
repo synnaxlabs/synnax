@@ -98,7 +98,7 @@ type Operation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Operation) Validate() error {
-	v := validate.New("Operation")
+	v := validate.New()
 	v.Ternaryf("type", !o.Type.IsValid(), "invalid type: %v", o.Type)
 	return v.Error()
 }
@@ -117,7 +117,7 @@ type Created struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Created) Validate() error {
-	v := validate.New("Created")
+	v := validate.New()
 	v.Exec(c.Channel.Validate)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })

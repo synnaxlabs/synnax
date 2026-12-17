@@ -540,6 +540,53 @@ describe("connection", () => {
       });
       expect(status.details.clockSkewExceeded).toBe(true);
     });
+
+    /** Folds a check for each skew and round trip, both in milliseconds. */
+    const applyChecks = (
+      config: connection.Config,
+      ...checks: [skew: number, roundTrip: number][]
+    ): connection.StatusDetails =>
+      apply(
+        config,
+        ...checks.map(([skew, roundTrip]): lifecycle.Event => ({
+          type: "check.success",
+          info: createInfo({
+            clockSkew: TimeSpan.milliseconds(skew),
+            roundTrip: TimeSpan.milliseconds(roundTrip),
+          }),
+        })),
+      ).details;
+
+    it("should keep the last skew after a stalled check", () => {
+      const details = applyChecks(createConfig(), [20, 2], [9500, 19000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(20));
+    });
+
+    it("should report no skew when the first check stalls", () => {
+      const details = applyChecks(createConfig(), [9500, 19000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.ZERO);
+    });
+
+    it("should keep excessive skew that a stalled check hides", () => {
+      const details = applyChecks(createConfig(), [9600, 2], [100, 19000]);
+      expect(details.clockSkewExceeded).toBe(true);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(9600));
+    });
+
+    it("should clear the skew of a slow link when the clocks agree again", () => {
+      const details = applyChecks(createConfig(), [3600000, 3000], [1200, 3000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(1200));
+    });
+
+    it("should flag and clear skew with a zero threshold", () => {
+      const config = createConfig({ clockSkewThreshold: TimeSpan.ZERO });
+      expect(applyChecks(config, [1, 4]).clockSkewExceeded).toBe(false);
+      expect(applyChecks(config, [10, 4]).clockSkewExceeded).toBe(true);
+      expect(applyChecks(config, [10, 4], [1, 4]).clockSkewExceeded).toBe(false);
+    });
   });
 
   describe("reduce", () => {

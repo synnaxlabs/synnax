@@ -79,7 +79,8 @@ type Config struct {
 	// [OPTIONAL] Default: 800 MB
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
-	// domain files. An open waits for a descriptor when the DB is at this limit. A
+	// domain files, plus one that only a reader can open, so writers that hold every
+	// descriptor never block all reads. An open waits for a descriptor at its limit. A
 	// higher value allows more concurrent reads and writes.
 	//
 	// [OPTIONAL] Default: 100

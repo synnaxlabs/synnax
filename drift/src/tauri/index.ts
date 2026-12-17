@@ -386,14 +386,16 @@ export class TauriRuntime<
 
 interface HandlerEntry {
   key: TauriEventKey;
-  debounce: number;
+  debounce: TimeSpan;
   condition?: (win: WebviewWindow | null) => Promise<boolean>;
   handler: (win: WebviewWindow) => Promise<UnknownAction | null>;
 }
 
+const PROP_CHANGE_DEBOUNCE = TimeSpan.milliseconds(200);
+
 const RESIZED_HANDLER: HandlerEntry = {
   key: TauriEventKey.WINDOW_RESIZED,
-  debounce: 200,
+  debounce: PROP_CHANGE_DEBOUNCE,
   // A window resizes as it enters and leaves fullscreen, which is the only signal
   // Tauri gives for either.
   handler: async (window) => {
@@ -416,7 +418,7 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
   RESIZED_HANDLER,
   {
     key: TauriEventKey.WINDOW_MOVED,
-    debounce: 200,
+    debounce: PROP_CHANGE_DEBOUNCE,
     handler: async (window) => {
       const scaleFactor = await window?.scaleFactor();
       if (scaleFactor == null) return null;
@@ -432,13 +434,13 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
   },
   {
     key: TauriEventKey.WINDOW_BLUR,
-    debounce: 0,
+    debounce: TimeSpan.ZERO,
     handler: async (window) =>
       runtimeSetWindowProps({ focus: false, label: window.label }),
   },
   {
     key: TauriEventKey.WINDOW_FOCUS,
-    debounce: 0,
+    debounce: TimeSpan.ZERO,
     handler: async (window) =>
       runtimeSetWindowProps({
         focus: true,
