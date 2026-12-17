@@ -486,12 +486,15 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		return db, g
 	}
 	// callInClose closes the session of the clock, and runs call from the session of
-	// data while that close holds in hold. The close of the writer holds a lock of the
-	// clock, so call waits for it. It returns the errors of the close and of call.
+	// data while that close holds in hold. When waits is true, call waits for the
+	// close. When it is false, call returns while the close holds, because a take
+	// holds no lock of a writer during a sync. It returns the errors of the close and
+	// of call.
 	callInClose := func(
 		hold *syncHold,
 		g *endGate,
 		call func(g *endGate) (bool, error),
+		waits bool,
 	) (closeErr, callErr error) {
 		GinkgoHelper()
 		closed, called := make(chan error, 1), make(chan error, 1)
@@ -501,10 +504,19 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			authorized, err := call(g)
 			called <- endGateCall("the call", authorized, err)
 		}()
-		Consistently(called).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		if waits {
+			Consistently(called).WithTimeout(200 * time.Millisecond).
+				ShouldNot(Receive())
+		} else {
+			Eventually(called).WithTimeout(10 * time.Second).Should(Receive(&callErr))
+			Consistently(closed).WithTimeout(100 * time.Millisecond).
+				ShouldNot(Receive())
+		}
 		hold.free()
 		Eventually(closed).WithTimeout(10 * time.Second).Should(Receive(&closeErr))
-		Eventually(called).WithTimeout(10 * time.Second).Should(Receive(&callErr))
+		if waits {
+			Eventually(called).WithTimeout(10 * time.Second).Should(Receive(&callErr))
+		}
 		return closeErr, callErr
 	}
 
@@ -513,11 +525,12 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			ctx SpecContext,
 			mode writer.Mode,
 			call func(g *endGate) (bool, error),
+			waits bool,
 			want int,
 		) {
 			hold := newSyncHold()
 			db, g := openHeld(ctx, xfs.NewMem(), hold, xtime.Real, mode, true, false)
-			Expect(errors.Join(callInClose(hold, g, call))).To(Succeed())
+			Expect(errors.Join(callInClose(hold, g, call, waits))).To(Succeed())
 			_, authorized := MustSucceed2(g.data.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(g.data.Close()).To(Succeed())
@@ -528,15 +541,15 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		},
 		Entry(
 			"and the session of data ends the domain",
-			writer.ModePersistStream, (*endGate).end, 2*endGateBatch,
+			writer.ModePersistStream, (*endGate).end, true, 2*endGateBatch,
 		),
 		Entry(
 			"and the session of data takes the clock",
-			writer.ModePersistStream, (*endGate).take, 3*endGateBatch,
+			writer.ModePersistStream, (*endGate).take, false, 3*endGateBatch,
 		),
 		Entry(
 			"and the session of data, which only persists, takes the clock",
-			writer.ModePersistOnly, (*endGate).take, 3*endGateBatch,
+			writer.ModePersistOnly, (*endGate).take, true, 3*endGateBatch,
 		),
 	)
 
@@ -581,9 +594,9 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		}
 	}
 
-	// A call that waits for the close gets its fault. After the close, the writer of
-	// the clock is gone, so the session of data goes on, and the DB reports the samples
-	// that it drops.
+	// A call during the close gets its fault: an end at once, and a take, which does
+	// not wait, at the next commit. After the close, the writer of the clock is gone,
+	// so the session of data goes on, and the DB reports the samples that it drops.
 	DescribeTable(
 		"Should store no sample at a stamp that the failed close of the other "+
 			"session lost, and report each loss",
@@ -591,7 +604,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			ctx SpecContext,
 			mode writer.Mode,
 			call func(g *endGate) (bool, error),
-			waits bool,
+			during, waits bool,
 			want []int64,
 			dropped int,
 		) {
@@ -600,10 +613,14 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			db, g := openHeld(
 				ctx, fs, hold, xtime.Real, mode, true, false, reports.option(),
 			)
-			if waits {
-				closeErr, callErr := callInClose(hold, g, call)
+			if during {
+				closeErr, callErr := callInClose(hold, g, call, waits)
 				Expect(closeErr).To(MatchError(errEndGateFault))
-				Expect(callErr).To(MatchError(errEndGateFault))
+				if waits {
+					Expect(callErr).To(MatchError(errEndGateFault))
+				} else {
+					Expect(callErr).To(Succeed())
+				}
 				expectFault(g)
 			} else {
 				hold.free()
@@ -615,28 +632,28 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		},
 		Entry(
 			"when an end of the domain waits for it",
-			writer.ModePersistStream, (*endGate).end, true,
+			writer.ModePersistStream, (*endGate).end, true, true,
 			[]int64{10, 11, 12, 13, 14}, 0,
 		),
 		Entry(
 			"when an end of the domain comes after it",
-			writer.ModePersistStream, (*endGate).end, false,
+			writer.ModePersistStream, (*endGate).end, false, false,
 			[]int64{10, 11, 12, 13, 14}, endGateBatch,
 		),
 		Entry(
-			"when a take of the clock waits for it",
-			writer.ModePersistStream, (*endGate).take, true,
+			"when a take of the clock comes during it",
+			writer.ModePersistStream, (*endGate).take, true, false,
 			[]int64{10, 11, 12, 13, 14}, 0,
 		),
 		Entry(
 			"when a take of the clock comes after it",
-			writer.ModePersistStream, (*endGate).take, false,
+			writer.ModePersistStream, (*endGate).take, false, false,
 			[]int64{10, 11, 12, 13, 14, 20, 21, 22, 23, 24}, endGateBatch,
 		),
 		// Nothing synced the first batch either.
 		Entry(
 			"when a take of a session that only persists comes after it",
-			writer.ModePersistOnly, (*endGate).take, false,
+			writer.ModePersistOnly, (*endGate).take, false, false,
 			[]int64{20, 21, 22, 23, 24}, 2*endGateBatch,
 		),
 	)
@@ -660,7 +677,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				false,
 				reports.option(),
 			)
-			closeErr, callErr := callInClose(hold, g, (*endGate).take)
+			closeErr, callErr := callInClose(hold, g, (*endGate).take, true)
 			Expect(closeErr).To(MatchError(errEndGateFault))
 			if callErr != nil {
 				Expect(callErr).To(MatchError(errEndGateFault))
@@ -921,21 +938,35 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			ctx SpecContext,
 			mode writer.Mode,
 			call func(g *endGate) (bool, error),
+			clockFault bool,
 		) {
 			fs, hold := xfs.NewMem(), newSyncHold()
 			hold.fault = errEndGateFault
 			db, g := openHeld(ctx, fs, hold, xtime.Real, mode, false, true)
 			hold.free()
 			Expect(finish(g, call)).To(MatchError(errEndGateFault))
-			Expect(endGateWithin("the close of the clock", g.clock.Close)).
-				To(MatchError(errEndGateFault))
+			// The session of the clock committed nothing, so a sync through the writer
+			// of the session of data covers no commit of it. Only a session that only
+			// persists syncs through the writer of the clock.
+			closeClock := Expect(endGateWithin("the close of the clock", g.clock.Close))
+			if clockFault {
+				closeClock.To(MatchError(errEndGateFault))
+			} else {
+				closeClock.To(Succeed())
+			}
 			goOn(ctx, db, fs, g, nil, nil)
 		},
-		Entry("at an end of the domain", writer.ModePersistStream, (*endGate).end),
-		Entry("at a take of the clock", writer.ModePersistStream, (*endGate).take),
+		Entry(
+			"at an end of the domain",
+			writer.ModePersistStream, (*endGate).end, false,
+		),
+		Entry(
+			"at a take of the clock",
+			writer.ModePersistStream, (*endGate).take, false,
+		),
 		Entry(
 			"at a take of a session that only persists",
-			writer.ModePersistOnly, (*endGate).take,
+			writer.ModePersistOnly, (*endGate).take, true,
 		),
 	)
 
