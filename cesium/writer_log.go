@@ -203,6 +203,9 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 	if w.unstored {
 		return w, nil
 	}
+	if err = db.restartError(); err != nil {
+		return nil, err
+	}
 	if err = w.openState(ctx, db, cfg, stateCfg); err != nil {
 		return nil, err
 	}
@@ -292,7 +295,7 @@ func (w *logWriter) openState(
 		w.stamps.st = st
 	}
 	w.readUnclaimed()
-	if err = w.takeOver(stateCfg.Start); err != nil {
+	if err = w.takeOver(w.keys, stateCfg.Start); err != nil {
 		for _, lk := range w.keys {
 			if lk.h != nil {
 				err = errors.Join(err, lk.h.Close())
@@ -307,71 +310,112 @@ func (w *logWriter) openState(
 // seals a segment that is at a bound at start, and one that it cannot resume, which it
 // reports: a file that it cannot open, or a tail that fails its check or its read. The
 // key then starts a new segment.
-func (w *logWriter) takeOver(start telem.TimeStamp) error {
-	for _, lk := range w.keys {
-		if err := w.takeOverKey(lk, start); err != nil {
+func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
+	rd := segment.NewReader(nil)
+	var checks tails
+	var seals []takeoverSeal
+	defer func() { checks.reportTakeover(w.e, seals) }()
+	for _, lk := range keys {
+		seg, held, err := w.st.Held(lk.ch.Key)
+		if err != nil {
+			return err
+		}
+		if !held {
+			continue
+		}
+		pending := takeoverSeal{key: lk.ch.Key, id: seg.ID, issue: -1}
+		if !w.e.bounds.Reached(seg, start) {
+			failed, err := w.resume(rd, &checks, lk, seg)
+			if err == nil {
+				continue
+			}
+			pending.failed, pending.issue = failed, len(checks.errs)
+			if _, bad := checks.damaged[seg.Clock][seg.ID]; bad {
+				checks.errs = append(checks.errs, err)
+			} else {
+				checks.fail(seg.Clock, err)
+			}
+		}
+		seals = append(seals, pending)
+	}
+	if len(checks.damaged) > 0 {
+		if err := w.e.repairHeld(&checks); err != nil {
 			return err
 		}
 	}
+	// A refused repair must leave the segment open for the next takeover.
+	for i, pending := range seals {
+		seal, err := w.st.Seal(pending.key)
+		if err != nil {
+			return err
+		}
+		seals[i].sealed = true
+		w.entry.Add(&seal)
+		w.pendingSeals = append(w.pendingSeals, seal)
+	}
 	return nil
 }
 
-// takeOverKey appends to the open segment of lk that the state hands over, as takeOver
-// does.
-func (w *logWriter) takeOverKey(lk *logKey, start telem.TimeStamp) error {
-	seg, held, err := w.st.Held(lk.ch.Key)
-	if err != nil || !held {
-		return err
+type takeoverSeal struct {
+	key ChannelKey
+	id  uint64
+	// failed is what failed, when the writer could not resume the segment.
+	failed string
+	// issue is the index of the cause in the errors of the check, or -1 with none.
+	issue  int
+	sealed bool
+}
+
+func (t *tails) reportTakeover(e *engine, seals []takeoverSeal) {
+	for _, s := range seals {
+		if s.issue < 0 {
+			continue
+		}
+		action := "cannot resume"
+		if s.sealed {
+			action = "sealed"
+		}
+		t.errs[s.issue] = errors.Wrapf(t.errs[s.issue],
+			"%s segment %d of channel %d, whose %s", action, s.id, s.key, s.failed)
 	}
-	var (
-		failed    string
-		resumeErr error
-	)
-	if !w.e.bounds.Reached(seg, start) {
-		if failed, resumeErr = w.resume(lk, seg); resumeErr == nil {
-			return nil
+	if len(t.damaged) > 0 {
+		t.report(e, nil)
+	} else {
+		for _, err := range t.errs {
+			e.errorHandler(err)
 		}
 	}
-	seal, err := w.st.Seal(lk.ch.Key)
-	if err != nil {
-		return err
-	}
-	w.entry.Add(&seal)
-	w.pendingSeals = append(w.pendingSeals, seal)
-	if resumeErr != nil {
-		w.e.errorHandler(errors.Wrapf(
-			resumeErr,
-			"sealed segment %d of channel %d, whose %s",
-			seg.ID,
-			lk.ch.Key,
-			failed,
-		))
-	}
-	return nil
 }
 
-// resume continues seg, the held segment of lk, where its last commit ends, or from the
-// start when it has no commit. It returns an error, and holds no file, when it cannot
-// open the file of seg, or when the tail of seg fails its check or its read. It then
+// resume leaves the file held only when the writer can append to it. With an error, it
 // also returns what failed.
-func (w *logWriter) resume(lk *logKey, seg state.Segment) (failed string, err error) {
-	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(lk.ch.Key, seg.ID))
+func (w *logWriter) resume(
+	rd *segment.Reader,
+	checks *tails,
+	lk *logKey,
+	seg state.Segment,
+) (failed string, err error) {
+	key := lk.ch.Key
+	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(key, seg.ID))
 	if err != nil {
 		return "file cannot be opened", err
 	}
-	cfg := w.segmentConfig(lk, seg.ID)
-	length := int64(seg.Length)
 	var sw *segment.Writer
-	if length == 0 {
+	if seg.Length == 0 {
 		failed = "writer cannot start"
-		sw, err = segment.NewWriter(h, cfg)
+		sw, err = segment.NewWriter(h, w.segmentConfig(lk, seg.ID))
 	} else {
-		sw, err = resumeTail(h, segment.Committed{
-			Config:  cfg,
-			Key:     lk.ch.Key,
-			Length:  length,
-			TailCRC: seg.TailCRC,
-		})
+		c := w.e.committed(key, seg)
+		var (
+			from  int64
+			short bool
+		)
+		if from, short, err = w.e.inspectTail(rd, h, c); short {
+			checks.add(seg, from)
+		}
+		if err == nil {
+			sw, err = segment.Resume(rd, h, c)
+		}
 		failed = "tail fails its check"
 		if err != nil && !errors.Is(err, place.ErrCorrupt) {
 			failed = "tail cannot be read"
@@ -380,21 +424,8 @@ func (w *logWriter) resume(lk *logKey, seg state.Segment) (failed string, err er
 	if err != nil {
 		return failed, errors.Join(err, h.Close())
 	}
-	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, length
+	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, int64(seg.Length)
 	return "", nil
-}
-
-// resumeTail checks the tail of c in h, and returns the writer of c at its committed
-// length.
-func resumeTail(h *segment.Handle, c segment.Committed) (*segment.Writer, error) {
-	_, damaged, _, err := c.Damage(h)
-	if err == nil && damaged {
-		err = place.ErrCorrupt
-	}
-	if err != nil {
-		return nil, err
-	}
-	return segment.Resume(h, c)
 }
 
 func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
@@ -518,7 +549,7 @@ func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error 
 	if w.unstored {
 		return nil
 	}
-	if err := w.takeOverKey(lk, first); err != nil {
+	if err := w.takeOver([]*logKey{lk}, first); err != nil {
 		return err
 	}
 	if w.against == 0 {

@@ -114,7 +114,8 @@ var _ = Describe("Recovery", func() {
 		Expect(fs.Exists("0000000000000001.head")).To(BeTrue())
 		Expect(fs.Exists(log.Name(1))).To(BeTrue())
 		cycle(ctx)
-		Expect(frameOffsets()).To(HaveLen(2))
+		// The second open writes a plain mark before its close writes a clean one.
+		Expect(frameOffsets()).To(HaveLen(3))
 	})
 
 	It("Should close a database that never ran", func(ctx SpecContext) {
@@ -192,7 +193,8 @@ var _ = Describe("Recovery", func() {
 		for range 8 {
 			cycle(ctx)
 		}
-		Expect(frameOffsets()).To(HaveLen(8))
+		// Each open after the first writes a plain mark, and each close a clean one.
+		Expect(frameOffsets()).To(HaveLen(15))
 		info := MustSucceed(fs.Stat(log.Name(1)))
 		var read atomic.Int64
 		fs = logReadFS{FS: fs, read: &read, opened: new(atomic.Int64)}
@@ -427,7 +429,7 @@ var _ = Describe("Recovery", func() {
 		cycle(ctx)
 		cycle(ctx)
 		offsets := frameOffsets()
-		Expect(offsets).To(HaveLen(2))
+		Expect(offsets).To(HaveLen(3))
 		flip(offsets[0] + 8)
 		Expect(open(ctx)).Error().To(And(
 			MatchError(place.ErrCorrupt),
@@ -442,9 +444,11 @@ var _ = Describe("Recovery", func() {
 			cycle(ctx)
 			cycle(ctx)
 			offsets := frameOffsets()
-			Expect(offsets).To(HaveLen(2))
+			Expect(offsets).To(HaveLen(3))
 			flip(offsets[0] + 8)
-			fs = damageFS{FS: fs, at: offsets[1] + 8, done: &atomic.Bool{}}
+			for _, off := range offsets[1:] {
+				fs = damageFS{FS: fs, at: off + 8, done: &atomic.Bool{}}
+			}
 			Expect(open(ctx)).Error().To(And(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring("holds a valid frame at")),

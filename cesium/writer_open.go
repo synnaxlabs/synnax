@@ -139,7 +139,8 @@ func (c WriterConfig) unaryConfig() unary.WriterConfig {
 }
 
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
-// ErrDBClosed if db is closed.
+// ErrDBClosed if db is closed. On the pointer log layout, it refuses a writer that
+// stores data while the recovery entry of Open is pending, and returns the cause.
 func (db *DB) OpenWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
