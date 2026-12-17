@@ -33,7 +33,7 @@ func MigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, e
 	if err != nil {
 		return WriteConfig{}, err
 	}
-	cfg.PersistConfig = old.PersistConfig
+	cfg.StartConfig = old.StartConfig
 	cfg.Device = typedKey(old.Device)
 	return cfg, nil
 }
