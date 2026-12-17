@@ -121,16 +121,14 @@ smaller requests.
 
 ## Channel reference
 
-The table shows the Console label of each setting, with its Python field under it.
-
-| Setting                              | Default   | Notes                                                          |
-| ------------------------------------ | --------- | -------------------------------------------------------------- |
-| Channel name <small>`name`</small>   | Empty     | The name of the command channel that the Console creates.      |
-| <small>`cmd_channel`</small>         |           | The key of the command channel.                                |
-| Node ID <small>`node_id`</small>     |           | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids). |
-| Node name <small>`node_name`</small> | Empty     | The browse name. For display only.                             |
-| <small>`data_type`</small>           | `float32` | The data type of the channel that the Console creates.         |
-| Enabled <small>`disabled`</small>    | Off       | A disabled channel is not written.                             |
+| Field         | Default     | Notes                                                          |
+| ------------- | ----------- | -------------------------------------------------------------- |
+| `name`        | `""`        | The name of the command channel that the Console creates.      |
+| `cmd_channel` |             | The key of the command channel.                                |
+| `node_id`     |             | See [node IDs](/reference/hardware/opc-ua/read-task#node-ids). |
+| `node_name`   | `""`        | The browse name. For display only.                             |
+| `data_type`   | `"float32"` | The data type of the channel that the Console creates.         |
+| `disabled`    | `false`     | **Enabled** in the Console. A disabled channel is not written. |
 
 ### Data types
 

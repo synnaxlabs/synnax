@@ -66,9 +66,9 @@ on:
         default: false
       native_artifact:
         description:
-          The prefix of the build.core.cross.yaml artifact names. When set, the macOS
-          ARM and Windows x64 rows start the services natively from it, or empty to
-          start them only on Linux x64
+          The prefix of the build.core.cross.yaml artifact names. When set, the rows
+          other than Linux x64 start the services natively from it, or empty to start
+          them only on Linux x64
         required: false
         type: string
         default: ""
@@ -176,18 +176,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # The service images are only for linux/amd64, so the macOS ARM and Windows x64
-      # rows run the services natively when a build of them is given.
+      # The service images are only for linux/amd64, so the other rows run the
+      # services natively when a build of them is given.
       - name: Choose where the services run
         shell: bash
         env:
           NATIVE_ARTIFACT: ${{ inputs.native_artifact }}
         run: |
-          os="$RUNNER_OS/$RUNNER_ARCH"
-          if [ "$os" = Linux/X64 ]; then
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64 ]; then
             echo "SERVICES=docker" >> "$GITHUB_ENV"
-          elif [ -n "$NATIVE_ARTIFACT" ] &&
-            { [ "$os" = macOS/ARM64 ] || [ "$os" = Windows/X64 ]; }; then
+          elif [ -n "$NATIVE_ARTIFACT" ]; then
             echo "SERVICES=native" >> "$GITHUB_ENV"
           else
             echo "SERVICES=none" >> "$GITHUB_ENV"
