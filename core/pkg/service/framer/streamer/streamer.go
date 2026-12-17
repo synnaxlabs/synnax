@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -87,10 +88,14 @@ func (c Config) Validate() error {
 
 // validateUntimed adds an error to v for each key of untimed that keys does not hold.
 func validateUntimed(v *validate.Validator, keys, untimed channel.Keys) {
+	if len(untimed) == 0 {
+		return
+	}
+	requested := set.New(keys...)
 	for _, key := range untimed {
 		v.Ternaryf(
 			"untimed_keys",
-			!keys.Contains(key),
+			!requested.Contains(key),
 			"channel %d is not requested",
 			key,
 		)
