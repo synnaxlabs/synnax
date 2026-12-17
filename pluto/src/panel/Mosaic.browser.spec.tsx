@@ -786,6 +786,65 @@ describe("Panel.Mosaic", () => {
         expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
       }, ROUND_TRIP);
     });
+
+    it("should open a tab dropped on the new tab button of a leaf", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const id = resourceID();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      const button = await waitFor(() => {
+        const el = utils.container.querySelector(".pluto-panel-mosaic__create");
+        if (el == null) throw new Error("no new tab button");
+        return el;
+      });
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+      });
+      expect(button.hasAttribute("data-droppable")).toBe(true);
+      fireEvent.dragEnter(button);
+      expect(button.hasAttribute("data-drag-over")).toBe(true);
+      await act(async () => {
+        fireEvent.drop(button, { dataTransfer: new DataTransfer() });
+      });
+      await waitFor(async () => {
+        const fetched = await client.panels.retrieve(p.key);
+        expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
+      }, ROUND_TRIP);
+    });
   });
 
   describe("context menu", () => {
