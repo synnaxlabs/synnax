@@ -462,9 +462,13 @@ class TestWorkflowSwitch:
         condition = " ".join(build["if"].split())
         assert "github.event.action != 'unlabeled' &&" not in condition
         assert "github.event.label.name == 'preview/devices'" in condition
+        assert "github.event.pull_request.state == 'open'" in condition
         workflow = yaml.safe_load(WORKFLOW.read_text())
         group = " ".join(workflow["concurrency"]["group"].split())
-        assert "github.event.label.name != 'preview/devices'" in group
+        assert (
+            "!(github.event.pull_request.state == 'open' && "
+            "github.event.label.name == 'preview/devices')"
+        ) in group
 
     def test_should_embed_the_driver_only_when_found(
         self, build: dict[str, Any]

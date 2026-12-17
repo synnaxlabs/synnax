@@ -26,14 +26,15 @@ on:
     types: [synchronize, reopened, labeled, unlabeled, closed]
 
 # A new push or the close cancels the run it replaces. A change to the preview/devices
-# label redeploys. Any other removed label, or an added one other than preview, gets a
-# group of its own, so it never cancels a deploy or a teardown.
+# label on an open pull request redeploys. Any other label change, except an added
+# preview label, gets a group of its own, so it never cancels a deploy or a teardown.
 concurrency:
   group:
-    preview-${{ github.event.pull_request.number }}${{ ((github.event.action ==
-    'unlabeled' && github.event.label.name != 'preview/devices') || (github.event.action
-    == 'labeled' && github.event.label.name != 'preview' && github.event.label.name !=
-    'preview/devices')) && format('-{0}', github.run_id) || '' }}
+    preview-${{ github.event.pull_request.number }}${{ (github.event.action ==
+    'unlabeled' || github.event.action == 'labeled') && !(github.event.action ==
+    'labeled' && github.event.label.name == 'preview') &&
+    !(github.event.pull_request.state == 'open' && github.event.label.name ==
+    'preview/devices') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions: {}
@@ -47,7 +48,7 @@ jobs:
   build:
     if:
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.PREVIEW_INSTANCE_ID != '' && github.event.action != 'closed' &&
+      vars.PREVIEW_INSTANCE_ID != '' && github.event.pull_request.state == 'open' &&
       contains(github.event.pull_request.labels.*.name, 'preview') &&
       ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
       github.event.label.name == 'preview' || github.event.label.name ==
