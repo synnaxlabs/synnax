@@ -204,6 +204,8 @@ class MockContext final : public Context {
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
+    std::shared_ptr<bypass::Bus> local_bus;
+    std::shared_ptr<bypass::Budget> budget;
 
 public:
     std::vector<synnax::task::Status> statuses;
@@ -235,6 +237,19 @@ public:
     outbox() override {
         return {this->calls, this->calls_err};
     }
+
+    /// @brief gives the context a bus, as the context of a Driver has. A task then
+    /// shows a write error of the Core while it runs, not only once it stops. Call it
+    /// before the task is created.
+    void add_bus() {
+        this->local_bus = std::make_shared<bypass::Bus>();
+        this->budget = std::make_shared<bypass::Budget>(this->outage().queue_size);
+        if (this->states == nullptr) this->states = std::make_shared<control::States>();
+    }
+
+    std::shared_ptr<bypass::Bus> bus() override { return this->local_bus; }
+
+    std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
 
     std::shared_ptr<control::States> control_states() override { return this->states; }
 

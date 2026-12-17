@@ -492,6 +492,54 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_GE(fr.at<x::telem::Timestamp>(this->index_channel.key, 0), start);
 }
 
+/// @brief it should keep running when two reads of a time node give the same time,
+/// which the Core refuses to store twice.
+TEST_F(TestReadTask, testKeepsRunningWhenNodeTimeRepeats) {
+    UA_DateTime time = UA_DateTime_fromUnixTime(1700000000);
+    UA_Variant value;
+    UA_Variant_setScalar(&value, &time, &UA_TYPES[UA_TYPES_DATETIME]);
+    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
+    server_cfg.test_nodes
+        .emplace_back(1, "TestTime", &UA_TYPES[UA_TYPES_DATETIME], value, "Test Time");
+    testutil::Server timed(server_cfg);
+    ASSERT_TRUE(timed.start_and_wait());
+    const auto stored = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->ctx->client,
+            this->task.rack,
+            {.endpoint = timed.endpoint()}
+        )
+    );
+    auto cfg = this->create_cfg(
+        x::json::json::array(
+            {{{"node_id", "NS=1;S=TestTime"}, {"channel", this->index_channel.key}},
+             this->float_channel_cfg()}
+        )
+    );
+    cfg["device"] = stored.key.to_string();
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    this->ctx->add_bus();
+    common::ReadTask rt(
+        this->task,
+        this->ctx,
+        x::breaker::default_config(this->task.name),
+        std::make_unique<UnaryReadTaskSource>(
+            this->ctx->client,
+            this->conn_pool,
+            this->reader,
+            std::move(task_cfg)
+        )
+    );
+    rt.start("start_cmd", this->cancel);
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    rt.stop("stop_cmd", true);
+    for (const auto &status: this->ctx->snapshot())
+        EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR)
+            << status.message << ": " << status.description;
+}
+
 /// @brief it should skip every channel on the index of a missing node, and name the
 /// node's channel in a warning.
 TEST_F(TestReadTask, testMissingNodeSkipsIndex) {

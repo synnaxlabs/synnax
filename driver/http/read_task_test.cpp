@@ -62,12 +62,13 @@ struct Endpoint {
 
 /// @brief creates a GET endpoint at path whose ICD holds one message of payload. Field
 /// i of payload writes a new channel of data_types[i], and one new index channel
-/// indexes them all.
+/// indexes them all. The field at index_field writes the index channel instead.
 Endpoint create_message_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
     synnax::icd::Payload payload,
-    const std::vector<x::telem::DataType> &data_types
+    const std::vector<x::telem::DataType> &data_types,
+    const std::optional<std::size_t> index_field = std::nullopt
 ) {
     Endpoint ep;
     ep.index = ASSERT_NIL_P(
@@ -82,6 +83,11 @@ Endpoint create_message_endpoint(
         [&](const auto &p) {
             for (std::size_t i = 0; i < p.fields.size(); i++) {
                 const auto &base = synnax::icd::base(p.fields[i]);
+                if (i == index_field) {
+                    rm.index = base.key;
+                    rm.bindings.push_back({.field = base.key, .channel = ep.index.key});
+                    continue;
+                }
                 auto ch = ASSERT_NIL_P(client.channels.create(
                     make_unique_channel_name(base.name),
                     data_types.at(i),
@@ -1748,6 +1754,57 @@ TEST(HTTPReadTask, ConfigureReadsStoredServer) {
         secret::Reader(client, secret::Config{})
     ));
     EXPECT_NE(res.task, nullptr);
+}
+
+/// @brief it should keep running when two responses have the same time, which the Core
+/// refuses to store twice.
+TEST(HTTPReadTask, KeepsRunningWhenResponseTimeRepeats) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/a", R"({"time": 1700000000, "value": 1.5})")},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const auto stored = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, server.base_url())
+    );
+    auto time = field<synnax::icd::TimestampJSONField>("/time");
+    time.time_format = "unix_sec";
+    const auto ep = create_message_endpoint(
+        *client,
+        "/a",
+        synnax::icd::JSONPayload{
+            .fields = {time, field<synnax::icd::FloatJSONField>("/value")}
+        },
+        {x::telem::TIMESTAMP_T, x::telem::FLOAT64_T},
+        0
+    );
+    auto task = create_task(
+        x::json::json::array({ep.endpoint.to_json()}),
+        stored.key.to_string()
+    );
+    task.config["rate"] = 100;
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    ctx->add_bus();
+    const auto res = ASSERT_NIL_P(configure_read(
+        ctx,
+        task,
+        std::make_shared<Processor>(),
+        secret::Reader(client, secret::Config{})
+    ));
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    res.task->exec(start, cancel);
+    EXPECT_EVENTUALLY_GE(server.received_requests().size(), 50);
+    res.task->stop(false);
+    for (const auto &status: ctx->snapshot())
+        EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR)
+            << status.message << ": " << status.description;
 }
 
 /// @brief it should fail to configure a task whose server does not exist.
