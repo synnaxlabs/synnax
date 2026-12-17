@@ -90,9 +90,9 @@ func newUsedFilters(table *gorp.Table[Key, *Channel]) usedFilters {
 	}
 }
 
-func matchUsed(r Retrieve) gorp.Filter[Key, *Channel] { return r.used.in }
+func matchUsed(r Retrieve) gorp.Filter[Key, *Channel] { return r.filters.used.in }
 
-func matchUnused(r Retrieve) gorp.Filter[Key, *Channel] { return r.used.out }
+func matchUnused(r Retrieve) gorp.Filter[Key, *Channel] { return r.filters.used.out }
 
 // MatchUsed selects channels with a stored read or write link, or channels with no such
 // link when used is false. It counts records the caller cannot retrieve.
