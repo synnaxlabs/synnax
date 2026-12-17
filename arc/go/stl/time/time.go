@@ -15,6 +15,7 @@ import (
 	"context"
 	stdtime "time"
 
+	"github.com/antlr4-go/antlr/v4"
 	acodes "github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -153,7 +154,11 @@ func triggerSymbol(symbolName, param string, d doc.Doc) *symbol.Symbol {
 // literal non-positive span bound to the named param. Non-literal arguments
 // pass through; the runtime guard covers their live values.
 func rejectNonPositiveSpan(param string) symbol.ArgumentsHook {
-	return func(diags *diagnostics.Diagnostics, args []symbol.Argument) {
+	return func(
+		diags *diagnostics.Diagnostics,
+		_ antlr.ParserRuleContext,
+		args []symbol.Argument,
+	) {
 		for _, arg := range args {
 			if arg.Name != param && (arg.Name != "" || arg.Index != 0) {
 				continue

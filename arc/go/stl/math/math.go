@@ -197,7 +197,7 @@ var (
 	)
 	moduleDoc = doc.New(
 		doc.Paragraph(
-			"Numerical primitives: running averages, running min/max, derivatives, float checks, and arithmetic helpers.",
+			"Numerical primitives: running and moving averages, running min/max, derivatives, float checks, and arithmetic helpers.",
 		),
 	)
 )
@@ -309,6 +309,7 @@ func NewSymbols() []*symbol.Symbol {
 		minSym,
 		maxSym,
 		derivative,
+		newMovingAvgSymbol(),
 		newAbsSymbol(),
 		newFloatCheckSymbol(isNaNSymbolName, isNaNDoc),
 		newFloatCheckSymbol(isInfiniteSymbolName, isInfiniteDoc),
@@ -329,7 +330,7 @@ func NewSymbols() []*symbol.Symbol {
 
 // Host is the runtime host-side support for math: it registers the WASM
 // host-function bindings (pow_*, neg_*) and acts as the node factory for
-// avg / min / max / derivative.
+// avg / min / max / derivative / moving_avg.
 type Host struct{ sampleTime bool }
 
 // Option configures a Host.
@@ -398,8 +399,11 @@ func (*Host) BareNames() []string {
 }
 
 func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
-	if nodeCfg.Node.Type == derivativeSymbolName {
+	switch nodeCfg.Node.Type {
+	case derivativeSymbolName:
 		return createDerivative(nodeCfg)
+	case movingAvgSymbolName:
+		return createMovingAvg(nodeCfg)
 	}
 	nodeType := nodeCfg.Node.Type
 	if _, ok := ops[nodeType]; !ok && nodeType != avgSymbolName {
