@@ -28,11 +28,20 @@ def _absolute(path: str) -> str | None:
     return str(Path(path).expanduser().resolve()) if path else None
 
 
+def _ask_port(prompt: Prompt) -> int:
+    """Asks for the port until the answer is from 1 to 65535."""
+    while True:
+        port = prompt.ask_int("Port", default=DEFAULT_PORT)
+        if 0 < port < 65536:
+            return port
+        prompt.error(f"{port} is not a port from 1 to 65535.")
+
+
 def _prompt_client_options(prompt: Prompt, given: PartialOptions) -> Options:
     """Prompts for each option that given does not set."""
     prompt.info("Enter your Synnax connection parameters:")
     host = given.get("host") or prompt.ask("Host", default="localhost")
-    port = given.get("port") or prompt.ask_int("Port", default=DEFAULT_PORT)
+    port = given.get("port") or _ask_port(prompt)
     username = prompt.ask("Username", default="synnax")
     password = prompt.secret("Password")
     path = given.get("ca_cert", "")
