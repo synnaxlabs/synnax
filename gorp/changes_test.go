@@ -716,7 +716,7 @@ var _ = Describe("Changes", func() {
 				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
 			} else {
 				Expect(refs.rack.Get(ctx, nil, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			}
 			tx := DeferClose(linked.OpenTx())
 			Expect(devices.NewUpdate().
@@ -780,7 +780,7 @@ var _ = Describe("Changes", func() {
 				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
 			} else {
 				Expect(refs.rack.Get(ctx, nil, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			}
 			tx := DeferClose(linked.OpenTx())
 			Expect(devices.NewDelete().
@@ -829,7 +829,7 @@ var _ = Describe("Changes", func() {
 				Name: "label",
 			}))
 			Expect(refs.rack.Get(ctx, nil, 1)).Error().
-				To(MatchError(gorp.ErrIndexInvalid))
+				To(matchIndexInvalid())
 			tx := DeferClose(linked.OpenTx())
 			Expect(
 				gorp.WrapWriter[string, *refDevice](tx).Delete(ctx, "d"),
