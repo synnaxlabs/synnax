@@ -207,11 +207,6 @@ const automationArcZSchema = baseZ.extend({
   program: program.programZ.optional(),
   /** changes is what changed in the automation since its task was deployed. */
   changes: changeZ.array().default(() => []),
-  /**
-   * calculations are the calculated channels that the program reads, nested ones
-   * included. Dependencies come before the channels that read them.
-   */
-  calculations: calculationZ.array().default(() => []),
 });
 type AutomationArcZSchema = typeof automationArcZSchema;
 export interface AutomationArcZ extends AutomationArcZSchema {}

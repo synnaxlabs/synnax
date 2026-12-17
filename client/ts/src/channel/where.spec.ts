@@ -17,6 +17,7 @@ import {
   createChannelGroup,
   createTestClient,
   createTestClientWithPolicy,
+  newCalculatedChannel,
   newVirtualChannel,
   spyOnSend,
   waitForStreamLive,
@@ -82,7 +83,7 @@ describe("Where", () => {
     },
   );
 
-  it("should keep a calculated channel out of a live list of virtual channels", async () => {
+  it("should put a calculated channel in a live list of virtual channels", async () => {
     const client = createTestClient();
     await client.connect();
     await waitForStreamLive(client.connection);
@@ -97,15 +98,16 @@ describe("Where", () => {
     const closers = [all.onChange(() => {}), virtual.onChange(() => {})];
     try {
       await Promise.all([all.retrieve(), virtual.retrieve()]);
-      const [plain, calculated] = await client.channels.create([
-        { name: `${name.startsWith}_plain`, dataType: DataType.FLOAT32, virtual: true },
-        {
-          name: `${name.startsWith}_calculated`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        },
-      ]);
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${source.name} * 2`,
+        `${name.startsWith}_calculated`,
+      );
+      const plain = await client.channels.create({
+        name: `${name.startsWith}_plain`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       const keys = (list: typeof all) =>
         list
           .getCached()
@@ -114,8 +116,9 @@ describe("Where", () => {
       await expect
         .poll(() => keys(all))
         .toEqual(expect.arrayContaining([plain.key, calculated.key]));
-      expect(keys(virtual)).toContain(plain.key);
-      expect(keys(virtual)).not.toContain(calculated.key);
+      await expect
+        .poll(() => keys(virtual))
+        .toEqual(expect.arrayContaining([plain.key, calculated.key]));
     } finally {
       closers.forEach((close) => close());
     }
@@ -166,7 +169,7 @@ describe("Where", () => {
 describe("Where with a Core", () => {
   const admin = createTestClient();
 
-  it("should keep a hidden calculation's output out of a live virtual list with no refetch", async () => {
+  it("should put a hidden calculation's output in a live virtual list with no refetch", async () => {
     const input = await admin.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT32,
@@ -188,25 +191,23 @@ describe("Where with a Core", () => {
     try {
       await list.retrieve();
       const send = spyOnSend(reader);
-      const [plain, output] = await admin.channels.create([
-        {
-          name: `where_hidden_${input.key}_plain`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        },
-        {
-          name: `where_hidden_${input.key}_output`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${input.name} * 2`,
-        },
-      ]);
+      // The output comes first, so the plain channel reaches the list after it.
+      const output = await newCalculatedChannel(
+        admin,
+        `return ${input.name} * 2`,
+        `where_hidden_${input.key}_output`,
+      );
+      const plain = await admin.channels.create({
+        name: `where_hidden_${input.key}_plain`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       const keys = () => list.getCached()?.records.map(({ key }) => key);
       await expect.poll(keys).toContain(plain.key);
-      expect(keys()).not.toContain(output.key);
+      expect(keys()).toContain(output.key);
       // Past the debounce of a refetch that the create could start.
       await sleep.sleep(TimeSpan.milliseconds(500));
-      expect(keys()).not.toContain(output.key);
+      expect(keys()).toContain(output.key);
       const listFetches = send.mock.calls.filter(
         ([target, req]) =>
           target === "/channel/retrieve" &&
@@ -216,8 +217,9 @@ describe("Where with a Core", () => {
       const fromCore = (await reader.channels.retrieve({ where })).map(
         ({ key }) => key,
       );
-      expect(fromCore).toContain(plain.key);
-      expect(fromCore).not.toContain(output.key);
+      expect(fromCore).toEqual(expect.arrayContaining([plain.key, output.key]));
+      const cached = list.getCached()?.records.find(({ key }) => key === output.key);
+      expect(cached?.calculated).toBe(true);
     } finally {
       close();
     }
