@@ -75,6 +75,46 @@ var _ = Describe("ConvertGraph", func() {
 		Expect(rawOf(a)).To(Equal(folder + "." + src.Name + " -> " + dst.Name + "\n"))
 	})
 
+	It("Should write a comparison with a wired constant that sets a status",
+		func(ctx SpecContext) {
+			ch := createIn(ctx, "", channeltestutil.UniqueChannelName())
+			a := heldGraph(graph.Graph{
+				Nodes: graph.Nodes{{Key: "p"}, {Key: "c"}, {Key: "gt"}, {Key: "s"}},
+				Edges: graph.Edges{
+					{
+						Source: ir.Handle{Node: "p", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "gt", Param: "a"},
+						Kind:   ir.EdgeKindContinuous,
+					},
+					{
+						Source: ir.Handle{Node: "c", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "gt", Param: "b"},
+						Kind:   ir.EdgeKindContinuous,
+					},
+					{
+						Source: ir.Handle{Node: "gt", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "s", Param: ir.DefaultInputParam},
+						Kind:   ir.EdgeKindContinuous,
+					},
+				},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"p":  {"type": "on", "channel": float64(ch.Key())},
+					"c":  {"type": "constant", "value": float64(500)},
+					"gt": {"type": "gt"},
+					"s": {
+						"type":        "status.set",
+						"key_or_name": "alarm",
+						"variant":     "error",
+						"message":     "Pressure high",
+					},
+				},
+			})
+			Expect(convert(ctx, &a)).To(Succeed())
+			Expect(rawOf(a)).To(Equal("import ( status )\n\n" + ch.Name +
+				" -> gt(b=500) -> status.set(" +
+				`key_or_name="alarm", message="Pressure high", variant="error")` + "\n"))
+		})
+
 	It("Should keep a graph that reads a channel that does not exist as a comment",
 		func(ctx SpecContext) {
 			a := heldGraph(graph.Graph{
