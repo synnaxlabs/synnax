@@ -47,7 +47,8 @@ export class Current {
   /**
    * Retrieves the signed-in user, waiting for the connection when no user is signed in.
    * @throws {AuthError} if the Core rejects the credentials.
-   * @throws {DisconnectedError} if the Core cannot be reached.
+   * @throws {Unreachable} if the Core cannot be reached.
+   * @throws {DisconnectedError} if the client is closed before an attempt fails.
    */
   async retrieve(): Promise<User> {
     if (this.key == null) await this.connection.connect();
