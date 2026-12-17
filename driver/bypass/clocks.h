@@ -104,7 +104,7 @@ public:
 
     /// @brief removes the temp files that a crash during a save left. Call it only
     /// while this Driver holds the lock of its data directory, before the first save.
-    x::errors::Error remove_temps() const;
+    [[nodiscard]] x::errors::Error remove_temps() const;
 
     /// @returns the clock of each of keys that the clocks hold. A key the Core never
     /// gave has no entry.
