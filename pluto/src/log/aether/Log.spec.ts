@@ -437,6 +437,67 @@ describe("log/aether/Log", () => {
     });
   });
 
+  describe("unseen", () => {
+    const paused = () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const result = setup(entries);
+      result.updateState({ scrolling: false, empty: false });
+      result.leaf.hold(true);
+      return result;
+    };
+
+    const arrive = (source: logTest.MockSource): void => {
+      source.streamedIn = true;
+      source.notify();
+    };
+
+    it("should mark lines that stream in while paused", () => {
+      const { leaf, source } = paused();
+      expect(leaf.state.unseen).toBe(false);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
+    });
+
+    it("should stay clear while live", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
+      updateState({ scrolling: false, empty: false });
+      arrive(source);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should stay marked after a change without new lines", () => {
+      const { leaf, source } = paused();
+      arrive(source);
+      source.notify();
+      expect(leaf.state.unseen).toBe(true);
+    });
+
+    it("should clear on resume", () => {
+      const { leaf, source } = paused();
+      arrive(source);
+      leaf.hold(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should clear when a scroll reaches the newest line", () => {
+      const { leaf, source } = paused();
+      leaf.wheel(-10 * leaf.lineHeight);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
+      leaf.wheel(20 * leaf.lineHeight);
+      expect(leaf.state.scrolling).toBe(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should not mark lines that arrived before the pause", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
+      updateState({ scrolling: false, empty: false });
+      arrive(source);
+      leaf.hold(true);
+      expect(leaf.state.unseen).toBe(false);
+    });
+  });
+
   describe("entries", () => {
     it("should store entries from telem source", () => {
       const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));

@@ -10,6 +10,7 @@
 import "@/log/Log.css";
 
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
+import { context } from "@synnaxlabs/lyra/context";
 import type { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -30,6 +31,13 @@ export const SELECT_ALL_COMMAND = "log_select_all";
 export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
 export const HOLD_COMMAND = "log_toggle_hold";
+
+// Holds whether lines streamed in that the enclosing paused log has not shown.
+const [UnseenContext, useUnseen] = context.create({
+  defaultValue: false,
+  displayName: "Log.Unseen",
+});
+export { useUnseen };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -105,7 +113,8 @@ export const Base = ({
     onLeave,
   });
 
-  const { scrolling, empty, loading, blank, selectionStart, selectionEnd } = state;
+  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, unseen } =
+    state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -272,7 +281,7 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        {empty ? emptyContent : children}
+        <UnseenContext value={unseen}>{empty ? emptyContent : children}</UnseenContext>
       </div>
     </Menu.ContextMenu>
   );

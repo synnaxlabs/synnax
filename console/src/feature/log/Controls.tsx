@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/log/Controls.css";
+
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
@@ -22,6 +25,7 @@ import { Session } from "@/session";
 export const Controls = (): ReactElement => {
   const key = Base.useKey();
   const hold = Session.Log.useSelectHold();
+  const unseen = Base.useUnseen();
   const dispatch = Session.useDispatch();
   const handleHoldChange = (hold: boolean): void => {
     dispatch(Session.Log.setHold({ key, hold }));
@@ -33,7 +37,10 @@ export const Controls = (): ReactElement => {
         onChange={handleHoldChange}
         size="small"
         aria-label="Pause scrolling"
-        className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
+        className={CSS.cls(
+          CSS.BE("log-controls", "hold"),
+          hold && Vis.CONTROLS_PINNED_CLASS,
+        )}
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={
           <Text.Text level="small" color={11}>
@@ -43,6 +50,13 @@ export const Controls = (): ReactElement => {
         }
       >
         {hold ? <Icon.Play /> : <Icon.Pause />}
+        {hold && unseen && (
+          <Status.Indicator
+            variant="success"
+            aria-label="New lines"
+            className={CSS.BE("log-controls", "unseen")}
+          />
+        )}
       </Button.Toggle>
     </Vis.Controls>
   );

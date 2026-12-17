@@ -171,6 +171,7 @@ export class StreamMultiChannelLog
   private readonly startBreaker: breaker.Breaker;
   private pageFailure?: cstatus.Status;
   private _channels: channel.Key[] = [];
+  private streamedIn = false;
 
   constructor(
     client: telem.Client | null,
@@ -249,6 +250,12 @@ export class StreamMultiChannelLog
   /** Whether the entries end at the newest samples, so that new samples join them. */
   get live(): boolean {
     return this.unread.length === 0;
+  }
+
+  arrived(): boolean {
+    const { streamedIn } = this;
+    this.streamedIn = false;
+    return streamedIn;
   }
 
   /** Moves a log that is not live back to the newest samples. */
@@ -650,6 +657,7 @@ export class StreamMultiChannelLog
     this.status = worst;
     this.failures.observe(worst);
     if (groups.length === 0) return statusChanged;
+    this.streamedIn = true;
     // A channel that was empty when the log read start can have one now. Samples that
     // stream without being stored find none, so the reads stay far apart.
     if (

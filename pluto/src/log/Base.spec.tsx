@@ -120,6 +120,15 @@ describe("log/Base", () => {
       expect(screen.getByTestId("overlay")).toBeDefined();
     });
 
+    it("should tell children that lines arrived unseen", () => {
+      setupAether({ empty: false, unseen: true });
+      const Dot = (): ReactElement => (
+        <span>{Log.useUnseen() ? "unseen" : "seen"}</span>
+      );
+      renderLog({ children: <Dot /> });
+      expect(screen.getByText("unseen")).toBeDefined();
+    });
+
     it("should not render children when empty", () => {
       setupAether({ empty: true });
       renderLog({ children: <div data-testid="overlay" /> });

@@ -37,6 +37,8 @@ export interface LogSource extends telem.Source<LogEntry[]> {
   readonly live?: boolean;
   /** Moves a source that is not live back to the newest samples. */
   resume?: () => void;
+  /** Returns whether samples streamed in since the last call. */
+  arrived?: () => boolean;
 }
 
 export const logSourceSpecZ = telem.sourceSpecZ.extend({ valueType: z.literal("log") });

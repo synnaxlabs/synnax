@@ -76,6 +76,8 @@ export const logStateZ = log.logZ
     region: box.box,
     // Whether the view is paused. Main sets it only when it creates the log.
     scrolling: z.boolean(),
+    // Whether lines streamed in that the paused view has not shown.
+    unseen: z.boolean().default(false),
     empty: z.boolean(),
     loading: z.boolean().default(false),
     blank: z.boolean().default(false),
@@ -259,6 +261,7 @@ export class Log
     this.syncStatus();
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => this.handleChange());
+    this.syncUnseen();
     this.loadNearEdges();
     if (!this.state.visible) return i.render.loop.remove(this.renderKey);
     this.requestRender("layout");
@@ -268,6 +271,7 @@ export class Log
     this.entries = this.internal.telem.value().data;
     this.reanchor();
     this.syncStatus();
+    this.syncUnseen();
     this.loadNearEdges();
     if (this.state.visible) this.requestRender("data");
   }
@@ -359,7 +363,7 @@ export class Log
   }
 
   private resume(): void {
-    this.setState((s) => ({ ...s, scrolling: false }));
+    this.setState((s) => ({ ...s, scrolling: false, unseen: false }));
     this.internal.telem.wrapped.resume?.();
   }
 
@@ -387,6 +391,12 @@ export class Log
     const { offset } = this.scrollState;
     if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
     if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+  }
+
+  private syncUnseen(): void {
+    const arrived = this.internal.telem.wrapped.arrived?.() ?? false;
+    const unseen = this.state.scrolling && (this.state.unseen || arrived);
+    if (unseen !== this.state.unseen) this.setState((s) => ({ ...s, unseen }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet.
