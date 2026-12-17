@@ -148,6 +148,17 @@ describe("constructor in an edge runtime", () => {
   });
 });
 
+describe("constructor without crypto", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("should name the polyfill that React Native needs", () => {
+    vi.stubGlobal("crypto", undefined);
+    const construct = () => new Synnax({ host: "localhost", port: 9090 });
+    expect(construct).toThrow(UnsupportedRuntimeError);
+    expect(construct).toThrow("install react-native-get-random-values");
+  });
+});
+
 describe.skipIf(process.platform === "win32")("constructor with Synnax Desktop", () => {
   let home: string;
 
@@ -461,33 +472,19 @@ describe("constructor with caCert", () => {
     });
   });
 
-  it("should tell a Deno user to leave out caCert", () => {
-    vi.stubGlobal("Deno", {});
-    expect(
-      () => new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
-    ).toThrow(
-      new ValidationError(
-        "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
-      ),
-    );
-  });
-
-  it("should use TLS with no CA for SYNNAX_CLIENT_CA_CERT in Deno", async () => {
-    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
-    vi.stubGlobal("Deno", {});
+  it("should read the SYNNAX_CLIENT_CA_CERT file in Deno", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "synnax-ca-"));
+    onTestFinished(() => rmSync(dir, { recursive: true }));
+    const path = join(dir, "ca.pem");
+    writeFileSync(path, PEM);
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", path);
+    const createHttpClient = vi.fn(() => ({}));
+    vi.stubGlobal("Deno", { createHttpClient });
     const client = new Synnax({ host: "localhost", port: 9090 });
     expect(client.params.insecure).toBe(false);
-    expect(client.params.caCert).toBeUndefined();
+    expect(client.params.caCert).toBe(PEM);
+    expect(createHttpClient).toHaveBeenCalledWith({ caCerts: [PEM] });
     await client.close();
-  });
-
-  it("should reject SYNNAX_CLIENT_CA_CERT with SYNNAX_CLIENT_INSECURE true in Deno", () => {
-    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
-    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
-    vi.stubGlobal("Deno", {});
-    expect(() => new Synnax({ host: "localhost", port: 9090 })).toThrow(
-      "SYNNAX_CLIENT_CA_CERT requires TLS",
-    );
   });
 });
 
@@ -562,6 +559,22 @@ describe("caCert", () => {
     await client.close();
   });
 
+  it("should name the certificate in a request after the connection failed", async () => {
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: { maxRetries: 0 },
+      onInternalError: () => {},
+    });
+    await expect(client.connect()).rejects.toThrow();
+    const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
+    expect(DisconnectedError.matches(err)).toBe(true);
+    expect(err).toHaveProperty("cause", expect.any(UntrustedCertificate));
+    expect(err).toHaveProperty("cause.message", expect.stringContaining("Set caCert"));
+    await client.close();
+  });
+
   it("should name the Core and caCert when the certificate is not trusted", async () => {
     const client = new Synnax({
       host: "127.0.0.1",
@@ -601,26 +614,6 @@ describe("caCert", () => {
         "Connect to a host that the certificate names, or give the Core a " +
         "certificate for localhost.",
     });
-    await client.close();
-  });
-
-  it("should name the Deno CA settings when the certificate is not trusted", async () => {
-    vi.stubGlobal("Deno", {});
-    const client = new Synnax({
-      host: "127.0.0.1",
-      port,
-      ...TEST_CREDENTIALS,
-      retry: FAST_RETRY,
-      onRetry: () => {},
-      onInternalError: () => {},
-    });
-    const err = await client.connect().catch((e: unknown) => e);
-    expect(UntrustedCertificate.matches(err)).toBe(true);
-    expect(err).toHaveProperty(
-      "message",
-      `The certificate of the Core at 127.0.0.1:${port} is not trusted. Start Deno ` +
-        "with --cert, or set DENO_CERT, to the CA certificate that signed it.",
-    );
     await client.close();
   });
 

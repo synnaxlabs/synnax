@@ -80,7 +80,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           for _ in $(seq 120); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
+            .github/scripts/gh_api.sh \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
               > "$RUNNER_TEMP/run"
             if [ "$(jq -r .status "$RUNNER_TEMP/run")" = completed ]; then
               exit 0

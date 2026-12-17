@@ -323,7 +323,18 @@ The type of value that `at` returns depends on the data type of the series:
 | `int64`, `uint64`, and `timestamp`      | A `bigint`. A timestamp is in nanoseconds. |
 | `boolean`                               | A `boolean`.                               |
 | `string` and `uuid`                     | A `string`.                                |
-| `json`                                  | An object. Its keys change to `camelCase`. |
+| `json`                                  | The JSON value, with its keys as stored.   |
+
+To check `json` samples against a Zod schema, call `parseJSON`. The schema reads the
+keys as they are stored:
+
+```typescript
+import * as z from "zod";
+
+const series = new Series([{ sensor_id: 4 }]);
+console.log(series.at(0)); // { sensor_id: 4 }
+console.log(series.parseJSON(z.object({ sensor_id: z.number() }))); // [ { sensor_id: 4 } ]
+```
 
 To make a timestamp sample a `TimeStamp`, pass it to `new TimeStamp`. When you know the
 type of a series, `as` returns a `Series` of that type:

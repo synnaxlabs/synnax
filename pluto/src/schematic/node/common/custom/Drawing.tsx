@@ -272,6 +272,21 @@ export const Drawing = ({
     y:
       (y * dims.height + (anchor.y * box.height - source.y * dims.height)) / box.height,
   });
+  // Ports can move inside a fixed frame without triggering a resize.
+  const handles = spec.handles.map(({ key, orientation: side, position }) => {
+    const { x, y } = placeHandle(position);
+    return {
+      id: key,
+      location:
+        mirrored && direction.construct(side) === "x" ? location.swap(side) : side,
+      left: (mirrored ? 1 - x : x) * 100,
+      top: y * 100,
+    };
+  });
+  const refreshDeps =
+    frame == null
+      ? undefined
+      : handles.map(({ id, left, top }) => `${id}:${left},${top}`).join(" ");
   const svg = (
     <Primitive.SVG
       dimensions={dims}
@@ -302,24 +317,9 @@ export const Drawing = ({
       ) : (
         svg
       )}
-      <Handle.Boundary orientation={orientation}>
-        {spec.handles.map((handle) => (
-          <Handle.Handle
-            key={handle.key}
-            id={handle.key}
-            location={
-              mirrored && direction.construct(handle.orientation) === "x"
-                ? location.swap(handle.orientation)
-                : handle.orientation
-            }
-            orientation={orientation}
-            left={
-              (mirrored
-                ? 1 - placeHandle(handle.position).x
-                : placeHandle(handle.position).x) * 100
-            }
-            top={placeHandle(handle.position).y * 100}
-          />
+      <Handle.Boundary orientation={orientation} refreshDeps={refreshDeps}>
+        {handles.map((handle) => (
+          <Handle.Handle key={handle.id} {...handle} orientation={orientation} />
         ))}
       </Handle.Boundary>
     </>
