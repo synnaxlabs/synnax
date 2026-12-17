@@ -162,11 +162,16 @@ var _ = Describe("Clocks of many channels", func() {
 	It("Should write each channel of a large clock except the one that another "+
 		"session controls", func(ctx SpecContext) {
 		last := clockA[len(clockA)-1]
+		auths := make([]control.Authority, len(clockA))
+		for i := range auths {
+			auths[i] = 50
+		}
+		auths[len(auths)-1] = 200
 		holder := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 			ControlSubject: control.Subject{Key: "holder", Name: "holder"},
-			Keys:           channel.Keys{last},
+			Keys:           clockA,
 			Start:          10 * telem.SecondTS,
-			Authorities:    []control.Authority{200},
+			Authorities:    auths,
 		}))
 		low := open(ctx, "low", clockA, 100)
 		Expect(low.Write(frameOf(10, clockA))).To(BeFalse())
