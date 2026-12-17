@@ -393,14 +393,14 @@ func (f *format) parseChannels(
 }
 
 // parseChannel returns the channel of the channel record r of key, without its
-// segments, and with the part range that a head record names. segs reports whether the
-// key has segment records. It returns an error when a head record names tombstones or
-// parts that the head lacks, or when the key has neither segment records nor parts.
+// segments, and with the part range that a head record names. hasSegs reports whether
+// the key has segment records. It returns an error when a head record names tombstones
+// or parts that the head lacks, or when the key has neither segment records nor parts.
 func (f *format) parseChannel(
 	key uint32,
 	r []byte,
 	parts []part,
-	segs bool,
+	hasSegs bool,
 ) (channel, error) {
 	c := channel{key: key}
 	if f.kind == kindHead {
@@ -412,7 +412,7 @@ func (f *format) parseChannel(
 			return channel{}, err
 		}
 	}
-	if !segs && c.oldest == 0 {
+	if !hasSegs && c.oldest == 0 {
 		return channel{}, f.corrupt("key %d has no segment record and no part", key)
 	}
 	return c, nil

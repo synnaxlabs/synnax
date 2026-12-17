@@ -215,29 +215,40 @@ func (p *indexed) fold(kills map[killTarget]state.Kill) {
 		return
 	}
 	for i, key := range p.keys {
-		id := p.segs[i].ID
-		all, dropped := kills[killTarget{key: key, all: true}]
-		seg, cut := kills[killTarget{key: key, segment: id}]
-		if dropped && marks(all, p.Generation, id) ||
-			cut && marks(seg, p.Generation, id) {
+		if killed(kills, p.Generation, key, p.segs[i].ID) {
 			p.kill(i)
 		}
 	}
 }
 
-// marks reports whether k marks dead the record of segment in a part that the switch of
-// generation wrote.
-func marks(k state.Kill, generation, segment uint64) bool {
-	return k.Generation >= generation && (k.All || k.Segment == segment)
+// killed reports whether kills marks dead the record of segment of key in a part that
+// the switch of generation wrote.
+func killed(
+	kills map[killTarget]state.Kill,
+	generation uint64,
+	key uint32,
+	segment uint64,
+) bool {
+	all, dropped := kills[killTarget{key: key, all: true}]
+	if dropped && all.Generation >= generation {
+		return true
+	}
+	seg, cut := kills[killTarget{key: key, segment: segment}]
+	return cut && seg.Generation >= generation
 }
 
 // live reports whether record i of a part that the switch of generation wrote, the
-// record of segment, is live in a head whose dead marks of the part are dead: neither a
-// dead mark nor a kill of kills marks it.
-func live(dead []byte, i int, generation, segment uint64, kills []state.Kill) bool {
-	return !marked(dead, i) && !slices.ContainsFunc(kills, func(k state.Kill) bool {
-		return marks(k, generation, segment)
-	})
+// record of segment of key, is live in a head whose dead marks of the part are dead:
+// neither a dead mark nor a kill of kills marks it.
+func live(
+	dead []byte,
+	i int,
+	generation uint64,
+	key uint32,
+	segment uint64,
+	kills map[killTarget]state.Kill,
+) bool {
+	return !marked(dead, i) && !killed(kills, generation, key, segment)
 }
 
 // marked reports whether the bitmap dead marks record i.

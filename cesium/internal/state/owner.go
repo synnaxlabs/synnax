@@ -620,16 +620,15 @@ func (r *partedRequest) run(s *State) {
 	folded := func(k Kill) bool { return k.Generation < r.generation }
 	// A key that a Drop took out after the snapshot of the head is a new key, which the
 	// records of the parts of the head do not belong to.
-	recreated := func(key uint32) bool {
-		return slices.ContainsFunc(c.dropKills, func(k Kill) bool {
-			return k.Key == key && !folded(k)
-		})
-	}
 	c.dropKills = slices.DeleteFunc(c.dropKills, folded)
+	recreated := set.New[uint32]()
+	for _, k := range c.dropKills {
+		recreated.Add(k.Key)
+	}
 	for key, ch := range c.channels {
 		var rg PartRange
 		if i, ok := slices.BinarySearchFunc(r.ranges, key, byKey); ok &&
-			!recreated(key) {
+			!recreated.Contains(key) {
 			rg = r.ranges[i]
 		}
 		// A range names the parts of the new head even when its bounds stay.

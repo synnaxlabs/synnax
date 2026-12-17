@@ -66,36 +66,36 @@ func sameParts(a, b []state.Part) bool {
 
 // partOrder is the parts of a head in three orders.
 type partOrder struct {
-	// heads are the parts as the head names them, which also keeps their array, so no
+	// parts are the parts as the head names them, which also keeps their array, so no
 	// other head gets its address.
-	heads []state.Part
+	parts []state.Part
 	// size counts the head array and its dead marks that a window keeps alive.
 	size int
 	// available is the cache budget after the order of this head.
 	available int
-	// parts holds the part at each position of heads.
-	parts []part
-	// byFirst and byLast hold the positions of parts in rising order of First and Last.
+	// refs holds the part at each position of parts.
+	refs []part
+	// byFirst and byLast hold the positions of refs in rising order of First and Last.
 	byFirst, byLast []int
 }
 
-func newOrder(heads []state.Part, refs []part) *partOrder {
+func newOrder(parts []state.Part, refs []part) *partOrder {
 	o := &partOrder{
-		heads:   heads,
-		size:    32 * cap(heads),
-		parts:   refs,
+		parts:   parts,
+		size:    32 * cap(parts),
+		refs:    refs,
 		byFirst: make([]int, len(refs)),
 		byLast:  make([]int, len(refs)),
 	}
-	for i, hp := range heads {
+	for i, hp := range parts {
 		o.size += cap(hp.Dead)
 		o.byFirst[i], o.byLast[i] = i, i
 	}
 	slices.SortFunc(o.byFirst, func(a, b int) int {
-		return cmp.Compare(o.parts[a].First, o.parts[b].First)
+		return cmp.Compare(o.refs[a].First, o.refs[b].First)
 	})
 	slices.SortFunc(o.byLast, func(a, b int) int {
-		return cmp.Compare(o.parts[a].Last, o.parts[b].Last)
+		return cmp.Compare(o.refs[a].Last, o.refs[b].Last)
 	})
 	return o
 }
@@ -106,7 +106,7 @@ func (c *Cache) orderOf(parts []state.Part) (*partOrder, error) {
 	s.mu.Lock()
 	o := s.mu.order
 	s.mu.Unlock()
-	if o != nil && sameParts(o.heads, parts) {
+	if o != nil && sameParts(o.parts, parts) {
 		return o, nil
 	}
 	refs := make([]part, len(parts))
@@ -126,7 +126,7 @@ func (c *Cache) cachedWindow(k cacheKey, ch *state.Channel) *Window {
 	o := s.mu.order
 	e, hit := s.mu.entries.Get(k)
 	s.mu.Unlock()
-	if hit && o != nil && sameParts(o.heads, ch.Parts) &&
+	if hit && o != nil && sameParts(o.parts, ch.Parts) &&
 		e.window.Serves(ch, k.first, k.last) {
 		return e.window
 	}
@@ -153,17 +153,17 @@ func (c *Cache) Window(
 	if err != nil {
 		return nil, err
 	}
-	w := newWindow(ch)
+	w, kills := newWindow(ch), latestKills(ch.Kills)
 	// take adds the live records of part i of o to w.
 	take := func(i int) error {
-		src, err := c.liveRecords(o, i, ch)
+		src, err := c.liveRecords(o, i, ch.Key, kills)
 		if err == nil && src != nil {
 			w.add(src, first, last)
 		}
 		return err
 	}
 	for i := lo; i < hi; i++ {
-		if o.parts[i].First > last || o.parts[i].Last < first {
+		if o.refs[i].First > last || o.refs[i].Last < first {
 			continue
 		}
 		if err = take(i); err != nil {
@@ -171,10 +171,10 @@ func (c *Cache) Window(
 		}
 	}
 	for _, i := range slices.Backward(o.byLast) {
-		if o.parts[i].Last >= first || i < lo || i >= hi {
+		if o.refs[i].Last >= first || i < lo || i >= hi {
 			continue
 		}
-		if o.parts[i].Last < w.first {
+		if o.refs[i].Last < w.first {
 			break
 		}
 		if err = take(i); err != nil {
@@ -182,10 +182,10 @@ func (c *Cache) Window(
 		}
 	}
 	for _, i := range o.byFirst {
-		if o.parts[i].First <= last || i < lo || i >= hi {
+		if o.refs[i].First <= last || i < lo || i >= hi {
 			continue
 		}
-		if o.parts[i].First > w.last {
+		if o.refs[i].First > w.last {
 			break
 		}
 		if err = take(i); err != nil {
@@ -257,23 +257,24 @@ func (w *Window) finish() {
 func (c *Cache) liveRecords(
 	o *partOrder,
 	i int,
-	ch *state.Channel,
+	key uint32,
+	kills map[killTarget]state.Kill,
 ) (*state.Channel, error) {
-	p, dead := o.parts[i], o.heads[i].Dead
-	e, err := c.records(p.ID, ch.Key)
+	p, dead := o.refs[i], o.parts[i].Dead
+	e, err := c.records(p.ID, key)
 	if err != nil {
 		return nil, err
 	}
 	segs := e.segs
-	if len(dead) > 0 || len(ch.Kills) > 0 {
+	if len(dead) > 0 || len(kills) > 0 {
 		segs = make([]state.Segment, 0, len(e.segs))
 		for j, seg := range e.segs {
-			if live(dead, e.first+j, e.generation, seg.ID, ch.Kills) {
+			if live(dead, e.first+j, e.generation, key, seg.ID, kills) {
 				segs = append(segs, seg)
 			}
 		}
 	}
-	src := state.NewChannel(ch.Key, segs...)
+	src := state.NewChannel(key, segs...)
 	if _, ok := src.At(0); !ok {
 		return nil, nil
 	}
