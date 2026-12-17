@@ -29,7 +29,8 @@ inline const x::errors::Error TOO_LARGE_ERROR = CRITICAL_ERROR.sub("too_large");
 
 /// @brief classifies an HTTP status code into an error.
 /// @param status_code the HTTP response status code.
-/// @returns nil for 2xx, TEMPORARY_ERROR for retryable codes (408, 429, 5xx),
-/// CRITICAL_ERROR for permanent failures (3xx, 4xx, etc.).
+/// @returns nil for 2xx, TEMPORARY_ERROR for retryable codes (408, 425, 429, and 5xx
+/// other than 501 and 505), CRITICAL_ERROR for permanent failures (3xx, other 4xx, 501,
+/// 505, etc.).
 [[nodiscard]] x::errors::Error from_status(int status_code);
 }

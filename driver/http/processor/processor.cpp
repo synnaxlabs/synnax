@@ -73,6 +73,15 @@ x::errors::Error parse_curl_error(CURLcode code) {
                 http::errors::UNREACHABLE_ERROR.sub(code_str),
                 curl_easy_strerror(code)
             );
+        // The device was reached, so these are not unreachable: a later request to the
+        // device must still go out.
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+        case CURLE_GOT_NOTHING:
+            return x::errors::Error(
+                http::errors::TEMPORARY_ERROR.sub(code_str),
+                curl_easy_strerror(code)
+            );
         default:
             return x::errors::Error(
                 http::errors::CRITICAL_ERROR.sub(code_str),

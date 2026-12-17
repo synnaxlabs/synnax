@@ -1925,6 +1925,37 @@ TEST(HTTPWriteTask, UnsentPOSTIsResent) {
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
+/// @brief it should drop a POST command whose connection resets after the device got
+/// it, not stop the task or send it again, since the device may have run it.
+TEST(HTTPWriteTask, POSTResetAfterSendIsNotResent) {
+    testutil::HangupServer server(testutil::Hangup::RESET);
+    ASSERT_NIL(server.start());
+    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+    EXPECT_EQ(server.requests(), 1);
+}
+
+/// @brief it should hold a PUT command that gets an empty reply for a retry, since PUT
+/// is idempotent.
+TEST(HTTPWriteTask, PUTEmptyReplyIsResent) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE);
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("PUT", "/api/control", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+}
+
 /// @brief it should drop a POST command whose retry gets a 500, not send it a third
 /// time.
 TEST(HTTPWriteTask, POSTRetryThat500sIsDropped) {
