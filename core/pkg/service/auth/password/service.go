@@ -283,12 +283,15 @@ func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error)
 	return h, nil
 }
 
-// checkPads checks the dummy hash of each pad whose algorithm is not checked, the
-// algorithm of the stored hash or nil when there is none. It returns an error only
-// when a check fails for a reason other than a wrong password.
+// checkPads checks the dummy hashes that checked, the verifier of the stored hash or
+// nil when there is none, did not stand in for. An Argon2id check stands in for the
+// Argon2id pad, and any other check stands in for the PBKDF2 pad. It returns an error
+// only when a check fails for a reason other than a wrong password.
 func (s *Service) checkPads(checked verifier, plaintext string) error {
+	_, checkedArgon2id := checked.(argon2idVerifier)
 	for _, p := range s.pads {
-		if p.verifier == checked {
+		_, padArgon2id := p.verifier.(argon2idVerifier)
+		if checked != nil && padArgon2id == checkedArgon2id {
 			continue
 		}
 		err := p.verify(p.dummy, plaintext)

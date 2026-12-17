@@ -11,6 +11,8 @@ package password_test
 
 import (
 	"crypto/cipher"
+	"crypto/pbkdf2"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"testing"
@@ -27,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // openPasswordBench opens a service that makes hashes at full strength, and stores the
@@ -67,11 +70,8 @@ func openPasswordBench(b *testing.B) *password.Service {
 		}
 	})
 	u := user.User{Key: uuid.New(), Name: "bench"}
-	legacy := user.User{Key: uuid.New(), Name: "legacy"}
-	for _, entry := range []*user.User{&u, &legacy} {
-		if err = users.NewCreate().Entry(entry).Exec(ctx, db); err != nil {
-			b.Fatal(err)
-		}
+	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
+		b.Fatal(err)
 	}
 	h, err := svc.Hash("secret")
 	if err != nil {
@@ -82,51 +82,85 @@ func openPasswordBench(b *testing.B) *password.Service {
 	}); err != nil {
 		b.Fatal(err)
 	}
-	createLegacyPassword(b, db, aead, legacy.ResourceID())
+	createLegacyPasswords(b, db, users, aead)
 	return svc
 }
 
-// createLegacyPassword stores the password "secret" with the username "legacy" for
-// subject, as an Argon2id hash at the parameters of earlier releases.
-func createLegacyPassword(
-	b *testing.B,
-	db *gorp.DB,
-	aead cipher.AEAD,
-	subject resource.ID,
-) {
+// legacyHashes returns hashes of "secret" that earlier releases stored, by username:
+// Argon2id, bcrypt, and PBKDF2 with HMAC-SHA-256, each at the parameters it had.
+func legacyHashes(b *testing.B) map[string][]byte {
 	b.Helper()
 	salt := []byte("0123456789abcdef")
-	key := uuid.New()
-	hash := fmt.Appendf(nil,
-		"$argon2id$v=%d$m=19456,t=2,p=1$%s$%s",
-		argon2.Version,
-		base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(
-			argon2.IDKey([]byte("secret"), salt, 2, 19*1024, 1, 32),
-		),
-	)
-	if err := gorp.WrapWriter[password.Key, *password.Password](db).Set(
-		b.Context(),
-		&password.Password{
-			Key:      key,
-			Subject:  subject,
-			Username: "legacy",
-			Hash:     aead.Seal(nil, nil, hash, key[:]),
-		},
-	); err != nil {
+	encode := base64.RawStdEncoding.EncodeToString
+	sha256Key, err := pbkdf2.Key(sha256.New, "secret", salt, 600_000, sha256.Size)
+	if err != nil {
 		b.Fatal(err)
+	}
+	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.DefaultCost)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return map[string][]byte{
+		"argon2id": fmt.Appendf(nil,
+			"=%d=19456,t=2,p=1$%s$%s",
+			argon2.Version,
+			encode(salt),
+			encode(argon2.IDKey([]byte("secret"), salt, 2, 19*1024, 1, 32)),
+		),
+		"bcrypt": bcryptHash,
+		"pbkdf2-sha256": fmt.Appendf(nil,
+			"-sha256=600000$%s$%s",
+			encode(salt),
+			encode(sha256Key),
+		),
+	}
+}
+
+// createLegacyPasswords stores each hash of legacyHashes for a new user, with the
+// algorithm as the username.
+func createLegacyPasswords(
+	b *testing.B,
+	db *gorp.DB,
+	users *gorp.Table[user.Key, *user.User],
+	aead cipher.AEAD,
+) {
+	b.Helper()
+	ctx := b.Context()
+	for username, hash := range legacyHashes(b) {
+		u := user.User{Key: uuid.New(), Name: username}
+		if err := users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
+			b.Fatal(err)
+		}
+		key := uuid.New()
+		if err := gorp.WrapWriter[password.Key, *password.Password](db).Set(
+			ctx,
+			&password.Password{
+				Key:      key,
+				Subject:  u.ResourceID(),
+				Username: username,
+				Hash:     aead.Seal(nil, nil, hash, key[:]),
+			},
+		); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
 // BenchmarkFailedLogin measures a login with a wrong password for an unknown username,
-// a PBKDF2 hash, and an Argon2id hash of an earlier release.
+// a current hash, and each hash that earlier releases stored.
 func BenchmarkFailedLogin(b *testing.B) {
 	svc := openPasswordBench(b)
-	for _, username := range []string{"unknown", "bench", "legacy"} {
-		b.Run(username, func(b *testing.B) {
+	for _, bb := range []struct{ name, username string }{
+		{"unknown", "unknown"},
+		{"pbkdf2-sha512", "bench"},
+		{"argon2id", "argon2id"},
+		{"bcrypt", "bcrypt"},
+		{"pbkdf2-sha256", "pbkdf2-sha256"},
+	} {
+		b.Run(bb.name, func(b *testing.B) {
 			ctx := b.Context()
 			proof := auth.Proof{Variant: auth.PasswordProof{
-				Credentials: auth.Credentials{Username: username, Password: "wrong"},
+				Credentials: auth.Credentials{Username: bb.username, Password: "wrong"},
 			}}
 			b.ReportAllocs()
 			for b.Loop() {
