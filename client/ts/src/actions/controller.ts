@@ -447,35 +447,14 @@ interface Batch<State, Action> {
   confirmed?: boolean;
   entry: Pending<Action>;
   members: Array<Member<State, Action>>;
-}
-
-/** One edit of a batch that the Core refused, sent again alone. */
-interface Split<State, Action> extends Batch<State, Action> {
-  /** The error that the Core refused the batch with. */
-  refusal: Error;
+  /** The original refusal for an edit that must send alone. */
+  refusal?: Error;
 }
 
 interface Queue<State, Action> {
   sending?: Batch<State, Action>;
-  /** The edits of a refused batch, each sent alone, in order, before next. */
-  split: Array<Split<State, Action>>;
-  /** The batch that takes new edits. */
-  next: Batch<State, Action> | null;
-}
-
-/** Takes the batch that sends next out of the queue: a split one first, then next. */
-const take = <S, A>(queue: Queue<S, A>): Batch<S, A> | null => {
-  const split = queue.split.shift();
-  if (split != null) return split;
-  const { next } = queue;
-  queue.next = null;
-  return next;
-};
-
-/** A dispatch queue that a create holds, so that dispatches to its key wait. */
-interface Held<Key, State, Action> {
-  key: Key;
-  queue: Queue<State, Action>;
+  /** Refused edits send alone before the batch that accepts new edits. */
+  waiting: Array<Batch<State, Action>>;
 }
 
 const revert = (batch: Batch<unknown, unknown>): void =>
@@ -484,7 +463,7 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 /** A prepared edit's actions and the undo stack mutation that records them. */
 interface Prepared<Action> {
   actions: Action[];
-  commitStack: (applied: Applied<Action>) => destructor.Destructor;
+  commit: (applied: Applied<Action>) => destructor.Destructor;
 }
 
 /**
@@ -685,10 +664,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             : { current, next: this.params.reduce(current, actions).next },
       };
     };
-    const first = made();
-    await this.enqueue(key, (queue, result) =>
-      this.join(key, this.nextBatch(queue), first, result),
-    );
+    await this.enqueue(key, made());
   }
 
   /**
@@ -698,56 +674,39 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   private async enqueue(
     key: Key,
-    add: (
-      queue: Queue<State, Action>,
-      result: PromiseWithResolvers<string | null>,
-    ) => void,
+    made: Made<State, Action> & { pending?: Pending<Action> },
   ): Promise<string | null> {
-    let queue = this.queues.get(key);
-    const inFlight = queue != null;
-    if (queue == null) {
-      queue = { split: [], next: null };
-      this.queues.set(key, queue);
-    }
+    const inFlight = this.queues.has(key);
+    const queue = map.getOrInsert(this.queues, key, () => ({ waiting: [] }));
     const result = Promise.withResolvers<string | null>();
-    add(queue, result);
+    this.join(key, queue, made, result);
     if (!inFlight) void this.drain(key, queue);
     return await result.promise;
   }
 
-  private nextBatch(queue: Queue<State, Action>): Batch<State, Action> {
-    queue.next ??= { entry: this.createPending(id.create()), members: [] };
-    return queue.next;
-  }
-
-  /** Adds the edit to the batch and applies it to the cached doc. */
+  // A rollback can queue a new edit. Keep each retry ahead of that batch.
   private join(
     key: Key,
-    batch: Batch<State, Action>,
-    { edit, doc }: Made<State, Action>,
+    { waiting }: Queue<State, Action>,
+    { edit, doc, pending }: Made<State, Action> & { pending?: Pending<Action> },
     result: PromiseWithResolvers<string | null>,
+    refusal?: Error,
   ): void {
+    const tail = waiting.at(-1);
+    let batch = tail?.refusal == null ? tail : undefined;
+    if (batch == null || refusal != null) {
+      const at = batch == null ? waiting.length : -1;
+      batch = {
+        entry: pending ?? this.createPending(),
+        members: [],
+        refusal,
+      };
+      waiting.splice(at, 0, batch);
+    } else if (pending != null) this.merge(key, pending, batch.entry);
     batch.members.push({ edit, result });
+    if (pending != null) return;
     batch.entry.actions.push(...edit.actions);
     if (doc != null) this.track(key, doc.current, batch.entry, doc.next);
-  }
-
-  /**
-   * Adds the edit of a pending entry that the cached doc already holds to the batch
-   * that takes new edits. With no such batch, the entry becomes the entry of a new one.
-   */
-  private adopt(
-    key: Key,
-    queue: Queue<State, Action>,
-    entry: Pending<Action>,
-    member: Member<State, Action>,
-  ): void {
-    let batch = queue.next;
-    if (batch == null) {
-      batch = { entry, members: [] };
-      queue.next = batch;
-    } else this.merge(key, entry, batch.entry);
-    batch.members.push(member);
   }
 
   /** Moves the actions of a pending entry to the end of another. */
@@ -761,25 +720,26 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private async drain(key: Key, queue: Queue<State, Action>): Promise<void> {
-    for (let batch = take(queue); batch != null; batch = take(queue)) {
-      queue.sending = batch;
+    while ((queue.sending = queue.waiting.shift()) != null) {
+      const batch = queue.sending;
       const { entry, members } = batch;
+      const { actions, dispatchKey } = entry;
       let sent: string | null = null;
       let responseError: Error | undefined;
       try {
         // A remake after a failed send can leave a batch with nothing to send.
-        if (entry.actions.length > 0) {
+        if (actions.length > 0) {
           entry.epoch = this.epoch;
           entry.misses = this.misses;
           const { send } = this.params;
           if (send == null) throw new Error("these documents take no dispatches");
           const added =
             members.length === 1
-              ? await send(key, entry.actions, entry.dispatchKey)
-              : await send(key, entry.actions, entry.dispatchKey, (err) => {
+              ? await send(key, actions, dispatchKey)
+              : await send(key, actions, dispatchKey, (err) => {
                   responseError = err;
                 });
-          sent = entry.dispatchKey;
+          sent = dispatchKey;
           this.accept(key, sent, added);
         }
         members.forEach(({ result }) => result.resolve(sent));
@@ -806,30 +766,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     error: Error,
     splittable: boolean,
   ): void {
-    const { split, next } = queue;
+    const batches = [failed, ...queue.waiting];
     queue.sending = undefined;
-    queue.split = [];
-    queue.next = null;
-    if (next != null) revert(next);
-    split.toReversed().forEach(revert);
-    revert(failed);
-    const staged = this.withdraw(
-      key,
-      failed.entry.dispatchKey,
-      ...split.map(({ entry }) => entry.dispatchKey),
-      ...(next == null ? [] : [next.entry.dispatchKey]),
-    );
-    const restore = (batch: Batch<State, Action>, refusal?: Error): void => {
-      for (const member of batch.members) {
-        if (batch === failed && !splittable) member.result.reject(error);
-        else this.remake(key, queue, member, refusal);
-        member.after?.forEach((apply) => this.atBoundary(key, apply));
-      }
-    };
-    restore(failed, error);
-    for (const batch of split) restore(batch, batch.refusal);
-    if (next != null) restore(next);
-    this.restoreOpen(key, staged);
+    queue.waiting = [];
+    batches.toReversed().forEach(revert);
+    const keys = batches.map(({ entry }) => entry.dispatchKey);
+    this.discard(key, keys, () => {
+      for (const batch of batches)
+        for (const member of batch.members) {
+          if (batch === failed && !splittable) member.result.reject(error);
+          else
+            this.remake(key, queue, member, batch === failed ? error : batch.refusal);
+          member.after?.forEach((apply) => this.atBoundary(key, apply));
+        }
+    });
   }
 
   // Makes a queued edit again on the cached doc. With a refusal, the edit goes into a
@@ -849,22 +799,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       result.reject(errors.fromUnknown(e));
       return;
     }
-    if (made == null) {
-      if (refusal == null) result.resolve(null);
-      else result.reject(refusal);
-      return;
-    }
-    if (refusal == null) {
-      this.join(key, this.nextBatch(queue), made, result);
-      return;
-    }
-    const split: Split<State, Action> = {
-      entry: this.createPending(id.create()),
-      members: [],
-      refusal,
-    };
-    queue.split.push(split);
-    this.join(key, split, made, result);
+    if (made != null) this.join(key, queue, made, result, refusal);
+    else if (refusal != null) result.reject(refusal);
+    else result.resolve(null);
   }
 
   private updateUndo(
@@ -977,7 +914,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const held =
       applied != null && i === 0 && deep.equal(r.pending[0].actions, actions);
     if (applied != null) r.base = applied.next;
-    if (i !== -1) this.leave(...r.pending.splice(i, 1));
+    if (i !== -1) this.leave(r.pending.splice(i, 1));
     if (held) {
       this.markFetch(key);
       this.docs.stampWrite(key, seq);
@@ -988,38 +925,32 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return { own: i !== -1, targets: applied?.targets ?? [] };
   }
 
-  private discard(key: Key, ...dispatchKeys: string[]): void {
-    this.restoreOpen(key, this.withdraw(key, ...dispatchKeys));
-  }
-
-  // A staged edit can depend on a withdrawn entry. Keep it out of the document and
-  // the undo history until the queue is rebuilt. An early echo can leave nothing to
-  // withdraw, in which case the document already holds the staged edits.
-  private withdraw(key: Key, ...dispatchKeys: string[]): Array<Open<Action>> {
+  // Keep staged edits off the document while the queue is rebuilt. An early echo
+  // can leave nothing to remove, in which case the document still holds the edits.
+  private discard(key: Key, dispatchKeys: string[], remake?: () => void): void {
     const r = this.rebases.get(key);
-    if (r == null) return [];
-    const keys = new Set(dispatchKeys);
-    const open = this.transactions.get(key);
     const staged: Array<Open<Action>> = [];
-    const kept: Array<Pending<Action>> = [];
-    const removed: Array<Pending<Action>> = [];
-    for (const entry of r.pending) {
-      if (keys.has(entry.dispatchKey)) {
-        removed.push(entry);
-        continue;
-      }
-      const tx = open?.find((t) => t.entry === entry);
-      if (tx == null) kept.push(entry);
-      else staged.push(tx);
-    }
-    if (removed.length === 0) return [];
-    this.leave(...removed);
-    r.pending = kept;
-    this.write(key, r);
-    return staged;
-  }
+    if (r != null) {
+      const keys = new Set(dispatchKeys);
+      const open = this.transactions.get(key);
+      const kept: Array<Pending<Action>> = [];
+      const removed: Array<Pending<Action>> = [];
+      for (const entry of r.pending)
+        if (keys.has(entry.dispatchKey)) removed.push(entry);
+        else {
+          const tx = open?.find((t) => t.entry === entry);
+          if (tx == null) kept.push(entry);
+          else staged.push(tx);
+        }
 
-  private restoreOpen(key: Key, staged: Array<Open<Action>>): void {
+      if (removed.length === 0) staged.length = 0;
+      else {
+        this.leave(removed);
+        r.pending = kept;
+        this.write(key, r);
+      }
+    }
+    remake?.();
     for (const tx of staged) {
       if (!this.isOpen(key, tx.entry)) continue;
       let current: State, next: State;
@@ -1094,7 +1025,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else void this.fetch(key);
   }
 
-  private createPending(dispatchKey: string, actions: Action[] = []): Pending<Action> {
+  private createPending(
+    dispatchKey = id.create(),
+    actions: Action[] = [],
+  ): Pending<Action> {
     return { dispatchKey, actions, epoch: this.epoch, misses: this.misses };
   }
 
@@ -1110,53 +1044,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
   ): destructor.Destructor {
-    return this.record(key, forward, inverse, targets, kindOverride).rollback;
+    return this.stackRecorder(
+      key,
+      kindOverride,
+    )({ processed: forward, inverse, targets });
   }
 
-  // Pushes an entry as recordEntry does. With remakeOf, makes the entry again after a
-  // failed send, with the key, time, and tick of its first push. Returns those of the
-  // push, with the key of the entry that holds it.
-  private record(
-    key: Key,
-    forward: Action[],
-    inverse: Action[],
-    targets: readonly string[],
-    kindOverride?: string,
-    remakeOf?: Pushed,
-    opened?: Opened<Action>,
-  ): { rollback: destructor.Destructor; pushed?: Pushed } {
-    if (targets.length === 0) return { rollback: destructor.NOOP };
-    const undoableForward = forward.filter(this.params.isUndoable);
-    if (undoableForward.length === 0) return { rollback: destructor.NOOP };
-    const entry: StackEntry<Action> = {
-      key: remakeOf?.key ?? id.create(),
-      forward: undoableForward,
-      inverse,
-      kind: kindOverride ?? this.params.kindOf(forward),
-      ts: remakeOf?.ts ?? this.params.now(),
-      tick: remakeOf?.tick ?? ++this.tick,
-      targets,
-    };
-    const rollback = this.updateUndo(key, (s) => ({
-      ...s,
-      undo:
-        opened == null
-          ? pushOnto(
-              s.undo,
-              entry,
-              this.params.coalesceWindow,
-              this.params.stackCap,
-              remakeOf != null,
-            )
-          : gatherOnto(s.undo, entry, opened, this.params.stackCap),
-      redo: [],
-    }));
-    const holder = this.undos.get(key)?.undo.at(-1)?.key ?? entry.key;
-    return { rollback, pushed: { key: holder, ts: entry.ts, tick: entry.tick } };
-  }
-
-  // Records the entry for a dispatch or transaction, and records it again as its first
-  // push when a failed send makes the edit again.
+  // A remake keeps the time and tick of the first push and the key that holds it.
   private stackRecorder(
     key: Key,
     kind?: string,
@@ -1164,62 +1058,65 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): (applied: Applied<Action>) => destructor.Destructor {
     let pushed: Pushed | undefined;
     return ({ processed, inverse, targets }) => {
-      const recorded = this.record(
-        key,
-        processed,
+      if (targets.length === 0) return destructor.NOOP;
+      const forward = processed.filter(this.params.isUndoable);
+      if (forward.length === 0) return destructor.NOOP;
+      const entry: StackEntry<Action> = {
+        key: pushed?.key ?? id.create(),
+        forward,
         inverse,
+        kind: kind ?? this.params.kindOf(processed),
+        ts: pushed?.ts ?? this.params.now(),
+        tick: pushed?.tick ?? ++this.tick,
         targets,
-        kind,
-        pushed,
-        opened,
-      );
-      pushed ??= recorded.pushed;
-      return recorded.rollback;
+      };
+      const rollback = this.updateUndo(key, (s) => ({
+        ...s,
+        undo:
+          opened == null
+            ? pushOnto(
+                s.undo,
+                entry,
+                this.params.coalesceWindow,
+                this.params.stackCap,
+                pushed != null,
+              )
+            : gatherOnto(s.undo, entry, opened, this.params.stackCap),
+        redo: [],
+      }));
+      pushed ??= {
+        key: this.undos.get(key)?.undo.at(-1)?.key ?? entry.key,
+        ts: entry.ts,
+        tick: entry.tick,
+      };
+      return rollback;
     };
   }
 
-  // Walks the chosen stack from the top, skipping entries whose targets were
-  // remote-touched after the entry was pushed. Caps the walk at
-  // STALE_AUTO_ADVANCE_CAP and drops a fully stale tail. On hit, returns the
-  // entry's reversal actions (inverse for undo, forward for redo) and a
-  // commit that moves the entry to the opposite stack.
+  // A remake reverses the original entry or nothing. Only a new reversal skips
+  // entries touched by another writer.
   private prepareReversal(
     key: Key,
     side: "undo" | "redo",
+    entryKey?: string,
   ): (Reversal<Action> & { entryKey: string }) | null {
     const state = this.undos.get(key);
     if (state == null) return null;
     const stack = state[side];
-    if (stack.length === 0) return null;
-    let stale = 0;
-    let idx = -1;
-    for (let i = stack.length - 1; i >= 0; i--) {
-      const e = stack[i];
-      if (e.targets.some((t) => (state.remoteTouched[t] ?? 0) > e.tick)) {
-        stale++;
-        if (stale >= STALE_AUTO_ADVANCE_CAP) break;
-      } else {
-        idx = i;
-        break;
+    let idx = stack.length - 1;
+    if (entryKey != null) idx = stack.findLastIndex((e) => e.key === entryKey);
+    else {
+      const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
+      for (; idx >= limit; idx--) {
+        const { targets, tick } = stack[idx];
+        if (!targets.some((t) => (state.remoteTouched[t] ?? 0) > tick)) break;
+      }
+      if (idx < limit && stack.length > 0) {
+        this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
+        return null;
       }
     }
-    if (idx === -1) {
-      if (stale > 0)
-        this.updateUndo(key, (s) => ({
-          ...s,
-          [side]: s[side].slice(0, s[side].length - stale),
-        }));
-      return null;
-    }
-    return this.reversal(key, side, stack, idx);
-  }
-
-  private reversal(
-    key: Key,
-    side: "undo" | "redo",
-    stack: StackEntry<Action>[],
-    idx: number,
-  ): Reversal<Action> & { entryKey: string } {
+    if (idx < 0) return null;
     const entry = stack[idx];
     const other = side === "undo" ? "redo" : "undo";
     return {
@@ -1245,9 +1142,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // A no-op has nothing for the server. The stack mutation still runs so undo/redo
     // consume their entry instead of pinning it.
     if (made.doc.next === made.doc.current) return true;
-    await this.enqueue(key, (queue, result) =>
-      this.join(key, this.nextBatch(queue), made, result),
-    );
+    await this.enqueue(key, made);
     return true;
   }
 
@@ -1263,32 +1158,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (prepared == null) return null;
     const { actions } = prepared;
     const { next, inverse, targets } = this.params.reduce(current, actions);
-    const rollback = prepared.commitStack({ processed: actions, inverse, targets });
+    const rollback = prepared.commit({ processed: actions, inverse, targets });
     return {
       edit: { actions, rollback, remake: () => this.make(key, prepare) },
       doc: { current, next },
     };
   }
 
-  // Prepares an undo or redo. Made again after a failed send, it reverses the same
-  // entry, or nothing when that entry is gone.
-  private reversalPreparer(
-    key: Key,
-    side: "undo" | "redo",
-  ): () => Prepared<Action> | null {
+  // A queued reversal must still target the same entry after a failed send.
+  private reverse(key: Key, side: "undo" | "redo"): Promise<boolean> {
     let entryKey: string | undefined;
-    return () => {
-      let prepared: (Reversal<Action> & { entryKey: string }) | null = null;
-      if (entryKey == null) prepared = this.prepareReversal(key, side);
-      else {
-        const stack = this.undos.get(key)?.[side] ?? [];
-        const idx = stack.findLastIndex((e) => e.key === entryKey);
-        if (idx !== -1) prepared = this.reversal(key, side, stack, idx);
-      }
-      if (prepared == null) return null;
-      entryKey = prepared.entryKey;
-      return { actions: prepared.actions, commitStack: prepared.commit };
-    };
+    return this.applySend(key, () => {
+      const prepared = this.prepareReversal(key, side, entryKey);
+      if (prepared != null) entryKey = prepared.entryKey;
+      return prepared;
+    });
   }
 
   /**
@@ -1308,7 +1192,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const { preprocess, unrecorded = false } = opts;
     // A remake must not move this change past a later edit of the same field.
     let tick: number | undefined;
-    const commitStack: Prepared<Action>["commitStack"] = unrecorded
+    const commit: Prepared<Action>["commit"] = unrecorded
       ? ({ targets }) => this.touchRemote(key, targets, (tick ??= ++this.tick))
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
@@ -1316,7 +1200,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
-      commitStack,
+      commit,
     }));
   }
 
@@ -1356,38 +1240,25 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * when nothing is undoable. Rolls back and rethrows on send failure.
    */
   async undo(key: Key): Promise<boolean> {
-    return await this.applySend(key, this.reversalPreparer(key, "undo"));
+    return await this.reverse(key, "undo");
   }
 
   /** Mirror of {@link undo} for the redo stack. */
   async redo(key: Key): Promise<boolean> {
-    return await this.applySend(key, this.reversalPreparer(key, "redo"));
+    return await this.reverse(key, "redo");
   }
 
-  /**
-   * Holds an empty dispatch queue for each key that has none, so that dispatches to the
-   * key wait until {@link drainAll} sends them.
-   */
-  private hold(keys: Key[]): Held<Key, State, Action>[] {
-    return [...new Set(keys)]
-      .filter((key) => !this.queues.has(key))
-      .map((key) => {
-        const queue: Queue<State, Action> = { split: [], next: null };
-        this.queues.set(key, queue);
-        return { key, queue };
-      });
-  }
-
-  private drainAll(held: Held<Key, State, Action>[]): void {
-    held.forEach(({ key, queue }) => void this.drain(key, queue));
-  }
-
-  /**
-   * Holds the create of each cached doc among the keys as pending.
-   * @returns the keys of the cached docs.
-   */
-  private trackCreate(keys: Key[], dispatchKey: string): Key[] {
-    return keys.filter((key) => {
+  // Dispatches to these keys wait for the create. Even if it fails, the Core can
+  // accept the waiting edits when the document already exists.
+  private holdCreate(keys: Key[], dispatchKey: string): (accepted: boolean) => void {
+    const held: Array<() => void> = [];
+    for (const key of keys) {
+      if (this.queues.has(key)) continue;
+      const queue: Queue<State, Action> = { waiting: [] };
+      this.queues.set(key, queue);
+      held.push(() => void this.drain(key, queue));
+    }
+    const tracked = keys.filter((key) => {
       const current = this.docs.get(key);
       if (current == null) return false;
       this.track(
@@ -1398,6 +1269,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       );
       return true;
     });
+    return (accepted) => {
+      for (const key of tracked)
+        if (accepted) this.accept(key, dispatchKey, []);
+        else this.discard(key, [dispatchKey]);
+      held.forEach((drain) => drain());
+    };
   }
 
   /** Returns the keys of the cached docs whose create the Core has not answered. */
@@ -1416,21 +1293,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
     const dispatchKey = id.create();
-    const held = this.hold(keys);
-    const tracked = this.trackCreate(keys, dispatchKey);
+    const finish = this.holdCreate(keys, dispatchKey);
     let res: T;
     try {
       res = await send(dispatchKey);
     } catch (e) {
-      tracked.forEach((key) => this.discard(key, dispatchKey));
-      // A create can fail on a doc that exists, such as an import of a bad file. The
-      // Core decides whether each held dispatch applies, and the drain rolls back what
-      // it refuses.
-      this.drainAll(held);
+      finish(false);
       throw errors.fromUnknown(e);
     }
-    tracked.forEach((key) => this.accept(key, dispatchKey, []));
-    this.drainAll(held);
+    finish(true);
     return res;
   }
 
@@ -1447,8 +1318,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): Required<batch.Request<P>> {
     const dispatchKey = id.create();
     let applied = false;
-    let held: Held<Key, State, Action>[] = [];
-    let tracked: Key[] = [];
+    let finish: (accepted: boolean) => void = destructor.NOOP;
     return {
       endpoint,
       payload: payload(dispatchKey),
@@ -1456,18 +1326,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // The batch applies again when it commits. Only the first apply holds.
         if (applied) return destructor.NOOP;
         applied = true;
-        held = this.hold(keys);
-        tracked = this.trackCreate(keys, dispatchKey);
+        finish = this.holdCreate(keys, dispatchKey);
         return () => {
           applied = false;
-          tracked.forEach((key) => this.discard(key, dispatchKey));
-          this.drainAll(held);
+          finish(false);
         };
       },
-      applyResponse: () => {
-        tracked.forEach((key) => this.accept(key, dispatchKey, []));
-        this.drainAll(held);
-      },
+      applyResponse: () => finish(true),
     };
   }
 
@@ -1502,7 +1367,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.track(key, current, entry, this.params.reduce(current, actions).next);
         return () => {
           applied = false;
-          this.discard(key, entry.dispatchKey);
+          this.discard(key, [entry.dispatchKey]);
         };
       },
       applyResponse: (res) => {
@@ -1519,7 +1384,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
     this.cached(key);
-    const entry = this.createPending(id.create());
+    const entry = this.createPending();
     const opened: Opened<Action> = { tick: this.tick };
     this.atBoundary(key, () => {
       opened.below = this.undos.get(key)?.undo.at(-1);
@@ -1535,7 +1400,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       if (finalized) return;
       finalized = true;
       this.close(key, tx);
-      this.discard(key, entry.dispatchKey);
+      this.discard(key, [entry.dispatchKey]);
     };
     return {
       error: () => tx.error,
@@ -1592,18 +1457,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           applied = this.params.reduce(before, actions);
         } finally {
           // The commit fails before it sends, so the entry must not stay pending.
-          if (applied == null) this.discard(key, entry.dispatchKey);
+          if (applied == null) this.discard(key, [entry.dispatchKey]);
         }
         const { inverse, targets } = applied;
-        const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
+        const commit = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,
-          rollback: commitStack({ processed: actions, inverse, targets }),
-          remake: () => this.make(key, () => ({ actions, commitStack })),
+          rollback: commit({ processed: actions, inverse, targets }),
+          remake: () => this.make(key, () => ({ actions, commit })),
         };
-        sent = await this.enqueue(key, (queue, result) =>
-          this.adopt(key, queue, entry, { edit, result }),
-        );
+        sent = await this.enqueue(key, { edit, pending: entry });
         return true;
       },
       abort,
@@ -1618,7 +1481,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   // both operations at their original positions, even if the preceding edit failed.
   private atBoundary(key: Key, apply: () => void): void {
     const queue = this.queues.get(key);
-    const batch = queue?.next ?? queue?.split.at(-1) ?? queue?.sending;
+    const batch = queue?.waiting.at(-1) ?? queue?.sending;
     const last = batch?.members.at(-1);
     if (last != null) (last.after ??= []).push(apply);
     apply();
@@ -1697,7 +1560,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /** Ends the echo wait of each entry, which left the pending entries. */
-  private leave(...entries: Array<Pending<Action>>): void {
+  private leave(entries: Array<Pending<Action>>): void {
     for (const { dispatchKey, deadline } of entries) {
       clearTimeout(deadline);
       this.echoing.get(dispatchKey)?.forEach((resolve) => resolve());
@@ -1715,7 +1578,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private release(key: Key): void {
-    this.leave(...(this.rebases.get(key)?.pending ?? []));
+    this.leave(this.rebases.get(key)?.pending ?? []);
     this.rebases.delete(key);
     if (this.stale.delete(key)) void this.fetch(key);
     const waiting = this.settling.get(key);
@@ -1770,7 +1633,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (r != null && i !== -1) {
       // The read replaced the base, so the base holds the entry.
       const shown = this.docs.get(key);
-      this.leave(...r.pending.splice(i, 1));
+      this.leave(r.pending.splice(i, 1));
       this.write(key, r, "local", seq);
       // The doc already showed the entry, so the write told no one. A read that the
       // Core answered before it applied the entry must learn of it, as in settle.
