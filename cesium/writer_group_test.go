@@ -340,7 +340,13 @@ var _ = Describe("Writer groups", func() {
 		) {
 			open := func(index cesium.ChannelKey) *cesium.Writer {
 				GinkgoHelper()
-				clock := MustSucceed(db.OpenWriter(ctx, group(index, index)))
+				clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{{
+						Index: index,
+						Keys:  []cesium.ChannelKey{index},
+					}},
+					Start: 10 * telem.SecondTS,
+				}))
 				mustWrite(ctx, clock, telem.UnaryFrame(
 					index, telem.NewSeriesSecondsTSV(10),
 				))
@@ -350,8 +356,7 @@ var _ = Describe("Writer groups", func() {
 			clock, clock2 := open(index), open(index2)
 			Expect(clock.Sync(ctx)).To(Succeed())
 			// A sync of the log covers every record before it, so only stamps that
-			// clock2
-			// commits after it need a sync.
+			// clock2 commits after it need a sync.
 			mustWrite(ctx, clock2, telem.UnaryFrame(
 				index2, telem.NewSeriesSecondsTSV(11),
 			))
