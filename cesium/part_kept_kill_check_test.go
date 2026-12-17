@@ -139,8 +139,8 @@ var _ = Describe(
 	"Check: deletes and a Drop while a switch cannot read the parts",
 	func() {
 		It(
-			"Should commit each head, give back no deleted sample at any crash, refuse a "+
-				"delete over those parts, and fold the deletes after a reopen",
+			"Should commit each head, give back no deleted sample at any crash, "+
+				"refuse a delete over those parts, and fold the deletes after a reopen",
 			func(ctx SpecContext) {
 				r := openPartFailRun(
 					ctx,
@@ -203,8 +203,8 @@ var _ = Describe(
 		)
 
 		DescribeTable(
-			"Should keep the rest of a segment that a delete cut while the head that puts "+
-				"it in a part was open",
+			"Should keep the rest of a segment that a delete cut while the head that "+
+				"puts it in a part was open",
 			func(ctx SpecContext, first, last int, refused bool) {
 				r := openPartFailRun(
 					ctx,

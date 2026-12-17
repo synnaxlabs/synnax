@@ -780,7 +780,8 @@ var _ = Describe(
 				Eventually(w.failed).Should(Receive(&f))
 				Expect(f.generation).To(BeEquivalentTo(3))
 				Expect(f.err).To(MatchError(ContainSubstring(
-					"segment %d of key %d with part %d, which the last head does not name",
+					"segment %d of key %d with part %d, which the last head does not "+
+						"name",
 					tagged,
 					key,
 					stale,
