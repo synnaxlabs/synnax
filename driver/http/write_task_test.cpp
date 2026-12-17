@@ -1773,6 +1773,30 @@ TEST(HTTPWriteTask, DropsEachCommandThatDeviceMayHaveRun) {
     EXPECT_EQ(t.warning(), "");
 }
 
+/// @brief a message that the device may have run should also drop and name the later
+/// commands of its endpoint in the write.
+TEST(HTTPWriteTask, DropsLaterCommandsOfMessageThatDeviceMayHaveRun) {
+    const HeaterPump t(NO_RETRY);
+    *t.answer = 500;
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(std::vector{1.0, 2.0}));
+    fr.emplace(
+        2,
+        x::telem::Series(std::vector{std::numeric_limits<double>::quiet_NaN(), 5.0})
+    );
+    ASSERT_NIL(t.sink->write(fr));
+    EXPECT_EQ(t.bodies(), (std::vector<std::string>{R"({"heater":1,"pump":0})"}));
+    EXPECT_TRUE(t.sink->held_warning().description.ends_with(
+        " The task stopped sending the last commands on cmd_1, cmd_2. Check the "
+        "device and whether it ran the commands, then send the commands again if it "
+        "did not."
+    )) << t.sink->held_warning().description;
+    *t.answer = 200;
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+}
+
 /// @brief newer commands of another channel should not keep a command that waits for a
 /// retry past its window.
 TEST(HTTPWriteTask, NewerMessageKeepsWindowOfWaitingCommand) {

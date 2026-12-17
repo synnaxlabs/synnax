@@ -105,6 +105,7 @@ TEST(Sink, RefusesACommandOutOfRange) {
     EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{2});
     ASSERT_NIL(sink.stop());
 }
+
 /// @brief it should drop and name each command of a first message that the device did
 /// not take within the command age, when the control pipeline sends the message again.
 TEST(Sink, DropsEachCommandOfFailedFirstMessage) {
