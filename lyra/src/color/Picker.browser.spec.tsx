@@ -36,6 +36,7 @@ import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Menu } from "@/menu";
 import { renderThemed, treatment } from "@/styletest";
+import { clickInPage } from "@/testutil";
 import { Theming } from "@/theming";
 
 const COLORS: Color.Named[] = Array.from({ length: 10 }, (_, i) => ({
@@ -443,9 +444,9 @@ describe("Picker", () => {
       await renderLibrary({ swatchMenu: <SwatchMenu /> });
       const swatch = page.getByRole("button", { name: "Color 2", exact: true });
       await userEvent.click(swatch, { button: "right" });
-      await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+      await clickInPage(page.getByRole("menuitem", { name: "Edit" }));
       await expect.element(page.getByText("editing Color 2")).toBeVisible();
-      await userEvent.click(page.getByRole("button", { name: "Back" }));
+      await clickInPage(page.getByRole("button", { name: "Back" }));
       expect(document.activeElement).toBe(swatch.element());
     });
 
@@ -453,7 +454,7 @@ describe("Picker", () => {
       const picker = await renderLibrary({ swatchMenu: <SwatchMenu /> });
       const swatch = page.getByRole("button", { name: "Color 2", exact: true });
       await userEvent.click(swatch, { button: "right" });
-      await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+      await clickInPage(page.getByRole("menuitem", { name: "Edit" }));
       await expect.element(page.getByText("editing Color 2")).toBeVisible();
       picker.style.setProperty("--pluto-dialog-views-width", "300px");
       expect(picker.getBoundingClientRect().width).toBeCloseTo(300, 0);

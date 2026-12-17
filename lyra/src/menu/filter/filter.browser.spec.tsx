@@ -20,6 +20,7 @@ import { Labels } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
+import { clickInPage } from "@/testutil";
 
 const items = (onChange: (key: string) => void): ReactElement => (
   <Menu.Menu onChange={onChange}>
@@ -268,9 +269,9 @@ describe("menu filter", () => {
 
     it("should leave the keys typed into a picker's search to the picker", async () => {
       await openContextMenu();
-      await userEvent.click(page.getByRole("menuitem", { name: "Labels" }));
+      await clickInPage(page.getByRole("menuitem", { name: "Labels" }));
       const search = page.getByPlaceholder("Search labels...");
-      await userEvent.click(search);
+      (await search.findElement()).focus();
       await userEvent.keyboard("alp");
       await expect.element(search).toHaveValue("alp");
       expect(document.querySelector(".lyra-menu-filter")).toBeNull();
