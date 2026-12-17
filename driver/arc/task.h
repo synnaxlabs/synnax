@@ -545,7 +545,7 @@ class Task final : public task::Task {
         /// @returns an error if the Arc, or a calculation in next, still needs a
         /// calculation that the Core left out, as the Core keeps computing its last
         /// good version. A calculation whose channel, or a channel it reads, was
-        /// deleted can go, unless the Arc reads its deleted channel.
+        /// deleted can go.
         [[nodiscard]] x::errors::Error check_dropped(const Calculator &next) const {
             const auto &arc_reads = this->task.runtime->read_channels;
             std::set needed(arc_reads.begin(), arc_reads.end());
@@ -557,12 +557,6 @@ class Task final : public task::Task {
             std::set<::arc::types::ChannelKey> gone;
             for (const auto &[key, reads]: this->dependencies) {
                 if (kept.contains(key)) continue;
-                // The Arc no longer compiles once a channel it reads is deleted. The
-                // Core leaves the calculation out of an Arc that it compiled before
-                // the delete.
-                if (std::ranges::find(arc_reads, key) != arc_reads.end())
-                    if (const auto [_, err] = this->client->channels.retrieve(key); err)
-                        return err;
                 if (std::ranges::any_of(reads, [&](const auto k) {
                         return gone.contains(k);
                     })) {
@@ -609,11 +603,26 @@ class Task final : public task::Task {
             );
         }
 
+        /// @returns an error if a calculated channel that the Arc reads was deleted.
+        /// The Arc then no longer compiles, though the Core can still return the
+        /// calculations of an Arc that it compiled before the delete.
+        [[nodiscard]] x::errors::Error check_reads() const {
+            std::vector<synnax::channel::Key> keys;
+            for (const auto key: this->task.runtime->read_channels)
+                if (std::ranges::any_of(this->dependencies, [&](const auto &dep) {
+                        return dep.first == key;
+                    }))
+                    keys.push_back(key);
+            if (keys.empty()) return x::errors::NIL;
+            return this->client->channels.retrieve(keys).second;
+        }
+
         x::errors::Error reload() {
             auto [compiled, err] = retrieve_automation(*this->client, this->arc_key);
             if (err) return err;
             auto loaded = x::json::to_array(compiled.calculations);
             if (loaded == this->loaded) return x::errors::NIL;
+            if (const auto reads_err = this->check_reads()) return reads_err;
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
