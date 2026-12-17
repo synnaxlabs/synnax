@@ -81,14 +81,12 @@ var _ = Describe(
 					}
 					if d == nil {
 						d = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-							Groups: []cesium.Group{{
-								Index: clock,
-								Keys:  []cesium.ChannelKey{other},
-								SyncClock: func(ctx context.Context) error {
-									return live.Sync(ctx)
-								},
-							}},
-							Start: 10 * telem.SecondTS,
+							Channels: []cesium.ChannelKey{other},
+							Clock:    clock,
+							Start:    10 * telem.SecondTS,
+							SyncClock: func(ctx context.Context) error {
+								return live.Sync(ctx)
+							},
 						}))
 					}
 					MustSucceed2(d.Write(ctx, telem.UnaryFrame(
