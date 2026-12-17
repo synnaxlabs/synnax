@@ -111,6 +111,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -2104,6 +2105,42 @@ var _ = Describe("LayerConfig", func() {
 			MatchError(HavePrefix("secrets folder: ")),
 			MatchError(ContainSubstring(dir)),
 		))
+	})
+
+	Describe("Wrong secrets key", func() {
+		storedKeys := func(node testutil.Node) []string {
+			GinkgoHelper()
+			iter := MustSucceed(node.DB.KV().OpenIterator(kv.IterPrefix(nil)))
+			var keys []string
+			for ok := iter.First(); ok; ok = iter.Next() {
+				keys = append(keys, string(iter.Key()))
+			}
+			Expect(iter.Close()).To(Succeed())
+			return keys
+		}
+		openWithWrongKey := func(ctx SpecContext, node testutil.Node) {
+			GinkgoHelper()
+			before := storedKeys(node)
+			Expect(svclayer.Open(ctx, node, service.LayerConfig{
+				SecretsKey: secret.EncryptionKey{2},
+			})).Error().To(MatchError(ContainSubstring(
+				"the secrets key does not match the key that encrypted",
+			)))
+			Expect(storedKeys(node)).To(Equal(before))
+		}
+		It("Should fail the start of a Core that opened under another key", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			Expect(MustSucceed(svclayer.Open(ctx, node)).Close(ctx)).To(Succeed())
+			openWithWrongKey(ctx, node)
+		})
+		It("Should fail before any service stores data", func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			Expect(secret.CheckEncryptionKey(ctx, node.DB, secret.EncryptionKey{1})).
+				To(Succeed())
+			openWithWrongKey(ctx, node)
+		})
 	})
 
 	It("Should require a secrets key", func() {

@@ -16,8 +16,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { dimensions, location } from "@synnaxlabs/x";
 import {
@@ -47,6 +46,7 @@ import { createPortal } from "react-dom";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import type { Custom } from "@/schematic/node/common/custom";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
 type DraggableElement = ReactElement<{
@@ -100,8 +100,9 @@ type ResizeValue =
   dimensions.Dimensions | { label: string; value: number; unit?: "%" | "px" };
 
 export const resizeLabel = (value: ResizeValue): string => {
-  if ("width" in value) return `${value.width} × ${value.height} px`;
-  return `${value.label} · ${Number(value.value.toFixed(2))}${value.unit === "%" ? "%" : " px"}`;
+  if ("width" in value)
+    return `${Math.round(value.width)} × ${Math.round(value.height)} px`;
+  return `${value.label} · ${Math.round(value.value)}${value.unit === "%" ? "%" : " px"}`;
 };
 
 export const Readout = ({
@@ -111,11 +112,9 @@ export const Readout = ({
   anchor: HTMLElement;
   label: string;
 }): ReactElement => (
-  <Tooltip.Frame anchor={anchor}>
-    <Text.Text level="small" variant="numeric" color={11}>
-      {label}
-    </Text.Text>
-  </Tooltip.Frame>
+  <LyraTooltip.Frame anchor={anchor}>
+    <Tooltip.ReadoutText label={label} />
+  </LyraTooltip.Frame>
 );
 
 export interface GridProps extends PropsWithChildren<{}> {
@@ -263,9 +262,6 @@ const EditableSlot = ({ loc, nodeKey, items, style }: SlotProps) => {
       preview: <Haul.Copy of={event.currentTarget} />,
       anchor: "grab",
     });
-    // The onDragEnd handler will not fire if the element is dragged into a
-    // different grid slot before being released; this listener cleans up.
-    document.addEventListener("mousemove", onDragEnd, { once: true });
   };
   const filtered = items.filter((i) => i.location === loc);
   return (

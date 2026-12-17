@@ -123,7 +123,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.state = actions.NewState[Key, Action](s.cfg.DB)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.aead, err = openCipher(ctx, s.cfg.DB, s.cfg.EncryptionKey); !ok(err, nil) {
+	if s.aead, err = openSecretCipher(
+		ctx,
+		s.cfg.DB,
+		s.cfg.EncryptionKey,
+	); !ok(err, nil) {
 		return nil, err
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Secret]{

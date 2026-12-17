@@ -1038,7 +1038,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	bind.CreateRetrievable(
+	bind.Create(
 		l.binder,
 		t.ChannelCreate,
 		l.Channel.Create,
@@ -1579,7 +1579,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:          cfg.Distribution.DB,
 		RBAC:        cfg.Service.RBAC,
 		Channel:     cfg.Service.Channel,
-		Status:      cfg.Service.Status,
 		Calculation: cfg.Service.Calculation,
 		Holders:     cfg.Service.TaskHolders,
 		Impact:      cfg.Service.Impact,

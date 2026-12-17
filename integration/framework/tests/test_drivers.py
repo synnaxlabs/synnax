@@ -75,7 +75,7 @@ class TestProcess:
         assert args.startswith("start --standalone --disable-sig-stop")
         assert "--host localhost --port 9300" in args
         assert "--username admin --password pw" in args
-        assert "--secure=false" in args
+        assert "--insecure=true" in args
         assert "--state-file " in args
         assert ("--disable-integrations ni" in args) == (sys.platform != "darwin")
         assert "--ca-cert" not in args
@@ -87,7 +87,7 @@ class TestProcess:
         process = start(binary, log_path, connection=connection)
         process.stop()
         args = log_path.read_text().splitlines()[0]
-        assert "--secure=true --ca-cert /etc/synnax/ca.pem" in args
+        assert "--insecure=false --ca-cert /etc/synnax/ca.pem" in args
 
     def test_config(self, binary: Path, tmp_path: Path) -> None:
         """Should pass a config file that names a secrets folder of the Driver's own,

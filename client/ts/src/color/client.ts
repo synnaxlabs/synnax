@@ -80,6 +80,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
   private readonly dispatcher: actions.Controller<Key, Named, Action>;
   /** Builds requests that move named colors between palettes. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor({ unary, cache }: ClientConfig) {
     const store = cache.createTable<Key, Named>({
@@ -116,6 +118,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/color/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(unary, this.setGroupRequest);
   }
 
   async create(named: New, opts?: query.WriteOptions<Named[]>): Promise<Named>;

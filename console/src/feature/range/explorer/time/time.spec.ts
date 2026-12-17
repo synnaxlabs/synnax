@@ -23,6 +23,12 @@ describe("Time.pin", () => {
     });
   });
 
+  it("should accept the instant as a number of nanoseconds", () => {
+    expect(Time.pin({ recent: DAY }, AT.nanoseconds)).toEqual({
+      and: [{ overlaps: new TimeRange(AT.sub(DAY), AT) }],
+    });
+  });
+
   it("should keep the other fields beside the pinned span", () => {
     expect(Time.pin({ labeled: true, recent: DAY }, AT)).toEqual({
       and: [{ labeled: true }, { overlaps: new TimeRange(AT.sub(DAY), AT) }],

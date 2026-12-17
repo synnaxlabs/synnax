@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/serial/port/pb"
 	portpb "github.com/synnaxlabs/synnax/pkg/service/serial/port/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 type (
@@ -54,10 +54,7 @@ func (createRequestTranslator) Backward(
 ) (port.CreateRequest, error) {
 	ports, err := portpb.PortsFromPB(req.Ports)
 	if err != nil {
-		return port.CreateRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"ports",
-		)
+		return port.CreateRequest{}, common.Invalid(err, "ports")
 	}
 	return port.CreateRequest{Ports: ports}, nil
 }

@@ -193,6 +193,20 @@ class TestChecker:
         assert isinstance(checker.state.error, Unreachable)
         checker.stop()
 
+    def test_recovery_clears_error(self) -> None:
+        """Should clear the error of a failed check when a later check connects."""
+        checker = _checker(
+            _make_response(),
+            _make_response(),
+            errors=[Unreachable(target="localhost:9090"), None],
+        )
+        assert checker.state.status == "failed"
+        state = checker.check()
+        assert state.status == "connected"
+        assert state.error is None
+        assert checker.state.error is None
+        checker.stop()
+
     def test_clock_skew_exceeded(self) -> None:
         """Should detect clock skew when server time is far from local time."""
         far_future = Timestamp.now() + TimeSpan.HOUR

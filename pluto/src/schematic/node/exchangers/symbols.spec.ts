@@ -248,6 +248,73 @@ describe("Exchangers", () => {
     },
   );
 
+  it("should resize the winding between fixed inlets without moving either port", () => {
+    const config = { turns: 3, tubeSize: 2, coilDepth: 80, coilSpan: 52 };
+    const tubes = new Map([
+      ["1", 6],
+      ["2", 20],
+    ]);
+    const spec = Exchangers.coil(config, tubes);
+    const full = Exchangers.coil({ turns: 3, tubeSize: 2 }, tubes);
+    expect(spec.handles).toEqual(full.handles);
+    const [span, depth] = Exchangers.coilDimensions(config);
+    expect(span).toMatchObject({
+      key: "coilSpan",
+      value: 52,
+      axis: "x",
+      multiplier: 2,
+      at: { x: 88.5 },
+    });
+    expect(span.at.y).toBeCloseTo(57.15);
+    expect(depth).toMatchObject({
+      key: "coilDepth",
+      value: 80,
+      axis: "y",
+      multiplier: 2,
+      at: { x: 62.5, y: 104 },
+      min: 69,
+      max: 108,
+    });
+    expect(Exchangers.coilLimits(config)).toMatchObject({
+      maxTurns: 3,
+      maxTubeSize: 2,
+    });
+    const path = parse(spec).querySelector("path")!.getAttribute("d")!;
+    expect(path).toContain("L20.25 -40a5.75");
+    expect(path).toContain("L-20.25 28.5a5.75");
+    expect(path).toContain("H20.25A");
+    expect(path.match(/a/g)).toHaveLength(6);
+    expect(path).not.toContain("NaN");
+  });
+
+  it.each([COIL_MIN_SCALE, 0.35, 0.6, 1, 1.5, 2])(
+    "should keep the winding inside its frame and its turns separate at scale %d",
+    (scale) => {
+      const ports = Exchangers.coil({ scale }).handles;
+      for (const tubeSize of [1, 2, 3, 4])
+        for (const turns of [1, 4, 12]) {
+          const config = { scale, tubeSize, turns, coilDepth: 0.1, coilSpan: 0.1 };
+          const [span, depth] = Exchangers.coilDimensions(config);
+          const limits = Exchangers.coilLimits(config);
+          const size = Tube.WIDTHS[limits.tubeSize - 1];
+          expect(span.value).toBe(span.min);
+          expect(depth.value).toBe(depth.min);
+          expect(span.max).toBeGreaterThanOrEqual(span.min);
+          expect(depth.max).toBeGreaterThanOrEqual(depth.min);
+          expect(depth.min * scale).toBeCloseTo(2 * limits.turns * (size + Tube.WALL));
+          expect(limits.maxTurns).toBe(limits.turns);
+          expect(limits.maxTubeSize).toBe(limits.tubeSize);
+          const spec = Exchangers.coil(config);
+          expect(spec.handles).toEqual(ports);
+          expect(spec.drawing.markup).not.toMatch(/NaN|Infinity/);
+          const large = { ...config, coilSpan: 10000, coilDepth: 10000 };
+          const [wide, deep] = Exchangers.coilDimensions(large);
+          expect(wide.value).toBe(span.max);
+          expect(deep.value).toBe(depth.max);
+        }
+    },
+  );
+
   it("should restore saved turns and size when the bath grows back", () => {
     const config = { turns: 6, tubeSize: 2 };
     expect(Exchangers.coilLimits({ ...config, scale: 1 })).toEqual({
