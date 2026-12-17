@@ -51,7 +51,7 @@ func newClocks(ws []*clockWriter) *clocks {
 	}
 	for i, w := range ws {
 		c.route[w.clock] = i
-		for _, key := range w.member.keys() {
+		for _, key := range w.member.keys {
 			c.route[key] = i
 		}
 	}

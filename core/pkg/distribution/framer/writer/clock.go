@@ -69,12 +69,14 @@ type clockMember struct {
 	// subject is the control subject of the session, which names it as the holder of
 	// the writer it opens.
 	subject control.Subject
-	// groups holds this clock's keys, including the clock after a deferred join.
-	groups [1]cesium.Group
+	// keys are the keys of the session on the clock.
+	keys []cesium.ChannelKey
 	// end is the end of the last commit of the session, or the session's start, which a
 	// commit without the clock returns, as a writer with nothing to commit does. last
 	// is the end of its last commit through the entry's writer, or zero.
 	end, last telem.TimeStamp
+	// pending is true when the session wrote samples since its last commit.
+	pending bool
 	// syncMark is one above the syncs of the entry's writer when a transfer moved the
 	// writer from the session while a commit of the session was unsynced. Until the
 	// writer syncs again, the session's own sync syncs the writer.
@@ -89,14 +91,10 @@ type clockMember struct {
 	// lost samples that the session wrote. Its next commit, sync, or close returns it
 	// once.
 	lost atomic.Pointer[error]
-	// pending is true when the session wrote samples since its last commit.
-	pending bool
 	// closed is true once the own writer of the session in the entry's own closed. Its
 	// close sets it under the entry's lock to read.
 	closed bool
 }
-
-func (m *clockMember) keys() []cesium.ChannelKey { return m.groups[0].Keys }
 
 // lose records err as the loss of the samples that m wrote before the writer moved
 // from it. A sync of another member calls it under the entry's lock to read, so it
@@ -150,7 +148,7 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 // stored data there.
 func (e *clockEntry) config(leader *clockMember) cesium.WriterConfig {
 	return cesium.WriterConfig{
-		Groups: leader.groups[:],
+		Groups: []cesium.Group{{Index: e.clock, Keys: leader.keys}},
 		Start:  max(e.end, leader.end),
 		Holder: leader.subject,
 	}
@@ -488,7 +486,7 @@ func (c *clockWriter) readControl(
 	c.entry.mu.RLock()
 	defer c.entry.mu.RUnlock()
 	c.lacked = c.lacked[:0]
-	for _, key := range c.member.keys() {
+	for _, key := range c.member.keys {
 		if skip(key) {
 			c.lacked = append(c.lacked, key)
 		}
@@ -515,7 +513,7 @@ func (c *clockWriter) readWrite(
 		if c.skipLacked == nil {
 			return read, nil
 		}
-		again, err := drain(ctx, c.member.keys())
+		again, err := drain(ctx, c.member.keys)
 		if err != nil || !again {
 			return read, err
 		}
@@ -547,14 +545,14 @@ func (c *clockWriter) Write(
 		return fr, false, err
 	}
 	if w == nil {
-		return refuse(fr, c.member.keys())
+		return refuse(fr, c.member.keys)
 	}
 	written, skipped, err := w.Write(ctx, fr, skip)
-	if err == nil && c.own == nil && holds(written, c.member.keys()) {
+	if err == nil && c.own == nil && holds(written, c.member.keys) {
 		c.member.pending = true
 	}
 	if c.took && errors.Is(err, validate.ErrValidation) &&
-		!holdsAll(fr, c.member.keys()) {
+		!holdsAll(fr, c.member.keys) {
 		// The session never opened the clock, so a refusal of a frame that leaves out
 		// the clock or a data channel says why the frame needs it. The cause names the
 		// index as a channel error, which the API names by record.
@@ -585,7 +583,7 @@ func (c *clockWriter) takeClock(
 ) (cesium.Frame, bool, error) {
 	e := c.entry
 	if c.lackedAtRead(c.clock) || (mode != ModePersistOnly && !e.leads(c.member)) {
-		return refuse(fr, c.member.keys())
+		return refuse(fr, c.member.keys)
 	}
 	// The stamps of the clock turn durable before c.own writes: its Write can sync
 	// under e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
@@ -627,7 +625,7 @@ func (c *clockWriter) takeClock(
 		e.members[c.member.subject.Key] = c.member
 		e.w, e.owner, e.holder = c.own, c.member, c.member
 		c.own, c.shares = nil, true
-		c.member.pending = holds(written, c.member.keys())
+		c.member.pending = holds(written, c.member.keys)
 	case ModePersistOnly:
 		e.own[c.member] = c.own
 		c.synced = true
@@ -858,7 +856,7 @@ func (c *clockWriter) EndDomain(
 		defer c.entry.mu.RUnlock()
 	}
 	writes, refused := decide(c.clock)
-	lacks := slices.ContainsFunc(c.member.keys(), skip)
+	lacks := slices.ContainsFunc(c.member.keys, skip)
 	if !writes {
 		return !lacks && (c.entry == nil || c.entry.ctl.c.LeadingState() == nil), nil
 	}

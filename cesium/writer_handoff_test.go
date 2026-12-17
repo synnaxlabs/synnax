@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"sync/atomic"
@@ -471,6 +472,18 @@ var _ = Describe("Handoff", func() {
 		Entry("to a writer that does not write the clock",
 			func(cfg *cesium.WriterConfig) {
 				cfg.Channels = []cesium.ChannelKey{data}
+			},
+			MatchError(ContainSubstring("writes that clock")),
+		),
+		Entry("to a writer of another clock",
+			func(cfg *cesium.WriterConfig) {
+				other := GenerateChannelKey()
+				Expect(db.CreateChannel(context.Background(), cesium.Channel{
+					Key:      other,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				})).To(Succeed())
+				cfg.Clock, cfg.Channels = other, []cesium.ChannelKey{other}
 			},
 			MatchError(ContainSubstring("writes that clock")),
 		),
