@@ -354,6 +354,11 @@ class TestShepherdWork:
         gh.removed(at="2026-01-01T13:00:00Z")
         assert gh.run() == ["queue 9"]
 
+    def test_should_name_the_failed_run_of_the_newest_group(self, gh: Harness) -> None:
+        gh.runs("success", groups=("cancelled", "failure"), shas=("group", "old"))
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue 9"]
+
     def test_should_report_a_queue_removal_without_a_merge_group_run(
         self, gh: Harness
     ) -> None:

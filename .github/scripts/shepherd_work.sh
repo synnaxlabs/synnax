@@ -115,20 +115,21 @@ query($o: String!, $r: String!, $p: Int!) {
 # The removal cancels the runs of its merge group, so a failed run can end cancelled.
 # When no run of the newest group failed and its Review gate failed, the pull request
 # needs only its gate judged again, and no change of code. An older group can hold an
-# earlier removal, so only the newest counts.
+# earlier removal, so only the newest counts, also for the failed run it names.
 if [ -n "$SPAN" ]; then
     GROUPS_API="repos/${REPO}/actions/runs?event=merge_group&created=${SPAN}"
     # The API lists the newest run first.
     GROUP_RUNS=$("$GH_API" "$GROUPS_API" --paginate --jq ".workflow_runs[]
             | select(.head_branch | test(\"^gh-readonly-queue/.+/pr-${PR}-\"))
             | \"\(.conclusion) \(.id) \(.head_sha)\"")
-    GROUP=$(grep -m1 '^failure ' <<< "$GROUP_RUNS" \
-        || grep -m1 '^cancelled ' <<< "$GROUP_RUNS" || true)
     read -r _ _ NEWEST _ <<< "$GROUP_RUNS"
+    NEWEST_RUNS=$(awk -v sha="$NEWEST" 'NF && $3 == sha' <<< "$GROUP_RUNS")
+    GROUP=$(grep -m1 '^failure ' <<< "$NEWEST_RUNS" || true)
     GATE=
-    if [ -n "$NEWEST" ] && ! awk -v sha="$NEWEST" \
-        '$3 == sha && $1 == "failure" { found = 1 } END { exit !found }' \
-        <<< "$GROUP_RUNS"; then
+    if [ -z "$GROUP" ]; then
+        GROUP=$(grep -m1 '^cancelled ' <<< "$NEWEST_RUNS" || true)
+    fi
+    if [ -n "$NEWEST" ] && ! grep -q '^failure ' <<< "$NEWEST_RUNS"; then
         GATE=$("$GH_API" "repos/${REPO}/commits/${NEWEST}/status" --jq '.statuses[]
             | select(.context == "Review gate" and .state == "failure") | .state')
     fi
