@@ -202,8 +202,8 @@ describe("Channel.useInspector", () => {
     },
   );
 
-  it.each(["channel", "client", "unmount"])(
-    "should discard a held reply after %s replacement or removal",
+  it.each(["changing channels", "changing clients", "unmounting"])(
+    "should discard a held reply after %s",
     async (change) => {
       const view = mount();
       const { visit } = view;
@@ -213,15 +213,18 @@ describe("Channel.useInspector", () => {
       visit.refresh.mockReturnValueOnce(pending.promise);
       const dispatch = vi.fn();
       const opening = view.inspector.activate(target, dispatch);
-      if (change === "unmount") view.unmount();
-      else if (change === "client") view.show(1, "second.invalid");
+      expect(visit.refresh).toHaveBeenCalledExactlyOnceWith(target);
+      if (change === "unmounting") view.unmount();
+      else if (change === "changing clients") view.show(1, "second.invalid");
       else view.show(2);
       expect(visit.close).toHaveBeenCalledOnce();
-      if (change !== "unmount") {
-        expect(view.visit.key).toBe(change === "client" ? 1 : 2);
+      if (change !== "unmounting") {
+        expect(view.visit.key).toBe(change === "changing clients" ? 1 : 2);
         expect(view.inspector.current).toBeUndefined();
+        const replacement = { ...used("Flow"), key: view.visit.key };
+        act(() => view.visit.publish(replacement));
         act(() => visit.publish(row));
-        expect(view.inspector.current).toBeUndefined();
+        expect(view.inspector.current).toBe(replacement);
       }
       pending.resolve(row);
       await opening;
