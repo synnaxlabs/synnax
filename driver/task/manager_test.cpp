@@ -4755,7 +4755,30 @@ protected:
             .name = "cut",
             .type = SYNTHETIC_TASK_TYPE,
         };
+        const auto set_ch = ASSERT_NIL_P(
+            this->client->channels.retrieve(synnax::task::SET_CHANNEL)
+        );
+        auto sets = ASSERT_NIL_P(
+            this->client->telem.open_streamer({.channels = {set_ch.key}})
+        );
         ASSERT_NIL(this->rack.tasks.create(task));
+        // The Driver answers a cut start only for a task that it knows is on its rack,
+        // and the Core can send the set of a task after its create returns. Every
+        // streamer gets the frames in one order, so the start reaches the Driver after
+        // the set.
+        const auto read_set = [&] {
+            auto [frame, err] = sets.read();
+            if (err) return false;
+            return std::ranges::any_of(
+                frame.series->at(0).strings(),
+                [&](const std::string &meta) {
+                    return x::json::Parser(meta).field<synnax::task::Key>("key") ==
+                           task.key;
+                }
+            );
+        };
+        ASSERT_EVENTUALLY_TRUE(read_set());
+        ASSERT_NIL(sets.close());
         before_start();
         send_start(this->client, task);
         ASSERT_EVENTUALLY_GE(this->pipe.lost(), 1);
