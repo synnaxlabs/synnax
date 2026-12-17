@@ -55,7 +55,7 @@
 }
 
 /* One fixed size, so guard handoffs read as content changes, not page swaps. The login
-   form animates a size of its own. */
+   card animates to a size of its own. */
 .console-shell__card {
     position: relative;
 

@@ -325,7 +325,7 @@ export const Login = (): ReactElement => {
   const passwordFormRef = useRef<HTMLFormElement>(null);
   const [contentHeight, setContentHeight] = useState(0);
   const contentRef = useResize<HTMLDivElement>((b) => setContentHeight(box.height(b)));
-  const formStyle: PCSS.VarProperties = {
+  const frameStyle: PCSS.VarProperties = {
     "--console-login-content-height": `${contentHeight}px`,
   };
   const providersRef = useRef<HTMLDivElement>(null);
@@ -581,6 +581,7 @@ export const Login = (): ReactElement => {
   return (
     <Shell.Frame
       className={CSS.cls(CSS.B("login"), CSS.M(`step-${step}`))}
+      style={frameStyle}
       connection={step === "login" ? target : undefined}
     >
       {step === "cores" ? (
@@ -590,7 +591,7 @@ export const Login = (): ReactElement => {
           onChange={handleSelectedCoreChange}
         />
       ) : (
-        <Flex.Box y className={CSS.BE("login", "form")} style={formStyle} grow>
+        <Flex.Box y className={CSS.BE("login", "form")} grow>
           {/* a Core that serves the page has no Core list to go back to */}
           {(servingCore == null || inviteShown) && (
             <Button.Button
