@@ -54,11 +54,11 @@ type Config struct {
 	// [REQUIRED]
 	OnPrepared func(next uint64, err error)
 	// OnFailed gets the generation of each head that fails, and an error that names the
-	// failed step: the write of the head and its parts, or the removal of the heads,
-	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
-	// a failed removal the head stands, and the next switch tries the removal again.
-	// The clean against Live reports here too. It runs on the step of the owner, and
-	// must return at once.
+	// failed step: the write of the head and its parts, or the removal of the heads and
+	// logs that the head no longer needs and of the parts that no head named at the
+	// start, which ErrCleanFailed marks. After a failed removal the head stands, and
+	// the next switch tries the removal again. The clean against Live reports here too.
+	// It runs on the step of the owner, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -228,10 +228,10 @@ type head struct {
 	snapshot   *state.Snapshot
 }
 
-// Head queues the head of the log of generation and then the removal of the heads,
-// logs, and parts that the switch no longer needs. The head holds s, the durable state
-// at the switch. A failed head leaves the older head and its logs in place, and goes to
-// OnFailed.
+// Head queues the head of the log of generation and then the removal of the heads and
+// logs that the switch no longer needs. OnParted gets the parts that the switch drops.
+// The head holds s, the durable state at the switch. A failed head leaves the older
+// head and its logs in place, and goes to OnFailed.
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()
 	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})

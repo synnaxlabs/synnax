@@ -129,6 +129,11 @@ var _ = Describe("Part keep", func() {
 		switchTwice(clock, mem)
 		const part = "0000000000000001.part"
 		Expect(mem.Exists(part)).To(BeTrue())
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{1},
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		// The delete leaves part 1 half dead, so switch 4 writes its live record to
 		// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
 		// only when it holds an entry, so a write to key 3 fills log 4.
@@ -156,6 +161,8 @@ var _ = Describe("Part keep", func() {
 		Eventually(func() (bool, error) {
 			return mem.Exists("0000000000000005.head")
 		}).Should(BeTrue())
+		Consistently(func() (bool, error) { return mem.Exists(part) }).Should(BeTrue())
+		Expect(iter.Close()).To(Succeed())
 		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 		Expect(frame.Get(1).Series).To(ConsistOf(MatchSeriesDataV(stamps...)))

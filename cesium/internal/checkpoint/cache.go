@@ -76,10 +76,16 @@ type packedPart struct {
 func (p *packedPart) size() int {
 	size := 128 + 32*cap(p.channels)
 	for _, ch := range p.channels {
-		size += 112 * cap(ch.segs)
-		for _, seg := range ch.segs {
-			size += 48 * max(0, seg.Pointers.Len()-1)
-		}
+		size += recordsSize(ch.segs)
+	}
+	return size
+}
+
+// recordsSize estimates the bytes that segs hold in memory.
+func recordsSize(segs []state.Segment) int {
+	size := 112 * cap(segs)
+	for _, seg := range segs {
+		size += 48 * max(0, seg.Pointers.Len()-1)
 	}
 	return size
 }
@@ -228,11 +234,7 @@ func (c *Cache) Records(id uint64, key uint32) ([]state.Segment, error) {
 	if err != nil {
 		return nil, err
 	}
-	size := 64
-	for _, seg := range segs {
-		size += 96 + 48*seg.Pointers.Len()
-	}
-	c.put(k, cacheEntry{records: segs}, size)
+	c.put(k, cacheEntry{records: segs}, 64+recordsSize(segs))
 	return segs, nil
 }
 
@@ -269,7 +271,6 @@ func (c *Cache) put(k cacheKey, e cacheEntry, size int) {
 	}
 }
 
-// layout returns the layout of p.
 func (c *Cache) layout(p *namedPart) (*partLayout, error) {
 	k := cacheKey{part: p.ID, layout: true}
 	if e, ok := c.get(k); ok {
@@ -300,12 +301,8 @@ func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) 
 	}); err != nil {
 		return Header{}, err
 	}
-	if h.DB != c.db || h.Generation != p.ID || h.sequence != p.Generation ||
-		h.length != p.Length || h.crc != p.CRC {
-		return Header{}, partFormat.corrupt(
-			"part %d is not the part that its head names",
-			p.ID,
-		)
+	if err = p.check(h, c.db); err != nil {
+		return Header{}, err
 	}
 	return h, nil
 }

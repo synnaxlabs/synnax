@@ -113,6 +113,15 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	}, nil
 }
 
+// check returns a corrupt error when h is not the header of p in database db.
+func (p *part) check(h Header, db uint64) error {
+	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
+		h.length != p.Length || h.crc != p.CRC {
+		return partFormat.corrupt("part %d is not the part that its head names", p.ID)
+	}
+	return nil
+}
+
 // readPart reads and checks the part p that a head names in the root fs of database db,
 // as Read does a head. It returns the channels of the part, and an error that wraps
 // place.ErrCorrupt when the part is not the one that the head names.
@@ -128,12 +137,8 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
-		h.length != p.Length || h.crc != p.CRC {
-		return nil, partFormat.corrupt(
-			"part %d is not the part that its head names",
-			p.ID,
-		)
+	if err = p.check(h, db); err != nil {
+		return nil, err
 	}
 	return bd.channels, nil
 }
