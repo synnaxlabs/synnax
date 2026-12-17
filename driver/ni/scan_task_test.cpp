@@ -72,6 +72,8 @@ public:
         std::string connects_to;
         /// @brief the link the resource provides. Empty for none.
         std::string provides;
+        /// @brief the NI MAX alias of the resource.
+        std::string alias = "Dev1";
     };
 
 private:
@@ -220,14 +222,14 @@ public:
     }
 
     NISYSCFGCFUNC GetResourceIndexedProperty(
-        NISysCfgResourceHandle,
+        NISysCfgResourceHandle handle,
         const NISysCfgIndexedProperty property,
         unsigned int,
         void *value
     ) override {
         // As on a simulated device, the resource name is not the NI-DAQmx name.
         const char *v = property == NISysCfgIndexedPropertyExpertUserAlias
-                          ? "Dev1"
+                          ? this->at(handle).alias.c_str()
                           : "\"3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12\"";
         std::strcpy(static_cast<char *>(value), v);
         return NISysCfg_OK;
@@ -621,6 +623,27 @@ TEST(ScannerTest, testStoresAlias) {
     EXPECT_EQ(devices[0].alias, "Dev1");
     EXPECT_EQ(devices[0].resource_name, "3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12");
     EXPECT_FALSE(devices[0].identifier.has_value());
+}
+
+/// @brief it should skip a device whose alias has a comma, a colon, or a slash, which
+/// the Core refuses, and still store the other devices of the scan.
+TEST(ScannerTest, testSkipsAliasWithDelimiter) {
+    const auto serial = unique_serial();
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {.serial = unique_serial(),
+             .product = "NI TB-4302",
+             .alias = "TB-4302/PXI1Slot2/0"},
+            {.serial = unique_serial(), .product = "NI 9485", .alias = "Mod1,Mod2"},
+            {.serial = unique_serial(), .product = "NI 9485", .alias = "Dev:1"},
+            {.serial = serial, .product = "NI 9485"},
+        })
+    );
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].serial, serial);
+    EXPECT_EQ(devices[0].alias, "Dev1");
 }
 
 /// @brief it should mark a stored device as disconnected when a scan finds no hardware.
