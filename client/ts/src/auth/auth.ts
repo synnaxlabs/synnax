@@ -38,6 +38,7 @@ import { env } from "@/env";
 import {
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   createErrorsMiddleware,
   ExpiredTokenError,
   InvalidTokenError,
@@ -141,9 +142,7 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
     insecure: env.resolveInsecure(params) ?? false,
     connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
-  transport.use(
-    createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
-  );
+  transport.use(createErrorsMiddleware(address));
   return transport.unaryNoRetry;
 };
 
@@ -649,7 +648,8 @@ export class Client {
       const parsed = errors.fromUnknown(err);
       if (stale()) return null;
       this.authState = { authenticated: false };
-      if (AuthError.matches(parsed)) {
+      // a busy Core did not check the proof, so the next login sends it again
+      if (AuthError.matches(parsed) && !BusyError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither
         this.oidcCredentials = undefined;
         this.resumeToken = undefined;

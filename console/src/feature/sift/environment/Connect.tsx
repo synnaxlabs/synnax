@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { sift } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -20,7 +21,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/sift/environment/queries";
-import { INTEGRATION, MAKE, SCAN_TYPE } from "@/feature/sift/environment/scan";
+import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -143,7 +144,7 @@ export const NETWORK: PlatformDevice.Network = {
   description: "Send live and recorded data to Sift for review.",
   icon: <Icon.Logo.Sift />,
   make: MAKE,
-  scanType: SCAN_TYPE,
+  scanType: sift.SCAN_TYPE,
   location: { shape: "address", hiddenSchemes: ["https://", "http://"] },
   Connect,
 };

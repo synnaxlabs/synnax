@@ -86,6 +86,10 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(s.Edges[0].Config).To(Equal(versions.EdgeConfig{
 			Variant: versions.PipeEdgeConfig{
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
+					StalenessConfig: versions.StalenessConfig{
+						StalenessTimeout: 5 * telem.Second,
+					},
+					Glow:        versions.GlowChanging,
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
 					Label:       versions.EdgeLabel{Level: text.LevelSmall},

@@ -135,6 +135,16 @@ func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
 			return err
 		}
+	case VacuumEdgeConfig:
+		w.String("vacuum")
+		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+	case PowerEdgeConfig:
+		w.String("power")
+		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
+			return err
+		}
 	default:
 		return errors.Newf("EdgeConfig: nil or unknown variant %T", ec.Variant)
 	}
@@ -198,6 +208,18 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 		ec.Variant = v
 	case "capillary":
 		var v CapillaryEdgeConfig
+		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		ec.Variant = v
+	case "vacuum":
+		var v VacuumEdgeConfig
+		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		ec.Variant = v
+	case "power":
+		var v PowerEdgeConfig
 		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -1021,6 +1043,42 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if v.ProbeDepth != nil {
 			w.Bool(true)
 			w.Float64(float64(*v.ProbeDepth))
+		} else {
+			w.Bool(false)
+		}
+		if v.ImpellerHeight != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.ImpellerHeight))
+		} else {
+			w.Bool(false)
+		}
+		if v.StackHeight != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.StackHeight))
+		} else {
+			w.Bool(false)
+		}
+		if v.PortSpacing != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.PortSpacing))
+		} else {
+			w.Bool(false)
+		}
+		if v.MountingHeight != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.MountingHeight))
+		} else {
+			w.Bool(false)
+		}
+		if v.CoilDepth != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.CoilDepth))
+		} else {
+			w.Bool(false)
+		}
+		if v.CoilSpan != nil {
+			w.Bool(true)
+			w.Float64(float64(*v.CoilSpan))
 		} else {
 			w.Bool(false)
 		}
@@ -2298,6 +2356,84 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.ImpellerHeight = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.StackHeight = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.PortSpacing = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.MountingHeight = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.CoilDepth = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv float64
+				if hv, err = r.Float64(); err != nil {
+					return err
+				}
+				v.CoilSpan = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
 				var hv uint8
 				if hv, err = r.Uint8(); err != nil {
 					return err
@@ -2776,6 +2912,7 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (sec SegmentedEdgeConfig) EncodeOrc(w *orc.Writer) error {
+	w.Int64(int64(sec.StalenessTimeout))
 	if sec.StrokeColor != nil {
 		w.Bool(true)
 		if err := sec.StrokeColor.EncodeOrc(w); err != nil {
@@ -2806,12 +2943,29 @@ func (sec SegmentedEdgeConfig) EncodeOrc(w *orc.Writer) error {
 	if err := sec.Label.EncodeOrc(w); err != nil {
 		return err
 	}
+	w.Bool(sec.States != nil)
+	if sec.States != nil {
+		w.Uint32(uint32(len(sec.States)))
+		for i := range sec.States {
+			if err := sec.States[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.String(string(sec.Glow))
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 	var err error
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		sec.StalenessTimeout = telem.TimeSpan(rawV)
+	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -2866,6 +3020,31 @@ func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if err = sec.Label.DecodeOrc(r); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			sec.States = make([]StateBinding, n)
+			for i := range sec.States {
+				if err = sec.States[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		sec.Glow = Glow(rawV)
 	}
 	return nil
 }

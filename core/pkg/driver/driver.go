@@ -58,6 +58,20 @@ const trustAnchorFilename = "trust-anchors.pem"
 // with a PEM file.
 const grpcRootsEnv = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
 
+// connectionEnv lists the Driver environment variables for settings that the Core gives
+// the embedded Driver. The Driver reads its environment after its config file, so a
+// variable meant for a standalone Driver would replace the Core's value.
+var connectionEnv = []string{
+	"SYNNAX_DRIVER_HOST",
+	"SYNNAX_DRIVER_PORT",
+	"SYNNAX_DRIVER_USERNAME",
+	"SYNNAX_DRIVER_PASSWORD",
+	"SYNNAX_DRIVER_API_KEY",
+	"SYNNAX_DRIVER_INSECURE",
+	"SYNNAX_DRIVER_SECURE",
+	"SYNNAX_DRIVER_CA_CERT",
+}
+
 // stateFilename is the file in the kept state directory that holds the Driver's
 // persisted state. Without it, the Driver uses a machine-wide directory that the Core's
 // user may not be able to write and that other Drivers on the host share.
@@ -168,9 +182,9 @@ type Config struct {
 func (c Config) format(integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
-			"host":   c.Address.Host(),
-			"port":   c.Address.Port(),
-			"secure": !*c.Insecure,
+			"host":     c.Address.Host(),
+			"port":     c.Address.Port(),
+			"insecure": *c.Insecure,
 		},
 		"retry": map[string]any{
 			"base_interval": 1,
@@ -1059,8 +1073,9 @@ func (d *Driver) setupCmd(
 		"--state-file", d.statePath(),
 	)
 	cmd := exec.CommandContext(ctx, binary, flags...)
+	cmd.Env = withoutConnectionEnv(os.Environ())
 	if trustAnchorFile != "" {
-		cmd.Env = append(os.Environ(), grpcRootsEnv+"="+trustAnchorFile)
+		cmd.Env = append(cmd.Env, grpcRootsEnv+"="+trustAnchorFile)
 	}
 	configureSysProcAttr(cmd)
 	stdin, err := cmd.StdinPipe()
@@ -1073,6 +1088,17 @@ func (d *Driver) setupCmd(
 	cmd.Cancel = func() error { _, err := io.WriteString(stdin, "STOP\n"); return err }
 	cmd.WaitDelay = d.cfg.StopTimeout
 	return cmd, tempFiles, nil
+}
+
+// withoutConnectionEnv returns the NAME=value entries of env whose name is not in
+// connectionEnv. It ignores case, as Windows does.
+func withoutConnectionEnv(env []string) []string {
+	return lo.Reject(env, func(entry string, _ int) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.ContainsFunc(connectionEnv, func(c string) bool {
+			return strings.EqualFold(c, name)
+		})
+	})
 }
 
 // binaryPrefix starts the name of every Driver binary in BinaryDirname. The rest of

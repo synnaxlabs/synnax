@@ -102,8 +102,26 @@ describe("Schematic.Node.takesEnds", () => {
     "agitator",
     "side_entry_agitator",
     "heat_exchanger_plate",
+    "vacuum_chamber",
+    "ion_pump",
+    "vacuum_gauge",
+    "residual_gas_analyzer",
+    "leak_detector",
   ])("should take no ends on %s, which draws its own", (name) =>
     expect(Node.takesEnds(createBuiltin(name))).toBe(false),
+  );
+
+  it.each([
+    ["cryopump", ["1"], ["2", "3"]],
+    ["cold_trap", ["1", "2"], ["3"]],
+  ] as const)(
+    "should take ends only on the unflanged ports of %s",
+    (name, fixed, open) => {
+      const config = createBuiltin(name);
+      expect(Node.takesEnds(config)).toBe(true);
+      for (const port of fixed) expect(Node.takesEnds(config, port)).toBe(false);
+      for (const port of open) expect(Node.takesEnds(config, port)).toBe(true);
+    },
   );
 
   it("should take ends on a tank", () => {

@@ -67,7 +67,7 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
  */
 export const PARTS: ReadonlyMap<
   string,
-  (tube: number, scale?: number) => schematic.symbol.Spec
+  (tube: number, scale?: number, tubes?: Custom.Tubes) => schematic.symbol.Spec
 > = new Map(
   Object.entries({
     ...Cryogenics.PARTS,
@@ -88,6 +88,7 @@ export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
     ...Agitators.SIZED,
     ...Controls.SIZED,
+    ...Cryogenics.SIZED,
     ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
@@ -106,16 +107,15 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
   FRAMED.get(name)?.frame;
 
 /**
- * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, an agitator draws the flange it stands on, an
- * olet or block tee draws a body in their place, and a plate exchanger flanges its
- * own ports.
+ * fixedEnds returns whether the drawing sets the ends at the given port. Without a
+ * port it returns whether the drawing sets the ends at every pipe connection.
  */
-export const fixedEnds = (name: string): boolean =>
+export const fixedEnds = (name: string, port?: string): boolean =>
   PARTS.has(name) ||
   Object.hasOwn(Sensors.SIZED, name) ||
   Agitators.MOUNTED.has(name) ||
   Vessels.TEE_BODIES.has(name) ||
+  Cryogenics.fixedEnds(name, port) ||
   Exchangers.FIXED_ENDS.has(name);
 
 /**
@@ -208,12 +208,37 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
   }),
 );
 
+const PIPE_SIZED: ReadonlySet<string> = new Set([
+  "vent",
+  "cap",
+  "blind_flange",
+  "drain",
+  "flange",
+  "instrument_tap",
+  "union",
+]);
+
+/** The pipe sets the size of a fitting. A tank sets the size of its fitted coil. */
+export const scalable = (
+  { spec }: schematic.SymbolNodeConfig,
+  fitted = false,
+): boolean =>
+  spec.type !== "builtin" ||
+  (!fitted && !Vessels.JUNCTIONS.has(spec.name) && !PIPE_SIZED.has(spec.name));
+
 const agitator = (name: string): boolean => Agitators.MOUNTED.has(name);
 const coil = (name: string): boolean => name === "immersion_coil";
 
 export const DIMENSIONS = {
   shaftLength: agitator,
   impellerDiameter: agitator,
+  impellerHeight: (name: string) => Agitators.HAS_BLADE_HEIGHT.has(name),
+  mountingHeight: (name: string) =>
+    Sensors.isMountable(name) || name === "differential_pressure_transmitter",
+  portSpacing: (name: string) => name === "differential_pressure_transmitter",
+  stackHeight: (name: string) => name === "vent_stack" || name === "flare_stack",
+  coilDepth: coil,
+  coilSpan: coil,
   impellerSpacing: (name: string) => name === "two_impeller_agitator",
   probeDepth: Sensors.isProbe,
   turns: coil,
@@ -223,6 +248,7 @@ export const DIMENSION_KEYS = record.keys(DIMENSIONS);
 
 export const dropUnusedDimensions = (config: schematic.SymbolNodeConfig): void => {
   const { spec } = config;
+  if (!scalable(config)) config.scale = 1;
   for (const key of DIMENSION_KEYS)
     if (spec.type !== "builtin" || !DIMENSIONS[key](spec.name)) delete config[key];
 };

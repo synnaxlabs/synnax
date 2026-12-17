@@ -24,7 +24,7 @@ const FLASH_PERIOD = TimeSpan.milliseconds(500);
 export const backgroundTelem = (
   source: telem.StringSourceSpec,
   { bands, smooth }: color.Scale,
-  background?: color.Color,
+  background?: color.Crude,
 ): telem.ColorSourceSpec | undefined => {
   if (bands.length === 0)
     return background == null ? undefined : telem.fixedColor(background);

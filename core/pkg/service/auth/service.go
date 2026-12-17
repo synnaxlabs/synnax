@@ -10,7 +10,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"runtime/pprof"
@@ -403,7 +402,9 @@ func (s *Service) Accepts(method Method) error {
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error.
+// proof for a method with no authenticator is a validation error. It returns
+// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
+// logging in after the check.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -424,6 +425,18 @@ func (s *Service) LogIn(
 		token   string
 	)
 	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		// The proof check ran outside the write lock, since a check can be slow.
+		v, err := s.version(ctx, tx, identity.Credential)
+		if errors.Is(err, query.ErrNotFound) ||
+			(err == nil && v != identity.Version) {
+			return errors.Wrap(
+				ErrInvalidCredentials,
+				"the credential changed after its proof",
+			)
+		}
+		if err != nil {
+			return err
+		}
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
 		return err
 	}); err != nil {
@@ -589,24 +602,19 @@ func (s *Service) Sweep(ctx context.Context) error {
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
 // rehash stores and returns the current hash of secret for the session. It leaves the
-// session alone when its hash changed after the check.
+// session alone when its hash changed after the check, and returns [ErrInvalidToken]
+// when the session ended after the check.
 func (s *Service) rehash(
 	ctx context.Context,
 	key SessionKey,
 	checked, secret []byte,
 ) ([]byte, error) {
 	hash := HashSecret(secret)
-	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.table.NewUpdate().
-			Where(gorp.MatchKeys[SessionKey, *Session](key)).
-			Change(func(_ gorp.Context, session *Session) *Session {
-				if bytes.Equal(session.Hash, checked) {
-					session.Hash = hash
-				}
-				return session
-			}).
-			Exec(ctx, tx)
-	})
+	return hash, Rehasher[SessionKey, *Session]{
+		Table: s.table,
+		Hash:  func(session *Session) *[]byte { return &session.Hash },
+		Gone:  ErrInvalidToken,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
 func (s *Service) touch(

@@ -117,9 +117,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
 	plotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:    node.DB,
-		ImEx:  imex.NewService(),
-		Color: colorSvc,
+		DB:      node.DB,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Channel: channelSvc,
 		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 			DB:    node.DB,
 			Group: groupSvc,

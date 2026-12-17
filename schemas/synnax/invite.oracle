@@ -11,6 +11,7 @@ import "schemas/synnax/user"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/auth/oidc/invite"
+@py output "client/py/synnax/auth/oidc/invite"
 @ts output "client/ts/src/auth/oidc/invite"
 
 Key = uuid {
@@ -35,6 +36,7 @@ Invite struct {
             is a tag byte and the SHA-384 hash of the secret in the invite's token.
         """
         @go wire   omit
+        @py omit
         @ts omit
     }
     expiry telem.TimeStamp {

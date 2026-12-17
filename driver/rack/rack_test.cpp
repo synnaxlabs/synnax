@@ -46,6 +46,10 @@ const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
                               ("rack-test-" + x::uuid::create().to_string()))
                                  .string();
 const std::string RACK_STATE_PATH = RACK_DIR + "/state.json";
+/// @brief how long a spec waits for the rack to reach a state.
+constexpr auto TIMEOUT = std::chrono::seconds(30);
+/// @brief how often a spec checks the state of the rack while it waits.
+constexpr auto INTERVAL = std::chrono::milliseconds(100);
 
 /// @brief removes the folder of the rack state file after each spec.
 class RackTest : public ::testing::Test {
@@ -65,10 +69,17 @@ void write_future_segment(const std::filesystem::path &path) {
     std::ofstream(path, std::ios::binary) << header;
 }
 
-/// @brief returns arguments that point the rack at a fresh state file.
+/// @brief returns arguments that point the rack at a fresh state file, without TLS as
+/// the test Core runs.
 x::args::Parser fresh_args(std::vector<std::string> extra) {
     std::filesystem::remove(RACK_STATE_PATH);
-    std::vector<std::string> argv{"program", "--state-file", RACK_STATE_PATH};
+    std::vector<std::string> argv{
+        "program",
+        "--state-file",
+        RACK_STATE_PATH,
+        "--insecure",
+        "true",
+    };
     argv.insert(argv.end(), extra.begin(), extra.end());
     return x::args::Parser(argv);
 }
@@ -205,11 +216,7 @@ TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     std::atomic shut_down = false;
     Rack r(FAST_RETRY);
     r.start(args, [&] { shut_down = true; });
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.pause();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ASSERT_FALSE(shut_down);
@@ -259,11 +266,7 @@ TEST_F(RackTest, StopsSoonWhileItReconnectsToASilentCore) {
     auto args = piped_args(client, rack, pipe);
     Rack r(FAST_RETRY);
     r.start(args, [] {});
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.hold();
     ASSERT_EVENTUALLY_GE(pipe.held(), 1);
     EXPECT_LT(time_stop(r), STOP_LIMIT);
@@ -277,11 +280,7 @@ TEST_F(RackTest, StopsSoonAfterACoreKill) {
     auto args = piped_args(client, rack, pipe);
     Rack r(FAST_RETRY);
     r.start(args, [] {});
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.pause();
     EXPECT_LT(time_stop(r), STOP_LIMIT);
 }
@@ -295,11 +294,7 @@ TEST_F(RackTest, StopsSoonAfterASilentLossOfTheCore) {
     auto args = piped_args(client, rack, pipe);
     Rack r(FAST_RETRY);
     r.start(args, [] {});
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.stall();
     // A heartbeat is now in flight with no answer.
     ASSERT_EVENTUALLY_GE(pipe.lost(), 1);
@@ -340,12 +335,7 @@ TEST_F(RackTest, WritesTheLastStatusesOnAStop) {
             return t.status.has_value() && t.status->details.running;
         });
     };
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        count_running(),
-        2,
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(count_running(), 2, TIMEOUT, INTERVAL);
     EXPECT_LT(time_stop(r), STOP_LIMIT);
     EXPECT_EQ(count_running(), 0);
 }
@@ -359,11 +349,7 @@ TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     std::atomic shut_down = false;
     Rack r(FAST_RETRY);
     r.start(args, [&] { shut_down = true; });
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.reset();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ASSERT_FALSE(shut_down);
@@ -392,8 +378,8 @@ TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
             const auto t = scanner();
             return t.status.has_value() && t.status->details.running;
         }(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
+        TIMEOUT,
+        INTERVAL
     );
     pipe.pause();
     ASSERT_NIL(client.tasks.dispatch(
@@ -406,8 +392,8 @@ TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
             const auto t = scanner();
             return t.status.has_value() && t.status->message == "Scanner disabled";
         }(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
+        TIMEOUT,
+        INTERVAL
     );
     const auto status = scanner().status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
@@ -477,19 +463,15 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
         const auto t = http_scanner(rack);
         return t.status.has_value() && t.status->details.running;
     };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        scanner_running(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(scanner_running(), TIMEOUT, INTERVAL);
     pipe.pause();
     compatible = false;
     pipe.resume();
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         rack_message(client, rack),
         NEEDS_UPDATE_MSG,
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
+        TIMEOUT,
+        INTERVAL
     );
     // The rack waits between the checks of a Core on another minor without a log
     // line for each check.
@@ -503,8 +485,8 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         rack_message(client, rack),
         "Driver is running",
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
+        TIMEOUT,
+        INTERVAL
     );
     ASSERT_TRUE(scanner_running());
     ASSERT_FALSE(shut_down);
@@ -583,11 +565,7 @@ void expect_outbox_failure(const std::string &fix) {
                remote.status->description.contains("or use ranges fail to start") &&
                remote.status->details.running;
     };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        reported(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(reported(), TIMEOUT, INTERVAL);
     ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
 }
@@ -665,11 +643,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
                remote.status->message == OUTBOX_LOST_MSG &&
                remote.status->description.contains("deleted 1 Arc status sets");
     };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        reported(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(reported(), TIMEOUT, INTERVAL);
     ASSERT_NIL(r.stop());
 }
 
@@ -730,11 +704,7 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
                    "The Core refused " + std::to_string(frames) + " spooled frames"
                );
     };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        reported(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(reported(), TIMEOUT, INTERVAL);
     ASSERT_NIL(r.stop());
     for (const auto &entry: std::filesystem::directory_iterator(dir))
         ASSERT_NE(entry.path().extension(), ".seg");

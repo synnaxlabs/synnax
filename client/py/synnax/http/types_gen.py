@@ -59,6 +59,9 @@ class WriteEndpoint(BaseModel):
         key: Uniquely identifies the endpoint within the task.
         disabled: Is true when the endpoint is excluded from the task.
         method: Is the HTTP method used to send the request.
+        idempotent: Is true when a command sent twice has the same effect as one, so the
+            task may send it again after the device may have run it. A PUT or DELETE
+            endpoint is idempotent whatever this value is.
         path: Is the URL path appended to the device's base URL.
         headers: Contains additional headers merged into the request.
         query_params: Contains query parameters appended to the request URL.
@@ -71,6 +74,7 @@ class WriteEndpoint(BaseModel):
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
     method: http.Method = "POST"
+    idempotent: bool = False
     path: http.Path = ""
     headers: list[http.Header] = Field(default_factory=list)
     query_params: list[http.QueryParam] = Field(default_factory=list)

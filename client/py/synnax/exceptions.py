@@ -78,6 +78,14 @@ class AccessDenied(AuthError):
     TYPE = AuthError.TYPE + ".access_denied"
 
 
+class Busy(AuthError):
+    """Raised when the Core runs too many password checks at once to check another.
+    The credentials are not rejected, so the caller can try again later.
+    """
+
+    TYPE = AuthError.TYPE + ".busy"
+
+
 class LicenseError(Error):
     """Raised when the Core refuses a request over its license."""
 
@@ -213,6 +221,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return SessionEnded(encoded.data)
         if encoded.type.startswith(AccessDenied.TYPE):
             return AccessDenied(encoded.data)
+        if encoded.type.startswith(Busy.TYPE):
+            return Busy(encoded.data)
         return AuthError(encoded.data)
 
     if encoded.type.startswith(UnexpectedError.TYPE):
