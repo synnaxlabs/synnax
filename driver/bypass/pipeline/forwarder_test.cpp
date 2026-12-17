@@ -5859,6 +5859,49 @@ TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillWithDroppedChannelsThroughABacklo
     ASSERT_EQ(forwarder.dropped().total(), persisted);
 }
 
+/// @brief it should count a spill frame that the spool refused as uncontrolled when
+/// the Core refuses it for control, and go on.
+TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameThatTheCoreRefusesForControl) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .spool = this->spool,
+         .segment_header =
+             [calls, header = trio_header()] {
+                 // The first call is the claim at the open, before the spill.
+                 if ((*calls)++ == 0) return header();
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             },
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    server->await_started(1);
+    constexpr int frames = 20;
+    std::thread writes([&forwarder] {
+        for (int i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    });
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
+    server->uncontrolled = true;
+    server->allow(frames);
+    writes.join();
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    const auto persisted = server->persisted_values().size();
+    ASSERT_GT(persisted, 0);
+    ASSERT_EVENTUALLY_GE(forwarder.dropped().uncontrolled, persisted);
+    ASSERT_EQ(forwarder.dropped().failed, 0);
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, persisted);
+    server->uncontrolled = false;
+    server->allow(1);
+    ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(frames))));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames + 1);
+    ASSERT_NIL(forwarder.close());
+}
+
 /// @brief it should keep the spilled frames when only the disk sync of the spill
 /// segment fails, as they are in the file.
 TEST_F(ForwarderSpoolTest, KeepsSpilledFramesOfAFailedSync) {

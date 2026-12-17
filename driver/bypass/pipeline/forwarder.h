@@ -2614,7 +2614,9 @@ class Forwarder {
 
     /// @brief sends kept, a frame that the spool refused and that lacks channels that
     /// the authority filter dropped, through a writer on the channels it keeps. Drops
-    /// and counts the samples of the channels whose index the filter dropped.
+    /// the samples of the channels whose index the filter dropped, and counts them once
+    /// the commit returns. Counts kept as uncontrolled when the Core refuses it for
+    /// control.
     x::errors::Error send_kept(const Kept &kept) {
         auto dropped = kept.dropped;
         std::ranges::sort(dropped);
@@ -2628,12 +2630,18 @@ class Forwarder {
         }
         const auto orphaned = spool::orphans(header, dropped);
         auto fr = kept.frame.shallow_copy();
-        if (const auto stripped = spool::strip(orphaned, fr); stripped > 0) {
+        const auto stripped = spool::strip(orphaned, fr);
+        const auto count = [&](const size_t uncontrolled) {
+            if (stripped == 0 && uncontrolled == 0) return;
             std::lock_guard lock(this->mu);
             this->drops.uncontrolled_samples += stripped;
+            this->drops.uncontrolled += uncontrolled;
             this->dropped_total = this->drops.total();
+        };
+        if (fr.empty()) {
+            count(0);
+            return x::errors::NIL;
         }
-        if (fr.empty()) return x::errors::NIL;
         auto config = this->config;
         config.mode = synnax::framer::PersistOnly;
         config.start = spool::first_timestamp(header, fr)
@@ -2655,6 +2663,11 @@ class Forwarder {
         err = writer->write(fr);
         if (!err) err = writer->commit();
         if (const auto c_err = writer->close(); !err) err = c_err;
+        if (err.matches(x::errors::UNAUTHORIZED)) {
+            count(1);
+            return x::errors::NIL;
+        }
+        if (!err) count(0);
         return err;
     }
 
