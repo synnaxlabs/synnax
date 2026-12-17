@@ -1107,7 +1107,7 @@ describe("Read response", () => {
     await pickOption(
       status.name,
       "Search channels...",
-      await openSelect(screen.getByText("Select channel")),
+      await openSelect(screen.getByText("No channel")),
     );
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].statusChannel).toBe(status.key),
@@ -1131,15 +1131,16 @@ describe("Read response", () => {
   it("should save a header row that the user adds", async () => {
     const mode = await createIndexed("mode");
     const { draft } = await renderEndpoint(createHealthEndpoint());
-    fireEvent.click(screen.getByRole("button", { name: "Add header" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add response header" }));
     fireEvent.change(await screen.findByPlaceholderText("X-Header"), {
       target: { value: "X-Mode" },
     });
-    const triggers = screen.getAllByText("Select channel");
+    const row = screen.getByRole("textbox", { name: "Header 1" }).closest("tr");
+    assertDefined(row, "the header has no row");
     await pickOption(
       mode.name,
       "Search channels...",
-      await openSelect(triggers[triggers.length - 1]),
+      await openSelect(within(row).getByRole("button", { name: "Channel" })),
     );
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].responseHeaders).toEqual([
@@ -1156,7 +1157,7 @@ describe("Read response", () => {
       }),
     );
     await screen.findByDisplayValue("X-Mode");
-    fireEvent.click(screen.getByRole("button", { name: "Remove header 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove response header 1" }));
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].responseHeaders).toEqual([]),
     );
@@ -1168,8 +1169,8 @@ describe("Read response", () => {
       createHealthEndpoint({ statusChannel: status.key }),
     );
     const created = await deploy(container, draft.key);
+    expect(created.config.endpoints[0].icd).toBeUndefined();
     expect(created.config.endpoints[0]).toMatchObject({
-      icd: undefined,
       messages: [],
       statusChannel: status.key,
     });

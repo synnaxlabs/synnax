@@ -205,9 +205,9 @@ const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
           value={rows}
           onChange={handleRowsChange}
           preview={preview}
-          resourceName="header"
+          resourceName="response header"
         >
-          <Input.TableColumn name="Name" type="string">
+          <Input.TableColumn name="Header" type="string">
             {(p) => <Input.Text {...p} placeholder="X-Header" />}
           </Input.TableColumn>
           <Input.TableColumn<channel.Key> name="Channel" type="custom" empty={0}>
