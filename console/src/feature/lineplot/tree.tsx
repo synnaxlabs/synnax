@@ -14,6 +14,7 @@ import { LinePlot as Base } from "@synnaxlabs/pluto";
 import { ContextMenu } from "@/feature/lineplot/ContextMenu";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const tree = Group.createPanelTree({
   type: "lineplot",
@@ -23,6 +24,10 @@ const tree = Group.createPanelTree({
   useUpdate: Base.useRename,
   ContextMenu,
   retriever: (client) => client.lineplots,
+  delete: async ({ client, store, keys }) => {
+    store.dispatch(Session.LinePlot.remove({ keys }));
+    await client.lineplots.delete(keys);
+  },
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

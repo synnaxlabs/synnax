@@ -20,6 +20,7 @@ import { Core } from "@/platform/core";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const toResource = Tree.toResource("arc");
 
@@ -92,6 +93,10 @@ const TreeItem = Tree.createItem({
   useOnSelect: Panel.useOpenResource,
   useRename,
   ContextMenu: TreeContextMenu,
+  delete: async ({ client, store, keys }) => {
+    store.dispatch(Session.Arc.remove({ keys }));
+    await client.arcs.delete(keys);
+  },
 });
 
 const useRenameDirectory = Tree.createUseRename({
