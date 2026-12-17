@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v4 holds the frozen version 4 format of a panel. Migrations read it to
+// upgrade stored panels to version 5.
 package v4
 
 import (
@@ -26,11 +28,11 @@ func MigratePanel(ctx context.Context, old v3.Panel) (Panel, error) {
 // RangeMigration deletes each stored v3 panel that a range owns, and logs a warning
 // for each.
 var RangeMigration = projectv3.NewDeleteMigration(
-	projectv3.DeleteConfig[v3.Key, v3.Panel]{
+	projectv3.DeleteConfig[v3.Key, *v3.Panel]{
 		Name:   "v62_panel_delete_range_owned",
 		Type:   resource.TypePanel,
-		NameOf: func(e v3.Panel) string { return e.Name },
-		Reason: func(e v3.Panel) string {
+		NameOf: func(e *v3.Panel) string { return e.Name },
+		Reason: func(e *v3.Panel) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}

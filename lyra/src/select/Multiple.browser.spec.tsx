@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, type RenderResult } from "@testing-library/react";
+import { fireEvent, render, type RenderResult, screen } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -17,9 +17,9 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import type { Menu } from "@/menu";
 import { Select } from "@/select";
+import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 
 describe("Select.Multiple", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -63,19 +63,17 @@ describe("Select.Multiple", () => {
         onChange(keys);
       };
       return (
-        <Triggers.Provider>
-          <Select.Multiple<string, TestEntry>
-            getItem={getItem}
-            data={dataKeys ?? data}
-            value={value}
-            onChange={handleChange}
-            resourceName="Test Item"
-            onSearch={search}
-            {...props}
-          >
-            {listItemRenderProp}
-          </Select.Multiple>
-        </Triggers.Provider>
+        <Select.Multiple<string, TestEntry>
+          getItem={getItem}
+          data={dataKeys ?? data}
+          value={value}
+          onChange={handleChange}
+          resourceName="Test Item"
+          onSearch={search}
+          {...props}
+        >
+          {listItemRenderProp}
+        </Select.Multiple>
       );
     };
     return {
@@ -192,10 +190,10 @@ describe("Select.Multiple", () => {
     const { SelectMultiple, onChange } = createSelectMultiple();
     const c = render(<SelectMultiple replaceOnSingle />);
     fireEvent.click(c.getByText("Test Items"));
-    fireEvent.keyDown(c.container, { code: "Control" });
-    fireEvent.click(c.getByText("First Item Option"));
-    fireEvent.click(c.getByText("Second Item Option"));
-    fireEvent.keyUp(c.container, { code: "Control" });
+    fireEvent.keyDown(c.container, { key: "Control", ctrlKey: true });
+    fireEvent.click(c.getByText("First Item Option"), { ctrlKey: true });
+    fireEvent.click(c.getByText("Second Item Option"), { ctrlKey: true });
+    fireEvent.keyUp(c.container, { key: "Control" });
     expect(onChange).toHaveBeenLastCalledWith(["1", "2"]);
     fireEvent.click(c.getByLabelText("Remove First Item"));
     expect(onChange).toHaveBeenLastCalledWith(["2"]);
@@ -229,8 +227,8 @@ describe("Select.Multiple", () => {
     const c = render(<SelectMultiple />);
     fireEvent.click(c.getByText("Test Items"));
     fireEvent.click(c.getByText("First Item Option"));
-    fireEvent.keyDown(c.container, { code: "Shift" });
-    fireEvent.click(c.getByText("Third Item Option"));
+    fireEvent.keyDown(c.container, { key: "Shift", shiftKey: true });
+    fireEvent.click(c.getByText("Third Item Option"), { shiftKey: true });
     expect(onChange).toHaveBeenLastCalledWith(["1", "2", "3"]);
   });
 
@@ -249,20 +247,18 @@ describe("Select.Multiple", () => {
       const { data: keys, getItem } = List.useStaticData<string, TestEntry>({ data });
       const [value, setValue] = useState<string[]>([]);
       return (
-        <Triggers.Provider>
-          <Select.Multiple<string, TestEntry>
-            getItem={getItem}
-            data={keys}
-            value={value}
-            onChange={(next) => {
-              setValue(next);
-              onChange(next);
-            }}
-            resourceName="Row"
-          >
-            {renderItem}
-          </Select.Multiple>
-        </Triggers.Provider>
+        <Select.Multiple<string, TestEntry>
+          getItem={getItem}
+          data={keys}
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            onChange(next);
+          }}
+          resourceName="Row"
+        >
+          {renderItem}
+        </Select.Multiple>
       );
     };
     const c = render(<Harness />);
@@ -272,9 +268,9 @@ describe("Select.Multiple", () => {
     const scroller = document.querySelector<HTMLElement>(".lyra-list__scroll");
     scroller!.scrollTop = 200 * 33;
     fireEvent.scroll(scroller!);
-    fireEvent.keyDown(c.container, { code: "Shift" });
+    fireEvent.keyDown(c.container, { key: "Shift", shiftKey: true });
     expect(c.queryByText("Row 0")).toBeNull();
-    fireEvent.click(c.getByText("Row 205"));
+    fireEvent.click(c.getByText("Row 205"), { shiftKey: true });
     expect(onChange).toHaveBeenLastCalledWith(
       Array.from({ length: 206 }, (_, i) => `${i}`),
     );
@@ -363,6 +359,74 @@ describe("Select.Multiple", () => {
       expect(dragTag({ triggerProps: { renderHaulPreview } })).toBe(
         "Custom First Item",
       );
+    });
+  });
+
+  describe("drag out", () => {
+    const Target = (): ReactElement => {
+      const dropProps = Haul.useDrop({
+        type: "target",
+        canDrop: Haul.canDropOfType("test-item"),
+        onDrop: ({ items }) => items,
+      });
+      return <div data-testid="target" {...dropProps} />;
+    };
+
+    const dragOut = (props: Partial<Select.MultipleProps<string, TestEntry>>) => {
+      const { SelectMultiple, onChange } = createSelectMultiple(["1"]);
+      const c = render(
+        <Haul.Provider>
+          <SelectMultiple haulType="test-item" {...props} />
+          <Target />
+        </Haul.Provider>,
+      );
+      fireEvent.dragStart(c.getByText("First Item"), {
+        dataTransfer: new DataTransfer(),
+      });
+      fireEvent.drop(c.getByTestId("target"));
+      return onChange;
+    };
+
+    it("should remove a dropped tag from the selection", () => {
+      expect(dragOut({})).toHaveBeenCalledWith([]);
+    });
+
+    it("should keep the last tag when allowNone is false", () => {
+      expect(dragOut({ allowNone: false })).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("custom drop", () => {
+    const DRAG = { dataTransfer: new DataTransfer() };
+
+    const RangeSource = (): ReactElement => {
+      const { startDrag } = Haul.useDrag({ type: "range-source", key: "source" });
+      return (
+        <button
+          aria-label="Drag range"
+          onDragStart={(event) =>
+            startDrag({ event, items: [{ type: "range", key: "r1" }], preview: null })
+          }
+        />
+      );
+    };
+
+    it("should take a drag that its trigger's canDrop accepts", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { SelectMultiple } = createSelectMultiple();
+      await renderThemed(
+        <Haul.Provider>
+          <RangeSource />
+          <SelectMultiple
+            triggerProps={{ canDrop: Haul.canDropOfType("range"), onDrop }}
+          />
+        </Haul.Provider>,
+      );
+      const trigger = screen.getByRole("button", { name: "Test Items" });
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag range" }), DRAG);
+      expect(dropHighlight(trigger)).toBe("light");
+      fireEvent.drop(trigger, DRAG);
+      expect(onDrop).toHaveBeenCalledOnce();
     });
   });
 
@@ -479,8 +543,8 @@ describe("Select.Multiple", () => {
       const c = render(<SelectMultiple replaceOnSingle />);
       fireEvent.click(c.getByText("Test Items"));
       fireEvent.click(c.getByText("First Item Option"));
-      fireEvent.keyDown(c.container, { code: "Control" });
-      fireEvent.click(c.getByText("Second Item Option"));
+      fireEvent.keyDown(c.container, { key: "Control", ctrlKey: true });
+      fireEvent.click(c.getByText("Second Item Option"), { ctrlKey: true });
       expect(onChange).toHaveBeenLastCalledWith(["1", "2"]);
     });
   });

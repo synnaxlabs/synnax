@@ -141,7 +141,7 @@ func (a *AnalogReadChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogReadChannel) Validate() error {
-	v := validate.New("AnalogReadChannel")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(a.Scale.Validate(), "scale") })
 	return v.Error()
 }
@@ -166,15 +166,15 @@ type ThermocoupleReadChannel struct {
 	// NegChan is the AIN port of the thermocouple's negative lead on T7 devices. 199
 	// selects single-ended.
 	NegChan int32 `json:"neg_chan" msgpack:"neg_chan"`
-	// CjcSource selects the cold-junction-compensation source: the device sensor
+	// CJCSource selects the cold-junction-compensation source: the device sensor
 	// ('TEMPERATURE_DEVICE_K', which on a T8 is the sensor at the thermocouple's own
 	// terminal), ambient air ('TEMPERATURE_AIR_K', not on a T8), or an AIN port (e.g.
 	// 'AIN2').
-	CjcSource string `json:"cjc_source" msgpack:"cjc_source"`
-	// CjcSlope is the CJC voltage-to-temperature slope, in Kelvin per Volt.
-	CjcSlope float64 `json:"cjc_slope" msgpack:"cjc_slope"`
-	// CjcOffset is the CJC temperature offset, in Kelvins.
-	CjcOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
+	CJCSource string `json:"cjc_source" msgpack:"cjc_source"`
+	// CJCSlope is the CJC voltage-to-temperature slope, in Kelvin per Volt.
+	CJCSlope float64 `json:"cjc_slope" msgpack:"cjc_slope"`
+	// CJCOffset is the CJC temperature offset, in Kelvins.
+	CJCOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// Scale is the scale applied to raw samples after acquisition.
@@ -188,8 +188,8 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.Port = "AIN0"
 	t.ThermocoupleType = ThermocoupleTypeK
 	t.NegChan = 199
-	t.CjcSource = "TEMPERATURE_DEVICE_K"
-	t.CjcSlope = 1
+	t.CJCSource = "TEMPERATURE_DEVICE_K"
+	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
 	t.Scale.Variant = task.NoneScale{}
 }
@@ -197,7 +197,7 @@ func (t *ThermocoupleReadChannel) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThermocoupleReadChannel) Validate() error {
-	v := validate.New("ThermocoupleReadChannel")
+	v := validate.New()
 	v.Ternaryf("thermocouple_type", !t.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", t.ThermocoupleType)
 	v.Ternaryf("units", !t.Units.IsValid(), "invalid units: %v", t.Units)
 	v.Exec(func() error { return validate.PathedError(t.Scale.Validate(), "scale") })
@@ -311,7 +311,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AnalogReadChannel:
@@ -499,7 +499,7 @@ func (u WriteChannel) Type() WriteChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteChannel) Validate() error {
-	v := validate.New("WriteChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -571,7 +571,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -615,7 +615,7 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	v.GreaterThan("state_rate", w.StateRate, 0)
 	for i := range w.Channels {
 		v.Exec(func() error { return validate.PathedError(w.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -659,7 +659,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()
 }

@@ -7,30 +7,65 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package wasm runs compiled Arc functions as runtime nodes. Each node calls a
+// WebAssembly function with its inputs and emits the outputs.
 package wasm
 
 import (
 	"math"
 
 	"github.com/synnaxlabs/arc/runtime/node"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero/api"
 	"go.uber.org/zap"
 )
 
 type Module struct {
-	Module        api.Module
-	Memory        api.Memory
-	Strings       *stlstrings.ProgramState
+	Module  api.Module
+	Memory  api.Memory
+	Strings *stlstrings.ProgramState
+	// Channels is the channel state that the host functions write to.
+	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
-	arena         *arena
+	// BatchCapacity is the guest memory in bytes that one call of a node over a series
+	// can take. A longer series runs in slices that fit. The batched nodes of the
+	// module share one region that grows to at most this, rounded up to whole pages.
+	// Create refuses a node when one sample does not fit.
+	//
+	// [REQUIRED]
+	BatchCapacity uint32
+	// InputsJoined marks a module whose nodes take inputs that a join pairs by sample
+	// time. A node's outputs then take the alignment and time range of the input that
+	// gives their stamps, not the sum of its inputs' alignments.
+	//
+	// [OPTIONAL] - Defaults to false.
+	InputsJoined bool
+	// FaultGuard checks each panic that a node recovers, and each error of a guest call
+	// that wraps a panic that wazero recovered from a host function.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
+	arena      *arena
 }
 
+// Create returns a node that calls the function cfg names. It returns a validation
+// error when Strings or Channels is nil or one sample of the node does not fit
+// BatchCapacity, and query.ErrNotFound when the module does not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
+	v := validate.New()
+	v.NotNil("strings", w.Strings)
+	v.NotNil("channels", w.Channels)
+	v.Positive("batch_capacity", w.BatchCapacity)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
 	irFn, ok := cfg.Program.Functions.Find(cfg.Node.Type)
 	if !ok {
 		return nil, query.ErrNotFound
@@ -80,11 +115,17 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		selIdx:        selIdx,
 		nodeKeySetter: w.NodeKeySetter,
 		stringInputs:  kindFlags(irFn.Inputs, types.KindString),
+		stringSamples: make([][][]byte, len(irFn.Inputs)),
 		chanInputs:    kindFlags(irFn.Inputs, types.KindChan),
 		varInputs:     varInputs,
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
-		batch:         w.newBatchCall(cfg, irFn, base),
+		channels:      w.Channels,
+		inputsJoined:  w.InputsJoined,
+		faultGuard:    w.FaultGuard,
+	}
+	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
+		return nil, err
 	}
 	return n, nil
 }

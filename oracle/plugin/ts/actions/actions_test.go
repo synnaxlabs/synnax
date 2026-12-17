@@ -67,6 +67,31 @@ var _ = Describe("TS Actions Plugin", func() {
 			})
 		})
 
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"client/ts/src/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
+			})
+		})
+
 		Context("hand-written types", func() {
 			It("Should not emit an actions.gen.ts file", func() {
 				source := `
@@ -110,6 +135,38 @@ var _ = Describe("TS Actions Plugin", func() {
 				ExpectContent(resp, "actions.gen.ts").
 					ToContain("export const setValuePayloadZ = z.object({", "value").
 					ToNotContain("secret")
+			})
+		})
+
+		Context("payload defaults", func() {
+			It("Should import the enum that a payload default names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Mode enum {
+						a = 1
+						b = 2
+					}
+
+					Inner struct {
+						mode Mode
+					}
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							mode  Mode  = b
+							inner Inner = { mode = a }
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").ToContain(
+					`import { Counter, Mode, innerZ, keyZ, modeZ } from "@/counter/types.gen";`,
+					"mode: modeZ.default(Mode.b)",
+					"inner: innerZ.prefault({ mode: Mode.a })",
+				)
 			})
 		})
 
@@ -197,12 +254,11 @@ var _ = Describe("TS Actions Plugin", func() {
 							"export const actionZ: z.ZodType<Action> = z.discriminatedUnion(\"type\", [",
 							"z.literal(\"set_value\")",
 							"z.literal(\"increment\")",
-							"export const setValue = (payload: z.input<typeof setValuePayloadZ>): Action",
-							"export const increment = (payload: z.input<typeof incrementPayloadZ>): Action",
-							"setValue: zod.parse(setValuePayloadZ, payload, {",
-							`label: "counter set_value action payload",`,
-							"increment: zod.parse(incrementPayloadZ, payload, {",
-							`label: "counter increment action payload",`,
+							`const build = actions.createBuilder("counter", actionZ);`,
+							"export const setValue: (payload: z.input<typeof setValuePayloadZ>) => "+
+								`Action = /* @__PURE__ */ build("set_value", "setValue");`,
+							"export const increment: (payload: z.input<typeof incrementPayloadZ>) => "+
+								`Action = /* @__PURE__ */ build("increment", "increment");`,
 							"export type HandlerResult = actions.HandlerResult<Action>;",
 							"export type ReduceAllResult = actions.ReduceAllResult<Counter, Action>;",
 							"export interface Handlers {",
@@ -324,6 +380,32 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import a retrieve key that names a type in the same output",
+				func() {
+					source := `
+					@ts output "client/ts/src/counter"
+
+					Key uint32
+
+					Counter struct {
+						key Key
+
+						action Tick {
+						}
+
+						@retrieve key "Key"
+					}
+				`
+					resp := MustGenerate(source, "counter", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(
+							`import { Counter, keyZ } from "@/counter/types.gen";`,
+							"export const scopedActionZ = actions.scopedZ(keyZ, actionZ);",
+						)
+				},
+			)
+
+			It(
 				"Should lowercase a multi-word type name in parse-error labels",
 				func() {
 					source := `
@@ -339,7 +421,7 @@ var _ = Describe("TS Actions Plugin", func() {
 				`
 					resp := MustGenerate(source, "lineplot", loader, p)
 					ExpectContent(resp, "actions.gen.ts").
-						ToContain(`label: "line plot rename action payload",`)
+						ToContain(`actions.createBuilder("line plot", actionZ);`)
 				},
 			)
 
@@ -359,7 +441,7 @@ var _ = Describe("TS Actions Plugin", func() {
 				`
 					resp := MustGenerate(source, "arc", loader, p)
 					ExpectContent(resp, "actions.gen.ts").
-						ToContain(`label: "Arc rename action payload",`)
+						ToContain(`actions.createBuilder("Arc", actionZ);`)
 				},
 			)
 
@@ -476,6 +558,27 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import Zod as a namespace",
+				func() {
+					source := `
+					@ts output "client/ts/src/board"
+
+					Board struct {
+						key uuid
+
+						action Rename {
+							name string
+						}
+					}
+				`
+					resp := MustGenerate(source, "board", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(`import * as z from "zod";`).
+						ToNotContain(`import {  } from "zod";`, `import { z } from "zod";`)
+				},
+			)
+
+			It(
 				"Should add zod imports for action field types in the same namespace",
 				func() {
 					source := `
@@ -526,7 +629,7 @@ var _ = Describe("TS Actions Plugin", func() {
 					resp := MustGenerate(source, "board", loader, p)
 					ExpectContent(resp, "actions.gen.ts").
 						ToContain(
-							`import { patch, zod } from "@synnaxlabs/x";`,
+							`import { patch } from "@synnaxlabs/x";`,
 							"/** Set replaces the value at a path. */\n"+
 								"export const setPayloadZ = patch.setZ;",
 							"export type SetPayload = patch.Set;",

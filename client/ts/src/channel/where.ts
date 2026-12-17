@@ -7,12 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { isCalculated } from "@/channel/payload";
+import { filter } from "@synnaxlabs/x";
+
+import type { Key, Payload } from "@/channel/types.gen";
 import type { Lines } from "@/channel/where.gen";
 import { group } from "@/group";
 
-/** The typed lines of a channel Where. */
-export const LINES: Lines = {
+/**
+ * @returns the typed lines of a channel Where. The built-in line checks the keys that
+ * builtins returns, and only the Core checks it while builtins returns null. Only the
+ * Core checks a path or the groups under a group, since it holds the groups.
+ */
+export const createLines = (builtins: () => Set<Key> | null): Lines => ({
   ...group.MEMBER_LINES,
-  virtual: (ch, value) => (ch.virtual && !isCalculated(ch)) === value,
-};
+  get builtin() {
+    const keys = builtins();
+    if (keys == null) return null;
+    return (ch: Payload, value: filter.Bool) =>
+      filter.matchesSet(value, keys.has(ch.key));
+  },
+  virtual: (ch, value) => ch.virtual === value,
+  calculated: (ch, value) => ch.calculated === value,
+  path: null,
+  within: null,
+});

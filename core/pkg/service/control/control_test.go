@@ -20,9 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -65,7 +67,7 @@ func openControlStreamer(ctx SpecContext) confluence.Outlet[framer.StreamerRespo
 		Keys:        channel.Keys{ch.Key()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 10)
+	requests, responses := confluencetestutil.Attach(streamer, 10)
 	sCtx, cancel := signal.Isolated()
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	DeferCleanup(func() {
@@ -88,7 +90,7 @@ func receiveUpdates(
 	var res framer.StreamerResponse
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 	var updates []control.Update
-	for sample := range res.Frame.SeriesAt(0).Samples() {
+	for sample := range SeriesAt(res.Frame, 0).Samples() {
 		var u control.Update
 		Expect(json.Unmarshal(sample, &u)).To(Succeed())
 		updates = append(updates, u)
@@ -109,7 +111,7 @@ var _ = Describe("Control", func() {
 			).To(Succeed())
 			Expect(ch.Virtual).To(BeTrue())
 			Expect(ch.Free()).To(BeTrue())
-			Expect(ch.Internal).To(BeTrue())
+			Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.DataType).To(Equal(telem.JSONT))
 		})
 	})

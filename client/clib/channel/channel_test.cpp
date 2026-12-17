@@ -13,30 +13,11 @@
 #include "gtest/gtest.h"
 
 #include "client/clib/synnax.h"
+#include "client/clib/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::clib {
-constexpr int32_t OK = 0;
-
-SynnaxClient *open_test_client(SynnaxError *err) {
-    SynnaxClient *client = nullptr;
-    const auto cfg = test_client_config();
-    synnax_client_open(
-        cfg.host.c_str(),
-        cfg.port,
-        "synnax",
-        "seldon",
-        nullptr,
-        0,
-        0,
-        0,
-        &client,
-        err
-    );
-    return client;
-}
-
 /// @brief it should reject a channel retrieve with a null client.
 TEST(ClibChannel, testRetrieveWithNullClientReturnsValidationError) {
     SynnaxError err;
@@ -51,7 +32,7 @@ TEST(ClibChannel, testRetrieveWithNullClientReturnsValidationError) {
         0,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
@@ -72,7 +53,7 @@ TEST(ClibChannel, testRejectsNameCountMismatch) {
         0,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "name_count"), nullptr);
 
@@ -178,7 +159,7 @@ TEST(ClibChannel, testRejectsOutDataTypesBufferTooSmall) {
         sizeof(dtypes),
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "out_dtypes too small"), nullptr);
 
@@ -229,7 +210,7 @@ TEST(ClibChannel, testRetrieveFillsErrorByteBufferForLabVIEW) {
         0,
         reinterpret_cast<SynnaxError *>(buf)
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     int32_t err_code = 0;
     std::memcpy(&err_code, buf, sizeof(err_code));
     EXPECT_EQ(err_code, code);
@@ -258,7 +239,7 @@ TEST(ClibChannel, testCreateWithNullClientReturnsValidationError) {
         keys,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
@@ -283,7 +264,7 @@ TEST(ClibChannel, testCreateRejectsCountMismatch) {
         keys,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 
     synnax_client_close(client);
@@ -416,7 +397,7 @@ TEST(ClibChannel, testCreateRejectsZeroCount) {
         keys,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "at least one channel"), nullptr);
 

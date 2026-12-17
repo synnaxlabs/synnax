@@ -52,8 +52,6 @@ const (
 	PipeEdgeConfigType EdgeConfigType = versions.PipeEdgeConfigType
 	// ElectricEdgeConfigType is the configuration for electrical edges.
 	ElectricEdgeConfigType EdgeConfigType = versions.ElectricEdgeConfigType
-	// SecondaryEdgeConfigType is the configuration for secondary edges.
-	SecondaryEdgeConfigType EdgeConfigType = versions.SecondaryEdgeConfigType
 	// JacketedEdgeConfigType is the configuration for jacketed edges.
 	JacketedEdgeConfigType EdgeConfigType = versions.JacketedEdgeConfigType
 	// HydraulicEdgeConfigType is the configuration for hydraulic edges.
@@ -62,6 +60,15 @@ const (
 	PneumaticEdgeConfigType EdgeConfigType = versions.PneumaticEdgeConfigType
 	// DataEdgeConfigType is the configuration for data edges.
 	DataEdgeConfigType EdgeConfigType = versions.DataEdgeConfigType
+	// ConnectionEdgeConfigType is the configuration for connection edges, the thin
+	// plain lines that join an instrument to the process it measures.
+	ConnectionEdgeConfigType EdgeConfigType = versions.ConnectionEdgeConfigType
+	// HoseEdgeConfigType is the configuration for hose edges, flexible lines that carry
+	// fluid.
+	HoseEdgeConfigType EdgeConfigType = versions.HoseEdgeConfigType
+	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
+	// tubes that join a remote seal or thermal bulb to its instrument.
+	CapillaryEdgeConfigType EdgeConfigType = versions.CapillaryEdgeConfigType
 )
 
 // PipeEdgeConfig is the configuration for pipe edges.
@@ -69,9 +76,6 @@ type PipeEdgeConfig = versions.PipeEdgeConfig
 
 // ElectricEdgeConfig is the configuration for electrical edges.
 type ElectricEdgeConfig = versions.ElectricEdgeConfig
-
-// SecondaryEdgeConfig is the configuration for secondary edges.
-type SecondaryEdgeConfig = versions.SecondaryEdgeConfig
 
 // JacketedEdgeConfig is the configuration for jacketed edges.
 type JacketedEdgeConfig = versions.JacketedEdgeConfig
@@ -84,6 +88,17 @@ type PneumaticEdgeConfig = versions.PneumaticEdgeConfig
 
 // DataEdgeConfig is the configuration for data edges.
 type DataEdgeConfig = versions.DataEdgeConfig
+
+// ConnectionEdgeConfig is the configuration for connection edges, the thin plain lines
+// that join an instrument to the process it measures.
+type ConnectionEdgeConfig = versions.ConnectionEdgeConfig
+
+// HoseEdgeConfig is the configuration for hose edges, flexible lines that carry fluid.
+type HoseEdgeConfig = versions.HoseEdgeConfig
+
+// CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
+// join a remote seal or thermal bulb to its instrument.
+type CapillaryEdgeConfig = versions.CapillaryEdgeConfig
 
 // FlexAlignment is a flex alignment for laid-out content.
 type FlexAlignment = versions.FlexAlignment
@@ -317,6 +332,100 @@ type LocalSource = versions.LocalSource
 
 // CommandBinding is the channel of a command that has no state.
 type CommandBinding = versions.CommandBinding
+
+// EdgeLabel is the text written along an edge.
+type EdgeLabel = versions.EdgeLabel
+
+// EdgeLabelPosition is where one copy of an edge's label sits.
+type EdgeLabelPosition = versions.EdgeLabelPosition
+
+// Ends is how a pipe joins a part, as drawn where they meet.
+type Ends = versions.Ends
+
+const (
+	// EndsPlain joins a pipe with no fitting drawn.
+	EndsPlain Ends = versions.EndsPlain
+	// EndsWelded joins a pipe with a weld bead.
+	EndsWelded Ends = versions.EndsWelded
+	// EndsFlanged joins a pipe with a pair of flange rings.
+	EndsFlanged Ends = versions.EndsFlanged
+	// EndsSocketWeld joins a pipe that slides into a socket and is welded.
+	EndsSocketWeld Ends = versions.EndsSocketWeld
+	// EndsTriClamp joins a pipe with a sanitary clamp.
+	EndsTriClamp Ends = versions.EndsTriClamp
+	// EndsGrooved joins a pipe with a grooved coupling.
+	EndsGrooved Ends = versions.EndsGrooved
+	// EndsCompression joins a tube with a compression fitting.
+	EndsCompression Ends = versions.EndsCompression
+)
+
+// VesselShape is how a vessel stands.
+type VesselShape = versions.VesselShape
+
+const (
+	// VesselShapeVertical stands the vessel up, with its heads at the top and bottom.
+	VesselShapeVertical VesselShape = versions.VesselShapeVertical
+	// VesselShapeHorizontal lays the vessel down, with its heads at the left and right.
+	VesselShapeHorizontal VesselShape = versions.VesselShapeHorizontal
+	// VesselShapeSphere draws the vessel as a sphere, which has no heads.
+	VesselShapeSphere VesselShape = versions.VesselShapeSphere
+)
+
+// VesselHeads is how the ends of a vessel close.
+type VesselHeads = versions.VesselHeads
+
+const (
+	// VesselHeadsFlat closes the vessel with flat plates.
+	VesselHeadsFlat VesselHeads = versions.VesselHeadsFlat
+	// VesselHeadsDished closes the vessel with 2:1 elliptical heads.
+	VesselHeadsDished VesselHeads = versions.VesselHeadsDished
+	// VesselHeadsRound closes the vessel with hemispherical heads.
+	VesselHeadsRound VesselHeads = versions.VesselHeadsRound
+	// VesselHeadsCone closes a vertical vessel with a cone at the bottom and a dished
+	// head at the top. A horizontal vessel draws it as dished heads.
+	VesselHeadsCone VesselHeads = versions.VesselHeadsCone
+)
+
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports = versions.VesselSupports
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = versions.VesselSupportsLegs
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = versions.VesselSupportsSkirt
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = versions.VesselSupportsSaddles
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = versions.VesselSupportsLugs
+)
+
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle = versions.Nozzle
+
+// Wall is the wall of a container: a group box that holds parts inside it.
+type Wall = versions.Wall
+
+// WallKind is what the wall of a container is.
+type WallKind = versions.WallKind
+
+const (
+	// WallKindSealed is a vacuum or pressure wall. A pipe crosses it at a port, and
+	// wires at a feedthrough.
+	WallKindSealed WallKind = versions.WallKindSealed
+	// WallKindShield is a thin wall, such as a thermal shield, that lines cross
+	// unmarked.
+	WallKindShield WallKind = versions.WallKindShield
+	// WallKindEnclosure is a cabinet wall. Cables cross it at a gland.
+	WallKindEnclosure WallKind = versions.WallKindEnclosure
+	// WallKindScope is the limit of a skid, package, or room, with no wall. A line that
+	// crosses it gets a flag that names the next system.
+	WallKindScope WallKind = versions.WallKindScope
+)
 
 // Where is a filter that selects schematics.
 type Where struct {

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 format of a legacy device, the latest one. The device
+// package aliases its types, and migrations upgrade older stored legacy devices to it.
 package v2
 
 import (
@@ -21,7 +23,7 @@ var Migration = migrate.NewEntry("v61_add_group", autoMigrateDevice)
 
 // MembersMigration sets the group of each stored device from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Device]{
+var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Device]{
 	Name:         "v61_device_group_membership",
 	Type:         resource.TypeDevice,
 	SetGroup:     func(e *Device, g groupv1.Key) { e.Group = &g },

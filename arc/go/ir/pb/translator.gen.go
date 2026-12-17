@@ -15,6 +15,8 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	typespb "github.com/synnaxlabs/arc/types/pb"
 	"github.com/synnaxlabs/x/errors"
+	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // HandleToPB converts Handle to Handle.
@@ -214,6 +216,7 @@ func ActivationToPB(r ir.Activation) (*Activation, error) {
 		return nil, err
 	}
 	pb := &Activation{
+		Path: r.Path,
 		On:   onVal,
 		Kind: kindVal,
 	}
@@ -235,6 +238,7 @@ func ActivationFromPB(pb *Activation) (ir.Activation, error) {
 	if err != nil {
 		return ir.Activation{}, err
 	}
+	r.Path = pb.Path
 	return r, nil
 }
 
@@ -363,6 +367,8 @@ func ScopeToPB(r ir.Scope) (*Scope, error) {
 	}
 	pb := &Scope{
 		Key:         r.Key,
+		Label:       r.Label,
+		Start:       r.Start,
 		Mode:        modeVal,
 		Liveness:    livenessVal,
 		Activations: activationsVal,
@@ -415,6 +421,8 @@ func ScopeFromPB(pb *Scope) (ir.Scope, error) {
 		return ir.Scope{}, err
 	}
 	r.Key = pb.Key
+	r.Label = pb.Label
+	r.Start = pb.Start
 	return r, nil
 }
 
@@ -666,13 +674,20 @@ func AuthoritiesFromPB(pb *Authorities) (ir.Authorities, error) {
 		return r, nil
 	}
 	if pb.Default != nil {
-		v := uint8(*pb.Default)
+		v, err := xpb.Narrow[uint8](*pb.Default)
+		if err != nil {
+			return ir.Authorities{}, err
+		}
 		r.Default = &v
 	}
 	if pb.Channels != nil {
 		r.Channels = make(map[uint32]uint8, len(pb.Channels))
 		for k, v := range pb.Channels {
-			r.Channels[k] = uint8(v)
+			converted, err := xpb.Narrow[uint8](v)
+			if err != nil {
+				return ir.Authorities{}, err
+			}
+			r.Channels[k] = converted
 		}
 	}
 	return r, nil
@@ -980,6 +995,8 @@ func TargetFromPB(pb *Target) (ir.Target, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Target: no variant set")
 	}
 	return r, nil
 }

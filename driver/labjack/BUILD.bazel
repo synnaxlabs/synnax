@@ -14,6 +14,7 @@ cc_library(
     name = "names",
     hdrs = ["names.h"],
     visibility = ["//visibility:public"],
+    deps = ["//client/cpp/rack"],
 )
 
 cc_library(
@@ -34,8 +35,11 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":names",
+        ":store",
         "//client/cpp:synnax",
         "//client/cpp/labjack",
+        "//client/cpp/labjack/device",
+        "//client/cpp/task",
         "//driver/common",
         "//driver/labjack/device",
         "//driver/labjack/ljm",
@@ -43,11 +47,51 @@ cc_library(
         "//driver/task",
         "//driver/transform",
         "//x/cpp/breaker",
+        "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/lib",
         "//x/cpp/loop",
         "@abseil-cpp//absl/log",
         "@nlohmann_json//:json",
+    ],
+)
+
+cc_library(
+    name = "store",
+    hdrs = ["store.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/labjack/device",
+        "//driver/common",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "store_test",
+    srcs = ["store_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":store",
+        "//client/cpp/testutil",
+        "//driver/common",
+        "//x/cpp/filter",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/labjack/device",
+        "//x/cpp/testutil",
+        "@googletest//:gtest",
     ],
 )
 
@@ -63,8 +107,14 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/labjack",
+        "//driver/labjack:store",
+        "//driver/labjack:testutil",
         "//driver/labjack/device:mock",
+        "//driver/outbox/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/filter",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

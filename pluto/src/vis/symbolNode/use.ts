@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { deep } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -48,7 +48,6 @@ export const use = ({
   const readings = useSyncExternalStoreWithSelector(
     subscribe,
     getSnapshot,
-    undefined,
     (s) => s.readings,
     deep.equal,
   );

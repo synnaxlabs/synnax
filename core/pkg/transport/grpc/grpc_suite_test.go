@@ -16,26 +16,42 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var apiLayer *api.Layer
+var (
+	apiLayer  *api.Layer
+	rootToken string
+)
 
 func TestGRPC(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Transport gRPC Suite", SuiteConfig())
 }
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
-	svc := MustOpen(svctestutil.OpenLayer(ctx, node))
+	rootCreds := auth.Credentials{Username: "root", Password: "root"}
+	svc := MustOpenContext(layer.Open(
+		ctx,
+		node,
+		service.LayerConfig{RootCredentials: rootCreds},
+	))
 	apiLayer = MustSucceed(api.NewLayer(api.LayerConfig{
 		Service:      svc,
 		Distribution: node.Layer,
 		Errors:       api.NewErrorCodec(),
 	}))
+	_, rootToken = MustSucceed2(svc.Auth.LogIn(
+		ctx,
+		auth.Proof{Variant: auth.PasswordProof{Credentials: rootCreds}},
+	))
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

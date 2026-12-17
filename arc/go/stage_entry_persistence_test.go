@@ -64,7 +64,7 @@ var _ = Describe("Stage entry persistence on batched telemetry", func() {
 func is_low() {v f64} bool {
     return v < 300.0
 }
-sequence main {
+sequence main() {
     stage startup {
         600 -> step
         time.wait(250ms) => next
@@ -78,7 +78,7 @@ sequence main {
         900 -> step
     }
 }
-1 => main`
+1 => main()`
 	}
 
 	resolver := channelSymbols(map[string]channelDef{
@@ -105,12 +105,8 @@ sequence main {
 	}
 
 	stepWrites := func(fr telem.Frame[uint32]) (vals []int64, stamps []telem.TimeStamp) {
-		for _, s := range fr.Get(stepKey).Series {
-			vals = append(vals, s.Unmarshal[int64]()...)
-		}
-		for _, s := range fr.Get(stepIdxKey).Series {
-			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-		}
+		vals = append(vals, readAll[int64](fr, stepKey)...)
+		stamps = append(stamps, readAll[telem.TimeStamp](fr, stepIdxKey)...)
 		return vals, stamps
 	}
 

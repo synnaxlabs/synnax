@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type label,
   panel,
   type ranger,
   type resource,
@@ -21,6 +22,50 @@ import type { Locator } from "playwright";
 import { capture, type fixtures } from "@/index";
 
 const PANEL = "Operations";
+
+// A range lists its labels in key order, so fixed keys hold the order on both themes.
+const LABELS = {
+  LOX: { key: "00000001-0000-4000-8000-000000000000", color: "#3B7DDB" },
+  Nominal: { key: "00000002-0000-4000-8000-000000000000", color: "#10B061" },
+  Anomaly: { key: "00000003-0000-4000-8000-000000000000", color: "#DC1360" },
+};
+
+/** A label of the stand's coldflow tests. */
+export type TestLabel = keyof typeof LABELS;
+
+/** The stand's earlier tests in the order the toolbar lists them, with their labels. */
+const TESTS: ReadonlyArray<readonly [name: string, labels: TestLabel[]]> = [
+  ["Coldflow 9", ["LOX", "Nominal"]],
+  ["Coldflow 10", ["LOX", "Anomaly"]],
+  ["Coldflow 11", ["LOX", "Nominal"]],
+];
+
+/** addLabels adds the test labels to the range. */
+export const addLabels = async (
+  range: ranger.Range,
+  labels: TestLabel[],
+): Promise<void> => await range.addLabel(...labels.map((l) => LABELS[l].key));
+
+/**
+ * labelTests creates the test labels and adds them to the stand's earlier tests.
+ * @returns the tests in the order the toolbar lists them.
+ */
+export const labelTests = async (client: Synnax): Promise<ranger.Range[]> => {
+  await client.labels.create(
+    Object.entries(LABELS).map(([name, { key, color }]): label.New => ({
+      name,
+      key,
+      color: { type: "fixed", value: color },
+    })),
+  );
+  return await Promise.all(
+    TESTS.map(async ([name, labels]) => {
+      const range = await client.ranges.retrieve(name);
+      await addLabels(range, labels);
+      return range;
+    }),
+  );
+};
 
 /**
  * startColdflow opens the Operations panel of the TPC stand, sets it up for a still,
@@ -94,6 +139,24 @@ export const startColdflow = async (
       timeRange: new TimeRange(flowing, flowing.add(TimeSpan.seconds(30))),
     },
   ]);
+};
+
+/**
+ * startSequence starts the Ox Coldflow sequence of the TPC stand, as the schematic's
+ * Start Sequence button does, and waits until the OX main valve opens.
+ */
+export const startSequence = async (
+  session: capture.CaptureSession,
+  world: fixtures.World,
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  const writer = await client.openWriter({
+    start: TimeStamp.now(),
+    channels: ["start_sim_cmd_time", "start_sim_cmd"],
+  });
+  await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
+  await writer.close();
+  await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
 };
 
 /** changes returns the times at which a valve on the stand changes state during tr. */

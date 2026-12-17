@@ -19,10 +19,11 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -32,7 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Device]
+	table      *gorp.Table[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -50,13 +51,7 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(d.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Device: d.Key},
-		}
+		s = status.Pending(d.ResourceID(), StatusDetails{Device: d.Key})
 	} else if err != nil {
 		return err
 	}
@@ -139,7 +134,7 @@ func validateDevice(d Device) error {
 	if err := d.ValidatePorts(); err != nil {
 		return err
 	}
-	v := validate.New("device")
+	v := validate.New()
 	switch p := d.Ports.Variant.(type) {
 	case T4Ports:
 		refuseSharedPins(
@@ -171,22 +166,23 @@ func validateDevice(d Device) error {
 	return v.Error()
 }
 
-// Create stores d and writes an unknown status when it has none. An existing status
+// Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid, its ports are for another model, it gives a pin
-// two roles, it maps a Mux80 port or address line against the Mux80 state, it replaces
-// a device of another model, or its rack does not exist. After the transaction commits,
-// Create broadcasts a create action that carries the stored device.
+// validation error when d is invalid, its key exists, its ports are for another model,
+// it gives a pin two roles, it maps a Mux80 port or address line against the Mux80
+// state, or its rack does not exist. After the transaction commits, Create broadcasts a
+// create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := validateDevice(*d); err != nil {
 		return err
 	}
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
-	} else if err := w.refuseReplacedModel(ctx, *d); err != nil {
+	}
+	if err := w.checkGroup(ctx, *d); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(d).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *d); err != nil {
@@ -204,25 +200,40 @@ func (w Writer) update(
 	change func(Device) (Device, error),
 ) error {
 	var prev, next Device
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Device](key)).
-		ChangeErr(func(_ gorp.Context, d Device) (Device, error) {
-			prev = d
-			updated, err := change(d)
+		Where(gorp.MatchKeys[Key, *Device](key)).
+		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
+			prev = *d
+			updated, err := change(*d)
 			if err != nil {
-				return Device{}, err
+				return nil, err
+			}
+			if group.KeptOnMove(
+				d.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				d.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			if err = refuseModelChange(d.Model, updated.Model); err != nil {
-				return Device{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = validateDevice(updated); err != nil {
-				return Device{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -231,23 +242,8 @@ func (w Writer) update(
 	return nil
 }
 
-func (w Writer) refuseReplacedModel(ctx context.Context, d Device) error {
-	var stored Device
-	err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Device](d.Key)).
-		Entry(&stored).
-		Exec(ctx, w.tx)
-	if errors.Is(err, query.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return refuseModelChange(stored.Model, d.Model)
-}
-
 func refuseModelChange(stored, next Model) error {
-	v := validate.New("device")
+	v := validate.New()
 	v.Ternaryf("model", next != stored, "cannot change from %s to %s", stored, next)
 	return v.Error()
 }
@@ -256,6 +252,26 @@ func refuseModelChange(stored, next Model) error {
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Device](keys...)).
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, d Device) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		d.Group,
+		resource.TypeLabjackDevice,
+		new(d.Rack.ResourceID()),
+	)
 }

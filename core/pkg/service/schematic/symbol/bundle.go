@@ -36,7 +36,7 @@ const (
 
 // ExportGroup serializes every symbol in the group identified by key, as snap holds it,
 // into a flat file namespace: one envelope per symbol, encoded by encoder, beside a
-// manifest naming the group. File names are sanitized and deduplicated. It also returns
+// manifest naming the group. Filenames are sanitized and deduplicated. It also returns
 // the sorted resource IDs of the exported symbols so a caller can enforce access on
 // them. It returns query.ErrNotFound if no group has key.
 func (s *Service) ExportGroup(
@@ -71,22 +71,22 @@ func (s *Service) ExportGroup(
 		return sym.ResourceID()
 	})
 	ext := encoder.Extension()
-	manifestFileName := imex.ManifestBaseName + ext
+	manifestFilename := imex.ManifestBaseName + ext
 	var (
 		files  = make(zip.Files, len(symbols)+1)
-		claims = imex.NewClaims(manifestFileName)
+		claims = imex.NewClaims(manifestFilename)
 	)
 	for _, sym := range symbols {
-		fileName, err := filename.Sanitize(sym.Name, ext)
+		file, err := filename.Sanitize(sym.Name, ext)
 		if err != nil {
 			return nil, nil, err
 		}
-		fileName = claims.Claim(fileName, ext)
+		file = claims.Claim(file, ext)
 		env, err := s.Export(ctx, snap, sym.ResourceID())
 		if err != nil {
 			return nil, nil, err
 		}
-		if files[fileName], err = encoder.Encode(env); err != nil {
+		if files[file], err = encoder.Encode(env); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -98,7 +98,7 @@ func (s *Service) ExportGroup(
 	if err != nil {
 		return nil, nil, err
 	}
-	files[manifestFileName] = manifest
+	files[manifestFilename] = manifest
 	return files, members, nil
 }
 
@@ -121,12 +121,12 @@ func (s *Service) ImportGroup(
 	tx gorp.Tx,
 	files zip.Files,
 ) (group.Group, error) {
-	manifestFileName := imex.ManifestBaseName + json.Codec.Extension()
-	manifest, manifestData, err := decodeGroupManifest(files, manifestFileName)
+	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
+	manifest, manifestData, err := decodeGroupManifest(files, manifestFilename)
 	if err != nil {
 		return group.Group{}, err
 	}
-	members, err := groupMembers(manifest, manifestData, files, manifestFileName)
+	members, err := groupMembers(manifest, manifestData, files, manifestFilename)
 	if err != nil {
 		return group.Group{}, err
 	}
@@ -152,17 +152,17 @@ func (s *Service) ImportGroup(
 // raw bytes.
 func decodeGroupManifest(
 	files zip.Files,
-	manifestFileName string,
+	manifestFilename string,
 ) (imex.Manifest, []byte, error) {
-	manifestData, ok := files[manifestFileName]
+	manifestData, ok := files[manifestFilename]
 	if !ok {
 		return imex.Manifest{}, nil, errors.Wrapf(
-			validate.ErrValidation, "bundle holds no %s", manifestFileName,
+			validate.ErrValidation, "bundle holds no %s", manifestFilename,
 		)
 	}
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(manifestData, &manifest); err != nil {
-		return imex.Manifest{}, nil, errors.Wrap(err, manifestFileName)
+		return imex.Manifest{}, nil, errors.Wrap(err, manifestFilename)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, nil, errors.Wrapf(
@@ -177,19 +177,19 @@ func decodeGroupManifest(
 	}
 	if manifest.Name == "" {
 		return imex.Manifest{}, nil, errors.Wrapf(
-			validate.ErrValidation, "%s names no group", manifestFileName,
+			validate.ErrValidation, "%s names no group", manifestFilename,
 		)
 	}
 	return manifest, manifestData, nil
 }
 
-// groupMembers resolves the member file names for the manifest's version and rejects
+// groupMembers resolves the member filenames for the manifest's version and rejects
 // names that collide case-folded.
 func groupMembers(
 	manifest imex.Manifest,
 	manifestData []byte,
 	files zip.Files,
-	manifestFileName string,
+	manifestFilename string,
 ) ([]string, error) {
 	var (
 		members []string
@@ -197,9 +197,9 @@ func groupMembers(
 	)
 	switch manifest.Version {
 	case legacyManifestVersion:
-		members, err = declaredMembers(manifestData, files, manifestFileName)
+		members, err = declaredMembers(manifestData, files, manifestFilename)
 	case manifestVersion:
-		members = inferredMembers(files, manifestFileName, json.Codec.Extension())
+		members = inferredMembers(files, manifestFilename, json.Codec.Extension())
 	default:
 		err = errors.Wrapf(
 			validate.ErrValidation, "unsupported manifest version %d", manifest.Version,
@@ -219,13 +219,13 @@ func groupMembers(
 func declaredMembers(
 	manifestData []byte,
 	files zip.Files,
-	manifestFileName string,
+	manifestFilename string,
 ) ([]string, error) {
 	var legacy legacyGroupManifest
 	if err := imex.Codec.Decode(manifestData, &legacy); err != nil {
-		return nil, errors.Wrap(err, manifestFileName)
+		return nil, errors.Wrap(err, manifestFilename)
 	}
-	foldedManifest := filename.Fold(manifestFileName)
+	foldedManifest := filename.Fold(manifestFilename)
 	members := make([]string, 0, len(legacy.Symbols))
 	for _, sym := range legacy.Symbols {
 		if filename.Fold(sym.File) == foldedManifest {
@@ -248,9 +248,9 @@ func declaredMembers(
 
 // inferredMembers reads a version 2 bundle's membership from the directory: every file
 // in the given extension beside the manifest. Files under a subdirectory are skipped.
-func inferredMembers(files zip.Files, manifestFileName, ext string) []string {
+func inferredMembers(files zip.Files, manifestFilename, ext string) []string {
 	var (
-		foldedManifest = filename.Fold(manifestFileName)
+		foldedManifest = filename.Fold(manifestFilename)
 		foldedExt      = filename.Fold(ext)
 		members        = make([]string, 0, len(files))
 	)
@@ -275,7 +275,7 @@ func validateMemberNames(members []string) error {
 		if prev, ok := claimed[folded]; ok {
 			return errors.Wrapf(
 				validate.ErrValidation,
-				"members %q and %q have the same file name; rename one and import again",
+				"members %q and %q have the same filename; rename one and import again",
 				prev,
 				name,
 			)
@@ -310,7 +310,7 @@ func (s *Service) importMember(
 	}
 	env.Type = typ
 	if _, err = s.cfg.ImEx.Import(ctx, tx, env, imex.ImportOptions{
-		FileName: name,
+		Filename: name,
 		Group:    &g,
 	}); err != nil {
 		return errors.Wrap(err, name)

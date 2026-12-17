@@ -10,6 +10,7 @@
 package expression
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -214,6 +215,8 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			return lo.Ternary(fromSigned, wasm.OpF64ConvertI32S, wasm.OpF64ConvertI32U)
 		case wasm.I32:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
 	case wasm.I64:
 		switch to {
@@ -225,6 +228,8 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			return lo.Ternary(fromSigned, wasm.OpF64ConvertI64S, wasm.OpF64ConvertI64U)
 		case wasm.I64:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
 	case wasm.F32:
 		switch to {
@@ -234,6 +239,8 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			panic("float to integer casts saturate through emitFloatToInt")
 		case wasm.F32:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
 	case wasm.F64:
 		switch to {
@@ -243,9 +250,12 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			panic("float to integer casts saturate through emitFloatToInt")
 		case wasm.F64:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
+	default:
+		panic(fmt.Sprintf("unknown wasm type %d", from))
 	}
-	return 0
 }
 
 // emitFloatToInt truncates the float on the stack toward zero and saturates it at the
@@ -324,6 +334,8 @@ func narrowBounds(t types.Type) (lower, upper float64, ok bool) {
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0, 0, false
 }
@@ -343,6 +355,8 @@ func fitsIn(from, to types.Type) bool {
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef:
+	default:
+		panic("unknown type kind " + from.Kind.String())
 	}
 	return false
 }

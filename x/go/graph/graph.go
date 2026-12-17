@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package graph finds the strongly connected components of a directed graph. Callers
+// use them to find cycles among dependencies.
 package graph
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
@@ -40,19 +43,12 @@ func TarjanSCC[T cmp.Ordered](adj map[T][]T) [][]T {
 		defined.Add(v)
 		stack = append(stack, v)
 		onStack.Add(v)
-		neighbors := make([]T, len(adj[v]))
-		copy(neighbors, adj[v])
-		slices.Sort(neighbors)
-		for _, w := range neighbors {
+		for _, w := range slices.Sorted(slices.Values(adj[v])) {
 			if !defined.Contains(w) {
 				strongconnect(w)
-				if lowlinks[w] < lowlinks[v] {
-					lowlinks[v] = lowlinks[w]
-				}
+				lowlinks[v] = min(lowlinks[v], lowlinks[w])
 			} else if onStack.Contains(w) {
-				if indices[w] < lowlinks[v] {
-					lowlinks[v] = indices[w]
-				}
+				lowlinks[v] = min(lowlinks[v], indices[w])
 			}
 		}
 		if lowlinks[v] == indices[v] {
@@ -69,12 +65,7 @@ func TarjanSCC[T cmp.Ordered](adj map[T][]T) [][]T {
 			sccs = append(sccs, scc)
 		}
 	}
-	keys := make([]T, 0, len(adj))
-	for v := range adj {
-		keys = append(keys, v)
-	}
-	slices.Sort(keys)
-	for _, v := range keys {
+	for _, v := range slices.Sorted(maps.Keys(adj)) {
 		if !defined.Contains(v) {
 			strongconnect(v)
 		}

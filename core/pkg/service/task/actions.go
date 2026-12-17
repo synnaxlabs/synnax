@@ -21,44 +21,40 @@ func (CreatePayload) Handle(Task) (Task, error) {
 }
 
 // Handle applies the set to the task's name or rack.
-func (p SetPayload) Handle(t Task) (Task, error) { return apply(t, patch.Set(p)) }
-
-// Handle applies the remove to the task's name or rack.
-func (p RemovePayload) Handle(t Task) (Task, error) { return apply(t, patch.Remove(p)) }
-
-// Handle applies the insert to the task's name or rack.
-func (p InsertPayload) Handle(t Task) (Task, error) { return apply(t, patch.Insert(p)) }
-
-// Handle applies the move to the task's name or rack.
-func (p MovePayload) Handle(t Task) (Task, error) { return apply(t, patch.Move(p)) }
-
-// apply applies a path action to the task's name or rack. The config store of the
-// task's type applies the actions on its config.
-func apply[A patch.Action](t Task, a A) (Task, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = t.Patch(c)
-	}
-	if err != nil {
-		return Task{}, err
-	}
-	return t, nil
+func (p SetPayload) Handle(t Task) (Task, error) {
+	return patch.Apply(t, patch.Set(p))
 }
 
-// cursor returns the cursor of a path action, and false for a create.
+// Handle applies the remove to the task's name or rack.
+func (p RemovePayload) Handle(t Task) (Task, error) {
+	return patch.Apply(t, patch.Remove(p))
+}
+
+// Handle applies the insert to the task's name or rack.
+func (p InsertPayload) Handle(t Task) (Task, error) {
+	return patch.Apply(t, patch.Insert(p))
+}
+
+// Handle applies the move to the task's name or rack.
+func (p MovePayload) Handle(t Task) (Task, error) {
+	return patch.Apply(t, patch.Move(p))
+}
+
+// cursor returns the cursor of a path action, and false for a create or for an action
+// with no payload of its type, which Reduce refuses.
 func (a Action) cursor() (patch.Cursor, bool, error) {
 	var (
 		c   patch.Cursor
 		err error
 	)
 	switch {
-	case a.Set != nil:
+	case a.Type == ActionTypeSet && a.Set != nil:
 		c, err = patch.Begin(patch.Set(*a.Set))
-	case a.Remove != nil:
+	case a.Type == ActionTypeRemove && a.Remove != nil:
 		c, err = patch.Begin(patch.Remove(*a.Remove))
-	case a.Insert != nil:
+	case a.Type == ActionTypeInsert && a.Insert != nil:
 		c, err = patch.Begin(patch.Insert(*a.Insert))
-	case a.Move != nil:
+	case a.Type == ActionTypeMove && a.Move != nil:
 		c, err = patch.Begin(patch.Move(*a.Move))
 	default:
 		return patch.Cursor{}, false, nil

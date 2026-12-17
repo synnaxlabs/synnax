@@ -19,17 +19,24 @@
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 
+#include "driver/codec/json.h"
+
 namespace driver::icd {
-/// @brief Resources holds the ICDs and channels that the messages of a task use.
+/// @brief Resources holds the ICDs, channels, and enumerations that the messages of a
+/// task use.
 struct Resources {
     /// @brief icds holds each ICD that exists, in no set order.
     std::vector<synnax::icd::ICD> icds;
     /// @brief channels holds each channel that exists, by key.
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    /// @brief enumerations holds each enumeration that a field of icds links and that
+    /// exists, by key.
+    codec::Enumerations enumerations;
 };
 
-/// @brief retrieves the ICDs and channels with the given keys. It skips a key with no
-/// ICD or channel, so that the caller can name the one it lacks.
+/// @brief retrieves the ICDs and channels with the given keys, and the enumerations
+/// that the fields of the ICDs link. It skips a key with no ICD, channel, or
+/// enumeration, so that the caller can name the one it lacks.
 /// @param client the client to retrieve with.
 /// @param icds the keys of the ICDs to retrieve.
 /// @param channels the keys of the channels to retrieve.

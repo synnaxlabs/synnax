@@ -19,11 +19,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	http "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -102,7 +104,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 				Channels:  old.Channels,
 			}))
 			Expect(cfg.StartConfig).To(Equal(old.StartConfig))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(Equal(new(device.TypedKey(old.Device))))
 			Expect(cfg.Targets).To(BeEmpty())
 		},
 	)
@@ -110,7 +112,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 	It("Should stage nothing for a config with no channels", func(ctx SpecContext) {
 		cfg := MustSucceed(v1.MigrateWriteConfig(ctx, writeConfig()))
 		Expect(cfg.Inline).To(BeNil())
-		Expect(cfg.Device).To(Equal("cluster"))
+		Expect(cfg.Device).To(Equal(new(device.TypedKey("cluster"))))
 	})
 })
 
@@ -119,6 +121,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 		found    map[channel.Key]icdv0.Channel
 		channels icdv0.Channels
 		changes  []string
+		in       *enumeration.Interner
 	)
 	BeforeEach(func() {
 		found = map[channel.Key]icdv0.Channel{
@@ -126,6 +129,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			8: {Name: "pump_cmd", DataType: telem.Float64T},
 		}
 		changes = nil
+		in = enumeration.NewPendingInterner()
 		channels = func(
 			context.Context,
 			gorp.Snapshot,
@@ -146,6 +150,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			channels,
 			"Plant",
 			&cfg,
+			in.Intern,
 			func(path, change string) { changes = append(changes, path+": "+change) },
 		))
 		Expect(ok).To(BeTrue())
@@ -170,13 +175,14 @@ var _ = Describe("ResolveWriteConfig", func() {
 
 	It("Should return false and keep a config with no inline channels",
 		func(ctx SpecContext) {
-			cfg := v1.WriteConfig{Device: "cluster"}
+			cfg := v1.WriteConfig{Device: new(uuid.New())}
+			want := cfg
 			ic, ok := MustSucceed2(v1.ResolveWriteConfig(
-				ctx, nil, channels, "Plant", &cfg, func(string, string) {},
+				ctx, nil, channels, "Plant", &cfg, in.Intern, func(string, string) {},
 			))
 			Expect(ok).To(BeFalse())
 			Expect(ic).To(BeZero())
-			Expect(cfg).To(Equal(v1.WriteConfig{Device: "cluster"}))
+			Expect(cfg).To(Equal(want))
 		},
 	)
 
@@ -327,7 +333,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			Expect(f).To(HaveLen(3))
 			Expect(*variantOf[icd.StringJSONField](f[1]).Default).To(Equal("auto"))
 			Expect(f[1].Base().Pointer).To(Equal("/mode"))
-			Expect(f[2].Variant).To(Equal(icd.UuidJSONField{
+			Expect(f[2].Variant).To(Equal(icd.UUIDJSONField{
 				JSONBaseField: f[2].Base(),
 				Default:       &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
 			}))
@@ -402,7 +408,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			To(Equal(payload.TimeFormatUnixMs))
 	})
 
-	It("Should keep the enum labels of a number channel sent as a string",
+	It("Should give a number channel sent as a string states of its enum labels",
 		func(ctx SpecContext) {
 			found[7] = icdv0.Channel{Name: "valve_cmd", DataType: telem.Int32T}
 			wc := writeChannel("c1", 7)
@@ -411,8 +417,19 @@ var _ = Describe("ResolveWriteConfig", func() {
 				{Label: "OPEN", Value: 1},
 				{Label: "HALF", Value: 0.5},
 			}
-			Expect(variantOf[icd.IntegerJSONField](liftValue(ctx, wc)).EnumValues).
-				To(Equal([]payload.IntegerEntry{{Label: "OPEN", Value: 1}}))
+			value := variantOf[icd.IntegerJSONField](liftValue(ctx, wc))
+			pending := in.Pending()
+			Expect(pending).To(HaveLen(1))
+			Expect(pending[0].Name).To(Equal("Plant: value"))
+			Expect(pending[0].Entries).To(HaveExactElements(
+				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "OPEN")),
+			))
+			Expect(value.States).To(Equal(&icd.States{
+				Enumeration: pending[0].Key,
+				Words: []icd.Word{
+					{Text: "OPEN", Entry: pending[0].Entries[0].Key},
+				},
+			}))
 			Expect(changes).To(Equal([]string{
 				`channels.0: enum label "HALF" was dropped: 0.5 is not integer`,
 			}))
@@ -443,9 +460,8 @@ var _ = Describe("WriteMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v1.WriteConfig {
 		GinkgoHelper()
 		var cfg v1.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v1.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v1.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v1.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -474,11 +490,11 @@ var _ = Describe("WriteMigration", func() {
 				staticField("/site", payload.JSONTypeString, "north"),
 				generatedField("/id", payload.GeneratorTypeUUID, nil),
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v0.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v0.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx)
 			cfg := read(ctx, old.Key)
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(Equal(new(device.TypedKey(old.Device))))
 			Expect(cfg.Targets).To(BeEmpty())
 			Expect(cfg.Inline).To(BeNil())
 			Expect(staged(old.Key)).To(Equal(v1.InlineWrite{
@@ -492,10 +508,10 @@ var _ = Describe("WriteMigration", func() {
 
 	It("Should stage nothing for a config without channels", func(ctx SpecContext) {
 		old := writeConfig()
-		Expect(gorp.WrapWriter[uuid.UUID, v0.WriteConfig](db).Set(ctx, old)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v0.WriteConfig](db).Set(ctx, &old)).
 			To(Succeed())
 		migrate(ctx)
-		Expect(read(ctx, old.Key).Device).To(Equal(old.Device))
+		Expect(read(ctx, old.Key).Device).To(Equal(new(device.TypedKey(old.Device))))
 		Expect(db.Get(v1.StagedChannelsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})
@@ -503,8 +519,7 @@ var _ = Describe("WriteMigration", func() {
 	It("Should do nothing without stored configs", func(ctx SpecContext) {
 		migrate(ctx)
 		var cfgs []v1.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.WriteConfig]().
-			Entries(&cfgs).
+		Expect(gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v1.WriteConfig](), &cfgs).
 			Exec(ctx, db)).To(Succeed())
 		Expect(cfgs).To(BeEmpty())
 	})

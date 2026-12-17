@@ -12,7 +12,6 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -27,7 +26,7 @@ namespace {
 /// @returns a device with name on the port at path.
 Device device(const std::string &name, const std::string &path) {
     Device dev{.key = name + "_key", .name = name};
-    dev.props.port = path;
+    dev.props.path = path;
     return dev;
 }
 
@@ -76,15 +75,26 @@ TEST_F(PtyTest, FollowsOpenPortWhenLinkMoves) {
     ASSERT_EQ(err.data(), refused("oven", other.path()));
 }
 
-/// @brief it should configure and start a device on a missing port, and claim the port
-/// only when it opens.
+/// @brief it should let two tasks with the same settings share the port of a device,
+/// and refuse other port settings.
+TEST_F(PtyTest, SharesPortWithSameSettings) {
+    Ports ports;
+    auto first = device("oven", this->path());
+    const auto conn = ASSERT_NIL_P(ports.acquire(first));
+    const auto shared = ASSERT_NIL_P(ports.acquire(device("oven", this->path())));
+    ASSERT_EQ(shared, conn);
+    auto faster = first;
+    faster.props.line.baud_rate = 115200;
+    const auto [none, err] = ports.acquire(faster);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(err.data(), "another task has device oven_key open with other settings");
+}
+
+/// @brief it should start a device on a missing port, and claim the port only when it
+/// opens.
 TEST_F(PtyTest, ClaimsPortOnlyWhenItOpens) {
     Ports ports;
     const Link link;
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "oven";
-    const auto claim = ASSERT_NIL_P(ports.claim_read("oven_key", t));
     const auto oven = ASSERT_NIL_P(ports.acquire(device("oven", link.path.string())));
     const auto press = ASSERT_NIL_P(ports.acquire(device("press", this->path())));
     link.point(this->path());
@@ -97,7 +107,7 @@ TEST_F(PtyTest, ClaimsPortOnlyWhenItOpens) {
 TEST_F(PtyTest, ReleasesPortWhenOpenFails) {
     Ports ports;
     auto bad = device("oven", this->path());
-    bad.props.data_bits = 9;
+    bad.props.line.data_bits = 9;
     ASSERT_OCCURRED_AS_P(ports.acquire(bad), transport::CONFIG_ERROR);
     const auto press = ASSERT_NIL_P(ports.acquire(device("press", this->path())));
 }

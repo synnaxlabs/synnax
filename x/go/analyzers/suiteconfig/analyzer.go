@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package suiteconfig is a golangci-lint plugin that makes every Ginkgo RunSpecs call
+// pass SuiteConfig, so each suite runs with the shared Ginkgo configuration.
 package suiteconfig
 
 import (

@@ -15,14 +15,15 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/actions.gen.h"
 #include "client/cpp/task/json.gen.h"
-#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "core/pkg/api/task/pb/task.pb.h"
@@ -72,12 +73,11 @@ inline std::ostream &operator<<(std::ostream &os, const Command &cmd) {
     return os << cmd.type << " (task=" << cmd.task << ",key=" << cmd.key << ")";
 }
 
-/// @brief Client for managing tasks on a specific rack.
+/// @brief Client for managing tasks. scope_to_rack gives a client for one rack.
 class Client {
 public:
     Client() = default;
-    /// @brief Constructs a new task client for the given rack.
-    /// @param rack The rack key that this client operates on.
+    /// @brief Constructs a new task client.
     /// @param task_create_client Client for creating tasks.
     /// @param task_retrieve_client Client for retrieving tasks.
     /// @param task_delete_client Client for deleting tasks.
@@ -93,7 +93,8 @@ public:
         task_delete_client(std::move(task_delete_client)),
         task_dispatch_client(std::move(task_dispatch_client)) {}
 
-    /// @brief Creates a task on the rack.
+    /// @brief Creates a task on its rack, or on the rack of the client when the task
+    /// has none.
     /// @param task The task to create. Will be updated with the assigned key.
     /// @returns An error if the creation failed.
     [[nodiscard]]
@@ -169,15 +170,10 @@ public:
     }
 
 private:
-    /// @brief Key of rack that this client belongs to.
     rack::Key rack{};
-    /// @brief Task creation transport.
     std::shared_ptr<CreateClient> task_create_client;
-    /// @brief Task retrieval transport.
     std::shared_ptr<RetrieveClient> task_retrieve_client;
-    /// @brief Task deletion transport.
     std::shared_ptr<DeleteClient> task_delete_client;
-    /// @brief Task dispatch transport.
     std::shared_ptr<DispatchClient> task_dispatch_client;
 };
 }

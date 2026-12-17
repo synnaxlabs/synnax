@@ -37,7 +37,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.ranger.kv")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -54,7 +54,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 type Service struct {
 	closer  xio.MultiCloser
 	cfg     ServiceConfig
-	table   *gorp.Table[string, Pair]
+	table   *gorp.Table[string, *Pair]
 	indexes indexes
 	state   *actions.State[string, Action]
 }
@@ -72,7 +72,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[string, Pair]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *Pair]{
 		DB:              cfg.DB,
 		References:      s.indexes.references(),
 		Migrations:      versions.Migrations,
@@ -81,10 +81,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[string, Pair]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[string, *Pair]{
 			Changes:    s.table.Changes,
 			Resource:   rangeOf,
-			SetKey:     signals.UnmarshalEntryKey[string, Pair],
+			SetKey:     signals.UnmarshalEntryKey[string, *Pair],
 			SetName:    "sy_range_kv_set",
 			DeleteName: "sy_range_kv_delete",
 		}); !ok(err, nil) {

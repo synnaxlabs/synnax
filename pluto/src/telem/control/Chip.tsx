@@ -83,11 +83,11 @@ export const tooltipMessage = (
 
 export const Chip = ({ source, sink, className, ...rest }: ChipProps): ReactElement => {
   const memoProps = useMemoDeepEqual({ source, sink });
-  const [, { status }, setState] = Aether.use({
+  const [, { status }, setState, methods] = Aether.use({
     type: control.Chip.TYPE,
     schema: control.chipStateZ,
+    methods: control.chipMethodsZ,
     initialState: {
-      triggered: false,
       ...memoProps,
       status: {
         key: "no_chip",
@@ -103,9 +103,6 @@ export const Chip = ({ source, sink, className, ...rest }: ChipProps): ReactElem
     setState((state) => ({ ...state, ...memoProps }));
   }, [memoProps, setState]);
 
-  const handleToggle = () =>
-    setState((state) => ({ ...state, triggered: !state.triggered }));
-
   const {
     message,
     chipColor,
@@ -119,7 +116,7 @@ export const Chip = ({ source, sink, className, ...rest }: ChipProps): ReactElem
       variant="text"
       className={CSS.cls(CSS.B("control-chip"), className)}
       disabled={disabled}
-      onClick={handleToggle}
+      onClick={() => methods.toggle()}
       tooltip={<Text.Text level="small">{message}</Text.Text>}
       tooltipLocation={location.BOTTOM_CENTER}
       style={buttonStyle}

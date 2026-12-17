@@ -50,6 +50,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
           href: "/reference/enterprise/listeners",
           name: "Serve multiple listeners",
         },
+        {
+          href: "/reference/enterprise/cryptography",
+          name: "Cryptography",
+        },
       ],
     },
     {
@@ -79,6 +83,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
         {
           href: "/reference/enterprise/driver/container",
           name: "Run in a container",
+        },
+        {
+          href: "/reference/enterprise/driver/core-outages",
+          name: "Core outages",
         },
         {
           href: "/reference/enterprise/driver/cli-reference",

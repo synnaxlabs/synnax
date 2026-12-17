@@ -15,8 +15,6 @@ import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Value } from "@/vis/value";
@@ -30,16 +28,12 @@ export const ValueForm = ({ tab, onTabChange }: FormProps): ReactElement => {
   );
   return (
     <Properties.Tabs
-      tabs={["telemetry", "style", "redline"]}
+      tabs={["telemetry", "style", "label", "redline"]}
       tab={tab}
       onTabChange={onTabChange}
     >
       <Tabs.Content itemKey="style">
         <Base.Sections x>
-          <Base.Section title="Label">
-            <Label.Form path={path.label} />
-            <Orientation.Field path={path} hideInner label="Position" />
-          </Base.Section>
           <Base.Section title="Appearance">
             <Form.ColorField path={path.strokeColor} label="Stroke" />
             <Form.FillField />
@@ -53,6 +47,9 @@ export const ValueForm = ({ tab, onTabChange }: FormProps): ReactElement => {
             />
           </Base.Section>
         </Base.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <Form.LabelSections />
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
         <Base.Sections x>

@@ -11,7 +11,6 @@ syntax = "proto3";
 
 package grpc.framer;
 
-import "google/protobuf/empty.proto";
 import "x/go/control/pb/control.proto";
 import "x/go/errors/errors.proto";
 import "x/go/telem/pb/frame.proto";
@@ -34,7 +33,7 @@ service FrameStreamerService {
 message IteratorRequest {
   int32 command = 1;
   int64 span = 2;
-  x.telem.pb.TimeRange range = 3;
+  x.telem.pb.TimeRange bounds = 3;
   int64 stamp = 4;
   repeated uint32 keys = 5;
   int64 chunk_size = 6;
@@ -44,10 +43,9 @@ message IteratorResponse {
   int32 variant = 1;
   int32 command = 2;
   x.telem.pb.Frame frame = 3;
-  bool ack = 5;
-  int32 seq_num = 6;
-  errors.PBPayload error = 7;
-  bytes buffer = 8;
+  bool ack = 4;
+  errors.PBPayload error = 5;
+  bytes buffer = 6;
 }
 
 message WriterConfig {
@@ -87,6 +85,7 @@ message StreamerRequest {
   repeated uint32 exclude_groups = 5;
   bool ack_requested = 6;
   bool missed_requested = 7;
+  repeated uint32 untimed_keys = 8;
 }
 
 message StreamerResponse {
@@ -94,14 +93,4 @@ message StreamerResponse {
   bytes buffer = 2;
   bool ack = 3;
   bool missed = 4;
-}
-
-service FrameDeleteService {
-  rpc Exec(DeleteRequest) returns (google.protobuf.Empty) {}
-}
-
-message DeleteRequest {
-  repeated uint32 keys = 1;
-  repeated string names = 2;
-  x.telem.pb.TimeRange bounds = 3;
 }

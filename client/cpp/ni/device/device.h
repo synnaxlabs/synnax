@@ -16,11 +16,16 @@
 
 #include "google/protobuf/empty.pb.h"
 
-#include "client/cpp/ni/device/proto.gen.h"
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/ni/device/actions.gen.h"
+#include "client/cpp/ni/device/json.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
+#include "x/cpp/spatial/json.gen.h"
 
 #include "core/pkg/api/ni/device/pb/ni_device.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.pb.h"
@@ -40,9 +45,9 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::ni_device::pb::RetrieveRequest,
     ::api::ni_device::pb::RetrieveResponse>;
 
-/// @brief the transport that writes one field group to an NI device.
-using UpdateClient = freighter::
-    UnaryClient<grpc::ni_device::UpdateRequest, grpc::ni_device::UpdateResponse>;
+/// @brief the transport that applies actions to an NI device.
+using DispatchClient = freighter::
+    UnaryClient<grpc::ni_device::DispatchRequest, google::protobuf::Empty>;
 
 /// @brief the transport that deletes NI devices.
 using DeleteClient = freighter::
@@ -54,7 +59,7 @@ public:
     Client(
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
-        std::unique_ptr<UpdateClient> update_client,
+        std::unique_ptr<DispatchClient> dispatch_client,
         std::unique_ptr<DeleteClient> delete_client
     );
 
@@ -95,14 +100,15 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
-    /// @brief writes one field group to the device with the given key, and keeps the
-    /// other group as stored.
+    /// @brief applies the actions to the device with the given key in one transaction.
+    /// Each action edits only its path, so concurrent edits to different fields both
+    /// survive.
     /// @param key the key of the device.
-    /// @param update the field group to write.
-    /// @returns the device as stored after the update, and an error that matches
-    /// NOT_FOUND when no device has the key.
-    [[nodiscard]] std::pair<Device, x::errors::Error>
-    update(const Key &key, const Update &update) const;
+    /// @param actions the actions to apply, in order.
+    /// @returns an error that matches NOT_FOUND when no device has the key, or
+    /// VALIDATION when the device cannot hold an action.
+    [[nodiscard]] x::errors::Error
+    dispatch(const Key &key, const std::vector<Action> &actions) const;
 
     /// @brief deletes the devices with the given keys.
     /// @param keys the keys of the devices.
@@ -112,7 +118,7 @@ public:
 private:
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
-    std::unique_ptr<UpdateClient> update_client;
+    std::unique_ptr<DispatchClient> dispatch_client;
     std::unique_ptr<DeleteClient> delete_client;
 };
 }

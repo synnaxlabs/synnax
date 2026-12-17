@@ -113,7 +113,7 @@ func MatchWhere(w Where) (Filter, error) {
 				_ Retrieve,
 				e *Device,
 			) (bool, error) {
-				return match(e.Serial), nil
+				return e.Serial != nil && match(*e.Serial), nil
 			}))
 		}
 	}
@@ -145,6 +145,37 @@ func MatchWhere(w Where) (Filter, error) {
 				e *Device,
 			) (bool, error) {
 				return match(e.ResourceName), nil
+			}))
+		}
+	}
+	if l := w.Alias; l != nil {
+		if l.Eq == nil && l.In == nil && l.Contains == nil && l.StartsWith == nil &&
+			l.Regex == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "alias")
+		}
+		text := *l
+		if !l.CaseInsensitive {
+			if l.Eq != nil {
+				fs = append(fs, MatchAliases(*l.Eq))
+			}
+			if l.In != nil {
+				fs = append(fs, MatchAliases(l.In...))
+			}
+			text.In = nil
+			text.Eq = nil
+		}
+		if text.CaseInsensitive || text.In != nil || text.Contains != nil ||
+			text.StartsWith != nil || text.Regex != nil {
+			match, err := filter.CompileString(text)
+			if err != nil {
+				return nil, validate.PathedError(err, "alias")
+			}
+			fs = append(fs, Match(func(
+				_ gorp.Context,
+				_ Retrieve,
+				e *Device,
+			) (bool, error) {
+				return match(e.Alias), nil
 			}))
 		}
 	}
@@ -189,6 +220,26 @@ func MatchWhere(w Where) (Filter, error) {
 		if l.In != nil {
 			fs = append(fs, MatchRacks(l.In...))
 		}
+	}
+	if l := w.Chassis; l != nil {
+		if l.Eq == nil && l.In == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "chassis")
+		}
+		if l.Eq != nil {
+			fs = append(fs, MatchChassisList(*l.Eq))
+		}
+		if l.In != nil {
+			fs = append(fs, MatchChassisList(l.In...))
+		}
+	}
+	if l := w.Nested; l != nil {
+		fs = append(fs, MatchHasChassis(*l))
+	}
+	if l := w.Groups; l != nil {
+		fs = append(fs, MatchGroups(l...))
+	}
+	if l := w.Grouped; l != nil {
+		fs = append(fs, MatchHasGroup(*l))
 	}
 	return And(fs...), nil
 }

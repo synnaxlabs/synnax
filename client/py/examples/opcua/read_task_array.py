@@ -53,7 +53,7 @@ else:
 client = sy.Synnax()
 
 # Retrieve the OPC UA server from Synnax
-dev = client.devices.retrieve(name=DEVICE_NAME)
+server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
 # Create an index channel that will be used to store the timestamps for the data.
 opcua_array_time = client.channels.create(
@@ -85,7 +85,7 @@ my_array_1 = client.channels.create(
 # In this mode, each sample from the server contains an entire array of values.
 tsk = sy.opcua.ReadTask(
     name="OPC UA Py - Read Task (Array)",
-    device=dev.key,
+    device=server.key,
     sample_rate=sy.Rate.HZ * 10,  # Sample at 10 Hz
     # Each array contains 5 float values (matches server ARRAY_SIZE)
     sampling=sy.opcua.ArraySampling(size=5),
@@ -128,13 +128,13 @@ try:
 
     with tsk.run():
         with client.open_streamer(["my_array_0", "my_array_1"]) as streamer:
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
 
             while True:
                 frame = streamer.read()
                 # Print the latest array values from each channel
                 if "my_array_0" in frame and len(frame["my_array_0"]) > 0:
-                    elapsed = sy.TimeStamp.now().span(start_time).seconds
+                    elapsed = sy.Timestamp.now().span(start_time).seconds
                     sample_count += 1
 
                     # Format arrays for display by iterating directly over MultiSeries

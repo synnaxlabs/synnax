@@ -30,7 +30,7 @@ var _ = Describe("Migration", func() {
 				Key:            uuid.New(),
 				Device:         "dev",
 				Rate:           5,
-				NanFillEnabled: true,
+				NaNFillEnabled: true,
 				Endpoints: []v3.ReadEndpoint{{
 					Key:    "ep",
 					Path:   "/values",
@@ -41,10 +41,14 @@ var _ = Describe("Migration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v3.ReadConfig]{DB: db}),
+				gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[uuid.UUID, *v3.ReadConfig]{DB: db},
+				),
 			)
 			Expect(
-				gorp.NewCreate[uuid.UUID, v3.ReadConfig]().Entry(&stored).Exec(ctx, db),
+				gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().Entry(&stored).
+					Exec(ctx, db),
 			).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -53,11 +57,11 @@ var _ = Describe("Migration", func() {
 				Migrations: []gorp.Migration{v4.Migration},
 			})).To(Succeed())
 			var got v4.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v4.ReadConfig](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v4.ReadConfig](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Device).To(Equal(stored.Device))
-			Expect(got.NanFillEnabled).To(BeTrue())
+			Expect(got.NaNFillEnabled).To(BeTrue())
 			Expect(got.Endpoints).To(HaveLen(1))
 			Expect(got.Endpoints[0].Index).To(Equal("f"))
 			Expect(got.Endpoints[0].Fields).To(HaveLen(1))

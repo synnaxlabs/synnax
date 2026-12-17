@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a project. Migrations read it to
+// upgrade stored projects to version 2.
 package v1
 
 import (
 	"context"
 	"encoding/json/v2"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -42,11 +45,10 @@ func migrateLayoutsToStaging(
 	_ alamos.Instrumentation,
 ) error {
 	var projects []Project
-	if err := gorp.NewRetrieve[Key, Project]().
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Project]().
 		Where(gorp.Match(func(_ gorp.Context, p *Project) (bool, error) {
 			return len(p.Layout) > 0, nil
-		})).
-		Entries(&projects).
+		})), &projects).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -98,18 +100,17 @@ func migrateWorkspaceToProject(
 // rather than creating a second one.
 func renameWorkspaceGroup(ctx context.Context, tx gorp.Tx) error {
 	var stale []group.Group
-	if err := gorp.NewRetrieve[group.Key, group.Group]().
+	if err := gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
 			return g.Name == "Workspaces", nil
-		})).
-		Entries(&stale).
+		})), &stale).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := gorp.WrapWriter[group.Key, group.Group](tx)
+	w := gorp.WrapWriter[group.Key, *group.Group](tx)
 	for _, g := range stale {
 		g.Name = "Projects"
-		if err := w.Set(ctx, g); err != nil {
+		if err := w.Set(ctx, &g); err != nil {
 			return err
 		}
 	}
@@ -121,8 +122,7 @@ func renameWorkspaceGroup(ctx context.Context, tx gorp.Tx) error {
 // falling back to MessagePack) and re-encodes the projects as Orc.
 func liftWorkspaces(ctx context.Context, tx gorp.Tx) error {
 	var stale []v0.Workspace
-	err := gorp.NewRetrieve[Key, v0.Workspace]().
-		Entries(&stale).
+	err := gorp.BindValues(gorp.NewRetrieve[Key, *v0.Workspace](), &stale).
 		Exec(ctx, tx)
 	if err != nil || len(stale) == 0 {
 		return err
@@ -133,29 +133,30 @@ func liftWorkspaces(ctx context.Context, tx gorp.Tx) error {
 		projects[i] = Project{Key: ws.Key, Name: ws.Name, Layout: ws.Layout}
 		keys[i] = ws.Key
 	}
-	if err := gorp.WrapWriter[Key, Project](tx).Set(ctx, projects...); err != nil {
+	if err := gorp.WrapWriter[Key, *Project](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(projects)...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[Key, v0.Workspace](tx).Delete(ctx, keys...)
+	return gorp.WrapWriter[Key, *v0.Workspace](tx).Delete(ctx, keys...)
 }
 
 // rewriteWorkspaceResources re-keys every ontology resource node of type workspace to
 // type project.
 func rewriteWorkspaceResources(ctx context.Context, tx gorp.Tx) error {
 	var stale []ontology.Resource
-	if err := gorp.NewRetrieve[string, ontology.Resource]().
+	if err := gorp.BindValues(gorp.NewRetrieve[string, *ontology.Resource]().
 		Where(gorp.Match(func(_ gorp.Context, r *ontology.Resource) (bool, error) {
 			return r.ID.Type == legacyWorkspaceType, nil
-		})).
-		Entries(&stale).
+		})), &stale).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := gorp.WrapWriter[string, ontology.Resource](tx)
+	w := gorp.WrapWriter[string, *ontology.Resource](tx)
 	for _, r := range stale {
 		oldKey := r.GorpKey()
 		r.ID.Type = resource.TypeProject
-		if err := w.Set(ctx, r); err != nil {
+		if err := w.Set(ctx, &r); err != nil {
 			return err
 		}
 		if err := w.Delete(ctx, oldKey); err != nil {
@@ -179,7 +180,7 @@ func rewriteWorkspaceRelationships(ctx context.Context, tx gorp.Tx) error {
 	if err != nil {
 		return err
 	}
-	w := gorp.WrapWriter[string, ontology.Relationship](tx)
+	w := gorp.WrapWriter[string, *ontology.Relationship](tx)
 	for _, rel := range stale {
 		oldKey := rel.GorpKey()
 		if rel.From.Type == legacyWorkspaceType {
@@ -188,7 +189,7 @@ func rewriteWorkspaceRelationships(ctx context.Context, tx gorp.Tx) error {
 		if rel.To.Type == legacyWorkspaceType {
 			rel.To.Type = resource.TypeProject
 		}
-		if err := w.Set(ctx, rel); err != nil {
+		if err := w.Set(ctx, &rel); err != nil {
 			return err
 		}
 		if err := w.Delete(ctx, oldKey); err != nil {

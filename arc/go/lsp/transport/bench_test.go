@@ -25,7 +25,7 @@ import (
 
 // benchProgram is a representative arc sequence exercising variables, channel
 // reads/writes, and multiple stages.
-const benchProgram = "sequence main {\n" +
+const benchProgram = "sequence main() {\n" +
 	"    counter i64 := 0\n" +
 	"    stage fill {\n" +
 	"        press_ch -> counter\n" +
@@ -154,8 +154,8 @@ func (h *benchHarness) request(method string, params any) {
 }
 
 func isPublishDiagnostics(msg map[string]any) bool {
-	m, _ := msg["method"].(string)
-	return m == "textDocument/publishDiagnostics"
+	m, ok := msg["method"].(string)
+	return ok && m == "textDocument/publishDiagnostics"
 }
 
 // openDoc opens benchProgram and waits for the synchronous diagnostics publish.

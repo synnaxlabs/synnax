@@ -23,6 +23,7 @@ import (
 	"encoding/json/v2"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,13 +89,14 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
-	// Decode decodes data as the type's shape at version and migrates it to the current
-	// shape. It returns a path-scoped validation error for a version the type never
-	// exported.
+	// Decode decodes data with opts as the type's shape at version and migrates it to
+	// the current shape. It returns a path-scoped validation error for a version the
+	// type never exported.
 	Decode func(
 		ctx context.Context,
 		version Version,
 		data msgpack.EncodedJSON,
+		opts ...json.Options,
 	) (T, error)
 }
 
@@ -119,19 +121,27 @@ type Envelope struct {
 	// Service.Import routes through Match.
 	Type string
 	// Name is the resource's human-readable name. Encode requires it on export. On
-	// import it may be empty until Service.Import applies the opts.FileName fallback.
+	// import it may be empty until Service.Import applies the opts.Filename fallback.
 	Name string
 
 	codec encoding.Codec
 	raw   []byte
 	body  map[string]any
+	// encoded is the body as Freeze wrote it, or nil.
+	encoded jsontext.Value
+	// decodeOptions are the options that WithDecodeOptions added.
+	decodeOptions []json.Options
 }
 
-// MarshalJSONTo writes the body built by Encode. It returns an error when the envelope
-// has no body, so a service that returns an empty Envelope from Export fails loudly
-// instead of sending null. Indentation, member ordering and escaping come from the
-// encoder: the codec an export writes through owns them, not this method.
+// MarshalJSONTo writes the body that Freeze wrote, or else the body built by Encode. It
+// returns an error when the envelope has no body, so a service that returns an empty
+// Envelope from Export fails loudly instead of sending null. Indentation and escaping
+// come from the encoder: the codec an export writes through owns them, not this method.
+// Member order comes from Freeze when it wrote the body, and from the encoder if not.
 func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if e.encoded != nil {
+		return enc.WriteValue(e.encoded)
+	}
 	if e.body == nil {
 		return errors.New(
 			"envelope has no body; build one with Encode before marshaling",
@@ -139,6 +149,42 @@ func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 	return json.MarshalEncode(enc, e.body)
 }
+
+// Freeze returns e with its body written now with opts, in a deterministic order, so
+// that a later marshal reads nothing that opts read. An export passes the options that
+// write its channel links, which read the Core. It returns an error when e has no body
+// or opts fail to write it.
+func (e *Envelope) Freeze(opts ...json.Options) (Envelope, error) {
+	if e.body == nil {
+		return Envelope{}, errors.New(
+			"envelope has no body; build one with Encode before freezing",
+		)
+	}
+	encoded, err := json.Marshal(
+		e.body,
+		append([]json.Options{json.Deterministic(true)}, opts...)...,
+	)
+	if err != nil {
+		return Envelope{}, errors.Wrap(err, "encode envelope body")
+	}
+	c := *e
+	c.encoded = encoded
+	return c, nil
+}
+
+// WithDecodeOptions returns e with opts added to each decode of its body. An import
+// passes the options that read its channel links. e must have been unmarshaled.
+func (e *Envelope) WithDecodeOptions(opts ...json.Options) Envelope {
+	c := *e
+	c.decodeOptions = append(slices.Clip(c.decodeOptions), opts...)
+	codecOptions := append([]json.Options{decodeOptions}, c.decodeOptions...)
+	c.codec = xjson.NewCodec(codecOptions...)
+	return c
+}
+
+// DecodeOptions returns the options that WithDecodeOptions added, for an importer that
+// decodes part of the body in a later step of its own.
+func (e *Envelope) DecodeOptions() []json.Options { return e.decodeOptions }
 
 // decodeOptions are the JSON options every import decode uses.
 var decodeOptions = jsontext.AllowInvalidUTF8(true)
@@ -233,16 +279,16 @@ type BodyExporter interface {
 	ExportBody() any
 }
 
-// Encode reduces data to a flat map and stamps it onto env as the body, merging in the
+// Encode reduces data to a flat map and stamps it onto e as the body, merging in the
 // Version, Type, and Name headers. data wins for `type` and `name`; both must end up
 // non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error env is left untouched.
+// error e is left untouched.
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names
 // the top-level fields that hold Gorp references. Encode leaves them out, since they
 // hold keys local to this Core.
-func (env *Envelope) Encode[T any](data T, references ...string) error {
+func (e *Envelope) Encode[T any](data T, references ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
 		value = b.ExportBody()
@@ -263,7 +309,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
 	// hazard at worst.
 	delete(body, "key")
-	typ := env.Type
+	typ := e.Type
 	if v, ok := body["type"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -274,7 +320,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	name := env.Name
+	name := e.Name
 	if v, ok := body["name"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -285,12 +331,12 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if name == "" {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	body["version"] = env.Version
+	body["version"] = e.Version
 	body["type"] = typ
 	body["name"] = name
-	env.Type = typ
-	env.Name = name
-	env.body = body
+	e.Type = typ
+	e.Name = name
+	e.body = body
 	return nil
 }
 
@@ -390,14 +436,14 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
 // from the envelope body: the source file's name, the parent resource, and the group.
 type ImportOptions struct {
-	// FileName is the name of the file the envelope was read from, possibly carrying
+	// Filename is the name of the file the envelope was read from, possibly carrying
 	// directory segments. When the envelope body has no `name` field, the file's base
 	// name — with any trailing extension stripped — becomes the envelope's name. A
 	// `name` in the body always wins. Service.Import applies the fallback before the
 	// envelope reaches an Importer, and a Write ignores the field.
-	FileName string
+	Filename string
 	// Parent is the resource to create the imported resource under, such as the project
-	// of a workspace item. The registry passes it through untouched; each Importer
+	// of a schematic. The registry passes it through untouched; each Importer
 	// decides how the parent applies to its resource type, and whether it needs one.
 	Parent resource.ID
 	// Group is the group a groupable resource sits in, or nil for none. An importer
@@ -428,6 +474,12 @@ type Importer interface {
 	// markers Match tests are frozen — they describe historical file shapes. Importers
 	// with no typeless legacy formats return false.
 	Match(data map[string]any) bool
+	// RequiresLinks reports whether a record of this type needs each of its channel
+	// links, as a task does: the Write keeps a link that holds 0 as an empty slot that
+	// the record reports, so an import plan offers only keep for a live channel and
+	// gives detach to a raw key of no channel. A record of another type works with no
+	// channel in a link, so the plan also offers drop, and gives drop to such a key.
+	RequiresLinks() bool
 }
 
 // Exporter serializes a stored resource as an Envelope, stamping its own per-schema

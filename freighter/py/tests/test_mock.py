@@ -10,7 +10,7 @@
 import pytest
 from pydantic import BaseModel
 
-from freighter import Empty
+from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
 
 
@@ -46,3 +46,16 @@ class TestMockUnaryClient:
         )
         with pytest.raises(ValueError, match="boom"):
             client.send("", Empty(), Message)
+
+    def test_send_params_reach_middleware(self) -> None:
+        """Should start the request context with the params of the call."""
+        client = MockUnaryClient(responses=[Message(text="hello")])
+        seen: dict[str, str] = {}
+
+        def mw(ctx: Context, next: Next) -> Context:
+            seen.update(ctx.params)
+            return next(ctx)
+
+        client.use(mw)
+        client.send("", Empty(), Message, params={"Idempotency-Key": '"a"'})
+        assert seen == {"Idempotency-Key": '"a"'}

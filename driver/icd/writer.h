@@ -41,8 +41,8 @@ class Writer {
     std::variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder> encoder;
     /// @brief channels holds the command channel of each binding.
     std::vector<synnax::channel::Key> channels;
-    /// @brief last holds the last good command of each binding, or no sample before its
-    /// first.
+    /// @brief last holds the last good command of each binding in the data type of its
+    /// series, or no sample before its first.
     std::vector<x::telem::Series> last;
     /// @brief commands is scratch space that holds the series of each binding in a
     /// frame, in frame order.
@@ -85,6 +85,7 @@ public:
     /// @brief creates a Writer of the message of ic that wm sends. A value binding
     /// sends its value as its field's default.
     /// @param channels the channels of the channel bindings of wm.
+    /// @param enumerations the enumerations that the fields of ic link.
     /// @returns CONFIGURATION_ERROR when ic has no message that wm names, wm binds no
     /// channels, channels has no channel that a binding names, a value binding names no
     /// field, a field has two bindings, a value is not of its field's kind, a value
@@ -93,21 +94,27 @@ public:
     static std::pair<Writer, x::errors::Error> create(
         const synnax::icd::WriteMessage &wm,
         const synnax::icd::ICD &ic,
-        const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+        const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+        const codec::Enumerations &enumerations
     );
 
     /// @brief encodes a payload for each row of commands in fr, and passes it to send.
     /// The commands of a channel are the samples of its series in fr, in frame order,
-    /// and row i holds command i of each bound channel that has one. A command that its
-    /// field cannot hold, or a command outside the min and max of its field, is
-    /// dropped. A row with no good command sends nothing. After an error, the write
-    /// sends nothing more, but each field still keeps its last good command in fr.
+    /// and row i holds command i of each bound channel that has one. Each field reads a
+    /// command by the data type of its series. A command that its field cannot hold, or
+    /// a command outside the min and max of its field, is dropped. A row with no good
+    /// command sends nothing. After an error, the write sends nothing more, but each
+    /// field still keeps its last good command in fr.
     [[nodiscard]] Result write(const x::telem::Frame &fr, const Send &send);
 
     /// @brief keeps the last good command of each field in fr, as write does, and sends
     /// nothing.
     /// @returns the VALIDATION error of the first command that it dropped.
     [[nodiscard]] x::errors::Error keep(const x::telem::Frame &fr);
+
+    /// @brief drops the last good command of each field, so that each field sends its
+    /// default again.
+    void reset();
 
     /// @brief encodes one payload of the last good command of each field, and passes it
     /// to send. It sends nothing until each field that the multiplexors select has a

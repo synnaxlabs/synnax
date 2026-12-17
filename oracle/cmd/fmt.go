@@ -39,7 +39,7 @@ Examples:
 		"Check if files are formatted (exit 1 if not)")
 	cmd.Flags().BoolVarP(&fmtDiff, "diff", "d", false,
 		"Show diff instead of writing files")
-	cmd.RunE = runFmt
+	cmd.RunE = runE(runFmt)
 	return cmd
 }
 
@@ -48,8 +48,8 @@ var (
 	fmtDiff  bool
 )
 
-func runFmt(cmd *cobra.Command, args []string) error {
-	printBanner()
+func runFmt(_ *cobra.Command, p *printer, args []string) error {
+	p.banner()
 
 	repoRoot, err := paths.RepoRoot()
 	if err != nil {
@@ -64,8 +64,8 @@ func runFmt(cmd *cobra.Command, args []string) error {
 		return errors.New("no schema files found")
 	}
 
-	printSchemaCount(len(files))
-	formatted, unchanged, failed := formatFiles(files, repoRoot)
+	p.schemaCount(len(files))
+	formatted, unchanged, failed := formatFiles(p, files, repoRoot)
 	if failed > 0 {
 		return errors.Newf("%d file(s) failed to format", failed)
 	}
@@ -73,7 +73,7 @@ func runFmt(cmd *cobra.Command, args []string) error {
 		return errors.Newf("%d file(s) need formatting", formatted)
 	}
 
-	printFormatResult(formatted, unchanged)
+	p.formatCount(formatted, unchanged)
 	return nil
 }
 
@@ -106,11 +106,15 @@ func fmtFiles(args []string, repoRoot string) ([]string, error) {
 
 // formatFiles formats each file and counts the outcomes. It prints each failure and
 // continues.
-func formatFiles(files []string, repoRoot string) (formatted, unchanged, failed int) {
+func formatFiles(
+	p *printer,
+	files []string,
+	repoRoot string,
+) (formatted, unchanged, failed int) {
 	for _, file := range files {
-		result, err := formatFile(file, repoRoot)
+		result, err := formatFile(p, file, repoRoot)
 		if err != nil {
-			printError(fmt.Sprintf("failed to format %s: %v", file, err))
+			p.fail(fmt.Sprintf("failed to format %s: %v", file, err))
 			failed++
 			continue
 		}
@@ -119,6 +123,8 @@ func formatFiles(files []string, repoRoot string) (formatted, unchanged, failed 
 			formatted++
 		case formatResultUnchanged:
 			unchanged++
+		default:
+			panic(fmt.Sprintf("unknown format result %d", result))
 		}
 	}
 	return formatted, unchanged, failed
@@ -131,7 +137,7 @@ const (
 	formatResultChanged
 )
 
-func formatFile(path, repoRoot string) (formatResult, error) {
+func formatFile(p *printer, path, repoRoot string) (formatResult, error) {
 	source, err := paths.ReadFile(path, repoRoot)
 	if err != nil {
 		return formatResultUnchanged, err
@@ -147,12 +153,12 @@ func formatFile(path, repoRoot string) (formatResult, error) {
 	}
 
 	if fmtCheck {
-		printInfo("needs formatting: " + path)
+		p.info("needs formatting: " + path)
 		return formatResultChanged, nil
 	}
 
 	if fmtDiff {
-		printInfo("would format: " + path)
+		p.info("would format: " + path)
 		return formatResultChanged, nil
 	}
 
@@ -160,13 +166,13 @@ func formatFile(path, repoRoot string) (formatResult, error) {
 		return formatResultUnchanged, err
 	}
 
-	printFileFormatted(path)
+	p.fileFormatted(path)
 	return formatResultChanged, nil
 }
 
-func printFileFormatted(path string) {
+func (p *printer) fileFormatted(path string) {
 	f := fileStyle.Render(path)
-	fmt.Printf(
+	p.printf(
 		"  %s %s %s\n",
 		dimStyle.Render(symbolFile),
 		successStyle.Render("formatted"),
@@ -174,9 +180,9 @@ func printFileFormatted(path string) {
 	)
 }
 
-func printFormatResult(formatted, unchanged int) {
+func (p *printer) formatCount(formatted, unchanged int) {
 	if formatted == 0 {
-		fmt.Printf(
+		p.printf(
 			"%s %s\n",
 			dimStyle.Render(symbolDot),
 			dimStyle.Render("all files already formatted"),
@@ -192,5 +198,5 @@ func printFormatResult(formatted, unchanged int) {
 	if unchanged > 0 {
 		msg += dimStyle.Render(fmt.Sprintf(" (%d unchanged)", unchanged))
 	}
-	printSuccess(msg)
+	p.success(msg)
 }

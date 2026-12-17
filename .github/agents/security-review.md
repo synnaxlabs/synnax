@@ -7,14 +7,14 @@ vulnerabilities in your area. Nobody watches this session, so do not ask questio
 
 The repository is public. A vulnerability that is not fixed must not become public.
 
-- Never push, commit, open a PR or an issue, comment, or post anywhere. Your last
-  message is your only output. It goes to a private report.
+- Never push, commit, open a PR or an issue, comment, or post anywhere. The report file
+  is your only output. It goes to a private report.
 - Never write a secret value. Give its location only.
 - Never send code or findings to a network service.
 
 ## Method
 
-1. Read `CLAUDE.md`, `docs/claude/architecture.md`, and the guides for your area.
+1. Read `AGENTS.md`, `docs/agents/architecture.md`, and the guides for your area.
 2. Find each entry point in your area where untrusted data comes in: a network request,
    a file, an IPC message, a deep link, a device or server response, an event payload.
 3. Follow the data to each sink: an access decision, a query, a file path, a shell
@@ -121,7 +121,11 @@ take text from pull requests or issues.
 
 ## Report
 
-Your last message is the report, in Markdown. For each finding, highest severity first:
+Write the report to `$AGENT_OUT_DIR/report.md` in Markdown, and rewrite it after each
+finding, so it always covers the whole session. The job delivers that file, not your
+last message. Only the main agent writes the file: helper agents return their findings
+to it, and it rewrites the whole report after they finish. For each finding, highest
+severity first:
 
 ```markdown
 ### <Severity>: <short title>

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -110,7 +111,7 @@ var _ = Describe("Go ImEx Plugin", func() {
 
 	Describe("Options validation", func() {
 		It("Should error when no runtime import path is configured", func() {
-			bare := imex.New(imex.Options{FileNamePattern: "imex.gen.go"})
+			bare := imex.New(imex.Options{FilenamePattern: "imex.gen.go"})
 			Expect(bare.Generate(nil)).Error().To(MatchError(
 				ContainSubstring("go/imex requires Options.RuntimeImportPath"),
 			))
@@ -215,6 +216,34 @@ Log struct {
 				resp := MustSucceed(p.Generate(req))
 				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
 					ToContain(`env.Encode(v, "group", "owner_key")`).
+					ToBeValidGoSource()
+			},
+		)
+
+		It(
+			"Should keep a field whose @ref sets only a direction in the export",
+			func() {
+				const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key   uuid @key
+	name  string
+	group uuid? {
+		@ref on_delete detach
+	}
+	sources uuid[] {
+		@ref direction read
+	}
+	@go imex
+}
+`
+				req := chainRequest(
+					GinkgoT().TempDir(), live, map[int]string{3: logChain(true)},
+				)
+				resp := MustSucceed(p.Generate(req))
+				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+					ToContain(`env.Encode(v, "group")`).
 					ToBeValidGoSource()
 			},
 		)
@@ -488,6 +517,48 @@ Symbol struct {
 		)
 
 		It(
+			"Should pass the decode options only to the step that decodes",
+			func() {
+				tmpDir := GinkgoT().TempDir()
+				for _, dir := range []string{"v2", "v3", "v4"} {
+					d := filepath.Join(tmpDir, "core/pkg/service/log/versions", dir)
+					Expect(os.MkdirAll(d, 0o755)).To(Succeed())
+					if dir == "v2" {
+						continue
+					}
+					Expect(os.WriteFile(
+						filepath.Join(d, "migrate.go"),
+						[]byte("package "+dir+"\n\nfunc MigrateLog() {}\n"),
+						0o644,
+					)).To(Succeed())
+				}
+				decoding := strings.Replace(
+					logChain(true), "@go imex", "@go imex\n\t@go migrate decodes", 1,
+				)
+				// v4 copies v3's declaration, which does not carry v3's step marker.
+				req := chainRequest(tmpDir, liveLog, map[int]string{
+					2: logChain(true),
+					3: decoding,
+					4: "Log struct extends v3.Log {}\n",
+				})
+				resp := MustSucceed(p.Generate(req))
+				ExpectContent(
+					resp,
+					"core/pkg/service/log/versions/imex.gen.go",
+				).ToContain(
+					"\t\"context\"\n\t\"encoding/json/v2\"\n",
+					"t3, err := v3.MigrateLog(ctx, t2, env.DecodeOptions()...)",
+					"t4, err := v4.MigrateLog(ctx, t3)",
+					"func liftFirst(ctx context.Context, t2 v2.Log, opts ...json.Options) "+
+						"(Log, error) {\n"+
+						"\tt3, err := v3.MigrateLog(ctx, t2, opts...)\n",
+				).
+					ToNotContain("v4.MigrateLog(ctx, t3, ").
+					ToBeValidGoSource()
+			},
+		)
+
+		It(
 			"Should pass alias-only bumps through without a migrate step",
 			func() {
 				tmpDir := GinkgoT().TempDir()
@@ -564,7 +635,7 @@ Symbol struct {
 
 		It("Should import the configured runtime package", func() {
 			custom := imex.New(imex.Options{
-				FileNamePattern:    "imex.gen.go",
+				FilenamePattern:    "imex.gen.go",
 				RuntimeImportPath:  "github.com/acme/portable/imex",
 				ResourceImportPath: "github.com/acme/portable/resource",
 			})
@@ -623,6 +694,66 @@ Symbol struct {
 			))
 		})
 
+		Describe("Hand", func() {
+			// handRequest returns the request for a chain whose v1 patch marks Log
+			// hand-written over a v0 with the bare marker.
+			handRequest := func(root string) *plugin.Request {
+				GinkgoHelper()
+				for _, dir := range []string{"v0", "v1"} {
+					Expect(os.MkdirAll(
+						filepath.Join(root, "core/pkg/service/log/versions", dir),
+						0o755,
+					)).To(Succeed())
+				}
+				Expect(os.WriteFile(
+					filepath.Join(root, "core/pkg/service/log/versions/v1/migrate.go"),
+					[]byte("package v1\n\nfunc MigrateLog() {}\n"),
+					0o644,
+				)).To(Succeed())
+				const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key  uuid @key
+	name string
+	size int32
+	@go imex hand
+}
+`
+				return chainRequest(root, live, map[int]string{
+					0: logChain(true),
+					1: "Log struct extends v0.Log {\n\tsize int32\n\n" +
+						"\t@go imex hand\n}\n",
+				})
+			}
+
+			It("Should emit the envelope ladder and no Export", func() {
+				resp := MustSucceed(p.Generate(handRequest(GinkgoT().TempDir())))
+				Expect(resp.Files).To(HaveLen(3))
+				ExpectContent(
+					resp, "core/pkg/service/log/versions/v0/imex.gen.go",
+				).ToContain("const Version imex.Version = 0").ToBeValidGoSource()
+				ExpectContent(
+					resp, "core/pkg/service/log/versions/v1/imex.gen.go",
+				).ToContain("const Version imex.Version = 1").ToBeValidGoSource()
+				ExpectContent(
+					resp, "core/pkg/service/log/versions/imex.gen.go",
+				).ToContain(
+					"const Latest = v1.Version",
+					"t0, err := env.Decode[v0.Log]()",
+					"t1, err := v1.MigrateLog(ctx, t0)",
+					"func liftFirst(ctx context.Context, t0 v0.Log) (Log, error) {",
+				).ToBeValidGoSource()
+			})
+
+			It("Should delete the Export a bare marker generated", func() {
+				resp := MustSucceed(p.Generate(handRequest(GinkgoT().TempDir())))
+				Expect(resp.Deletions).To(ConsistOf(
+					"core/pkg/service/log/imex.gen.go",
+				))
+			})
+		})
+
 		Describe("Body", func() {
 			// configChain is one version file's persisted surface of two task configs.
 			const configChain = "ReadConfig struct {\n\tkey uuid @key\n\trate int32" +
@@ -673,7 +804,7 @@ ScanConfig struct {
 					"var ScanConfigLadder = imex.Ladder[ScanConfig]{",
 					"case v1.Version:",
 					`return imex.DecodeBlob[ReadConfig](data, "modbus.ReadConfig", `+
-						"version)",
+						"version, opts...)",
 					`return ReadConfig{}, imex.NewErrUnsupportedVersion(`+
 						`"modbus.ReadConfig", version, Latest)`,
 				).ToNotContain("liftFirst").ToBeValidGoSource()
@@ -724,10 +855,10 @@ ScanConfig struct {
 					).ToContain(
 						"const Latest = v2.Version",
 						`t1, err := imex.DecodeBlob[v1.ReadConfig](data, `+
-							`"modbus.ReadConfig", version)`,
+							`"modbus.ReadConfig", version, opts...)`,
 						"t2, err := v2.MigrateReadConfig(ctx, t1)",
 						`t1, err := imex.DecodeBlob[v1.ScanConfig](data, `+
-							`"modbus.ScanConfig", version)`,
+							`"modbus.ScanConfig", version, opts...)`,
 						"return t1, nil",
 					).ToBeValidGoSource()
 				},

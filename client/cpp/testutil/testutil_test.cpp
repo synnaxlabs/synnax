@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <stdexcept>
+#include <string>
+#include <unordered_set>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -28,7 +30,7 @@ TEST_F(TestClientConfig, testDefaultsToLocalhost) {
     const auto cfg = test_client_config();
     EXPECT_EQ(cfg.host, "localhost");
     EXPECT_EQ(cfg.port, 9090);
-    EXPECT_EQ(cfg.secure, std::nullopt);
+    EXPECT_EQ(cfg.insecure, true);
 }
 
 /// @brief it should read the host and port from the environment.
@@ -60,4 +62,14 @@ TEST_F(TestClientConfig, testThrowsOnPortOutOfRange) {
             ::testing::HasSubstr("value is not an integer in range")
         )
     );
+}
+
+/// @brief it should not repeat a name across many calls, since the benchmarks of many
+/// processes create thousands of channels on one Core.
+TEST(MakeUniqueChannelName, testDoesNotRepeatAName) {
+    constexpr int COUNT = 100'000;
+    std::unordered_set<std::string> names;
+    for (int i = 0; i < COUNT; i++)
+        names.insert(make_unique_channel_name("data"));
+    EXPECT_EQ(names.size(), COUNT);
 }

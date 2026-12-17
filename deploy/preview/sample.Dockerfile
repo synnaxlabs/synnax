@@ -8,14 +8,19 @@
 # included in the file licenses/APL.txt.
 
 # Creates the sample project and the preview workspace on the Core at the URL it takes.
-# Build it from the repository root after the bundle in console/scripts/vite.config.ts.
+# It also holds the Console at /console, which the host serves in place of the one the
+# Core embeds. Build it from the repository root after the Console build and the bundle
+# in console/scripts/vite.config.ts.
 
-FROM node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 
 WORKDIR /app
 COPY console/scripts/dist dist
 COPY console/src/feature/project/*.arc src/feature/project/
+COPY console/dist /console
+LABEL synnax.preview.console=true
 USER node
 
-# A hung load stops after five minutes, so it never holds a deploy for long.
-ENTRYPOINT ["timeout", "300", "/bin/sh", "-c", "node dist/create_sample.js \"$0\" && node dist/create_preview_workspace.js \"$0\""]
+# The load runs under the host lock and takes about 30 seconds. A hung load stops after
+# two minutes, so it holds the other preview commands only that long.
+ENTRYPOINT ["timeout", "120", "/bin/sh", "-c", "node dist/create_sample.js \"$0\" && node dist/create_preview_workspace.js \"$0\""]

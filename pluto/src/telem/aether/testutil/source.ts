@@ -20,12 +20,13 @@ import {
   TimeRange,
   type TimeStamp,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type BooleanSourceSpec,
   type ColorSourceSpec,
   type Edge,
+  type LookBack,
   type NumberSourceSpec,
   type Result,
   type SeriesSourceSpec,
@@ -45,10 +46,14 @@ export class TestSource<V> implements Source<V>, Telem {
   readonly id: string;
   status: status.Status = SUCCESS_STATUS;
   aggregation?: Aggregation;
-  sorted?: boolean;
+  stamps?: boolean;
   edge?: Edge;
-  time?: TimeStamp;
+  end?: TimeStamp;
   appended?: number;
+  stretches?: bigint[];
+  time?: MultiSeries;
+  /** The look-back that a value call serves when its props ask for one. */
+  lookBack?: LookBack;
   private _value: V;
   private _destructor: destructor.Destructor;
 
@@ -62,9 +67,20 @@ export class TestSource<V> implements Source<V>, Telem {
     return this.observer.onChange(handler);
   }
 
-  value(_props?: ValueProps): Result<V> {
-    const { status, aggregation, sorted, edge, time, appended } = this;
-    return { data: this._value, status, aggregation, sorted, edge, time, appended };
+  value(props?: ValueProps): Result<V> {
+    const { status, aggregation, stamps, edge, end, appended, stretches, time } = this;
+    return {
+      data: this._value,
+      status,
+      aggregation,
+      stamps,
+      edge,
+      end,
+      appended,
+      stretches,
+      time,
+      lookBack: props?.lookBack == null ? undefined : this.lookBack,
+    };
   }
 
   setValue(v: V): void {
@@ -106,6 +122,15 @@ export const stringSourceSpec = (source: TestSource<string>): StringSourceSpec =
   valueType: "string",
 });
 
+export const seriesSourceSpec = (
+  source: TestSource<[bounds.Bounds, MultiSeries]>,
+): SeriesSourceSpec => ({
+  type: TestSource.TYPE,
+  props: { testId: source.id },
+  variant: "source",
+  valueType: "series",
+});
+
 export const colorSourceSpec = (source: TestSource<color.Color>): ColorSourceSpec => ({
   type: TestSource.TYPE,
   props: { testId: source.id },
@@ -119,11 +144,7 @@ export const seriesSpec = (data: number[]): SeriesSourceSpec => {
     data: new Float64Array(data),
     timeRange: new TimeRange(0, 1),
   });
-  const src = source<[bounds.Bounds, MultiSeries]>([s.bounds, new MultiSeries([s])]);
-  return {
-    type: TestSource.TYPE,
-    props: { testId: src.id },
-    variant: "source",
-    valueType: "series",
-  };
+  return seriesSourceSpec(
+    source<[bounds.Bounds, MultiSeries]>([s.bounds, new MultiSeries([s])]),
+  );
 };

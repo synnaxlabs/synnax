@@ -96,7 +96,7 @@ func StartServer(
 		// that finishes before the server fully starts. That is the cleanup we asked
 		// for, not a failure.
 		if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
-			gomega.Expect(err).To(gomega.Succeed())
+			gomega.Expect(err).ToNot(gomega.HaveOccurred())
 		}
 	}()
 	ginkgo.DeferCleanup(srv.GracefulStop)
@@ -105,4 +105,19 @@ func StartServer(
 	gomega.Eventually(conn.GetState).Should(gomega.Equal(connectivity.Ready))
 	gomega.Eventually(began.Load).Should(gomega.BeTrue())
 	return addr
+}
+
+// Connect starts a server with StartServer, lets bind register the transports under
+// test, and returns a connection to the server from its pool. The connection goes back
+// to the pool when the current spec or container completes.
+func Connect(bind func(grpc.ServiceRegistrar)) *fgrpc.ClientConn {
+	ginkgo.GinkgoHelper()
+	var pool *fgrpc.Pool
+	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
+		bind(reg)
+		pool = p
+	})
+	conn := testutil.MustSucceed(pool.Acquire(addr))
+	ginkgo.DeferCleanup(conn.Release)
+	return conn
 }

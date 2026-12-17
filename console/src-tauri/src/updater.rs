@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-use semver::Version;
+use std::cmp::Ordering;
+use std::io;
+use std::str::FromStr;
+
+use desktop::tls_proxy;
+
 use serde::Serialize;
 use tauri::{Manager, ResourceId, Runtime, Url, Webview};
 use tauri_plugin_updater::{Error, UpdaterExt};
@@ -21,7 +26,82 @@ pub struct Metadata {
     version: String,
     /// True when the release is older than the running Console.
     downgrade: bool,
+    /// True when the manifest has an ML-DSA signature for the file of the release.
+    ml_dsa_signed: bool,
     raw_json: serde_json::Value,
+}
+
+/// A semantic version. Build metadata is dropped.
+#[derive(Debug, Eq)]
+struct Version {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    /// Dot-separated pre-release identifiers, empty for a release.
+    pre: String,
+}
+
+impl FromStr for Version {
+    type Err = io::Error;
+
+    fn from_str(s: &str) -> io::Result<Self> {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidData, format!("invalid version {s}"));
+        let version = s.split_once('+').map_or(s, |(version, _)| version);
+        let (numbers, pre) = match version.split_once('-') {
+            Some((_, pre)) if pre.split('.').any(str::is_empty) => return Err(invalid()),
+            Some((numbers, pre)) => (numbers, pre),
+            None => (version, ""),
+        };
+        let mut numbers = numbers.split('.').map(|n| n.parse().map_err(|_| invalid()));
+        let (Some(major), Some(minor), Some(patch), None) = (
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+        ) else {
+            return Err(invalid());
+        };
+        Ok(Self {
+            major: major?,
+            minor: minor?,
+            patch: patch?,
+            pre: pre.to_string(),
+        })
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
+                (true, true) => Ordering::Equal,
+                (true, false) => Ordering::Greater,
+                (false, true) => Ordering::Less,
+                (false, false) => {
+                    let other_ids = other.pre.split('.').map(identifier);
+                    self.pre.split('.').map(identifier).cmp(other_ids)
+                }
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Version {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+/// Returns the sort key of a pre-release identifier. A numeric identifier sorts before
+/// an alphanumeric one.
+fn identifier(id: &str) -> (bool, u64, &str) {
+    id.parse().map_or((true, 0, id), |n| (false, n, ""))
 }
 
 fn minor(version: &Version) -> (u64, u64) {
@@ -39,20 +119,42 @@ fn takes(current: &Version, release: &Version, core: &Version, secure: bool) -> 
 /// Checks the manifest at endpoint for a release at the minor of core_version. Only a
 /// newer release qualifies, except that a secure connection also takes a release at an
 /// older minor and sets downgrade. Returns None when the endpoint serves no manifest, or
-/// none for this platform. The plugin's download and install commands take the update by
-/// its rid.
+/// none for this platform. The `updater_download` and `updater_install` commands take the
+/// update by its rid. With cnsa2, the check and the download use the TLS of the CNSA 2.0
+/// proxy.
 #[tauri::command]
 pub async fn updater_check<R: Runtime>(
     webview: Webview<R>,
     endpoint: Url,
-    core_version: Version,
+    core_version: String,
     secure: bool,
+    cnsa2: bool,
 ) -> Result<Option<Metadata>, Error> {
-    let updater = webview
-        .updater_builder()
+    let core_version: Version = core_version.parse()?;
+    let mut builder = webview.updater_builder();
+    if cnsa2 {
+        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
+        let tls = tls_proxy::config(ca.as_deref())?;
+        builder =
+            builder.configure_client(move |client| client.tls_backend_preconfigured(tls.clone()));
+    }
+    let updater = builder
         .endpoints(vec![endpoint])?
         .version_comparator(move |current, release| {
-            takes(&current, &release.version, &core_version, secure)
+            let remote = release.version;
+            let current = Version {
+                major: current.major,
+                minor: current.minor,
+                patch: current.patch,
+                pre: current.pre.to_string(),
+            };
+            let release = Version {
+                major: remote.major,
+                minor: remote.minor,
+                patch: remote.patch,
+                pre: remote.pre.to_string(),
+            };
+            takes(&current, &release, &core_version, secure)
         })
         .build()?;
     let update = match updater.check().await {
@@ -66,11 +168,13 @@ pub async fn updater_check<R: Runtime>(
     let Some(update) = update else {
         return Ok(None);
     };
-    let downgrade = Version::parse(&update.version)? < webview.package_info().version;
+    let running: Version = webview.package_info().version.to_string().parse()?;
+    let downgrade = update.version.parse::<Version>()? < running;
     Ok(Some(Metadata {
         current_version: update.current_version.clone(),
         version: update.version.clone(),
         downgrade,
+        ml_dsa_signed: crate::release::ml_dsa_signed(&update),
         raw_json: update.raw_json.clone(),
         rid: webview.resources_table().add(update),
     }))
@@ -78,10 +182,75 @@ pub async fn updater_check<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use super::*;
 
     fn v(version: &str) -> Version {
-        Version::parse(version).unwrap()
+        version.parse().unwrap()
+    }
+
+    #[test]
+    fn parses_a_version() {
+        let version = v("0.61.2-rc.3+build.5");
+        assert_eq!((version.major, version.minor, version.patch), (0, 61, 2));
+        assert_eq!(version.pre, "rc.3");
+        assert_eq!(v("1.2.3").pre, "");
+    }
+
+    #[test]
+    fn rejects_an_invalid_version() {
+        for version in [
+            "",
+            "1.2",
+            "1.2.3.4",
+            "1.2.x",
+            "v1.2.3",
+            "1.2.3-",
+            "1.2.3-rc..1",
+        ] {
+            assert!(version.parse::<Version>().is_err(), "{version}");
+        }
+    }
+
+    #[test]
+    fn orders_versions_by_precedence() {
+        let ordered = [
+            "0.60.9",
+            "0.61.0-alpha",
+            "0.61.0-rc",
+            "0.61.0-rc.1",
+            "0.61.0-rc.2",
+            "0.61.0-rc.10",
+            "0.61.0-rc.10.1",
+            "0.61.0-rc.beta",
+            "0.61.0",
+            "0.61.1",
+            "0.62.0",
+            "1.0.0",
+        ];
+        for pair in ordered.windows(2) {
+            assert!(v(pair[0]) < v(pair[1]), "{} < {}", pair[0], pair[1]);
+        }
+        assert_eq!(v("0.61.0+a"), v("0.61.0+b"));
+    }
+
+    #[test]
+    fn takes_a_release_after_a_candidate_of_the_same_patch() {
+        for secure in [true, false] {
+            assert!(takes(
+                &v("0.61.0-rc.1"),
+                &v("0.61.0-rc.2"),
+                &v("0.61.0"),
+                secure
+            ));
+            assert!(takes(
+                &v("0.61.0-rc.2"),
+                &v("0.61.0"),
+                &v("0.61.0-rc.2"),
+                secure
+            ));
+        }
     }
 
     #[test]
@@ -125,5 +294,29 @@ mod tests {
         for secure in [true, false] {
             assert!(!takes(&v("0.61.0"), &v("0.61.0"), &v("0.61.0"), secure));
         }
+    }
+
+    // updater_check passes the raw value of the CA variable, as the proxy does.
+    #[test]
+    fn treats_an_empty_ca_variable_as_unset_in_the_cnsa2_check() {
+        for value in ["", " \n\t"] {
+            assert!(
+                tls_proxy::config(Some(OsStr::new(value))).is_ok(),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn trims_a_padded_ca_variable_in_the_cnsa2_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("ca.pem");
+        let padded = format!(" {}\n", missing.display());
+        let err = tls_proxy::config(Some(OsStr::new(&padded))).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(&format!("cannot read {},", missing.display())),
+            "{err}"
+        );
     }
 }

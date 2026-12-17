@@ -12,7 +12,12 @@ import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -84,6 +89,7 @@ describe("store", () => {
       project: project.key,
       name: `log-${id.create()}`,
     });
+    await waitForStreamLive(client.connection);
     await client.logs.delete(log.key);
     await expect
       .poll(() => query.Deleted.matches(client.logs.watch(log.key).getCached()))
@@ -107,6 +113,7 @@ describe("store", () => {
         { channel: deleted.key, color: { type: "fixed", value: "#000000" } },
       ],
     });
+    await waitForStreamLive(client.connection);
     await client.channels.delete(deleted.key);
     await expect
       .poll(() =>
@@ -115,5 +122,22 @@ describe("store", () => {
         ),
       )
       .toEqual([kept.key]);
+  });
+
+  describe("cache", () => {
+    it("should report a log that another client deletes", async () => {
+      const created = await client.logs.create({
+        project: (await client.projects.create({ name: "Log" })).key,
+        name: "Log",
+      });
+      const other = createTestClient();
+      await other.logs.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.logs.onDelete((key) => deleted.push(key));
+      await client.logs.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

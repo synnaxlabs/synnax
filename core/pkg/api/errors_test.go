@@ -21,10 +21,13 @@ import (
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
@@ -58,6 +61,17 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("validation", validate.ErrValidation, "sy.validation"),
 		Entry("unauthorized", control.ErrUnauthorized, "sy.control.unauthorized"),
 		Entry(
+			"idempotency key in progress",
+			idempotency.ErrInProgress,
+			"sy.idempotency.in_progress",
+		),
+		Entry(
+			"idempotency key mismatch",
+			idempotency.ErrMismatch,
+			"sy.idempotency.mismatch",
+		),
+		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
+		Entry(
 			"invalid credentials",
 			auth.ErrInvalidCredentials,
 			"sy.auth.invalid-credentials",
@@ -83,11 +97,52 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
 	)
+	DescribeTable(
+		"Should keep the wire type of a link refusal",
+		func(pld errors.Payload) {
+			err := codec.Decode(pld)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(codec.Encode(err, false)).To(Equal(pld))
+		},
+		Entry("provider linked", errors.Payload{
+			Type: "sy.validation.provider_linked",
+			Data: "user already has an account of the provider linked",
+		}),
+		Entry("account linked", errors.Payload{
+			Type: "sy.validation.account_linked",
+			Data: "provider account is linked to another user",
+		}),
+		Entry("overlap", errors.Payload{
+			Type: "sy.validation.overlap",
+			Data: "write overlaps with existing data in database",
+		}),
+	)
+	It(
+		"Should encode a refused writer subject of one channel as subject taken",
+		func() {
+			err := channel.Error{
+				Key: 5,
+				Err: errors.Wrap(
+					control.ErrSubjectTaken,
+					"control subject [a]<a> is held",
+				),
+			}
+			pld := codec.Encode(err, false)
+			Expect(pld.Type).To(Equal("sy.control.subject_taken"))
+			Expect(codec.Decode(pld)).To(SatisfyAll(
+				MatchError(control.ErrSubjectTaken),
+				MatchError(ContainSubstring("channel <5>")),
+			))
+		},
+	)
 	It("Should encode an Arc compile error", func() {
 		Expect(codec.Encode(arc.CompileError{}, false).Type).To(Equal("arc"))
 	})
 	It("Should encode a panic outside the API middleware as an internal error", func() {
-		interceptor := fgrpc.RecoveryUnaryServerInterceptor(alamos.Instrumentation{})
+		interceptor := fgrpc.RecoveryUnaryServerInterceptor(
+			alamos.Instrumentation{},
+			fault.Guard{},
+		)
 		Expect(interceptor(
 			context.Background(),
 			nil,

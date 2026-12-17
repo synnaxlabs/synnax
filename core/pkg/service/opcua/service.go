@@ -7,18 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package opcua stores the OPC UA servers and task configs that the Driver uses to run
+// OPC UA tasks. It also moves legacy OPC UA devices into its server table.
 package opcua
 
 import (
 	"context"
+	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
-	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -27,6 +33,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -37,18 +44,30 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores the status of each server.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Secret holds the password of each server.
+	//
 	// [REQUIRED]
 	Secret *secret.Service
 	// Certificate holds the certificates of each server.
+	//
 	// [REQUIRED]
 	Certificate *certificate.Service
 	// Signals publishes server changes.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Legacy holds the devices that open moves into the server table, before the task
+	// config tables open. Nil leaves the legacy devices in place.
+	//
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
+	// Channel gives the index of each read binding that open moves from Legacy.
+	//
+	// [REQUIRED] when Legacy is set.
+	Channel *channel.Service
 	alamos.Instrumentation
 }
 
@@ -61,17 +80,22 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("opcua.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
+	if c.Legacy != nil {
+		v.NotNil("channel", c.Channel)
+	}
 	return v.Error()
 }
 
@@ -81,17 +105,24 @@ type Service struct {
 	// Servers stores OPC UA servers.
 	Servers *server.Service
 	// Read stores opc_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores opc_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores opc_scan task configuration records.
-	Scan   *config.Service[ScanConfig]
+	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
 
-// OpenService opens the OPC UA service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// ScanTaskType is the type of the task that tests and browses OPC UA servers.
+const ScanTaskType = "opc_scan"
+
+// danglingServers clears each config reference to a server that did not move into the
+// typed server table, such as a dropped device.
+const danglingServers = "v63_opcua_config_dangling_servers"
+
+// OpenService opens the OPC UA service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -110,44 +141,58 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Servers) {
 		return nil, err
 	}
+	if cfg.Legacy != nil {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig]{
+		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
-			Migrations:      []gorp.Migration{v2.ReadMigration},
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			ValidateEntry:   validateReadConfig,
+			Rates:           readRates,
+			Migrations: slices.Concat(readMigrations, []gorp.Migration{
+				v3.ReadMigration,
+				gorp.DanglingMigration(danglingServers),
+			}),
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.ReadConfigLadder,
+			Legacy:        &legacy.Read,
+			SetEntryKey:   (*ReadConfig).SetKey,
+			PatchEntry:    (*ReadConfig).Patch,
+			HashEntry:     (*ReadConfig).HashContent,
+			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_write",
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
+			Migrations: []gorp.Migration{
+				v3.WriteMigration,
+				gorp.DanglingMigration(danglingServers),
+			},
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.WriteConfigLadder,
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
 		},
 	); !ok(err, s.Write) {
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_scan",
+			Type:            ScanTaskType,
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -174,10 +219,24 @@ func (s *Service) Stores() []config.Store {
 // validateReadConfig skips the stream rate rule under array sampling, which reads at
 // the sample rate alone.
 func validateReadConfig(c *ReadConfig) error {
-	v := validate.New("opcua.ReadConfig")
+	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
-		v.GreaterThan("stream_rate", c.StreamRate, 0)
+		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+		config.ValidateReadSize(
+			v,
+			c.SampleRate,
+			c.StreamRate,
+			lo.CountBy(c.Channels, func(ch ReadChannel) bool { return !ch.Disabled }),
+		)
 	}
 	return v.Error()
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

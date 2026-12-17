@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status provides the Arc status module, whose status.set node lets Arc
+// programs set statuses.
 package status
 
 import (
@@ -113,7 +115,7 @@ type ModuleConfig struct {
 }
 
 func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
-	v := validate.New("arc.status")
+	v := validate.New()
 	v.NotNil("status", cfg.Status)
 	v.NotNil("reporter", cfg.Reporter)
 	if cfg.Runtime != nil {
@@ -225,13 +227,15 @@ const variantIndex = 2
 func analyzeStatusSetArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {
 	for _, arg := range args {
 		if arg.Name == "variant" || (arg.Name == "" && arg.Index == variantIndex) {
-			checkVariantLiteral(diags, arg.Expr)
+			CheckVariantLiteral(diags, arg.Expr)
 			return
 		}
 	}
 }
 
-func checkVariantLiteral(
+// CheckVariantLiteral adds a diagnostic to diags when expr is a string literal that is
+// not a valid status variant. It ignores any other expression.
+func CheckVariantLiteral(
 	diags *diagnostics.Diagnostics,
 	expr parser.IExpressionContext,
 ) {

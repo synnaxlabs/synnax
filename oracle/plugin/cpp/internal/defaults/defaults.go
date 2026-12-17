@@ -22,6 +22,7 @@ import (
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/internal/telem"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -48,7 +49,10 @@ func (r Renderer) Literal(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
-		return r.wrapDistinct(typeRef, fmt.Sprintf("%q", val.StringValue))
+		if resolution.PrimitiveBase(typeRef, r.Table) == "bytes" {
+			return r.wrapDistinct(typeRef, "{}")
+		}
+		return r.wrapDistinct(typeRef, literal.CppString(val.StringValue))
 	case resolution.ValueKindInt:
 		return r.wrapDistinct(typeRef, strconv.FormatInt(val.IntValue, 10))
 	case resolution.ValueKindFloat:
@@ -67,41 +71,58 @@ func (r Renderer) Literal(
 			return val.IdentValue
 		}
 		if val.IdentValue == "now" && telem.IsTimeStamp(typeRef, r.Table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		if uv, ok := validation.ResolveUnionVariant(
 			val.IdentValue,
 			typeRef,
 			r.Table,
 		); ok {
-			// std::variant default-constructs its first alternative, so a default
-			// naming any other variant must be written out explicitly. The variant
-			// structs live with the union, not with an alias of it.
+			// The variant structs live with the union, not with an alias of it.
 			_, unionRef, _ := resolution.Dealias(typeRef, r.Table)
-			return cppnaming.QualifiedVariantTypeName(
-				r.TypeName(unionRef),
-				uv.Variant.Name,
-			) + "{}"
+			union := r.TypeName(unionRef)
+			return InPlaceVariant(
+				union,
+				cppnaming.QualifiedVariantTypeName(union, uv.Variant.Name),
+			)
 		}
 		return ""
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, r.Table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(parts, r.Literal(elem, el))
 		}
-		return "{" + strings.Join(parts, ", ") + "}"
+		lit := "{" + strings.Join(parts, ", ") + "}"
+		if r.isFixedSizeWrapper(typeRef) {
+			// The wrapper is not an aggregate. The outer braces call its constructor
+			// from std::array, and the middle braces open the array's inner C array.
+			return "{{" + lit + "}}"
+		}
+		return lit
 	case resolution.ValueKindStruct:
 		return r.structLiteral(typeRef, val)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
+}
+
+// InPlaceVariant renders a value of the std::variant union that holds a
+// default-constructed variant. It builds the variant in place: GCC flags a temporary
+// variant struct that holds a nested std::variant with -Wmaybe-uninitialized.
+func InPlaceVariant(union, variant string) string {
+	return fmt.Sprintf("%s{std::in_place_type<%s>}", union, variant)
 }
 
 // EnumVariant renders a fully-qualified C++ reference to an enum variant. Int enums
 // generate as enum classes and are referenced Enum::Variant. String enums generate as
 // ENUM_VARIANT string constants.
 func (r Renderer) EnumVariant(ev validation.EnumVariant) string {
-	ref := fmt.Sprintf("%s::%s", ev.Type.Name, lo.PascalCase(ev.Variant.Name))
+	ref := fmt.Sprintf(
+		"%s::%s",
+		ev.Type.Name,
+		keywords.Escape(lo.PascalCase(ev.Variant.Name)),
+	)
 	if form, ok := ev.Type.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
 		ref = cppnaming.EnumConstant(ev.Type.Name, ev.Variant.Name)
 	}
@@ -157,6 +178,21 @@ func (r Renderer) wrapDistinct(typeRef resolution.TypeRef, literal string) strin
 	return fmt.Sprintf("%s(%s)", r.TypeName(typeRef), literal)
 }
 
+// isFixedSizeWrapper reports whether typeRef generates as a distinct type that wraps a
+// fixed-size std::array.
+func (r Renderer) isFixedSizeWrapper(typeRef resolution.TypeRef) bool {
+	resolved, _, ok := resolution.Dealias(typeRef, r.Table)
+	if !ok {
+		return false
+	}
+	form, ok := resolved.Form.(resolution.DistinctForm)
+	if !ok {
+		return false
+	}
+	base, ok := arrays.Wrapped(form, r.Table)
+	return ok && base.ArraySize != nil
+}
+
 func fieldName(field resolution.Field) string {
 	name := domain.GetFieldName(field, "cpp")
 	if name == field.Name {
@@ -165,9 +201,12 @@ func fieldName(field resolution.Field) string {
 	return keywords.Escape(name)
 }
 
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }

@@ -103,8 +103,6 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_RACK, nil
 	case resource.TypeRange:
 		return Type_TYPE_RANGE, nil
-	case resource.TypeRangeAlias:
-		return Type_TYPE_RANGE_ALIAS, nil
 	case resource.TypeRole:
 		return Type_TYPE_ROLE, nil
 	case resource.TypeSchematic:
@@ -121,9 +119,9 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_USER, nil
 	case resource.TypeView:
 		return Type_TYPE_VIEW, nil
-	case resource.TypeEthercatMaster:
+	case resource.TypeEtherCATMaster:
 		return Type_TYPE_ETHERCAT_MASTER, nil
-	case resource.TypeEthercatSlave:
+	case resource.TypeEtherCATSlave:
 		return Type_TYPE_ETHERCAT_SLAVE, nil
 	case resource.TypeHTTPServer:
 		return Type_TYPE_HTTP_SERVER, nil
@@ -131,11 +129,11 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_LABJACK_DEVICE, nil
 	case resource.TypeModbusServer:
 		return Type_TYPE_MODBUS_SERVER, nil
-	case resource.TypeNiChassis:
+	case resource.TypeNIChassis:
 		return Type_TYPE_NI_CHASSIS, nil
-	case resource.TypeNiDevice:
+	case resource.TypeNIDevice:
 		return Type_TYPE_NI_DEVICE, nil
-	case resource.TypeOpcuaServer:
+	case resource.TypeOPCUAServer:
 		return Type_TYPE_OPCUA_SERVER, nil
 	case resource.TypeArcDirectory:
 		return Type_TYPE_ARC_DIRECTORY, nil
@@ -149,6 +147,24 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_ICD, nil
 	case resource.TypeEnumeration:
 		return Type_TYPE_ENUMERATION, nil
+	case resource.TypeMqttBroker:
+		return Type_TYPE_MQTT_BROKER, nil
+	case resource.TypeKafkaCluster:
+		return Type_TYPE_KAFKA_CLUSTER, nil
+	case resource.TypeSiftEnvironment:
+		return Type_TYPE_SIFT_ENVIRONMENT, nil
+	case resource.TypeTCPServer:
+		return Type_TYPE_TCP_SERVER, nil
+	case resource.TypeUDPSocket:
+		return Type_TYPE_UDP_SOCKET, nil
+	case resource.TypeSerialPort:
+		return Type_TYPE_SERIAL_PORT, nil
+	case resource.TypeCANBus:
+		return Type_TYPE_CAN_BUS, nil
+	case resource.TypeCalculation:
+		return Type_TYPE_CALCULATION, nil
+	case resource.TypeWebsocketServer:
+		return Type_TYPE_WEBSOCKET_SERVER, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -187,8 +203,6 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeRack, nil
 	case Type_TYPE_RANGE:
 		return resource.TypeRange, nil
-	case Type_TYPE_RANGE_ALIAS:
-		return resource.TypeRangeAlias, nil
 	case Type_TYPE_ROLE:
 		return resource.TypeRole, nil
 	case Type_TYPE_SCHEMATIC:
@@ -206,9 +220,9 @@ func TypeFromPB(v Type) (resource.Type, error) {
 	case Type_TYPE_VIEW:
 		return resource.TypeView, nil
 	case Type_TYPE_ETHERCAT_MASTER:
-		return resource.TypeEthercatMaster, nil
+		return resource.TypeEtherCATMaster, nil
 	case Type_TYPE_ETHERCAT_SLAVE:
-		return resource.TypeEthercatSlave, nil
+		return resource.TypeEtherCATSlave, nil
 	case Type_TYPE_HTTP_SERVER:
 		return resource.TypeHTTPServer, nil
 	case Type_TYPE_LABJACK_DEVICE:
@@ -216,11 +230,11 @@ func TypeFromPB(v Type) (resource.Type, error) {
 	case Type_TYPE_MODBUS_SERVER:
 		return resource.TypeModbusServer, nil
 	case Type_TYPE_NI_CHASSIS:
-		return resource.TypeNiChassis, nil
+		return resource.TypeNIChassis, nil
 	case Type_TYPE_NI_DEVICE:
-		return resource.TypeNiDevice, nil
+		return resource.TypeNIDevice, nil
 	case Type_TYPE_OPCUA_SERVER:
-		return resource.TypeOpcuaServer, nil
+		return resource.TypeOPCUAServer, nil
 	case Type_TYPE_ARC_DIRECTORY:
 		return resource.TypeArcDirectory, nil
 	case Type_TYPE_SECRET:
@@ -233,6 +247,24 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeICD, nil
 	case Type_TYPE_ENUMERATION:
 		return resource.TypeEnumeration, nil
+	case Type_TYPE_MQTT_BROKER:
+		return resource.TypeMqttBroker, nil
+	case Type_TYPE_KAFKA_CLUSTER:
+		return resource.TypeKafkaCluster, nil
+	case Type_TYPE_SIFT_ENVIRONMENT:
+		return resource.TypeSiftEnvironment, nil
+	case Type_TYPE_TCP_SERVER:
+		return resource.TypeTCPServer, nil
+	case Type_TYPE_UDP_SOCKET:
+		return resource.TypeUDPSocket, nil
+	case Type_TYPE_SERIAL_PORT:
+		return resource.TypeSerialPort, nil
+	case Type_TYPE_CAN_BUS:
+		return resource.TypeCANBus, nil
+	case Type_TYPE_CALCULATION:
+		return resource.TypeCalculation, nil
+	case Type_TYPE_WEBSOCKET_SERVER:
+		return resource.TypeWebsocketServer, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

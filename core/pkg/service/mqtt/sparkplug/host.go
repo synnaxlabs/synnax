@@ -151,6 +151,8 @@ func (h *Host) handle(m Message) Event {
 		n.born, n.tables = false, nil
 		return ev
 	case DBirth, DDeath, NData, DData, NCmd, DCmd, State:
+	default:
+		panic("unexpected " + string(topic.Type) + " message")
 	}
 	if !n.born {
 		dropped.Rebirth = true
@@ -178,6 +180,8 @@ func (h *Host) handle(m Message) Event {
 		}
 		ev.Metrics, ev.Rebirth = dataMetrics(p, table)
 	case NBirth, NDeath, NCmd, DCmd, State:
+		panic("unexpected " + string(topic.Type) + " message")
+	default:
 		panic("unexpected " + string(topic.Type) + " message")
 	}
 	return ev

@@ -57,14 +57,17 @@ x::errors::Error translate(const std::string &context, const std::error_code &ec
         ) ||
         native == transport::HOST_DOWN)
         return transport::error(transport::UNREACHABLE_ERROR, context, native);
+    // macOS refuses a datagram over 9216 bytes by default. Like the size check of
+    // write, the refusal leaves the socket usable.
+    if (transport::matches(native, {std::errc::message_size}))
+        return transport::error(x::errors::VALIDATION, context, native);
     if (transport::matches(
             native,
             {std::errc::address_in_use,
              std::errc::permission_denied,
              std::errc::operation_not_permitted,
              std::errc::invalid_argument,
-             std::errc::address_family_not_supported,
-             std::errc::message_size}
+             std::errc::address_family_not_supported}
         ))
         return transport::error(transport::CONFIG_ERROR, context, native);
     return transport::error(transport::CRITICAL_ERROR, context, native);
@@ -161,11 +164,11 @@ Socket::open(const Address &addr, const x::telem::TimeSpan timeout) {
 
 std::pair<transport::Chunk, x::errors::Error>
 Socket::read(const x::telem::TimeSpan timeout) {
-    const auto deadline = x::telem::TimeStamp::now() + timeout;
+    const auto deadline = x::telem::Timestamp::now() + timeout;
     while (true) {
         const auto done = transport::run_for(
             this->ctx,
-            deadline - x::telem::TimeStamp::now(),
+            deadline - x::telem::Timestamp::now(),
             [this](transport::Handler handler) {
                 this->socket.async_receive_from(
                     asio::buffer(this->buffer),
@@ -186,24 +189,25 @@ Socket::read(const x::telem::TimeSpan timeout) {
             };
         // A receive completes at once while datagrams are queued, so a flood of skipped
         // datagrams never lets it time out.
-        if (x::telem::TimeStamp::now() >= deadline) return {{}, x::errors::NIL};
+        if (x::telem::Timestamp::now() >= deadline) return {{}, x::errors::NIL};
     }
 }
 
 x::errors::Error Socket::write(
     const std::span<const std::uint8_t> data,
+    transport::FrameKind /*kind*/,
     const x::telem::TimeSpan timeout
 ) {
     if (!this->remote)
         return x::errors::Error(
-            transport::CONFIG_ERROR,
+            x::errors::VALIDATION,
             "no remote host is set to send to"
         );
     const auto max = this->remote->address().is_v4() ? MAX_V4_DATAGRAM
                                                      : MAX_V6_DATAGRAM;
     if (data.size() > max)
         return x::errors::Error(
-            transport::CONFIG_ERROR,
+            x::errors::VALIDATION,
             "failed to send to " + to_string(*this->remote) + ": " +
                 std::to_string(data.size()) + " bytes exceed the " +
                 std::to_string(max) + " bytes of a datagram"

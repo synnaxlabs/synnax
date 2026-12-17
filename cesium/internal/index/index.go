@@ -10,11 +10,9 @@
 // Package index provides functionality for efficient queries of time series on top of a
 // data source.
 //
-// The Index interface provides utilities for finding the number of samples between two
-// timestamps, and for finding the timestamp between a starting timestamp and a number
-// of samples.
-//
-// The Domain index is an implementation designed for lookups on domain databases.
+// Domain finds the number of samples between two timestamps, and the timestamp at a
+// number of samples from a starting timestamp, in an index stored in a domain
+// database.
 package index
 
 import (
@@ -36,7 +34,9 @@ func newDiscontinuousTRError(tr telem.TimeRange) error {
 	)
 }
 
-func newDiscontinuousOffsetError(offset, domainLen int64) error {
+// NewDiscontinuousOffsetError returns an error that wraps ErrDiscontinuous for a lookup
+// of the sample at offset in an index that holds domainLen samples from its start.
+func NewDiscontinuousOffsetError(offset, domainLen int64) error {
 	return errors.Wrapf(
 		ErrDiscontinuous,
 		"failed to resolve position %d in continuous index of length %d",
@@ -56,9 +56,8 @@ func NewDiscontinuousStampError(stamp telem.TimeStamp) error {
 	)
 }
 
-// continuousPolicy is a type alias for a boolean that indicates whether a domain
-// Distance or Stamp lookup must require a continuous set of samples. Used to improve
-// readability.
+// continuousPolicy sets whether a Distance or Stamp lookup must span only continuous
+// domains.
 type continuousPolicy = bool
 
 const (

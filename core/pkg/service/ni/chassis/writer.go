@@ -14,20 +14,30 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes NI chassis in the transaction given to
 // Service.NewWriter. A rack change moves only the chassis. The scanner moves each
 // module when it finds the module on the new rack.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	table    *gorp.Table[Key, Chassis]
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	table      *gorp.Table[Key, *Chassis]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 func (w Writer) setStatus(ctx context.Context, c Chassis) error {
@@ -37,13 +47,7 @@ func (w Writer) setStatus(ctx context.Context, c Chassis) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(c.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Chassis: c.Key},
-		}
+		s = status.Pending(c.ResourceID(), StatusDetails{Chassis: c.Key})
 	} else if err != nil {
 		return err
 	}
@@ -52,9 +56,11 @@ func (w Writer) setStatus(ctx context.Context, c Chassis) error {
 	return w.status.Set(ctx, &s)
 }
 
-// Create stores c and writes an unknown status when it has none. An existing status
+// Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A chassis with a nil key gets a new one. It returns a
-// validation error when c is invalid or its rack does not exist.
+// validation error when c is invalid, its key exists, or its rack does not exist.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored chassis.
 func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -62,39 +68,77 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
-	return w.setStatus(ctx, *c)
+	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if err := w.setStatus(ctx, *c); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, c.Key, NewCreateAction(CreatePayload{Chassis: *c}))
+	return nil
+}
+
+// Apply applies the actions to the chassis stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path, so concurrent edits to different fields both survive.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no chassis is
+// stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.Update(ctx, key, func(c Chassis) (Chassis, error) {
+		return Reduce(c, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // Update applies change to the chassis stored under key and stores the result. A
 // rename or rack move updates the status, or writes it as unknown when it is missing.
 // It returns an error wrapping query.ErrNotFound when no chassis is stored under key
-// and a validation error when the result is invalid. A transaction that commits
-// between the read and the write of this one is overwritten.
+// and a validation error when the result is invalid. Gorp runs one transaction at a
+// time, so no other write lands between the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,
 	change func(Chassis) (Chassis, error),
 ) error {
 	var prev, next Chassis
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Chassis](key)).
-		ChangeErr(func(_ gorp.Context, c Chassis) (Chassis, error) {
-			prev = c
-			updated, err := change(c)
+		Where(gorp.MatchKeys[Key, *Chassis](key)).
+		ChangeErr(func(_ gorp.Context, c *Chassis) (*Chassis, error) {
+			prev = *c
+			updated, err := change(*c)
 			if err != nil {
-				return Chassis{}, err
+				return nil, err
+			}
+			if group.KeptOnMove(
+				c.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				c.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return Chassis{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -107,6 +151,26 @@ func (w Writer) Update(
 // is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Chassis](keys...)).
+		Where(gorp.MatchKeys[Key, *Chassis](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, c Chassis) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		c.Group,
+		resource.TypeNIChassis,
+		new(c.Rack.ResourceID()),
+	)
 }

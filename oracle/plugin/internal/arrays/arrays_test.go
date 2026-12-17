@@ -74,9 +74,66 @@ var _ = Describe("Arrays", func() {
 				},
 			},
 			{
+				Name:          "List",
+				QualifiedName: "test.List",
+				Form: resolution.AliasForm{
+					Target: resolution.TypeRef{
+						Name: "Array",
+						TypeArgs: []resolution.TypeRef{
+							{Name: "T", TypeParam: &resolution.TypeParam{Name: "T"}},
+						},
+					},
+					TypeParams: []resolution.TypeParam{{Name: "T"}},
+				},
+			},
+			{
+				Name:          "Bag",
+				QualifiedName: "test.Bag",
+				Form: resolution.DistinctForm{
+					Base: resolution.TypeRef{
+						Name: "test.List",
+						TypeArgs: []resolution.TypeRef{
+							{Name: "E", TypeParam: &resolution.TypeParam{Name: "E"}},
+						},
+					},
+					TypeParams: []resolution.TypeParam{{Name: "E"}},
+				},
+			},
+			{
 				Name:          "Arr",
 				QualifiedName: "test.Arr",
 				Form:          resolution.BuiltinGenericForm{Name: "Array", Arity: 1},
+			},
+			{
+				Name:          "Tags",
+				Namespace:     "other",
+				QualifiedName: "other.Tags",
+				Form: resolution.AliasForm{
+					Target: resolution.TypeRef{Name: "test.Labels"},
+				},
+			},
+			{
+				Name:          "Labels",
+				Namespace:     "test",
+				QualifiedName: "test.Labels",
+				Form: resolution.DistinctForm{
+					Base: arrayOf("test.Label", nil),
+				},
+			},
+			{
+				Name:          "Set",
+				Namespace:     "test",
+				QualifiedName: "test.Set",
+				Form: resolution.StructForm{
+					Fields: []resolution.Field{{
+						Name: "values",
+						Type: resolution.TypeRef{
+							Name:      "T",
+							TypeParam: &resolution.TypeParam{Name: "T"},
+						},
+					}},
+					TypeParams: []resolution.TypeParam{{Name: "T"}},
+				},
 			},
 			{
 				Name:          "NoElem",
@@ -136,6 +193,22 @@ var _ = Describe("Arrays", func() {
 					TypeArgs: []resolution.TypeRef{{Name: "int32"}},
 				},
 				"int32",
+			),
+			Entry(
+				"generic alias with type args",
+				resolution.TypeRef{
+					Name:     "test.List",
+					TypeArgs: []resolution.TypeRef{{Name: "test.Label"}},
+				},
+				"test.Label",
+			),
+			Entry(
+				"generic distinct over a generic alias",
+				resolution.TypeRef{
+					Name:     "test.Bag",
+					TypeArgs: []resolution.TypeRef{{Name: "test.Label"}},
+				},
+				"test.Label",
 			),
 		)
 
@@ -342,7 +415,9 @@ var _ = Describe("Arrays", func() {
 	Describe("NestedWrapperName", func() {
 		DescribeTable("should derive the nested array wrapper name",
 			func(ref resolution.TypeRef, expected string) {
-				Expect(arrays.NestedWrapperName(ref, table)).To(Equal(expected))
+				Expect(
+					arrays.NestedWrapperName(ref, "test", table),
+				).To(Equal(expected))
 			},
 			Entry(
 				"array of a named type",
@@ -354,12 +429,79 @@ var _ = Describe("Arrays", func() {
 				resolution.TypeRef{Name: "test.Label"},
 				"ArrayWrapper",
 			),
+			Entry(
+				"anonymous inner array of a primitive",
+				resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{arrayOf("float64", nil)},
+				},
+				"Float64ArrayWrapper",
+			),
+			Entry(
+				"anonymous inner array of a named type",
+				resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{arrayOf("test.Label", nil)},
+				},
+				"LabelArrayWrapper",
+			),
+			Entry(
+				"anonymous inner array of an anonymous array",
+				resolution.TypeRef{
+					Name: "Array",
+					TypeArgs: []resolution.TypeRef{{
+						Name:     "Array",
+						TypeArgs: []resolution.TypeRef{arrayOf("float64", nil)},
+					}},
+				},
+				"Float64ArrayArrayWrapper",
+			),
+			Entry(
+				"anonymous inner array of a generic instance",
+				resolution.TypeRef{
+					Name: "Array",
+					TypeArgs: []resolution.TypeRef{{
+						Name: "Array",
+						TypeArgs: []resolution.TypeRef{{
+							Name:     "test.Set",
+							TypeArgs: []resolution.TypeRef{{Name: "uuid"}},
+						}},
+					}},
+				},
+				"UuidSetArrayWrapper",
+			),
+		)
+
+		DescribeTable("should prefix an element from another namespace",
+			func(ref resolution.TypeRef, expected string) {
+				Expect(
+					arrays.NestedWrapperName(ref, "other", table),
+				).To(Equal(expected))
+			},
+			Entry(
+				"named inner list",
+				arrayOf("test.Label", nil),
+				"TestLabelWrapper",
+			),
+			Entry(
+				"anonymous inner array",
+				resolution.TypeRef{
+					Name:     "Array",
+					TypeArgs: []resolution.TypeRef{arrayOf("test.Label", nil)},
+				},
+				"TestLabelArrayWrapper",
+			),
+			Entry(
+				"alias of a named list",
+				arrayOf("other.Tags", nil),
+				"TestLabelsWrapper",
+			),
 		)
 
 		DescribeTable("should fall back when the element does not resolve",
 			func(elem, expected string) {
 				bare := &resolution.Table{}
-				name := arrays.NestedWrapperName(arrayOf(elem, nil), bare)
+				name := arrays.NestedWrapperName(arrayOf(elem, nil), "test", bare)
 				Expect(name).To(Equal(expected))
 			},
 			Entry("primitive element title-cases", "float64", "Float64Array"),

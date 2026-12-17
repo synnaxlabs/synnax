@@ -10,6 +10,11 @@
 package marshal_test
 
 import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"strings"
 	"testing"
 
@@ -33,6 +38,18 @@ func unversionedOptions() marshal.Options {
 	opts := marshal.DefaultOptions()
 	opts.RequireVersioned = false
 	return opts
+}
+
+// typeCheck type-checks the generated codec together with the declarations it attaches
+// methods to.
+func typeCheck(generated, declarations string) error {
+	GinkgoHelper()
+	fset := token.NewFileSet()
+	gen := MustSucceed(parser.ParseFile(fset, "codec.gen.go", generated, 0))
+	decl := MustSucceed(parser.ParseFile(fset, "types.gen.go", declarations, 0))
+	cfg := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	_, err := cfg.Check("test", fset, []*ast.File{gen, decl}, nil)
+	return err
 }
 
 var _ = Describe("Go Marshal Plugin", func() {
@@ -238,6 +255,29 @@ var _ = Describe("Go Marshal Plugin", func() {
 		})
 
 		Context("optional field", func() {
+			It("Should drop unknown values of an enum list on decode", func() {
+				source := `
+					@go output "core/pkg/test"
+
+					Tag enum {
+						a = "a"
+
+						@unknown drop
+					}
+
+					Test struct {
+						tags Tag[]
+
+						@go marshal
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").ToContain(
+					"w.String(string(t.Tags[i]))",
+					"t.Tags = slices.DeleteFunc(t.Tags, func(v Tag) bool { return !v.IsValid() })",
+				)
+			})
+
 			It("Should generate presence flag for pointer-based optional", func() {
 				source := `
 					@go output "core/pkg/test"
@@ -547,6 +587,27 @@ var _ = Describe("Go Marshal Plugin", func() {
 			})
 		})
 
+		Context("array of a distinct array type", func() {
+			It("Should allocate and build slices of the distinct type", func() {
+				source := `
+					@go output "core/pkg/test"
+					@go marshal
+					@pb
+
+					Stratum string[]
+
+					Test struct {
+						strata Stratum[]
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain("t.Strata = make([]Stratum, n)")
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain(`Strata: []test.Stratum{[]string{"test_1"}}`)
+			})
+		})
+
 		Context("generic struct with concrete type arg via alias", func() {
 			It("Should inline the concrete type arg struct fields", func() {
 				source := `
@@ -670,7 +731,127 @@ var _ = Describe("Go Marshal Plugin", func() {
 			})
 		})
 
+		Context("fixed-size array fields", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Quad = float64[4]
+
+				Test struct {
+					quad  float64[4]
+					names string[2]?
+					quads Quad[]
+				}
+			`
+
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Quad = [4]float64
+
+type Test struct {
+	Quad  [4]float64
+	Names *[2]string
+	Quads []Quad
+}
+`,
+				)).To(Succeed())
+			})
+
+			It("Should write no length or presence bit for a fixed-size array", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain("for i := range t.Quad {").
+					ToNotContain("len(t.Quad)", "t.Quad != nil")
+			})
+
+			It("Should build fixed-size array test values", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain("Quad: [4]float64{", "new([2]string{").
+					ToNotContain("Quad: []float64", "[]string")
+			})
+		})
+
+		Context("zero-size array fields", func() {
+			It("Should build only empty test values for a zero-size array", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						none float64[0]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(ContainSubstring("None: [0]float64{}"))
+				Expect(content).NotTo(MatchRegexp(`\[0\]float64\{[^}]`))
+			})
+		})
+
+		Context("nested optional fields", func() {
+			It(
+				"Should generate a codec that compiles for an optional inside an optional",
+				func() {
+					source := `
+					@go output "core/pkg/test"
+					@go marshal
+
+					Inner struct<T = int32> {
+						val T
+						opt int32?
+					}
+
+					Outer struct {
+						inner Inner?
+					}
+				`
+					resp := MustGenerate(source, "test", loader, marshalPlugin)
+					Expect(typeCheck(
+						MustContentOf(resp, "codec.gen.go"),
+						`package test
+
+type Inner struct {
+	Val int32
+	Opt *int32
+}
+
+type Outer struct {
+	Inner *Inner
+}
+`,
+					)).To(Succeed())
+				},
+			)
+		})
+
 		Context("map field nil preservation", func() {
+			It("Should generate a codec that compiles for a map of maps", func() {
+				source := `
+					@go output "core/pkg/test"
+					@go marshal
+					@pb
+
+					Test struct {
+						nested map<string, map<string, int32>>
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Test struct {
+	Nested map[string]map[string]int32
+}
+`,
+				)).To(Succeed())
+			})
+
 			It(
 				"Should dispatch union map values through the wrapper codec",
 				func() {
@@ -1270,6 +1451,172 @@ var _ = Describe("Go Marshal Plugin", func() {
 	})
 })
 
+var _ = Describe("Receiver Names", func() {
+	DescribeTable(
+		"should generate a codec that compiles when the receiver matches a name the body uses",
+		func(schema, declarations string) {
+			source := "@go output \"core/pkg/test\"\n@go marshal\n@pb\n" + schema
+			resp := MustGenerate(
+				source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+			)
+			Expect(typeCheck(
+				MustContentOf(resp, "codec.gen.go"),
+				"package test\n\n"+declarations,
+			)).To(Succeed())
+		},
+		Entry(
+			"an optional value temporary",
+			"HighVoltage struct { level float64? }",
+			"type HighVoltage struct{ Level *float64 }",
+		),
+		Entry(
+			"a map key",
+			"KeyEntryYear struct { labels map<string, string> }",
+			"type KeyEntryYear struct{ Labels map[string]string }",
+		),
+		Entry(
+			"a map value",
+			"ValueAccumulatorList struct { labels map<string, string> }",
+			"type ValueAccumulatorList struct{ Labels map[string]string }",
+		),
+		Entry(
+			"the presence bit",
+			"PeakRateEstimateSampleEntryNumberTotal struct { level float64? }",
+			"type PeakRateEstimateSampleEntryNumberTotal struct{ Level *float64 }",
+		),
+		Entry(
+			"the orc package",
+			"OrderedReadChain struct { children OrderedReadChain[] }",
+			"type OrderedReadChain struct{ Children []OrderedReadChain }",
+		),
+		Entry(
+			"the json package",
+			"JustSomeOtherNode struct { data any }",
+			"type JustSomeOtherNode struct{ Data any }",
+		),
+	)
+
+	It("Should not name a flex receiver after the decoder parameter", func() {
+		source := `
+			@go output "core/pkg/test"
+
+			DataEntryCount uint64 { @go marshal flex }
+		`
+		resp := MustGenerate(
+			source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+		)
+		ExpectContent(resp, "codec.gen.go").
+			ToContain(
+				"func (decv *DataEntryCount) DecodeMsgpack(dec *msgpack.Decoder) error",
+			).
+			ToNotContain("func (dec *DataEntryCount)")
+	})
+
+	It("Should not name a receiver after the uuid package", func() {
+		source := `
+			@go output "core/pkg/test"
+			@go marshal
+			@pb
+			UserUnitIndexDescriptor struct { ids uuid[] }
+		`
+		resp := MustGenerate(
+			source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+		)
+		ExpectContent(resp, "codec.gen.go").
+			ToContain("func (uuidv UserUnitIndexDescriptor) EncodeOrc").
+			ToContain("make([]uuid.UUID")
+	})
+
+	It("Should not name a union receiver after the errors package", func() {
+		source := `
+			@go output "core/pkg/test"
+			@pb
+			Circle struct {
+				radius float64
+				@go marshal
+			}
+			EventRouteRuleOutputRuleSet union on variant {
+				circle Circle
+				@go marshal
+			}
+		`
+		resp := MustGenerate(
+			source, "test", NewMockFileLoader(), marshal.New(unversionedOptions()),
+		)
+		ExpectContent(resp, "codec.gen.go").
+			ToContain("func (errorsv EventRouteRuleOutputRuleSet) EncodeOrc").
+			ToContain("errors.Newf(")
+	})
+
+	Describe("Imported packages", func() {
+		var loader *MockFileLoader
+		BeforeEach(func() {
+			loader = NewMockFileLoader()
+			loader.Add("schemas/ir", `
+				@go output "arc/go/ir"
+				@go marshal
+				Node struct { name string }
+			`)
+		})
+
+		It("Should not name a struct receiver after an imported package", func() {
+			source := `
+				import "schemas/ir"
+
+				@go output "core/pkg/test"
+				@go marshal
+				@pb
+				InputRef struct { nodes ir.Node[] }
+			`
+			resp := MustGenerate(
+				source, "test", loader, marshal.New(unversionedOptions()),
+			)
+			ExpectContent(resp, "core/pkg/test/codec.gen.go").
+				ToContain("func (irv InputRef) EncodeOrc").
+				ToContain("make([]ir.Node, ")
+		})
+
+		It("Should not name a generic receiver after an imported package", func() {
+			source := `
+				import "schemas/ir"
+
+				@go output "core/pkg/test"
+				@go marshal
+				@pb
+				InputRef struct<T?> {
+					value T?
+					nodes ir.Node[]
+				}
+			`
+			resp := MustGenerate(
+				source, "test", loader, marshal.New(unversionedOptions()),
+			)
+			ExpectContent(resp, "core/pkg/test/codec.gen.go").
+				ToContain("func (irv InputRef[T]) EncodeOrc").
+				ToContain("make([]ir.Node, ")
+		})
+
+		It("Should not name a union receiver after an imported package", func() {
+			source := `
+				import "schemas/ir"
+
+				@go output "core/pkg/test"
+				@go marshal
+				@pb
+				InputRoute union on variant {
+					graph { nodes ir.Node[] }
+				}
+			`
+			resp := MustGenerate(
+				source, "test", loader, marshal.New(unversionedOptions()),
+			)
+			ExpectContent(resp, "core/pkg/test/codec.gen.go").
+				ToContain("func (irv InputRoute) EncodeOrc").
+				ToContain("make([]ir.Node, ")
+		})
+	})
+})
+
 var _ = Describe("Union Codecs", func() {
 	var (
 		loader        *MockFileLoader
@@ -1354,6 +1701,57 @@ var _ = Describe("Union Codecs", func() {
 					"func (tc TankConfig) EncodeOrc(w *orc.Writer) error {",
 					"w.Float64(float64(tc.Width))",
 				)
+		},
+	)
+
+	It(
+		"Should not bind the variant of a union whose variants carry no payload",
+		func() {
+			source := `
+			@go output "core/pkg/test"
+			@go marshal
+
+			Transport union on type {
+				plaintext {}
+				tls {}
+			}
+
+			Test struct {
+				transport Transport
+			}
+		`
+			resp := MustGenerate(source, "test", loader, marshalPlugin)
+			ExpectContent(resp, "codec.gen.go").
+				ToBeValidGoSource().
+				ToContain("switch t.Variant.(type) {").
+				ToNotContain("switch v := t.Variant.(type) {")
+		},
+	)
+
+	It(
+		"Should not bind the variant when an inline field is left out of the codec",
+		func() {
+			source := `
+			@go output "core/pkg/test"
+			@go marshal
+
+			Transport union on type {
+				plaintext {}
+				tls {
+					cert string {
+						@go marshal omit
+					}
+				}
+			}
+
+			Test struct {
+				transport Transport
+			}
+		`
+			resp := MustGenerate(source, "test", loader, marshalPlugin)
+			ExpectContent(resp, "codec.gen.go").
+				ToContain("switch t.Variant.(type) {").
+				ToNotContain("switch v := t.Variant.(type) {")
 		},
 	)
 
@@ -1691,6 +2089,167 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 		ExpectContent(resp, "out/versions/v3/codec_gen_test.go").
 			ToBeValidGoSource().
 			ToContain("package v3_test")
+	})
+
+	It("Should pin the stored name of each @go entry type", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct {
+				key uuid @key
+				@go entry
+				@go marshal
+			}
+
+			Named struct {
+				key uuid @key
+				@go entry "named_table"
+				@go marshal
+			}
+
+			Value struct {
+				name string
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(ContainSubstring(`"github.com/synnaxlabs/x/types"`))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[v3.Entry]()).To(Equal("Entry"))`,
+		))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[*v3.Entry]()).To(Equal("Entry"))`,
+		))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[v3.Named]()).To(Equal("named_table"))`,
+		))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[*v3.Named]()).To(Equal("named_table"))`,
+		))
+		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
+		Expect(gen).ToNot(ContainSubstring("types.Name[*v3.Value]"))
+	})
+
+	It("Should pin the stored name of a generic @go entry type", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct<D> {
+				key uuid @key
+				details D
+				@go entry "entries"
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(MatchRegexp(
+			`Expect\(types\.Name\[v3\.Entry\[\w+\]\]\(\)\)\.To\(Equal\("entries"\)\)`,
+		))
+		Expect(gen).To(MatchRegexp(
+			`Expect\(types\.Name\[\*v3\.Entry\[\w+\]\]\(\)\)\.To\(Equal\("entries"\)\)`,
+		))
+	})
+
+	It("Should pin the stored name of a union @go entry type", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Base struct {
+				key uuid @key
+				@go marshal
+			}
+			File struct {
+				path string
+				@go marshal
+			}
+			Inline struct {
+				body string
+				@go marshal
+			}
+
+			Source union on kind extends Base {
+				file   File
+				inline Inline
+				@go entry "sources"
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(
+			ContainSubstring(`Expect(types.Name[v3.Source]()).To(Equal("sources"))`),
+		)
+		Expect(gen).To(
+			ContainSubstring(`Expect(types.Name[*v3.Source]()).To(Equal("sources"))`),
+		)
+	})
+
+	It("Should alias the types import when another import is named types", func() {
+		loader.Add("schemas/types", `
+			@go output "out/types"
+
+			Kind struct {
+				name string
+				@go marshal
+			}
+		`)
+		source := `
+			import "schemas/types"
+
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct {
+				key uuid @key
+				kind types.Kind
+				@go entry
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(ContainSubstring(`xtypes "github.com/synnaxlabs/x/types"`))
+		Expect(gen).To(ContainSubstring(
+			`Expect(xtypes.Name[v3.Entry]()).To(Equal("Entry"))`,
+		))
+	})
+
+	It("Should not import types when no type is a @go entry", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Value struct {
+				name string
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		Expect(MustContentOf(resp, "out/versions/v3/codec_gen_test.go")).
+			ToNot(ContainSubstring(`"github.com/synnaxlabs/x/types"`))
+	})
+
+	It("Should reject a generic @go entry with no table name", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct<D> {
+				key uuid @key
+				details D
+				@go entry
+				@go marshal
+			}
+		`
+		req := MustGenerateRequest(source, "test", loader)
+		Expect(marshalPlugin.Generate(req)).Error().To(MatchError(
+			ContainSubstring("generic @go entry Entry needs a table name"),
+		))
 	})
 
 	It("Should leave non-versioned packages at the package root", func() {

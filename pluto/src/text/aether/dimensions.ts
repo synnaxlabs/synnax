@@ -7,29 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type dimensions as base, runtime } from "@synnaxlabs/x";
-
-let canvas: HTMLCanvasElement | null = null;
-
-const getCanvas = (): HTMLCanvasElement => {
-  canvas ??= document.createElement("canvas");
-  return canvas;
-};
-
-/**
- * Measures the rendered dimensions of a text string in the given CSS font.
- * Falls back to zero dimensions when no DOM is available (e.g., node).
- */
-export const dimensions = (
-  text: string,
-  font: string,
-  context?: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-): base.Dimensions => {
-  if (runtime.RUNTIME === "node") return { width: 0, height: 0 };
-  context ??= getCanvas().getContext("2d") as CanvasRenderingContext2D;
-  context.font = font;
-  return dimensionsFromMetrics(context.measureText(text));
-};
+import type { dimensions as base } from "@synnaxlabs/x";
 
 /** Derives integer pixel dimensions from a canvas TextMetrics result. */
 export const dimensionsFromMetrics = (metrics: TextMetrics): base.Dimensions => ({

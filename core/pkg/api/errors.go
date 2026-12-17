@@ -10,10 +10,14 @@
 package api
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -28,10 +32,15 @@ func NewErrorCodec() *errors.Codec {
 		freighter.ErrorProvider(),
 		recovery.ErrorProvider(),
 		query.ErrorProvider(),
-		validate.ErrorProvider(),
+		oidc.ErrorProvider(),
+		cesium.ErrorProvider(),
+		// A held time range can also be a validation error, and must encode as held.
 		control.ErrorProvider(),
+		validate.ErrorProvider(),
 		arc.ErrorProvider(),
+		impact.ErrorProvider(),
 		auth.ErrorProvider(),
 		license.ErrorProvider(),
+		idempotency.ErrorProvider(),
 	)
 }

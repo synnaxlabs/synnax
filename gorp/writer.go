@@ -51,7 +51,8 @@ type Writer[K Key, E Entry[K]] struct {
 // references. The Writer keeps the indexes of each open Table of E on the DB of tx
 // current, and records its writes under the name of the table of E, with the links of
 // the references of each open Table of E. It skips unique checks, so only a migration
-// may write through it to a table with a unique index.
+// may write through it to a table with a unique index. It panics when E is not a
+// pointer type.
 func WrapWriter[K Key, E Entry[K]](tx Tx) *Writer[K, E] {
 	w := wrapWriter[K, E](tx, "", nil, nil)
 	return &w
@@ -69,7 +70,9 @@ func wrapWriter[K Key, E Entry[K]](
 	prefix []byte,
 	indexes []Index[K, E],
 ) Writer[K, E] {
+	// Only a table gives a prefix, and OpenTable checked its E.
 	if prefix == nil {
+		mustBePointer[E]()
 		prefix = key.Prefix[E]()
 	}
 	if name == "" {
@@ -104,13 +107,35 @@ func tableName[E any](tx Tx, prefix []byte) string {
 func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
-		for _, entry := range entries {
-			if err := bound.set(ctx, entry); err != nil {
+		for i, entry := range entries {
+			if err := bound.setAt(ctx, i, entry); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// setEntry is Set for one entry, with no slice to hold it.
+func (w *Writer[K, E]) setEntry(ctx context.Context, entry E) error {
+	return inTx(ctx, w.tx, func(tx Tx) error {
+		bound := w.bind(tx)
+		return bound.setAt(ctx, 0, entry)
+	})
+}
+
+// setAt writes entry, the entry at index i of a write, and returns a validation error
+// that names i when entry is a nil pointer.
+func (w *Writer[K, E]) setAt(ctx context.Context, i int, entry E) error {
+	if isNil(entry) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"[gorp] - %s entry %d is nil",
+			w.tableName,
+			i,
+		)
+	}
+	return w.set(ctx, entry)
 }
 
 // Delete deletes the provided keys from the DB. When the Writer wraps a DB, Delete
@@ -119,12 +144,23 @@ func (w *Writer[K, E]) Delete(ctx context.Context, keys ...K) error {
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for _, key := range keys {
-			if err := bound.delete(ctx, key); err != nil {
+			if err := bound.delete(ctx, key, nil); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// deleteEntries deletes entries, the values that a delete read in the transaction that
+// w wraps, without reading them again.
+func (w *Writer[K, E]) deleteEntries(ctx context.Context, entries []E) error {
+	for i := range entries {
+		if err := w.delete(ctx, entries[i].GorpKey(), &entries[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // openTables returns the indexes and the references of the open tables of E on the DB
@@ -157,11 +193,15 @@ func (w *Writer[K, E]) bind(tx Tx) Writer[K, E] {
 	return bound
 }
 
+// encode encodes the entry that e points to.
+func (w *Writer[K, E]) encode(e *E) ([]byte, error) { return w.tx.Encode(*e) }
+
 func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
-	changes := &w.tx.txIdentity().changes
-	s, err := w.find(changes, k, encoded)
+	state := w.tx.txIdentity()
+	changes := &state.changes
+	s, err := w.find(changes, k, encoded, nil)
 	if err != nil {
 		return err
 	}
@@ -175,17 +215,17 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	}
 	var current bool
 	if w.table != nil {
-		current, err = w.table.check(ctx, w.tx, &entry, !w.relationsDeferred)
+		current, err = w.table.check(ctx, w.tx, entry, !w.relationsDeferred)
 		if err != nil {
 			return err
 		}
 	}
 	for _, u := range w.uniques {
-		if err = u.check(ctx, w.tx, &entry); err != nil {
+		if err = u.check(ctx, w.tx, entry); err != nil {
 			return err
 		}
 	}
-	data, err := w.tx.Encode(entry)
+	data, err := w.encode(&entry)
 	if err != nil {
 		return err
 	}
@@ -197,36 +237,39 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 		if _, ok := idx.(Reference[K, E]); ok && current {
 			continue
 		}
-		idx.stageSet(w.tx, &entry)
+		idx.stageSet(w.tx, entry)
 	}
 	links, indexed := s.indexedBefore()
 	if !current || !indexed {
-		links = w.links(k, &entry)
+		links = w.links(k, entry)
 	}
-	changes.set(s, data, links, w.derived)
+	changes.set(s, data, links, w.derived || state.deriving > 0)
 	db := txDB(w.tx)
 	if db == nil {
 		return nil
 	}
-	refs := db.registry.watchers(w.tableName)
-	if len(refs) == 0 {
+	plan := db.registry.watchPlan(w.tableName)
+	if plan.refs == nil {
 		return nil
 	}
 	target := Target{Table: w.tableName, Key: key.Format(k)}
-	return db.registry.targetSet(ctx, w.tx, refs, target)
+	return db.registry.targetSet(ctx, w.tx, plan, target)
 }
 
-func (w *Writer[K, E]) delete(ctx context.Context, k K) error {
+// delete deletes the record with key k. e is the record as the transaction holds it, or
+// nil to read it.
+func (w *Writer[K, E]) delete(ctx context.Context, k K, e *E) error {
 	encoded := w.keyCodec.Encode(k)
-	changes := &w.tx.txIdentity().changes
-	s, err := w.find(changes, k, encoded)
+	state := w.tx.txIdentity()
+	changes := &state.changes
+	s, err := w.find(changes, k, encoded, e)
 	if err != nil {
 		return err
 	}
 	if err = w.tx.Delete(ctx, encoded); err != nil {
 		return err
 	}
-	changes.delete(s, w.derived)
+	changes.delete(s, w.derived || state.deriving > 0)
 	for _, idx := range w.indexes {
 		idx.stageDelete(w.tx, k)
 	}
@@ -234,30 +277,40 @@ func (w *Writer[K, E]) delete(ctx context.Context, k K) error {
 }
 
 // find returns the slot in changes of a write to the record with key k, which encoded
-// stores.
+// stores. e is the record as the transaction holds it, or nil to read it.
 func (w *Writer[K, E]) find(
 	changes *changeList,
 	k K,
 	encoded []byte,
+	e *E,
 ) (slot, error) {
+	record := NewTarget(w.tableName, k)
+	if e != nil {
+		return changes.findExisting(
+			record,
+			func() ([]Link, bool, error) { return w.storedLinks(k, e, nil) },
+		)
+	}
 	return changes.find(
 		w.tx,
-		NewTarget(w.tableName, k),
+		record,
 		encoded,
-		func(stored []byte) ([]Link, bool, error) { return w.storedLinks(k, stored) },
+		func(stored []byte) ([]Link, bool, error) {
+			return w.storedLinks(k, nil, stored)
+		},
 	)
 }
 
 // storedLinks returns the links that the record with key k holds at its first write in
 // tx, and whether the index of every reference gave them. It reads them from the index
-// of each reference that has loaded, and else from stored, the encoded record. A record
-// that cannot be decoded fails the write, so that no change misses a removed link.
-func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, bool, error) {
+// of each reference that has loaded, and else from e. When e is nil, it decodes e from
+// stored, the encoded record. A record that cannot be decoded fails the write, so that
+// no change misses a removed link.
+func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, error) {
 	var (
 		links   []Link
 		known   bool
 		indexed = true
-		e       *E
 	)
 	for _, r := range w.references {
 		if links, known = r.indexedLinks(links, w.tx, k); known {
@@ -266,7 +319,7 @@ func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, bool, error) {
 		indexed = false
 		if e == nil {
 			e = new(E)
-			if err := w.tx.Decode(stored, e); err != nil {
+			if err := decode(w.tx, stored, e); err != nil {
 				return nil, false, errors.Wrapf(
 					err,
 					"[gorp] - read the links of %s %s",
@@ -275,7 +328,7 @@ func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, bool, error) {
 				)
 			}
 		}
-		links = r.links(links, e)
+		links = r.links(links, *e)
 	}
 	return links, indexed, nil
 }
@@ -283,7 +336,7 @@ func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, bool, error) {
 // links returns the links that e, written with key k, holds. It reads them from the
 // index of each reference that has loaded, which holds the targets of e once the write
 // has staged them.
-func (w *Writer[K, E]) links(k K, e *E) []Link {
+func (w *Writer[K, E]) links(k K, e E) []Link {
 	var (
 		links []Link
 		known bool

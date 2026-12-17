@@ -13,22 +13,32 @@ import { type ReactElement, useEffect, useRef } from "react";
 import { CSS } from "@/css";
 import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import { DragButton, type DragButtonExtraProps } from "@/input/DragButton";
+import { loadMath } from "@/input/math";
 import { Text, type TextProps } from "@/input/Text";
 import type { Control } from "@/input/types";
-import { Triggers } from "@/triggers";
 
 const parseNumber = (raw: string): number | null => {
   const n = Number(raw);
   return raw.trim() !== "" && Number.isFinite(n) ? n : null;
 };
 
-// mathjs is heavy and only an expression or a unit needs it, so it loads on demand.
-const evaluateExpression = async (raw: string): Promise<number | null> => {
-  const { evaluate, Unit } = await import("mathjs");
+// Drops binary float error such as 3 * 0.1 = 0.30000000000000004. An integer has none,
+// and trimming it would drop the digits past the twelfth.
+const trimFloatError = (v: number): number =>
+  Number.isInteger(v) ? v : Number(v.toPrecision(12));
+
+// A value with a unit converts to the input's unit. It is invalid when the input has no
+// unit or the units do not convert, as toNumber throws then.
+const evaluateExpression = async (
+  raw: string,
+  unit: string | undefined,
+): Promise<number | null> => {
+  const math = await loadMath();
   try {
-    const ev = evaluate(raw);
-    if (ev instanceof Unit) return ev.toNumber();
-    if (typeof ev === "number" && !isNaN(ev)) return ev;
+    const ev = math.evaluate(raw);
+    if (ev instanceof math.Unit)
+      return unit == null ? null : trimFloatError(ev.toNumber(unit));
+    if (typeof ev === "number" && !isNaN(ev)) return trimFloatError(ev);
   } catch {
     return null;
   }
@@ -45,6 +55,10 @@ export interface NumericProps
   selectOnFocus?: boolean;
   /** Whether to show the drag handle that scrubs the value. Defaults to true. */
   showDragHandle?: boolean;
+  /** Called when a press on the drag handle starts a drag. */
+  onDragStart?: () => void;
+  /** Called when a drag on the handle ends, after its last change. */
+  onDragEnd?: () => void;
   /** Clamps the committed value. */
   bounds?: bounds.Crude;
   /** Whether the input rounds a committed value to a whole number. */
@@ -60,14 +74,20 @@ export interface NumericProps
    * Called when the user commits an empty input. Without it, an empty input reverts.
    */
   onClear?: () => void;
+  /**
+   * The unit of the value, as a mathjs unit such as `Hz`, `s`, or `Ω`. A typed value
+   * with a unit converts to it, so `1 kHz` commits 1000 in a `Hz` input. Without it, or
+   * when the units do not convert, a typed value with a unit reverts.
+   */
+  unit?: string;
 }
 
 /**
  * A number input. It accepts any math expression `mathjs` can evaluate, so a user can
- * type `2 * 60` or `1 kHz`, and it commits on blur or Enter rather than per keystroke.
- * A drag handle scrubs the value.
+ * type `2 * 60` or, with a `unit`, `1 kHz`. It commits on blur or Enter rather than per
+ * keystroke. A drag handle scrubs the value.
  *
- * @example <Input.Numeric value={rate} onChange={setRate} endContent="Hz" />
+ * @example <Input.Numeric value={rate} onChange={setRate} unit="Hz" endContent="Hz" />
  */
 export const Numeric = ({
   ref,
@@ -75,6 +95,8 @@ export const Numeric = ({
   value,
   dragDirection,
   showDragHandle = true,
+  onDragStart,
+  onDragEnd,
   dragScale,
   selectOnFocus = true,
   bounds: propsBounds = bounds.INFINITE,
@@ -91,13 +113,12 @@ export const Numeric = ({
   color,
   emptyValue,
   onClear,
+  unit,
   ...rest
 }: NumericProps): ReactElement => {
   // An absent value renders empty, so the placeholder reads as the unset state.
   const isEmpty = value == null || Object.is(value, emptyValue);
-  // We need to keep the actual value as a valid number, but we need to let the user
-  // input an invalid value that may eventually be valid, so we need to keep the
-  // internal value as a string in state.
+  // The text in the field can be an invalid number while the user types it.
   const [internalValue, setInternalValue, internalValueRef] = useCombinedStateAndRef(
     isEmpty ? "" : value.toString(),
   );
@@ -109,7 +130,7 @@ export const Numeric = ({
   const evaluation = useRef(0);
 
   const updateActualValue = () => {
-    // This just means we never actually modified the input
+    // The input was not edited.
     if (isValueValidRef.current) return;
     setIsValueValid(true);
     const id = ++evaluation.current;
@@ -118,9 +139,8 @@ export const Numeric = ({
       onChange?.(emptyValue);
       return;
     }
-    if (raw === "" && valueRef.current == null) return;
-    if (raw === "" && onClear != null) {
-      onClear();
+    if (raw === "") {
+      if (valueRef.current != null) onClear?.();
       return;
     }
     const commit = (v: number | null): void => {
@@ -135,7 +155,7 @@ export const Numeric = ({
     };
     const plain = parseNumber(raw);
     if (plain != null) return commit(plain);
-    void evaluateExpression(raw).then((v) => {
+    void evaluateExpression(raw, unit).then((v) => {
       if (id === evaluation.current) commit(v);
     });
   };
@@ -147,8 +167,7 @@ export const Numeric = ({
     updateActualValue();
   };
 
-  // Sometimes we don't blur the component before it unmounts, so this makes
-  // sure we try to update the actual value on unmount.
+  // An unmount can come without a blur, so it commits too.
   useEffect(() => () => updateActualValueRef.current?.(), []);
 
   const handleChange = (v: string) => {
@@ -156,14 +175,12 @@ export const Numeric = ({
     setInternalValue(v);
   };
 
-  // If the value is valid, use the actual value, otherwise use the internal value.
   const value_ = isValueValid ? (isEmpty ? "" : value.toString()) : internalValue;
 
   const onDragChange = (value: number) => {
-    // toPrecision drops binary float error such as 3 * 0.1 = 0.30000000000000004.
     const next = bounds.clamp(
       boundsRef.current,
-      integer ? Math.round(value) : Number(value.toPrecision(12)),
+      integer ? Math.round(value) : trimFloatError(value),
     );
     // A gated input parks the drag in the internal value, so the text tracks the
     // pointer and the release commits through the same blur path typing uses.
@@ -195,15 +212,13 @@ export const Numeric = ({
       onChange={handleChange}
       disabled={disabled}
       selectOnFocus={selectOnFocus}
-      // When the user hits 'Enter', we should try to evaluate the input and update the
-      // actual value.
       onKeyDown={(e) => {
         // Esc cancels typed text, so the blur that follows commits nothing.
         if (e.key === "Escape") {
           evaluation.current++;
           return setIsValueValid(true);
         }
-        if (Triggers.eventKey(e) !== "Enter") return;
+        if (e.key !== "Enter") return;
         updateActualValue();
         onBlur?.();
       }}
@@ -219,6 +234,8 @@ export const Numeric = ({
           onChange={onDragChange}
           dragScale={dragScale}
           resetValue={resetValue}
+          onDragStart={onDragStart}
+          onDragEnd={() => onDragEnd?.()}
           onBlur={handleBlur}
           size={size}
           color={color}

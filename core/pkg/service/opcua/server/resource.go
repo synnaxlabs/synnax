@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of OPC UA servers.
-func (s *Service) Resources() *resource.TableProvider[Key, Server] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Server]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Server] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Server]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -30,7 +30,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, Server] {
 
 // ResourceID returns the resource ID of the server under key.
 func ResourceID(key Key) resource.ID {
-	return resource.ID{Type: resource.TypeOpcuaServer, Key: key.String()}
+	return resource.ID{Type: resource.TypeOPCUAServer, Key: key.String()}
 }
 
 func keyFromResourceID(id resource.ID) (Key, error) {

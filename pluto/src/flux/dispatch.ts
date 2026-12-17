@@ -25,6 +25,7 @@ const INERT_TX: actions.Transaction<unknown> = {
   add: () => {},
   commit: async () => false,
   abort: () => {},
+  settled: async () => {},
 };
 
 /** Params for {@link createDispatch}. */
@@ -138,9 +139,9 @@ export const createDispatch = <
         ...tx,
         // The substrate rolls back before rethrowing; surface the error to
         // the user and preserve the resolve-false contract for callers.
-        commit: async () => {
+        commit: async (opts) => {
           try {
-            return await tx.commit();
+            return await tx.commit(opts);
           } catch (e) {
             addStatus(errorResult("apply changes", e).status);
             return false;

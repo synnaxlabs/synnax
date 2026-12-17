@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds version 2 of the PagerDuty alert task config format, the current
+// one. Its migration lifts v1 configs and stages each plain routing key to move into a
+// secret.
 package v2
 
 import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -51,8 +55,7 @@ var Migration = migrate.New(
 	"v61_pagerduty_routing_key_secret",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var olds []v1.TaskConfig
-		if err := gorp.NewRetrieve[uuid.UUID, v1.TaskConfig]().
-			Entries(&olds).
+		if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v1.TaskConfig](), &olds).
 			Exec(ctx, tx); err != nil || len(olds) == 0 {
 			return err
 		}
@@ -73,6 +76,8 @@ var Migration = migrate.New(
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, TaskConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *TaskConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )

@@ -40,15 +40,8 @@ public:
     void signal() override { SetEvent(this->event_handle); }
 
     bool wait(const telem::TimeSpan timeout) override {
-        DWORD timeout_ms;
-        if (timeout == telem::TimeSpan::max()) {
-            timeout_ms = INFINITE;
-        } else {
-            const auto ms = timeout.milliseconds();
-            timeout_ms = (ms > static_cast<double>(INFINITE - 1))
-                           ? (INFINITE - 1)
-                           : static_cast<DWORD>(ms);
-        }
+        const int ms = poll_timeout_ms(timeout);
+        const DWORD timeout_ms = ms < 0 ? INFINITE : static_cast<DWORD>(ms);
         return WaitForSingleObject(this->event_handle, timeout_ms) == WAIT_OBJECT_0;
     }
 

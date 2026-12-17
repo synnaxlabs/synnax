@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package file runs the file browser task. The task lists the folders and files on the
+// Core's computer and reads the details of the certificates it finds.
 package file
 
 import (
@@ -43,7 +45,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("file.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -51,7 +53,7 @@ func (c ServiceConfig) Validate() error {
 // Service owns the stored configuration records of the file browser task type.
 type Service struct {
 	// Browser stores file browser task configuration records.
-	Browser *config.Service[BrowserConfig]
+	Browser *config.Service[BrowserConfig, *BrowserConfig]
 	closer  xio.MultiCloser
 }
 
@@ -67,7 +69,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Browser, err = config.OpenService(
-		ctx, config.ServiceConfig[BrowserConfig]{
+		ctx, config.ServiceConfig[BrowserConfig, *BrowserConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            browserTaskType,

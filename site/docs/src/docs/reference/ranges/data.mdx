@@ -1,7 +1,6 @@
 ---
 title: "Read and write range data"
 description: "Read and write the data of a range without exact timestamps."
-clients: ["console", "python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -34,7 +33,8 @@ onto the **Ranges** field of the plot. See
   <Fragment slot="python">
 
 Use a channel name as a property or a key of the range. The result acts as a NumPy
-array:
+array. A range property, such as `name` or `metadata`, comes before a channel with the
+same name, so read that channel with a key: `my_range["metadata"]`.
 
 ```python
 my_range = client.ranges.retrieve(name="My Interesting Test")
@@ -70,7 +70,7 @@ const frame = await myRange.read(["my_precise_tc", "my_precise_pt"]);
 Data lands at the timestamps of its index channel. Include the index channel in the
 write, with timestamps inside the range.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 
   <Fragment slot="python">
 

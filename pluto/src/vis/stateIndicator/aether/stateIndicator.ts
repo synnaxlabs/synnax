@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import { staleness } from "@/vis/staleness/aether";
 
 const stateMappingZ = z.object({
@@ -32,10 +31,7 @@ interface InternalState {
   staleness: staleness.Registration;
 }
 
-export class StateIndicator
-  extends aether.Leaf<typeof stateZ, InternalState>
-  implements diagram.Element
-{
+export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
   static readonly TYPE = "StateIndicator";
   static readonly z = stateZ;
 
@@ -55,7 +51,6 @@ export class StateIndicator
 
   private updateMatchedOption(): void {
     const nextValue = this.internal.source.value().data;
-    if (isNaN(nextValue)) return;
     const matched = this.state.options.find((o) => o.value === nextValue);
     const nextKey = matched?.key ?? null;
     if (nextKey === this.state.key) return;

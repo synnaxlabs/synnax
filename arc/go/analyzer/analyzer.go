@@ -7,14 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package analyzer checks the semantics of a parsed Arc program. It resolves symbols,
+// infers types, and reports diagnostics before compilation.
 package analyzer
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constant"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
@@ -22,7 +26,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/function"
-	"github.com/synnaxlabs/arc/analyzer/sequence"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -45,7 +48,8 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	statement.PromoteChannelReadLocals(ctx)
 	statement.CheckStatefulInitializers(ctx)
 	liftReassignedVarReads(ctx)
-	detectCallCycles(ctx.CallEdges, ctx.Diagnostics)
+	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
+	rejectBodyCallCycles(ctx)
 	reportUnusedImports(ctx)
 	if ctx.Constraints.HasTypeVariables() {
 		if err := ctx.Constraints.Unify(); err != nil {
@@ -114,7 +118,8 @@ func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	function.CollectDeclarations(ctx)
-	sequence.CollectDeclarations(ctx)
+	body.CollectDeclarations(ctx)
+	statement.CollectBodyCopies(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
@@ -143,24 +148,20 @@ func propagateCallChannels(edges *[]acontext.CallEdge) {
 		changed = false
 		for _, edge := range resolved {
 			for id, name := range edge.Callee.Channels.Read {
-				resolvedID, resolvedName := id, name
 				if mapping, ok := edge.paramMap[int(id)]; ok {
-					resolvedID = mapping.ChannelID
-					resolvedName = mapping.ChannelName
+					id, name = mapping.ChannelID, mapping.ChannelName
 				}
-				if !lo.HasKey(edge.Caller.Channels.Read, resolvedID) {
-					edge.Caller.Channels.Read[resolvedID] = resolvedName
+				if !lo.HasKey(edge.Caller.Channels.Read, id) {
+					edge.Caller.Channels.Read[id] = name
 					changed = true
 				}
 			}
 			for id, name := range edge.Callee.Channels.Write {
-				resolvedID, resolvedName := id, name
 				if mapping, ok := edge.paramMap[int(id)]; ok {
-					resolvedID = mapping.ChannelID
-					resolvedName = mapping.ChannelName
+					id, name = mapping.ChannelID, mapping.ChannelName
 				}
-				if !lo.HasKey(edge.Caller.Channels.Write, resolvedID) {
-					edge.Caller.Channels.Write[resolvedID] = resolvedName
+				if !lo.HasKey(edge.Caller.Channels.Write, id) {
+					edge.Caller.Channels.Write[id] = name
 					changed = true
 				}
 			}
@@ -178,80 +179,214 @@ type callEdgeInfo struct {
 // function body has at least one execution path that calls no other SCC member.
 // O(V + E) for SCC detection, then O(|SCC| * S * K * D) per SCC for exit-path
 // analysis where S = statements, K = call sites, D = AST depth.
-func detectCallCycles(edges *[]acontext.CallEdge, diag *diagnostics.Diagnostics) {
-	callGraph := make(map[string][]callEdgeInfo)
-	for _, edge := range *edges {
-		callGraph[edge.Caller.Name] = append(callGraph[edge.Caller.Name], callEdgeInfo{
-			callee:   edge.Callee.Name,
-			callSite: edge.CallSite,
-		})
-	}
-
-	for _, edges := range callGraph {
-		slices.SortFunc(edges, func(a, b callEdgeInfo) int {
-			return strings.Compare(a.callee, b.callee)
-		})
-	}
-
+func detectCallCycles(
+	edges *[]acontext.CallEdge,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+	diag *diagnostics.Diagnostics,
+) {
+	callGraph := buildCallGraph(*edges)
 	adj := make(map[string][]string)
 	for name, edgeList := range callGraph {
 		for _, e := range edgeList {
 			adj[name] = append(adj[name], e.callee)
 		}
 	}
-
-	sccs := graph.TarjanSCC(adj)
-
-	for _, scc := range sccs {
+	for _, scc := range graph.TarjanSCC(adj) {
+		if len(scc) == 1 && !hasSelfLoop(callGraph, scc[0]) {
+			continue
+		}
 		sccSet := set.New(scc...)
-		if len(scc) == 1 {
-			hasSelfLoop := false
-			for _, e := range callGraph[scc[0]] {
-				if e.callee == scc[0] {
-					hasSelfLoop = true
-					break
-				}
-			}
-			if !hasSelfLoop {
-				continue
-			}
+		if sccHasExit(scc, sccSet, *edges, typeMap) {
+			continue
 		}
+		cycle, closingSite := findCycleInSCC(scc, sccSet, callGraph)
+		diag.Add(codes.CircularCall.Atf(
+			closingSite,
+			"circular function call: %s",
+			strings.Join(cycle, " -> "),
+		))
+	}
+}
 
-		anySafe := false
-		for _, node := range scc {
-			var sites []antlr.ParserRuleContext
-			for _, e := range *edges {
-				if e.Caller.Name == node && sccSet.Contains(e.Callee.Name) {
-					sites = append(sites, e.CallSite)
-				}
-			}
-			if len(sites) == 0 {
-				anySafe = true
-				break
-			}
-			body := findFuncBody(sites[0])
-			if body == nil {
-				anySafe = true
-				break
-			}
-			if !blockAlwaysCalls(body, sites) {
-				anySafe = true
-				break
-			}
-		}
+// buildCallGraph maps each caller to its outgoing edges, sorted by callee name. It keys
+// each function by its qualified name, so a call to a module member never matches a
+// local function of the same name.
+func buildCallGraph(edges []acontext.CallEdge) map[string][]callEdgeInfo {
+	callGraph := make(map[string][]callEdgeInfo)
+	for _, edge := range edges {
+		caller := edge.Caller.QualifiedName()
+		callGraph[caller] = append(callGraph[caller], callEdgeInfo{
+			callee:   edge.Callee.QualifiedName(),
+			callSite: edge.CallSite,
+		})
+	}
+	for _, edgeList := range callGraph {
+		slices.SortFunc(edgeList, func(a, b callEdgeInfo) int {
+			return strings.Compare(a.callee, b.callee)
+		})
+	}
+	return callGraph
+}
 
-		if !anySafe {
-			cycle, closingSite := findCycleInSCC(scc, sccSet, callGraph)
-			chain := strings.Join(cycle, " -> ")
-			diag.Add(
-				codes.CircularCall.Atf(
-					closingSite,
-					"circular function call: %s",
-					chain,
-				),
-			)
+func hasSelfLoop(callGraph map[string][]callEdgeInfo, name string) bool {
+	for _, e := range callGraph[name] {
+		if e.callee == name {
+			return true
 		}
 	}
+	return false
+}
+
+// sccHasExit returns true if any function in the SCC has an execution path that calls
+// no other member of the SCC.
+func sccHasExit(
+	scc []string,
+	sccSet set.Set[string],
+	edges []acontext.CallEdge,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	for _, node := range scc {
+		var sites []antlr.ParserRuleContext
+		for _, e := range edges {
+			if e.Caller.QualifiedName() == node &&
+				sccSet.Contains(e.Callee.QualifiedName()) {
+				sites = append(sites, e.CallSite)
+			}
+		}
+		if len(sites) == 0 {
+			return true
+		}
+		body := findFuncBody(sites[0])
+		if body == nil || !blockAlwaysCalls(body, sites, typeMap, false) {
+			return true
+		}
+	}
+	return false
+}
+
+// rejectBodyCallCycles reports a named stage or sequence that uses itself, directly
+// or through other named stages and sequences.
+func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
+	var (
+		root      = ctx.Scope.Root()
+		callGraph = make(map[string][]callEdgeInfo)
+		adj       = make(map[string][]string)
+		keys      = make(map[*symbol.Symbol]string)
+		bodies    = make(map[string]*symbol.Symbol)
+	)
+	// Two bodies that variables declare can have one name, so a key is a number.
+	key := func(body *symbol.Symbol) string {
+		k, ok := keys[body]
+		if !ok {
+			k = strconv.Itoa(len(keys))
+			keys[body], bodies[k] = k, body
+		}
+		return k
+	}
+	bodyUses(ctx, root, nil, ctx.AST, func(
+		holder, callee *symbol.Symbol,
+		site antlr.ParserRuleContext,
+	) {
+		if holder == nil ||
+			(callee.Parent != root && parser.BodyVariable(callee.AST) == nil) {
+			return
+		}
+		from, to := key(holder), key(callee)
+		callGraph[from] = append(
+			callGraph[from],
+			callEdgeInfo{callee: to, callSite: site},
+		)
+		adj[from] = append(adj[from], to)
+	})
+	for _, scc := range graph.TarjanSCC(adj) {
+		cycle, site := findCycleInSCC(scc, set.New(scc...), callGraph)
+		if site == nil {
+			continue
+		}
+		names := lo.Map(cycle, func(k string, _ int) string {
+			return bodyName(bodies[k])
+		})
+		d := codes.CircularCall.Atf(
+			site, "%s '%s' cannot hold an inline copy of itself",
+			flow.BodyNoun(bodies[cycle[0]]), names[0],
+		)
+		if len(cycle) > 2 {
+			d = d.WithNote("call chain: " + strings.Join(names, " -> "))
+		}
+		ctx.Diagnostics.Add(d)
+	}
+}
+
+// bodyName returns the name that an error shows for body.
+func bodyName(body *symbol.Symbol) string {
+	if declared := parser.BodyVariable(body.AST); declared != nil {
+		return declared.IDENTIFIER().GetText()
+	}
+	return body.Name
+}
+
+// bodyUses calls visit with each named stage or sequence that a line under node holds
+// a copy of, and the node of the use. A name resolves in the stage or sequence that
+// holds it. A name after an arrow is no use, because the line leaves for its copy.
+func bodyUses(
+	ctx acontext.Context[parser.IProgramContext],
+	scope, holder *symbol.Symbol,
+	node antlr.Tree,
+	visit func(holder, callee *symbol.Symbol, site antlr.ParserRuleContext),
+) {
+	var use antlr.ParserRuleContext
+	switch n := node.(type) {
+	case parser.IFunctionDeclarationContext:
+		return
+	case parser.ISequenceDeclarationContext:
+		scope, holder = declaredBody(scope, holder, n)
+	case parser.IStageDeclarationContext:
+		scope, holder = declaredBody(scope, holder, n)
+	case parser.IInlineBodyContext:
+		if fn := n.Function(); fn != nil {
+			use = fn
+		} else if id := n.Identifier(); id != nil {
+			use = id
+		}
+	case parser.ILocalVariableContext:
+		if n.Expression() == nil {
+			break
+		}
+		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), n.Expression())
+		if callee != nil {
+			visit(holder, callee, n)
+		}
+	}
+	if use != nil {
+		if callee, _, _ := flow.InlinedBody(ctx.WithScope(scope), use); callee != nil {
+			visit(holder, callee, use)
+		}
+	}
+	for i := range node.GetChildCount() {
+		bodyUses(ctx, scope, holder, node.GetChild(i), visit)
+	}
+}
+
+// declaredBody returns the scope of decl, and the body that holds the lines in it.
+func declaredBody(
+	scope, holder *symbol.Symbol,
+	decl antlr.ParserRuleContext,
+) (*symbol.Symbol, *symbol.Symbol) {
+	own := declaredScope(scope, decl)
+	// A named body in a body is a part of its holder.
+	if own != scope && (own.IsTemplate() || parser.BodyVariable(decl) != nil) {
+		holder = own
+	}
+	return own, holder
+}
+
+// declaredScope returns the scope that decl declares under scope, or scope when it
+// declares none.
+func declaredScope(scope *symbol.Symbol, decl antlr.ParserRuleContext) *symbol.Symbol {
+	if own, err := scope.GetChildByParserRule(decl); err == nil {
+		return own
+	}
+	return scope
 }
 
 // findCycleInSCC finds a simple cycle within the SCC for error reporting and returns
@@ -306,94 +441,170 @@ func findCycleInSCC(
 }
 
 // blockAlwaysCalls returns true if every execution path through the block reaches at
-// least one of the given call sites. Mirrors blockAlwaysReturns in function.go.
-// O(S * K * D) where S = statements, K = call sites, D = AST depth.
+// least one of the given call sites. When loop is true, the block is the body of a
+// loop, and a 'break' or 'continue' also ends the path. O(S * K * D) where S =
+// statements, K = call sites, D = AST depth.
 func blockAlwaysCalls(
 	block parser.IBlockContext,
 	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+	loop bool,
 ) bool {
 	if block == nil {
 		return false
 	}
 	for _, stmt := range block.AllStatement() {
 		if stmt.ReturnStatement() != nil {
+			return containsSite(stmt, sites, typeMap)
+		}
+		if stmt.BreakStatement() != nil || stmt.ContinueStatement() != nil {
 			return false
 		}
 		if ifStmt := stmt.IfStatement(); ifStmt != nil {
-			if function.IfStmtAlwaysReturns(ifStmt) {
-				return false
-			}
-			if ifAlwaysCalls(ifStmt, sites) {
+			if containsSite(ifStmt.Expression(), sites, typeMap) ||
+				ifAlwaysCalls(ifStmt, sites, typeMap, loop) {
 				return true
 			}
-			if ifSometimesReturns(ifStmt) {
+			if canExit(ifStmt, loop) {
 				return false
 			}
 			continue
 		}
-		if stmtContainsSite(stmt, sites) {
+		if forStmt := stmt.ForStatement(); forStmt != nil {
+			if forAlwaysCalls(forStmt, sites, typeMap) {
+				return true
+			}
+			if canExit(forStmt, false) {
+				return false
+			}
+			continue
+		}
+		if containsSite(stmt, sites, typeMap) {
 			return true
 		}
 	}
 	return false
+}
+
+// forAlwaysCalls returns true if the for-statement always reaches a call site in its
+// clause, or in its body when the body always runs.
+func forAlwaysCalls(
+	forStmt parser.IForStatementContext,
+	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	clause := forStmt.ForClause()
+	if containsSite(clause, sites, typeMap) {
+		return true
+	}
+	// A loop with no clause runs its body at least once. Any other loop can run its
+	// body zero times.
+	return (clause == nil || clause.GetChildCount() == 0) &&
+		blockAlwaysCalls(forStmt.Block(), sites, typeMap, true)
 }
 
 // ifAlwaysCalls returns true if all branches of the if-statement always reach a call
-// site. Mirrors ifStmtAlwaysReturns in function.go.
+// site.
 func ifAlwaysCalls(
 	ifStmt parser.IIfStatementContext,
 	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+	loop bool,
 ) bool {
-	if ifStmt.ElseClause() == nil || !blockAlwaysCalls(ifStmt.Block(), sites) {
+	if !blockAlwaysCalls(ifStmt.Block(), sites, typeMap, loop) {
 		return false
 	}
 	for _, elseIf := range ifStmt.AllElseIfClause() {
-		if !blockAlwaysCalls(elseIf.Block(), sites) {
+		if containsSite(elseIf.Expression(), sites, typeMap) {
+			return true
+		}
+		if !blockAlwaysCalls(elseIf.Block(), sites, typeMap, loop) {
 			return false
 		}
 	}
-	return blockAlwaysCalls(ifStmt.ElseClause().Block(), sites)
+	return ifStmt.ElseClause() != nil &&
+		blockAlwaysCalls(ifStmt.ElseClause().Block(), sites, typeMap, loop)
 }
 
-// ifSometimesReturns returns true if any branch of the if-statement contains a return,
-// meaning some execution paths exit early and subsequent statements are not on all
-// paths.
-func ifSometimesReturns(ifStmt parser.IIfStatementContext) bool {
-	if function.BlockAlwaysReturns(ifStmt.Block()) {
+// canExit returns true if node holds a 'return' at any depth. When loop is true, a
+// 'break' or 'continue' at any depth also counts.
+func canExit(node antlr.Tree, loop bool) bool {
+	switch node.(type) {
+	case parser.IReturnStatementContext:
 		return true
-	}
-	for _, elseIf := range ifStmt.AllElseIfClause() {
-		if function.BlockAlwaysReturns(elseIf.Block()) {
+	case parser.IBreakStatementContext, parser.IContinueStatementContext:
+		if loop {
 			return true
 		}
 	}
-	if ifStmt.ElseClause() != nil {
-		return function.BlockAlwaysReturns(ifStmt.ElseClause().Block())
+	for i := range node.GetChildCount() {
+		if canExit(node.GetChild(i), loop) {
+			return true
+		}
 	}
 	return false
 }
 
-// stmtContainsSite checks if any call site is a descendant of the given statement.
-func stmtContainsSite(
-	stmt parser.IStatementContext,
+// containsSite returns true if node always evaluates at least one call site when it
+// runs. A site in a right operand of a boolean 'and' or 'or' does not count, since
+// short-circuit evaluation can skip it.
+func containsSite(
+	node antlr.Tree,
 	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
 ) bool {
+	if node == nil {
+		return false
+	}
 	for _, site := range sites {
-		if isDescendant(site, stmt) {
+		if alwaysEvaluated(site, node, typeMap) {
 			return true
 		}
 	}
 	return false
 }
 
-// isDescendant returns true if child is a descendant of ancestor in the AST. O(D).
-func isDescendant(child, ancestor antlr.Tree) bool {
-	node := child.GetParent()
+// alwaysEvaluated returns true if child is a descendant of ancestor in the AST and
+// no short-circuit operator between them can skip child. O(D).
+func alwaysEvaluated(
+	child, ancestor antlr.Tree,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	prev, node := child, child.GetParent()
 	for node != nil {
+		switch node.(type) {
+		case parser.ILogicalOrExpressionContext, parser.ILogicalAndExpressionContext:
+			if node.GetChild(0) != prev && !leftIsSeries(node, typeMap) {
+				return false
+			}
+		}
 		if node == ancestor {
 			return true
 		}
-		node = node.GetParent()
+		prev, node = node, node.GetParent()
+	}
+	return false
+}
+
+// leftIsSeries returns true if the left operand of an 'and' or 'or' is a series. The
+// compiler evaluates every operand of a series 'and' or 'or'.
+func leftIsSeries(
+	node antlr.Tree,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	var eqs []parser.IEqualityExpressionContext
+	switch n := node.(type) {
+	case parser.ILogicalOrExpressionContext:
+		eqs = n.LogicalAndExpression(0).AllEqualityExpression()
+	case parser.ILogicalAndExpressionContext:
+		eqs = []parser.IEqualityExpressionContext{n.EqualityExpression(0)}
+	}
+	for _, eq := range eqs {
+		for _, rel := range eq.AllRelationalExpression() {
+			if typeMap[rel].Kind == types.KindSeries {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -420,7 +631,7 @@ func analyzeTopLevelAssignment(ctx acontext.Context[parser.IAssignmentContext]) 
 		return
 	}
 	if !ctx.RejectTopLevel(sym, name) {
-		sequence.RejectReactiveAssignment(ctx.Diagnostics, ctx.AST)
+		body.RejectReactiveAssignment(ctx, sym)
 	}
 }
 
@@ -430,17 +641,22 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			function.Analyze(ctx.Child(funcDecl))
 		} else if flowStmt := item.FlowStatement(); flowStmt != nil {
 			flow.Analyze(ctx.Child(flowStmt))
-		} else if seqDecl := item.SequenceDeclaration(); seqDecl != nil {
-			sequence.Analyze(ctx.Child(seqDecl))
-		} else if stageDecl := item.StageDeclaration(); stageDecl != nil {
-			sequence.AnalyzeTopLevelStage(ctx.Child(stageDecl))
+		} else if decl, _ := parser.DeclarationOf(item); decl != nil {
+			switch decl := decl.(type) {
+			case parser.ISequenceDeclarationContext:
+				body.AnalyzeSequence(ctx.Child(decl))
+			case parser.IStageDeclarationContext:
+				body.AnalyzeTopLevelStage(ctx.Child(decl))
+			}
+		} else if inline := item.InlineBody(); inline != nil {
+			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
-			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
+			body.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {
 			analyzeTopLevelAssignment(ctx.Child(assign))
 		}
 	}
-	sequence.AnalyzeSynthInlines(ctx)
+	body.AnalyzeAnonymous(ctx)
 }
 
 func AnalyzeBlock(ctx acontext.Context[parser.IBlockContext]) {

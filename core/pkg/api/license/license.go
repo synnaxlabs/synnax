@@ -55,7 +55,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.license")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("license", c.License)
@@ -85,11 +85,11 @@ type (
 	RetrieveRequest  struct{}
 	RetrieveResponse = license.Info
 	ActivateRequest  struct {
-		Key string `json:"key" msgpack:"key"`
+		Key string `json:"key"`
 	}
 	ActivateResponse  = license.Info
 	DeactivateRequest struct {
-		Jti uuid.UUID `json:"jti" msgpack:"jti"`
+		Jti uuid.UUID `json:"jti"`
 	}
 	DeactivateResponse = license.Info
 )

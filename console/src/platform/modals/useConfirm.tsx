@@ -16,13 +16,12 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { type PropsWithChildren, useId, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { createPrompt } from "@/platform/modals/factory";
-import { Triggers } from "@/platform/triggers";
 import type { Session } from "@/session";
 
 interface ButtonProps {
@@ -55,8 +54,8 @@ const ConfirmButton = ({
   <Button.Button
     variant="filled"
     status={variant}
-    trigger={Triggers.SAVE}
-    triggerIndicator
+    command={Shortcut.SUBMIT_COMMAND}
+    shortcut
     onClickDelay={delay}
     {...rest}
   >
@@ -74,7 +73,7 @@ const CancelButton = ({
     variant="outlined"
     status={variant}
     onClickDelay={delay}
-    triggerIndicator={PTriggers.ESCAPE}
+    shortcut={Shortcut.CANCEL_COMMAND}
     {...rest}
   >
     {label}
@@ -96,24 +95,27 @@ export const ConfirmLayout = ({
   onConfirm,
   onCancel,
   children,
-}: ConfirmLayoutProps) => (
-  <Modal.Frame className={CSS.B("confirm")}>
-    <Modal.Header icon={icon}>{title}</Modal.Header>
-    <Modal.Body gap="medium" className={CSS.BE("confirm", "body")}>
-      <Text.Text level="h3" weight={450}>
-        {message}
-      </Text.Text>
-      <Text.Text weight={450}>{description}</Text.Text>
-      {children}
-    </Modal.Body>
-    <Modal.Footer>
-      <Nav.Bar.End x align="center">
-        <CancelButton {...cancel} onClick={onCancel} />
-        <ConfirmButton {...confirm} onClick={onConfirm} />
-      </Nav.Bar.End>
-    </Modal.Footer>
-  </Modal.Frame>
-);
+}: ConfirmLayoutProps) => {
+  const messageID = useId();
+  return (
+    <Modal.Frame className={CSS.B("confirm")} aria-labelledby={messageID}>
+      <Modal.Header icon={icon}>{title}</Modal.Header>
+      <Modal.Body gap="medium" className={CSS.BE("confirm", "body")}>
+        <Text.Text level="h3" weight={450} id={messageID}>
+          {message}
+        </Text.Text>
+        <Text.Text weight={450}>{description}</Text.Text>
+        {children}
+      </Modal.Body>
+      <Modal.Footer>
+        <Nav.Bar.End x align="center">
+          <CancelButton {...cancel} onClick={onCancel} />
+          <ConfirmButton {...confirm} onClick={onConfirm} />
+        </Nav.Bar.End>
+      </Modal.Footer>
+    </Modal.Frame>
+  );
+};
 
 const Confirm = ({
   close,

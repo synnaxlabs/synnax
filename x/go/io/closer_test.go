@@ -49,6 +49,12 @@ var _ = Describe("Closer", func() {
 			Expect(closer.Close()).To(Succeed())
 			Expect(callCount).To(Equal(2))
 		})
+
+		It("should panic when Close is called on a nil CloserFunc", func() {
+			var closer io.CloserFunc
+			Expect(func() { Expect(closer.Close()).To(Succeed()) }).
+				To(PanicWith(MatchError("io: Close called on a nil closer")))
+		})
 	})
 
 	Describe("NoFailCloserFunc", func() {
@@ -69,7 +75,8 @@ var _ = Describe("Closer", func() {
 		It("should panic when Close is called on a nil NoFailCloserFunc", func() {
 			var closer io.NoFailCloserFunc
 			Expect(closer).To(BeNil())
-			Expect(func() { Expect(closer.Close()).To(Succeed()) }).To(Panic())
+			Expect(func() { Expect(closer.Close()).To(Succeed()) }).
+				To(PanicWith(MatchError("io: Close called on a nil closer")))
 		})
 	})
 
@@ -160,7 +167,8 @@ var _ = Describe("Closer", func() {
 		It("should panic on nil closer", func() {
 			closer1 := io.CloserFunc(func() error { return nil })
 			multi := io.MultiCloser{closer1, nil}
-			Expect(func() { Expect(multi.Close()).To(Succeed()) }).To(Panic())
+			Expect(func() { Expect(multi.Close()).To(Succeed()) }).
+				To(PanicWith(MatchError("io: Close called on a nil closer")))
 		})
 
 		Describe("Integration tests", func() {
@@ -181,10 +189,8 @@ var _ = Describe("Closer", func() {
 					return nil
 				})
 
-				// Create multi closer
 				multi := io.MultiCloser{file1Closer, file2Closer, file3Closer}
 
-				// Close all files at once
 				Expect(multi.Close()).To(Succeed())
 
 				// Verify files were closed in reverse order
@@ -211,7 +217,6 @@ var _ = Describe("Closer", func() {
 					return nil
 				})
 
-				// Create nested multi closers
 				inner := io.MultiCloser{closer1, closer2}
 				outer := io.MultiCloser{inner, closer3, closer4}
 
@@ -220,12 +225,6 @@ var _ = Describe("Closer", func() {
 				// Should close in reverse order: 4, 3, then inner (which closes 2, 1)
 				Expect(closeOrder).To(Equal([]string{"4", "3", "2", "1"}))
 			})
-		})
-	})
-
-	Describe("NopCloser", func() {
-		It("should do nothing when Close is called", func() {
-			Expect(io.NopCloser.Close()).To(Succeed())
 		})
 	})
 })

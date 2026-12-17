@@ -25,8 +25,8 @@ import (
 
 // rack stands in for a rack: a group can sit under one, and one can sit in a group.
 type rack struct {
-	Key   string     `json:"key"   msgpack:"key"`
-	Group *group.Key `json:"group" msgpack:"group"`
+	Key   string     `json:"key"`
+	Group *group.Key `json:"group"`
 }
 
 func (r rack) GorpKey() string { return r.Key }
@@ -56,7 +56,7 @@ func (r *rack) DecodeOrc(rd *orc.Reader) error {
 
 // project stands in for a project, which a group can sit under.
 type project struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 func (p project) GorpKey() string { return p.Key }
@@ -85,13 +85,14 @@ var _ = Describe("Member", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: nameRules,
+			DB:        db,
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, rack]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *rack]{
 			DB:   db,
 			Name: "rack",
-			References: []gorp.Reference[string, rack]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, rack, group.Key]{
+			References: []gorp.Reference[string, *rack]{
+				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *rack, group.Key]{
 					Name:     "group",
 					Table:    "group",
 					OnDelete: gorp.Detach,
@@ -106,14 +107,14 @@ var _ = Describe("Member", func() {
 				}),
 			},
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, project]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
 			Name: "project",
 		}))
-		Expect(gorp.NewCreate[string, rack]().
-			Entries(&[]rack{{Key: "r1"}, {Key: "r2"}}).
+		Expect(gorp.NewCreate[string, *rack]().
+			Entries(&[]*rack{{Key: "r1"}, {Key: "r2"}}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[string, project]().
+		Expect(gorp.NewCreate[string, *project]().
 			Entry(&project{Key: "p1"}).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -133,10 +134,28 @@ var _ = Describe("Member", func() {
 
 	place := func(ctx context.Context, key string, g group.Group) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[string, rack]().
+		Expect(gorp.NewCreate[string, *rack]().
 			Entry(&rack{Key: key, Group: &g.Key}).
 			Exec(ctx, db)).To(Succeed())
 	}
+
+	Describe("KeptOnMove", func() {
+		a := resource.ID{Type: resource.TypeRack, Key: "1"}
+		b := resource.ID{Type: resource.TypeRack, Key: "2"}
+		g, h := uuid.New(), uuid.New()
+		DescribeTable(
+			"Should report a device that keeps its group across a move",
+			func(prevHolder, nextHolder resource.ID, prev, next *group.Key, kept bool) {
+				Expect(group.KeptOnMove(prevHolder, nextHolder, prev, next)).
+					To(Equal(kept))
+			},
+			Entry("another holder, same group", a, b, &g, &g, true),
+			Entry("the same holder", a, a, &g, &g, false),
+			Entry("another holder, a new group", a, b, &g, &h, false),
+			Entry("another holder, no group before", a, b, nil, &g, false),
+			Entry("another holder, no group after", a, b, &g, nil, false),
+		)
+	})
 
 	Describe("CheckMember", func() {
 		It("Should allow a record in no group", func(ctx SpecContext) {
@@ -178,8 +197,15 @@ var _ = Describe("Member", func() {
 			top := create(ctx, resource.TypeDevice, new(rackID("r1")))
 			nested := create(ctx, resource.TypeDevice, new(top.ResourceID()))
 			Expect(group.CheckMember(
-				ctx, db, &nested.Key, resource.TypeDevice, new(rackID("r1")),
+				ctx, db, &nested.Key, resource.TypeOPCUAServer, new(rackID("r1")),
 			)).To(Succeed())
+		})
+
+		It("Should reject a legacy device", func(ctx SpecContext) {
+			g := create(ctx, resource.TypeDevice, new(rackID("r1")))
+			Expect(group.CheckMember(
+				ctx, db, &g.Key, resource.TypeDevice, new(rackID("r1")),
+			)).To(MatchError("group: a device cannot sit in a group: validation error"))
 		})
 
 		It(
@@ -187,7 +213,7 @@ var _ = Describe("Member", func() {
 			func(ctx SpecContext) {
 				g := create(ctx, resource.TypeDevice, new(rackID("r1")))
 				Expect(group.CheckMember(
-					ctx, db, &g.Key, resource.TypeDevice, new(rackID("r2")),
+					ctx, db, &g.Key, resource.TypeOPCUAServer, new(rackID("r2")),
 				)).To(MatchError(
 					"group: group " + g.Name + " does not sit under rack r2: " +
 						"validation error",
@@ -203,6 +229,17 @@ var _ = Describe("Member", func() {
 			)).To(MatchError(
 				"group: a device held by device chassis cannot sit in a group: " +
 					"validation error",
+			))
+		})
+
+		It("Should reject a slave held by a master", func(ctx SpecContext) {
+			g := create(ctx, resource.TypeDevice, new(rackID("r1")))
+			holder := resource.ID{Type: resource.TypeEtherCATMaster, Key: "m1"}
+			Expect(group.CheckMember(
+				ctx, db, &g.Key, resource.TypeEtherCATSlave, &holder,
+			)).To(MatchError(
+				"group: a ethercat_slave held by ethercat_master m1 cannot sit in a " +
+					"group: validation error",
 			))
 		})
 

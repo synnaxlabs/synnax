@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package freightfluence connects Freighter streams to confluence pipelines. Its
+// senders and receivers act as confluence segments that write to and read from a
+// stream.
 package freightfluence
 
 import (
@@ -30,7 +33,7 @@ type Sender[M freighter.Payload] struct {
 	// NewKeepAlive constructs the message emitted every KeepAliveInterval. Required
 	// when KeepAliveInterval is positive.
 	NewKeepAlive func() M
-	confluence.UnarySink[M]
+	confluence.AbstractUnarySink[M]
 }
 
 // Flow implements Flow.
@@ -91,7 +94,7 @@ func (s *Sender[M]) sendMsg(msg M) error {
 type TransformSender[I confluence.Value, M freighter.Payload] struct {
 	Sender    freighter.StreamSenderCloser[M]
 	Transform confluence.TransformFunc[I, M]
-	confluence.UnarySink[I]
+	confluence.AbstractUnarySink[I]
 }
 
 // Flow implements the Flow interface.
@@ -161,14 +164,9 @@ func (s MapTargetedSender[M]) Close() error {
 // receives a batch of values, resolves their target addresses through a
 // BatchSwitchFunc, and sends them on their merry way.
 type BatchSwitchSender[I, O freighter.Payload] struct {
-	Senders targetedSender[O]
+	Senders MapTargetedSender[O]
 	Switch  confluence.BatchSwitchFunc[I, O]
-	confluence.UnarySink[I]
-}
-
-type targetedSender[M freighter.Payload] interface {
-	Send(ctx context.Context, target address.Address, msg M) error
-	Close() error
+	confluence.AbstractUnarySink[I]
 }
 
 func (bsw *BatchSwitchSender[I, O]) Flow(

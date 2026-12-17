@@ -21,6 +21,7 @@ import (
 
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -30,7 +31,9 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^opc[.]tcp://([^][/:[:space:]]+|[[][0-9A-Fa-f:.]+[]])(:[0-9]{1,5})?(/[^[:space:]]*)?$")
+var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+
+var validatePattern1 = regexp.MustCompile("^opc[.]tcp://([^][/:[:space:]]+|[[][0-9A-Fa-f:.]+[]])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^[:space:]]*)?$")
 
 // Key uniquely identifies an OPC UA server.
 type Key = uuid.UUID
@@ -98,8 +101,11 @@ func (UsernameAuth) isAuthVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UsernameAuth) Validate() error {
-	v := validate.New("UsernameAuth")
+	v := validate.New()
 	v.NotEmptyString("username", u.Username)
+	if u.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must contain a character that is not a space")
+	}
 	return v.Error()
 }
 
@@ -111,6 +117,14 @@ type CertificateAuth struct {
 }
 
 func (CertificateAuth) isAuthVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CertificateAuth) Validate() error {
+	v := validate.New()
+	v.NonZero("certificate", c.Certificate)
+	return v.Error()
+}
 
 // Auth is how the Driver logs in to the server.
 type Auth struct {
@@ -215,86 +229,96 @@ func (u Auth) Type() AuthType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Auth) Validate() error {
-	v := validate.New("Auth")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case UsernameAuth:
+		v.Exec(variant.Validate)
+	case CertificateAuth:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
 }
 
-// ServerTrustType is the "type" value that selects a variant of ServerTrust.
-type ServerTrustType string
+// TrustType is the "type" value that selects a variant of Trust.
+type TrustType string
 
 const (
-	// FirstUseServerTrustType trusts the first certificate that the server presents,
-	// which the scanner then pins.
-	FirstUseServerTrustType ServerTrustType = "first_use"
-	// PinnedServerTrustType trusts one stored server certificate.
-	PinnedServerTrustType ServerTrustType = "pinned"
-	// ValidationDisabledServerTrustType accepts any server certificate.
-	ValidationDisabledServerTrustType ServerTrustType = "validation_disabled"
+	// FirstUseTrustType trusts the first certificate that the server presents, which
+	// the scanner then pins.
+	FirstUseTrustType TrustType = "first_use"
+	// PinnedTrustType trusts one stored server certificate.
+	PinnedTrustType TrustType = "pinned"
+	// ValidationDisabledTrustType accepts any server certificate.
+	ValidationDisabledTrustType TrustType = "validation_disabled"
 )
 
-// ServerTrustVariant is implemented by every ServerTrust variant.
-type ServerTrustVariant interface {
-	isServerTrustVariant()
+// TrustVariant is implemented by every Trust variant.
+type TrustVariant interface {
+	isTrustVariant()
 }
 
-// FirstUseServerTrust trusts the first certificate that the server presents, which the
+// FirstUseTrust trusts the first certificate that the server presents, which the
 // scanner then pins.
-type FirstUseServerTrust struct {
+type FirstUseTrust struct {
 }
 
-func (FirstUseServerTrust) isServerTrustVariant() {}
+func (FirstUseTrust) isTrustVariant() {}
 
-// PinnedServerTrust trusts one stored server certificate.
-type PinnedServerTrust struct {
+// PinnedTrust trusts one stored server certificate.
+type PinnedTrust struct {
 	// Certificate is the only server certificate that the Driver trusts.
 	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
 }
 
-func (PinnedServerTrust) isServerTrustVariant() {}
+func (PinnedTrust) isTrustVariant() {}
 
-// ValidationDisabledServerTrust accepts any server certificate.
-type ValidationDisabledServerTrust struct {
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PinnedTrust) Validate() error {
+	v := validate.New()
+	v.NonZero("certificate", p.Certificate)
+	return v.Error()
 }
 
-func (ValidationDisabledServerTrust) isServerTrustVariant() {}
+// ValidationDisabledTrust accepts any server certificate.
+type ValidationDisabledTrust struct {
+}
 
-// ServerTrust is which server certificates the Driver trusts.
-type ServerTrust struct {
-	Variant ServerTrustVariant
+func (ValidationDisabledTrust) isTrustVariant() {}
+
+// Trust is which server certificates the Driver trusts.
+type Trust struct {
+	Variant TrustVariant
 }
 
 // MarshalJSONTo encodes the active variant with its "type" tag injected.
-func (u ServerTrust) MarshalJSONTo(enc *jsontext.Encoder) error {
+func (u Trust) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case FirstUseServerTrust:
+	case FirstUseTrust:
 		return json.MarshalEncode(enc, struct {
-			Type ServerTrustType `json:"type"`
-			FirstUseServerTrust
-		}{Type: FirstUseServerTrustType, FirstUseServerTrust: v})
-	case PinnedServerTrust:
+			Type TrustType `json:"type"`
+			FirstUseTrust
+		}{Type: FirstUseTrustType, FirstUseTrust: v})
+	case PinnedTrust:
 		return json.MarshalEncode(enc, struct {
-			Type ServerTrustType `json:"type"`
-			PinnedServerTrust
-		}{Type: PinnedServerTrustType, PinnedServerTrust: v})
-	case ValidationDisabledServerTrust:
+			Type TrustType `json:"type"`
+			PinnedTrust
+		}{Type: PinnedTrustType, PinnedTrust: v})
+	case ValidationDisabledTrust:
 		return json.MarshalEncode(enc, struct {
-			Type ServerTrustType `json:"type"`
-			ValidationDisabledServerTrust
-		}{Type: ValidationDisabledServerTrustType, ValidationDisabledServerTrust: v})
+			Type TrustType `json:"type"`
+			ValidationDisabledTrust
+		}{Type: ValidationDisabledTrustType, ValidationDisabledTrust: v})
 	default:
-		return errors.Newf("ServerTrust: unknown variant %T", v)
+		return errors.Newf("Trust: unknown variant %T", v)
 	}
 }
 
 // UnmarshalJSONFrom decodes the variant selected by the "type" field.
-func (u *ServerTrust) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+func (u *Trust) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	data, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -305,7 +329,7 @@ func (u *ServerTrust) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type ServerTrustType `json:"type"`
+		Type TrustType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -313,37 +337,37 @@ func (u *ServerTrust) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case FirstUseServerTrustType:
+	case FirstUseTrustType:
 		var v struct {
-			Type ServerTrustType `json:"type"`
-			FirstUseServerTrust
+			Type TrustType `json:"type"`
+			FirstUseTrust
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.FirstUseServerTrust
-	case PinnedServerTrustType:
+		u.Variant = v.FirstUseTrust
+	case PinnedTrustType:
 		var v struct {
-			Type ServerTrustType `json:"type"`
-			PinnedServerTrust
+			Type TrustType `json:"type"`
+			PinnedTrust
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.PinnedServerTrust
-	case ValidationDisabledServerTrustType:
+		u.Variant = v.PinnedTrust
+	case ValidationDisabledTrustType:
 		var v struct {
-			Type ServerTrustType `json:"type"`
-			ValidationDisabledServerTrust
+			Type TrustType `json:"type"`
+			ValidationDisabledTrust
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.ValidationDisabledServerTrust
+		u.Variant = v.ValidationDisabledTrust
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"ServerTrust: unknown type %q",
+			"Trust: unknown type %q",
 			disc.Type,
 		)
 	}
@@ -351,23 +375,27 @@ func (u *ServerTrust) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u ServerTrust) Type() ServerTrustType {
+func (u Trust) Type() TrustType {
 	switch u.Variant.(type) {
-	case FirstUseServerTrust:
-		return FirstUseServerTrustType
-	case PinnedServerTrust:
-		return PinnedServerTrustType
-	case ValidationDisabledServerTrust:
-		return ValidationDisabledServerTrustType
+	case FirstUseTrust:
+		return FirstUseTrustType
+	case PinnedTrust:
+		return PinnedTrustType
+	case ValidationDisabledTrust:
+		return ValidationDisabledTrustType
 	}
 	return ""
 }
 
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
-func (u ServerTrust) Validate() error {
-	v := validate.New("ServerTrust")
+func (u Trust) Validate() error {
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case PinnedTrust:
+		v.Exec(variant.Validate)
+	}
 	return v.Error()
 }
 
@@ -379,18 +407,18 @@ type SecuredChannel struct {
 	// Driver certificate.
 	ClientCertificate *certificate.Key `json:"client_certificate,omitzero" msgpack:"client_certificate,omitempty"`
 	// ServerTrust is which server certificates the Driver trusts.
-	ServerTrust ServerTrust `json:"server_trust" msgpack:"server_trust"`
+	ServerTrust Trust `json:"server_trust" msgpack:"server_trust"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SecuredChannel) SetDefaults() {
-	s.ServerTrust.Variant = FirstUseServerTrust{}
+	s.ServerTrust.Variant = FirstUseTrust{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SecuredChannel) Validate() error {
-	v := validate.New("SecuredChannel")
+	v := validate.New()
 	v.Ternaryf("policy", !s.Policy.IsValid(), "invalid policy: %v", s.Policy)
 	v.Exec(func() error { return validate.PathedError(s.ServerTrust.Validate(), "server_trust") })
 	return v.Error()
@@ -434,7 +462,7 @@ func (s *SignSecurity) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SignSecurity) Validate() error {
-	v := validate.New("SignSecurity")
+	v := validate.New()
 	v.Exec(s.SecuredChannel.Validate)
 	return v.Error()
 }
@@ -454,7 +482,7 @@ func (s *SignAndEncryptSecurity) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SignAndEncryptSecurity) Validate() error {
-	v := validate.New("SignAndEncryptSecurity")
+	v := validate.New()
 	v.Exec(s.SecuredChannel.Validate)
 	return v.Error()
 }
@@ -564,7 +592,7 @@ func (u Security) Mode() SecurityType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Security) Validate() error {
-	v := validate.New("Security")
+	v := validate.New()
 	v.Ternary("mode", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case SignSecurity:
@@ -589,6 +617,9 @@ type Connection struct {
 	SecureChannelLifetime telem.TimeSpan `json:"secure_channel_lifetime" msgpack:"secure_channel_lifetime"`
 	// SessionTimeout is the timeout of the session.
 	SessionTimeout telem.TimeSpan `json:"session_timeout" msgpack:"session_timeout"`
+	// ReadNodeTimeout is the longest time that reading the details of one node may
+	// take. Absent for the Driver default of 20 seconds.
+	ReadNodeTimeout *telem.TimeSpan `json:"read_node_timeout,omitzero" msgpack:"read_node_timeout,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -622,13 +653,19 @@ func (c *Connection) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Connection) Validate() error {
-	v := validate.New("Connection")
+	v := validate.New()
 	v.NotEmptyString("endpoint", c.Endpoint)
-	v.Ternary("endpoint", !validatePattern0.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host and an optional port and path")
+	if c.Endpoint != "" {
+		v.Ternary("endpoint", !validatePattern1.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path")
+	}
 	v.GreaterThanEq("client_timeout", c.ClientTimeout, 100000000)
+	v.Ternary("client_timeout", !(c.ClientTimeout < c.SessionTimeout), "Client timeout must be less than the session timeout")
 	v.GreaterThanEq("secure_channel_lifetime", c.SecureChannelLifetime, 1000000000)
 	v.MultipleOf("secure_channel_lifetime", c.SecureChannelLifetime, 1000000)
 	v.GreaterThanEq("session_timeout", c.SessionTimeout, 1000000000)
+	if c.ReadNodeTimeout != nil {
+		v.GreaterThan("read_node_timeout", *c.ReadNodeTimeout, 0)
+	}
 	v.Exec(func() error { return validate.PathedError(c.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(c.Security.Validate(), "security") })
 	return v.Error()
@@ -636,6 +673,8 @@ func (c Connection) Validate() error {
 
 // Read binds a node, or a member of its structure value, to a channel.
 type Read struct {
+	// Key is the channel key as a string, which keys the binding in the list.
+	Key string `json:"key" msgpack:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
 	Node string `json:"node" msgpack:"node"`
@@ -651,9 +690,11 @@ type Read struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Read) Validate() error {
-	v := validate.New("Read")
+	v := validate.New()
 	v.NotEmptyString("node", r.Node)
-	v.MaxBytes("node", r.Node, 4096)
+	if r.Node != "" {
+		v.MaxBytes("node", r.Node, 4096)
+	}
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	return v.Error()
@@ -661,6 +702,8 @@ func (r Read) Validate() error {
 
 // Write binds a node to the channel that commands it.
 type Write struct {
+	// Key is the channel key as a string, which keys the binding in the list.
+	Key string `json:"key" msgpack:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
 	Node string `json:"node" msgpack:"node"`
@@ -671,9 +714,11 @@ type Write struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Write) Validate() error {
-	v := validate.New("Write")
+	v := validate.New()
 	v.NotEmptyString("node", w.Node)
-	v.MaxBytes("node", w.Node, 4096)
+	if w.Node != "" {
+		v.MaxBytes("node", w.Node, 4096)
+	}
 	v.NonZero("channel", w.Channel)
 	return v.Error()
 }
@@ -686,6 +731,151 @@ type StatusDetails struct {
 	Server Key `json:"server" msgpack:"server"`
 	// Connected is true when the server answered the last health check.
 	Connected bool `json:"connected" msgpack:"connected"`
+}
+
+// UnresolvedType is the "kind" value that selects a variant of Unresolved.
+type UnresolvedType string
+
+const (
+	// ReadUnresolvedType is a read binding.
+	ReadUnresolvedType UnresolvedType = "read"
+	// WriteUnresolvedType is a write binding.
+	WriteUnresolvedType UnresolvedType = "write"
+)
+
+// UnresolvedVariant is implemented by every Unresolved variant.
+type UnresolvedVariant interface {
+	isUnresolvedVariant()
+}
+
+// ReadUnresolved is a read binding.
+type ReadUnresolved struct {
+	Read
+}
+
+func (ReadUnresolved) isUnresolvedVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadUnresolved) Validate() error {
+	v := validate.New()
+	v.Exec(r.Read.Validate)
+	return v.Error()
+}
+
+// WriteUnresolved is a write binding.
+type WriteUnresolved struct {
+	Write
+}
+
+func (WriteUnresolved) isUnresolvedVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w WriteUnresolved) Validate() error {
+	v := validate.New()
+	v.Exec(w.Write.Validate)
+	return v.Error()
+}
+
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+type Unresolved struct {
+	Variant UnresolvedVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "kind" tag injected.
+func (u Unresolved) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case ReadUnresolved:
+		return json.MarshalEncode(enc, struct {
+			Type UnresolvedType `json:"kind"`
+			ReadUnresolved
+		}{Type: ReadUnresolvedType, ReadUnresolved: v})
+	case WriteUnresolved:
+		return json.MarshalEncode(enc, struct {
+			Type UnresolvedType `json:"kind"`
+			WriteUnresolved
+		}{Type: WriteUnresolvedType, WriteUnresolved: v})
+	default:
+		return errors.Newf("Unresolved: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "kind" field.
+func (u *Unresolved) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type UnresolvedType `json:"kind"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case ReadUnresolvedType:
+		var v struct {
+			Type UnresolvedType `json:"kind"`
+			ReadUnresolved
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ReadUnresolved
+	case WriteUnresolvedType:
+		var v struct {
+			Type UnresolvedType `json:"kind"`
+			WriteUnresolved
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.WriteUnresolved
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Unresolved: unknown kind %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Kind returns the kind of the active variant, or an empty kind when there is none.
+func (u Unresolved) Kind() UnresolvedType {
+	switch u.Variant.(type) {
+	case ReadUnresolved:
+		return ReadUnresolvedType
+	case WriteUnresolved:
+		return WriteUnresolvedType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Unresolved) Validate() error {
+	v := validate.New()
+	v.Ternary("kind", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case ReadUnresolved:
+		v.Exec(variant.Validate)
+	case WriteUnresolved:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
 }
 
 // Status is the connection status of a server.
@@ -705,8 +895,12 @@ type Server struct {
 	Reads []Read `json:"reads" msgpack:"reads"`
 	// Writes bind the nodes that write tasks command to channels.
 	Writes []Write `json:"writes" msgpack:"writes"`
+	// Unresolved hold the bindings that wait for the scan task to resolve them.
+	Unresolved []Unresolved `json:"unresolved" msgpack:"unresolved"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the server sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -736,8 +930,12 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Server) Validate() error {
-	v := validate.New("Server")
+	v := validate.New()
+	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	}
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
@@ -746,6 +944,9 @@ func (s Server) Validate() error {
 	}
 	for i := range s.Writes {
 		v.Exec(func() error { return validate.PathedError(s.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
+	}
+	for i := range s.Unresolved {
+		v.Exec(func() error { return validate.PathedError(s.Unresolved[i].Validate(), "unresolved", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

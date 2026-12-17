@@ -17,9 +17,30 @@ import type { Diagram } from "@/vis/diagram";
 export interface EdgeProps extends Diagram.EdgeProps {
   onChange: (p: Partial<schematic.EdgeConfig>) => void;
   config: schematic.EdgeConfig;
+  /** Whether the schematic outlines the line, as for a hover on its layer. */
+  highlighted?: boolean;
 }
 
 export type Edge = FC<EdgeProps>;
+
+/** Glyph is the symbol a signal line repeats along its length. */
+export type Glyph = "slash" | "foot" | "circle" | "cross";
+
+/** Stroke draws a thin signal line, plain, dashed, or with a repeated glyph. */
+export interface Stroke {
+  dashed?: boolean;
+  glyph?: Glyph;
+}
+
+/**
+ * Draw is how the line layer draws an edge: as a tube that merges with every tube it
+ * meets, as such a tube inside a jacket or as a hose, or as a thin signal stroke.
+ */
+export type Draw = "tube" | "jacketed" | "hose" | Stroke;
+
+/** tubular returns true when draw is a tube, with or without a jacket. */
+export const tubular = (draw: Draw): draw is "tube" | "jacketed" | "hose" =>
+  typeof draw === "string";
 
 export interface Spec<
   Variant extends string = string,
@@ -29,10 +50,16 @@ export interface Spec<
   name: string;
   configZ: z.ZodType<P>;
   Form: FC<Node.FormProps>;
+  /** Edge handles selection and dragging. The line layer draws the line itself. */
   Edge: Edge;
+  draw: Draw;
   defaultConfig: () => P;
   /** Returns the full width the edge draws at a stroke width, extra lines included. */
   renderedWidth: (strokeWidth: number) => number;
   /** Overrides the default fallback of each color field it lists. */
   colorFallbacks?: Node.ColorFallbacks;
+  /** wire is true for a line that carries a signal on a conductor, such as an electric
+   * signal or a data link. It passes a container's wall at a feedthrough or a gland,
+   * where a line that carries fluid passes at a port. */
+  wire?: boolean;
 }

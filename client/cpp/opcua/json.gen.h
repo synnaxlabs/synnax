@@ -17,11 +17,12 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::opcua {
@@ -104,14 +105,23 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         "stream_rate",
         ::x::telem::Rate(25)
     );
-    result.device = parser.field<::synnax::device::Key>("device", "");
-    result.sampling = parser.has("sampling") ? parse_sampling(parser.child("sampling"))
-                                             : Sampling{UnarySampling{}};
+    result.device = parser.field<std::optional<::synnax::opcua::server::Key>>("device");
+    result.sampling = parser.has("sampling")
+                        ? parse_sampling(parser.child("sampling"))
+                        : Sampling{std::in_place_type<UnarySampling>};
     result.channels = parser.field<std::vector<ReadChannel>>(
         "channels",
         std::vector<ReadChannel>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() <= 0)
+        parser.field_err("sample_rate", "must be greater than 0");
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() > 1000000000)
+        parser.field_err("sample_rate", "must be less than or equal to 1e+09");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
+        parser.field_err("stream_rate", "must be greater than or equal to 0");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
+        parser.field_err("stream_rate", "must be less than or equal to 1e+09");
     return result;
 }
 
@@ -121,7 +131,7 @@ inline x::json::json ReadConfig::to_json() const {
         j.update(parent);
     j["sample_rate"] = this->sample_rate;
     j["stream_rate"] = this->stream_rate;
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["sampling"] = ::synnax::opcua::to_json(this->sampling);
     j["channels"] = x::json::to_array(this->channels);
     j["nan_fill_enabled"] = this->nan_fill_enabled;
@@ -130,9 +140,10 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::WriteConfig &>(
+    static_cast<::synnax::task::StartConfig &>(
         result
-    ) = ::synnax::task::WriteConfig::parse(parser);
+    ) = ::synnax::task::StartConfig::parse(parser);
+    result.device = parser.field<std::optional<::synnax::opcua::server::Key>>("device");
     result.channels = parser.field<std::vector<WriteChannel>>(
         "channels",
         std::vector<WriteChannel>{}
@@ -142,8 +153,9 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::WriteConfig::to_json(); parent.is_object())
+    if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["channels"] = x::json::to_array(this->channels);
     return j;
 }
@@ -179,6 +191,8 @@ inline ArraySampling ArraySampling::parse(x::json::Parser parser) {
     ArraySampling result;
     result.size = parser.field<std::uint32_t>("size", 1);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("size") && result.size < 1)
+        parser.field_err("size", "must be greater than or equal to 1");
     return result;
 }
 

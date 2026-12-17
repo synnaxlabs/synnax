@@ -10,6 +10,7 @@
 import type { resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List as Base } from "@synnaxlabs/lyra/list";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Resource } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
@@ -39,12 +40,32 @@ const ListItem = ({ items, ...props }: ListItemProps): ReactElement | null => {
   return <Item {...props} />;
 };
 
+interface PartProps extends Pick<ListProps, "items"> {
+  itemKey: string;
+  part: "Pane" | "ContextMenu";
+}
+
+const Part = ({ items, itemKey, part }: PartProps): ReactElement | null => {
+  const item = Base.useItem<string, resource.Resource>(itemKey);
+  if (item == null) return null;
+  const Component = items[item.id.type]?.[part];
+  if (Component == null) return null;
+  return <Component item={item} />;
+};
+
 const PAGE_SIZE = 20;
 
 export const List = ({ items, ...rest }: ListProps): ReactElement => {
   const listItem = ({ key, ...props }: Base.ItemProps<string>) => (
     <ListItem key={key} {...props} items={items} />
   );
+  const pane = ({ itemKey }: Palette.PaneProps) => (
+    <Part items={items} itemKey={itemKey} part="Pane" />
+  );
+  const menu: Menu.ContextMenuProps["menu"] = ({ keys }) =>
+    keys.length === 1 ? (
+      <Part key={keys[0]} items={items} itemKey={keys[0]} part="ContextMenu" />
+    ) : null;
   const listProps = Resource.useList({
     query: { types: record.keys(items) },
     pageSize: PAGE_SIZE,
@@ -53,6 +74,8 @@ export const List = ({ items, ...rest }: ListProps): ReactElement => {
     <Palette.BaseList
       emptyContent={listProps.answered && emptyContent}
       listItem={listItem}
+      pane={pane}
+      menu={menu}
       {...listProps}
       {...rest}
     />

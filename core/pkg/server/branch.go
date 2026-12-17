@@ -11,16 +11,18 @@ package server
 
 import (
 	"crypto/tls"
+	"io"
 	"net"
 
-	"github.com/cockroachdb/cmux"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/fault"
 )
 
 // BranchContext is the context for operating a Branch.
 type BranchContext struct {
 	alamos.Instrumentation
-	// List is the listener the branch should listen for incoming requests on.
+	// Lis is the listener that the branch accepts requests on.
 	Lis net.Listener
 	// Security contains the security configuration for the Server.
 	Security SecurityConfig
@@ -31,6 +33,8 @@ type BranchContext struct {
 	TLS *tls.Config
 	// Debug is a flag to enable debugging endpoints and utilities.
 	Debug bool
+	// FaultGuard checks each panic that the branch recovers from a request handler.
+	FaultGuard fault.Guard
 }
 
 // RoutingPolicy determines how a Branch should be served depending on the security
@@ -73,12 +77,24 @@ func (r RoutingPolicy) ShouldServe(insecure, insecureMux bool) bool {
 	panic("[server]  - invalid routing policy")
 }
 
+// SettingsMatcher reports whether a connection belongs to a Branch. It may write to the
+// connection. The Server closes a connection for which it returns an error.
+type SettingsMatcher func(w io.Writer, r io.Reader) (bool, error)
+
 // BranchRouting is the information provided by a Branch to the Server so that it can
 // appropriately route requests to it.
 type BranchRouting struct {
 	// Matchers returns a list of cmux matchers that will be used to determine
 	// which requests should be handled by this branch.
 	Matchers []cmux.Matcher
+	// SettingsMatchers match a connection by the bytes it sends first. Each one may
+	// write to the connection, and the Server closes the connection when one returns
+	// an error. Not each one reads HTTP/2: one that reads the first headers of an
+	// HTTP/2 connection answers the client SETTINGS frames with SETTINGS of its own,
+	// which the client acknowledges. The Server drops those acknowledgements on the
+	// connections that it hands to each Branch after this one. A Branch sets Matchers
+	// or SettingsMatchers.
+	SettingsMatchers []SettingsMatcher
 	// Policy determines how this branch should be served depending on the current
 	// security configuration of the server.
 	Policy RoutingPolicy

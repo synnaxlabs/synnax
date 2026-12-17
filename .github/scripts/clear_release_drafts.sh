@@ -19,7 +19,8 @@ set -euo pipefail
 TAG=${1:?usage: clear_release_drafts.sh <tag>}
 API="repos/$GITHUB_REPOSITORY/releases"
 
-HOLDERS=$(gh api "$API" --paginate --jq '.[] | {id, tag_name, draft}' \
+HOLDERS=$("$(dirname "$0")/gh_api.sh" "$API" --paginate \
+    --jq '.[] | {id, tag_name, draft}' \
     | jq -c --arg tag "$TAG" 'select(.tag_name == $tag)')
 
 PUBLISHED=$(jq 'select(.draft | not) | .id' <<< "$HOLDERS")
@@ -29,5 +30,5 @@ if [ -n "$PUBLISHED" ]; then
 fi
 
 for ID in $(jq .id <<< "$HOLDERS"); do
-    gh api "$API/$ID" --method DELETE
+    "$(dirname "$0")/gh_delete.sh" "$API/$ID"
 done

@@ -17,10 +17,12 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/bench/bench.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/ir/ir.h"
+#include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/runtime/testutil/harness.h"
 #include "arc/cpp/types/types.h"
@@ -51,11 +53,20 @@ public:
         channels(this->client, specs),
         harness(this->client, testutil::compile(this->client, build(this->channels))) {}
 
-    /// @brief ticks the scheduler, then flushes and drops the cycle's writes, matching
-    /// what the runtime loop does after every tick.
-    void advance(const x::telem::TimeSpan elapsed) {
-        this->harness.tick(elapsed);
-        std::ignore = this->harness.flush();
+    /// @brief ticks the scheduler, then flushes the cycle's writes, matching what the
+    /// runtime loop does after every tick.
+    /// @returns the cycle's writes.
+    x::telem::Frame advance(
+        const x::telem::TimeSpan elapsed,
+        const node::RunReason reason = node::RunReason::TimerTick
+    ) {
+        this->harness.tick(elapsed, reason);
+        return this->harness.flush();
+    }
+
+    /// @returns the key of the channel declared as name.
+    [[nodiscard]] synnax::channel::Key key(const std::string &name) const {
+        return this->channels.key(name);
     }
 
     /// @brief ingests data onto the channel declared as name.
@@ -71,7 +82,7 @@ public:
             x::telem::Series(std::uint8_t(1))
         );
         for (int i = 0; i < 5; i++)
-            this->advance(x::telem::MILLISECOND);
+            std::ignore = this->advance(x::telem::MILLISECOND);
     }
 };
 
@@ -83,23 +94,23 @@ const std::vector<testutil::ChannelSpec> SPECS = {
 
 // The plainest shape a program can use a variable in: declare, read, write out.
 const std::string VARIABLE_READ_SRC = R"(
-    sequence main {
+    sequence main() {
         a i64 := 5
         a -> %out%
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 // A `$=` variable keeps its value across stage entries where a `:=` is restored
 // to its initial, so the two take different reset paths on re-entry.
 const std::string STATEFUL_SRC = R"(
-    sequence main {
+    sequence main() {
         count $= 0
         stage s {
             count + 1 -> count
             count -> %out%
         }
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 /// @brief builds n counters, each self-writing through an add node and feeding
 /// the next. Every write lands on a register that already ran, so n sets how
@@ -114,9 +125,9 @@ std::string counter_chain_src(const int n) {
                 (i == 0 ? std::string("1") : "a" + std::to_string(i - 1)) + " -> " + v +
                 "\n";
     }
-    return "\n    sequence main {\n" + decls + "        stage s {\n" + body +
+    return "\n    sequence main() {\n" + decls + "        stage s {\n" + body +
            "            a" + std::to_string(n - 1) + " -> %out%\n" +
-           "        }\n    }\n    %start_cmd% => main";
+           "        }\n    }\n    %start_cmd% => main()";
 }
 
 // The reassignment keeps rate out of reach of constant folding, so the interval
@@ -124,25 +135,25 @@ std::string counter_chain_src(const int n) {
 // program and the pair measures nothing. Its wait is mirrored in the const
 // source so the two differ only in where the period comes from.
 const std::string TIMER_VAR_SRC = R"(import time
-    sequence main {
+    sequence main() {
         rate := i64 ns(100ms)
         stage s {
             time.interval(rate) -> %tick%
-            time.wait(1s) -> sequence {
+            time.wait(1s) => inline sequence {
                 rate = i64 ns(200ms)
             }
         }
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 const std::string TIMER_CONST_SRC = R"(import time
-    sequence main {
+    sequence main() {
         stage s {
             time.interval(100ms) -> %tick%
             time.wait(1s) -> %tick%
         }
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 /// @brief triggers the sequence, then measures steady-state ticks. Elapsed
 /// advances every iteration so timer nodes reach their deadlines instead of
@@ -153,7 +164,7 @@ void run_tick_bench(benchmark::State &state, const std::string &source) {
     x::telem::TimeSpan elapsed = 5 * x::telem::MILLISECOND;
     run_with_alloc_tracking(state, [&] {
         elapsed += x::telem::MILLISECOND;
-        p.advance(elapsed);
+        benchmark::DoNotOptimize(p.advance(elapsed));
     });
 }
 
@@ -264,12 +275,18 @@ void run_sample_bench(
         values[i] = static_cast<double>(i);
     const x::telem::Series data(values);
     x::telem::TimeSpan elapsed;
-    run_with_alloc_tracking(state, [&] {
+    // Data, not a timer, runs a calculation in the runtime loop.
+    const auto cycle = [&] {
         for (const auto &name: reads)
             p.ingest(name, data.deep_copy());
         elapsed += x::telem::MILLISECOND;
-        p.advance(elapsed);
-    });
+        return p.advance(elapsed, node::RunReason::ChannelInput);
+    };
+    if (const auto out = cycle(); !out.contains(p.key("out"))) {
+        state.SkipWithError("the program wrote nothing to out");
+        return;
+    }
+    run_with_alloc_tracking(state, [&] { benchmark::DoNotOptimize(cycle()); });
     state.counters["per_sample"] = benchmark::Counter(
         static_cast<double>(n),
         benchmark::Counter::kIsIterationInvariantRate | benchmark::Counter::kInvert

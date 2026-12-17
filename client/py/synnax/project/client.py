@@ -12,8 +12,10 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
-from freighter import Empty, FileTransport, UnaryClient
+from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
 from synnax import group as group_, imex
+from synnax.exceptions import TooLargeError, _too_large
+from synnax.group import member as group_member
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -25,7 +27,7 @@ from synnax.project.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.fs import FilePath
 from x.lists import normalize
@@ -39,16 +41,6 @@ class _CreateResponse(BaseModel):
     projects: list[Project]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
 class _ExportRequest(BaseModel):
     key: Key
     encoding: imex.Encoding
@@ -59,8 +51,8 @@ class _ImportResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, deleting, exporting, and importing projects on
-    a Synnax cluster.
+    """Client for creating, retrieving, editing, deleting, exporting, and importing
+    projects on a Synnax cluster.
 
     A project is a named, persistable container that groups the panels of the Console
     application.
@@ -121,8 +113,17 @@ class Client:
         :param keys: A single project key or a list of keys to delete.
         """
         self._client.send(
-            "/project/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves projects into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the projects into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/project/dispatch", keys, group)
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a project.
@@ -130,8 +131,22 @@ class Client:
         :param key: The key of the project to rename.
         :param name: The new name for the project.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a project, in order, in one transaction.
+
+        :param key: The key of the project.
+        :param actions: The actions to apply, such as ``project.set``.
+        :raises NotFoundError: If no project has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/project/dispatch", req, Empty)
 
     def export(
@@ -161,13 +176,18 @@ class Client:
 
         :param source: The path of the bundle. It must have a ``.zip`` extension.
         :returns: The created project.
+        :raises TooLargeError: If the client, the Core or a proxy refuses the file
+            because of its size.
         :raises ValidationError: If the manifest is missing, malformed, or of another
             bundle kind, if two member names collide, or if a member cannot be
             imported.
         """
-        return self._file_transport.upload(
-            "/project/import", source, _ImportResponse
-        ).project
+        try:
+            return self._file_transport.upload(
+                "/project/import", source, _ImportResponse
+            ).project
+        except RequestTooLarge as e:
+            raise TooLargeError(_too_large("file", e)) from e
 
     @overload
     def retrieve(
@@ -247,7 +267,7 @@ class Client:
         :param keys: Keeps projects with one of these keys.
         :param search_term: A fuzzy search term matched against project names.
         :param limit: The maximum number of projects to retrieve.
-        :param order: The order of the projects. Defaults to key order.
+        :param order: The order of the projects. Defaults to no set order.
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.

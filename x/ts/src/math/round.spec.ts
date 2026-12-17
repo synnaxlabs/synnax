@@ -160,6 +160,20 @@ describe("smartRound", () => {
     it("rounds to integer", () =>
       expect(math.smartRound(42.0001, { lower: 42, upper: 42 })).toBe(42.0));
   });
+  describe("extreme magnitudes", () => {
+    it("should keep a value near the float64 maximum finite", () => {
+      expect(math.smartRound(1e307)).toBe(1e307);
+      expect(math.smartRound(-1e307)).toBe(-1e307);
+    });
+    it("should keep a large value finite with span-based rounding", () => {
+      expect(math.smartRound(1e307, { lower: 0, upper: 1e308 })).toBe(1e307);
+    });
+    it("should not return NaN for a subnormal value", () => {
+      expect(math.smartRound(5e-324)).toBe(5e-324);
+      expect(math.smartRound(1e-310, { lower: 0, upper: 1e-310 })).toBe(1e-310);
+    });
+  });
+
   describe("stress tests", () => {
     it("random values", () => {
       for (let i = 0; i < 100; i++) {

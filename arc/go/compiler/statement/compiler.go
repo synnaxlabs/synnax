@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package statement compiles Arc statements and blocks to WebAssembly instructions.
 package statement
 
 import (
@@ -66,7 +67,7 @@ func CompileBlock(
 		if err != nil {
 			return false, err
 		}
-		// If we hit a diverging statement, all subsequent paths diverge
+		// Every path after a diverging statement diverges.
 		if stmtDiverged {
 			return true, nil
 		}

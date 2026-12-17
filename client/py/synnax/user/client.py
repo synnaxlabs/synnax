@@ -7,15 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import auth as auth_
+from synnax import resource
 from synnax.access import role as role_
-from synnax.auth import password
-from synnax.exceptions import NotFoundError
 from synnax.transport import send_batch
 from synnax.user import actions_gen
 from synnax.user.types_gen import (
@@ -28,7 +27,7 @@ from synnax.user.types_gen import (
     WhereInput,
     resource_id,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.params import require_named_params
@@ -46,22 +45,16 @@ class _RetrieveResponse(BaseModel):
     users: list[User] = Field(default_factory=list)
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
 class Client:
     client: UnaryClient
 
-    def __init__(self, transport: UnaryClient, auth: auth_.Client) -> None:
+    def __init__(
+        self,
+        transport: UnaryClient,
+        change_username: Callable[[resource.ID, str], None],
+    ) -> None:
         self.client = transport
-        self._auth = auth
+        self._change_username = change_username
 
     @overload
     def create(self, *, name: str, role: role_.Key, key: Key | None = None) -> User: ...
@@ -114,19 +107,26 @@ class Client:
         :raises AccessDenied: if the caller may not retrieve or update the user.
         :raises ValidationError: if the username is empty.
         """
-        passwords = self._auth.passwords.retrieve(subjects=[resource_id(key)])
-        if len(passwords) == 0:
-            raise NotFoundError(f"user {key} has no password")
-        self._auth.passwords.dispatch(
-            passwords[0].key,
-            password.set_username(password.SetUsernamePayload(username=username)),
-        )
+        self._change_username(resource_id(key), username)
 
     def change_name(self, key: Key, *, name: str) -> None:
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        self.client.send(
-            "/user/dispatch", _DispatchRequest(key=key, actions=[action]), Empty
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a user, in order, in one transaction.
+
+        :param key: The key of the user.
+        :param actions: The actions to apply, such as ``user.set``.
+        :raises NotFoundError: If no user has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
         )
+        self.client.send("/user/dispatch", req, Empty)
 
     def set_role(self, keys: Key | list[Key], role: role_.Key) -> None:
         """Gives a role to the users with the given keys. The role replaces the role
@@ -142,7 +142,10 @@ class Client:
         send_batch(
             self.client,
             "/user/dispatch",
-            [_DispatchRequest(key=k, actions=[action]) for k in normalize(keys)],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in normalize(keys)
+            ],
         )
 
     @overload
@@ -219,7 +222,7 @@ class Client:
         :param keys: Keeps users with one of these keys.
         :param search_term: A fuzzy search term matched against user names.
         :param limit: The maximum number of users to retrieve.
-        :param order: The order of the users. Defaults to key order.
+        :param order: The order of the users. Defaults to no set order.
         :param after: Retrieves the users past this position in the order: the key of
             the last user of the page before, and its value of the order field.
         :param one: Returns one user for any filter.
@@ -243,4 +246,6 @@ class Client:
         return sole("user", req, res.users) if single else res.users
 
     def delete(self, keys: Key | list[Key] | None = None) -> None:
-        self.client.send("/user/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self.client.send(
+            "/user/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
