@@ -369,7 +369,7 @@ class TestMQTTEdgeTask:
         """Should default a tag to a double that rejects writes."""
         tag = sy.mqtt.EdgeTag(name="temperature", channel=7)
         assert tag.tag_type == "double"
-        assert tag.command_channel == 0
+        assert tag.command == sy.mqtt.NoneEdgeCommand()
         assert tag.disabled is False
         assert tag.key != ""
 
@@ -405,7 +405,7 @@ class TestMQTTEdgeTask:
                     name="setpoint",
                     channel=4321,
                     tag_type="float",
-                    command_channel=4322,
+                    command=sy.mqtt.ChannelEdgeCommand(channel=4322),
                 )
             ],
         )
@@ -420,7 +420,7 @@ class TestMQTTEdgeTask:
         assert cfg.edge_node == "Line1"
         assert cfg.authority == 150
         assert cfg.tags[0].tag_type == "float"
-        assert cfg.tags[0].command_channel == task.config.tags[0].command_channel
+        assert cfg.tags[0].command == task.config.tags[0].command
 
 
 @pytest.mark.mqtt

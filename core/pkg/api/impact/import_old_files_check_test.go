@@ -172,10 +172,9 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 			Where(lineplot.MatchKeys(key)).
 			Entry(&plot).
 			Exec(ctx, db)).To(Succeed())
-		Expect(plot.Channels.X1).To(BeZero())
+		Expect(plot.Channels.X1).To(BeNil())
 		Expect(plot.Channels.Y1).To(Equal([]channel.Key{y.Key()}))
 		Expect(plot.Lines).To(HaveLen(1))
-		Expect(plot.Lines[0].XChannel).To(BeZero())
 		Expect(plot.Lines[0].StrokeWidth).To(Equal(7.5))
 	},
 		Entry("by a drop in the plan", drop),

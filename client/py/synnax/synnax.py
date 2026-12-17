@@ -605,7 +605,9 @@ class Synnax(framer.Client):
 
     @_Lazy
     def line_plots(self) -> lineplot.Client:
-        return lineplot.Client(client=self._transport.unary)
+        return lineplot.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def panels(self) -> panel.Client:
