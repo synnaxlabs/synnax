@@ -116,6 +116,12 @@ protected:
     struct Spooled {
         x::telem::Frame frame;
         std::vector<std::uint32_t> dropped;
+
+        Spooled(x::telem::Frame frame, std::vector<std::uint32_t> dropped = {}):
+            frame(std::move(frame)), dropped(std::move(dropped)) {}
+
+        Spooled(const Spooled &other):
+            frame(other.frame.shallow_copy()), dropped(other.dropped) {}
     };
 
     /// @brief writes the frames to one closed segment of header.
