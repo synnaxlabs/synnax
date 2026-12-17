@@ -73,10 +73,9 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
 // the error handler, and the key loads as torn. A failed sync of the removals goes to
 // the error handler, and the next Open removes a directory whose removal did not last.
-// On a key with segments, and on a directory with the meta.json of the old layout and
-// no
-// channel file, which the conversion skipped, loadChannels skips the directory, keeps
-// its files, and sends an error that wraps ErrMetaInvalid to the error handler.
+// On a key with segments, and on a directory that the conversion skipped, with the
+// meta.json of the old layout and no channel file, loadChannels skips the directory,
+// keeps its files, and sends an error that wraps ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
