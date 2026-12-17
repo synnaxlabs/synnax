@@ -94,10 +94,9 @@ var _ = Describe("Progressions on the pointer log", func() {
 			return out
 		}
 	}
-	// write writes stamps to the clock and their positions to data, per stamps a write,
-	// then a last sample far past the span bound, whose writer seals the segments of
-	// the first.
-	write := func(ctx context.Context, stamps []telem.TimeStamp, per int) {
+	// fill writes stamps to the clock and their positions to data, per stamps a write,
+	// and leaves the segments open.
+	fill := func(ctx context.Context, stamps []telem.TimeStamp, per int) {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, data}
 		w := MustSucceed(db.OpenWriter(
@@ -117,8 +116,14 @@ var _ = Describe("Progressions on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 		}
 		Expect(w.Close(ctx)).To(Succeed())
+	}
+	// seal writes a last sample far past the span bound after stamps, whose writer
+	// seals the segments of stamps.
+	seal := func(ctx context.Context, stamps []telem.TimeStamp) {
+		GinkgoHelper()
+		keys := []cesium.ChannelKey{idx, data}
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
-		w = MustSucceed(db.OpenWriter(
+		w := MustSucceed(db.OpenWriter(
 			ctx,
 			cesium.WriterConfig{Channels: keys, Clock: idx, Start: last},
 		))
@@ -131,6 +136,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
+	}
+	// write writes stamps as fill does, and seals their segments.
+	write := func(ctx context.Context, stamps []telem.TimeStamp, per int) {
+		GinkgoHelper()
+		fill(ctx, stamps, per)
+		seal(ctx, stamps)
 	}
 	// read returns the stamps of the clock and the values of data in tr, with the
 	// alignment of each series of data.
@@ -170,6 +181,18 @@ var _ = Describe("Progressions on the pointer log", func() {
 				out = append(out, x)
 				x += 40_000
 			}
+		}
+		return out
+	}
+	// irregular returns 40,000 stamps at random gaps of up to 1 ms, which do not
+	// encode.
+	irregular := func() []telem.TimeStamp {
+		r := rand.New(rand.NewPCG(3, 4))
+		out := make([]telem.TimeStamp, 40_000)
+		x := telem.SecondTS
+		for i := range out {
+			x += telem.TimeStamp(1 + r.Int64N(1_000_000))
+			out[i] = x
 		}
 		return out
 	}
@@ -270,13 +293,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 
 	It("Should keep an irregular clock at version 1, and read it no more after a "+
 		"reopen", func(ctx SpecContext) {
-		r := rand.New(rand.NewPCG(3, 4))
-		stamps := make([]telem.TimeStamp, 40_000)
-		x := telem.SecondTS
-		for i := range stamps {
-			x += telem.TimeStamp(1 + r.Int64N(1_000_000))
-			stamps[i] = x
-		}
+		stamps := irregular()
 		write(ctx, stamps, 1_000)
 		// The pass at open tries the sealed clock before the pass of the delete, which
 		// pads the 20,000 live samples of data to 3 blocks.
@@ -293,6 +310,32 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Eventually(files(data)).Should(ContainElement(int64(65_540)))
 		Expect(fs.reads.Load()).To(BeZero())
 		Expect(files(idx)()).To(Equal(before))
+		Expect(reported()).To(BeEmpty())
+	})
+
+	It("Should free the dead half of an irregular clock with a version 1 copy", func(
+		ctx SpecContext,
+	) {
+		stamps := irregular()
+		// A delete before the seal lets no try see the whole clock first.
+		fill(ctx, stamps, 1_000)
+		dead := stamps[10_000].Range(stamps[30_000])
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead)).
+			To(Succeed())
+		seal(ctx, stamps)
+		s1, v1, a1 := read(ctx, telem.TimeRangeMax)
+		Expect(v1).To(HaveLen(20_000 + 1))
+		Eventually(files(idx)).Should(ConsistOf(int64(196_620), int64(8)),
+			"20,000 live stamps padded to 3 blocks")
+		s, v, a := read(ctx, telem.TimeRangeMax)
+		Expect(s).To(Equal(s1))
+		Expect(v).To(Equal(v1))
+		Expect(a).To(Equal(a1))
+		reopen(ctx)
+		s, v, a = read(ctx, telem.TimeRangeMax)
+		Expect(s).To(Equal(s1))
+		Expect(v).To(Equal(v1))
+		Expect(a).To(Equal(a1))
 		Expect(reported()).To(BeEmpty())
 	})
 })

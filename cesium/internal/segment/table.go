@@ -100,16 +100,33 @@ func (t *table) span(k int) (lo, hi uint32) {
 	return first(k), min(first(k+1), t.entries)
 }
 
+// fenceOf returns the fence that names entry i, and false when i starts no block of the
+// table.
+func (t *table) fenceOf(i uint32) (fence, bool) {
+	at := t.at + entrySize*int64(i)
+	if i > 0 && at%BlockSize != 0 {
+		return fence{}, false
+	}
+	return t.fences[at/BlockSize-t.at/BlockSize], true
+}
+
+// entryAt reads entry i, which must not differ from a fence that names it.
 func (rd *Reader) entryAt(r io.ReaderAt, s Committed, i uint32) (entry, error) {
 	b := rd.word[:entrySize]
 	if err := rd.Read(r, s, b, rd.tab.at+entrySize*int64(i)); err != nil {
 		return entry{}, err
 	}
-	return entry{
+	e := entry{
 		stamp: int64(binary.LittleEndian.Uint64(b)),
 		pos:   binary.LittleEndian.Uint32(b[8:]),
 		word:  binary.LittleEndian.Uint32(b[12:]),
-	}, nil
+	}
+	if f, ok := rd.tab.fenceOf(i); ok && (f.stamp != e.stamp || f.pos != e.pos) {
+		return entry{}, rd.corrupt(s, "entry %d at position %d and stamp %d differs "+
+			"from its fence at position %d and stamp %d", i, e.pos, e.stamp, f.pos,
+			f.stamp)
+	}
+	return e, nil
 }
 
 // entryEnd returns the position where entry i ends: the position of the entry after it,
@@ -120,8 +137,8 @@ func (rd *Reader) entryEnd(r io.ReaderAt, s Committed, i uint32) (uint32, error)
 	if i+1 == t.entries {
 		return t.samples, nil
 	}
-	if at := t.at + entrySize*int64(i+1); at%BlockSize == 0 {
-		return t.fences[at/BlockSize-t.at/BlockSize].pos, nil
+	if f, ok := t.fenceOf(i + 1); ok {
+		return f.pos, nil
 	}
 	e, err := rd.entryAt(r, s, i+1)
 	return e.pos, err
@@ -197,14 +214,6 @@ func (rd *Reader) Stamps(r io.ReaderAt, s Committed, dst []byte, pos int64) erro
 		return int64(rd.tab.fences[i].pos) > pos
 	}) - 1
 	i, e, err := rd.lastIn(r, s, k, func(e entry) bool { return int64(e.pos) > pos })
-	if err == nil && int64(e.pos) > pos {
-		err = rd.corrupt(
-			s,
-			"entry at position %d starts its block after %d",
-			e.pos,
-			pos,
-		)
-	}
 	for err == nil {
 		var end uint32
 		if end, err = rd.entryEnd(r, s, i); err != nil {
@@ -284,22 +293,20 @@ func (rd *Reader) position(r io.ReaderAt, s Committed, ts int64) (int64, bool, e
 	if err == nil {
 		err = rd.checkEntry(s, e, end)
 	}
-	if err == nil && e.stamp > ts {
-		err = rd.corrupt(s, "entry at stamp %d starts its block after %d", e.stamp, ts)
-	}
 	if err != nil {
 		return 0, false, err
 	}
 	if e.word&rawEntry == 0 {
-		d := ts - e.stamp
-		pos, exact := int64(e.pos)+d/int64(e.word), d%int64(e.word) == 0
+		// The distance to a later stamp can pass the largest int64.
+		d, step := uint64(ts)-uint64(e.stamp), uint64(e.word)
+		n, exact := d/step, d%step == 0
 		if !exact {
-			pos++
+			n++
 		}
-		if pos >= int64(end) {
+		if n >= uint64(end-e.pos) {
 			return int64(end), false, nil
 		}
-		return pos, exact, nil
+		return int64(e.pos) + int64(n), exact, nil
 	}
 	return rd.searchRaw(r, s, e, end, ts)
 }

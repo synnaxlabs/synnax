@@ -17,8 +17,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrStale is returned by Replace when the old segment changed after its copy, or when
-// a delete or a Drop may change it before the Replace applies.
+// ErrStale is returned by Replace and Encode when the old segment changed after its
+// copy, by Keep when the segment is no candidate of encoding, and by all three when a
+// delete or a Drop may change the segment before the entry applies.
 var ErrStale = errors.New("segment changed during its rewrite")
 
 // Candidate is a segment that passes the candidate test of a rewrite.

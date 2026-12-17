@@ -78,6 +78,19 @@ func encode(
 		true
 }
 
+// written writes the stream bytes b, whole blocks, to a new file of fs as a version 2
+// segment, and returns the file and its committed part. Each block passes its check.
+// The file closes at the end of the spec.
+func written(fs xfs.FS, b []byte) (*segment.Handle, segment.Committed) {
+	GinkgoHelper()
+	h := MustSucceed(MustSucceed(segment.NewBudget(4, 4, goExec)).Create(fs, "9.seg"))
+	DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
+	w := MustSucceed(segment.NewWriter(h, clockCfg))
+	Expect(w.Write(b)).To(Succeed())
+	length, tail := w.Commit()
+	return h, segment.Committed{Config: clockCfg, Length: int64(length), TailCRC: tail}
+}
+
 // footer returns the entry count, the sample count, and the raw stamp count of the
 // version 2 segment s in r.
 func footer(r io.ReaderAt, s segment.Committed) (entries, samples, raw uint32) {
@@ -184,6 +197,10 @@ var _ = Describe("Progressions", func() {
 				Entry("random gaps and runs", append(irregular(20, 2),
 					regular(1_000_000, 3, 50)...)),
 				Entry("entries in more than one table block", driver(9_000, 5, 1_000)),
+				Entry(
+					"a run, then a stamp more than 2^63 later",
+					append(regular(math.MinInt64+10, 1_000, 20), math.MaxInt64-10),
+				),
 			)
 
 			DescribeTable(
@@ -204,7 +221,7 @@ var _ = Describe("Progressions", func() {
 						probes = append(probes, stamps[first+n])
 					}
 					for _, x := range probes {
-						want := MustSucceed(domain.SearchStamps(
+						wantLower, wantUpper := MustSucceed2(domain.SearchStamps(
 							raw,
 							telem.Size(8*n),
 							telem.TimeStamp(x),
@@ -213,7 +230,7 @@ var _ = Describe("Progressions", func() {
 							rd.Search(h, s, x, int64(first), int64(n)),
 						)
 						Expect([2]int64{lower, upper}).
-							To(Equal([2]int64{want.Lower, want.Upper}), "stamp %d", x)
+							To(Equal([2]int64{wantLower, wantUpper}), "stamp %d", x)
 					}
 				},
 				Entry("at the start", 0, 1_000),
@@ -356,27 +373,59 @@ var _ = Describe("Progressions", func() {
 			)
 
 			It("Should refuse a footer whose counts do not fit the length", func() {
-				h := MustSucceed(
-					MustSucceed(segment.NewBudget(4, 4, goExec)).
-						Create(makeFS(), "9.seg"),
-				)
-				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-				w := MustSucceed(segment.NewWriter(h, clockCfg))
 				b := make([]byte, segment.BlockSize)
 				binary.LittleEndian.PutUint32(b[len(b)-12:], 1<<30)
 				binary.LittleEndian.PutUint32(b[len(b)-8:], 1<<30)
-				Expect(w.Write(b)).To(Succeed())
-				length, tail := w.Commit()
-				s := segment.Committed{
-					Config:  clockCfg,
-					Length:  int64(length),
-					TailCRC: tail,
-				}
+				h, s := written(makeFS(), b)
 				Expect(rd.Search(h, s, 5, 0, 1)).Error().To(SatisfyAll(
 					MatchError(place.ErrCorrupt),
 					MatchError(ContainSubstring("footer of 1073741824 entries")),
 				))
 			})
+
+			DescribeTable(
+				"Should refuse a fence that differs from the entry it names",
+				func(edit func(stamp, pos []byte)) {
+					stamps := driver(9_000, 5, 1_000)
+					h, s := mustEncode(stamps)
+					entries, _, raw := footer(h, s)
+					b := make([]byte, s.Length)
+					Expect(rd.Read(h, s, b, 0)).To(Succeed())
+					// The fences follow the entries, which start at a multiple of 16.
+					second := (8*int(raw)+15)&^15 + 16*int(entries) + 12
+					edit(b[second:second+8], b[second+8:second+12])
+					h, s = written(makeFS(), b)
+					rd = segment.NewReader(nil)
+					disagrees := SatisfyAll(
+						MatchError(place.ErrCorrupt),
+						MatchError(ContainSubstring("differs from its fence")),
+					)
+					got := make([]byte, 8*len(stamps))
+					Expect(rd.Stamps(h, s, got, 0)).To(disagrees)
+					// Each entry holds 5 stamps in 16 bytes.
+					first := stamps[5*segment.BlockSize/16]
+					Expect(rd.Search(h, s, first, 0, int64(len(stamps)))).
+						Error().To(disagrees)
+				},
+				Entry("by a position before it", func(_, pos []byte) {
+					binary.LittleEndian.PutUint32(
+						pos,
+						binary.LittleEndian.Uint32(pos)-2,
+					)
+				}),
+				Entry("by a position after it", func(_, pos []byte) {
+					binary.LittleEndian.PutUint32(
+						pos,
+						binary.LittleEndian.Uint32(pos)+7,
+					)
+				}),
+				Entry("by a stamp", func(stamp, _ []byte) {
+					binary.LittleEndian.PutUint64(
+						stamp,
+						binary.LittleEndian.Uint64(stamp)-1,
+					)
+				}),
+			)
 		})
 	}
 })
