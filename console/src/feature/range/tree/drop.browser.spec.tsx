@@ -11,7 +11,7 @@ import type { label, Synnax, view } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Flux } from "@synnaxlabs/pluto";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -140,14 +140,18 @@ describe("range tree drop", () => {
     expect(row("a").hasAttribute("data-haul-source")).toBe(false);
   });
 
-  it("should not drag a range the user cannot update", async () => {
+  it("should refuse a range the user cannot update", async () => {
     const label = await createLabel();
     const a = await createTestRange(client, { name: "a", labels: [label] });
-    const b = await createTestRange(client, { name: "b", labels: [label] });
-    await renderTree(label, ["a", "b"], "tree", await roles.get("Viewer"));
+    await createTestRange(client, { name: "b", labels: [label] });
+    const viewer = await roles.get("Viewer");
+    await renderTree(label, ["a", "b"], "tree", viewer);
     await waitFor(() => expect(row("a").getAttribute("draggable")).toBe("false"));
     drag("a");
-    fireEvent.drop(row("b"), { dataTransfer: new DataTransfer() });
-    expect((await client.ranges.retrieve(a.key)).parent).not.toBe(b.key);
+    // Once the ranges nested in a load, only the access check keeps b from the drop.
+    const nested = { where: { ancestors: [a.key] } };
+    await waitFor(() => expect(viewer.ranges.watch(nested).getCached()).toBeDefined());
+    await act(async () => {});
+    expect(row("b").hasAttribute("data-droppable")).toBe(false);
   });
 });
