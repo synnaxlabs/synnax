@@ -15,7 +15,12 @@ import { NotFoundError, ValidationError } from "@/index";
 import { mqtt } from "@/mqtt";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -328,9 +333,7 @@ describe("MQTT broker", async () => {
       const name = token();
       const b = await create(name);
       const types: resource.Type[] = ["mqtt_broker"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.mqtt.brokers.dispatch(
         b.key,
         mqtt.broker.set({ path: ["name"], value: `${name} renamed` }),

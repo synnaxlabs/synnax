@@ -201,6 +201,7 @@ describe("arc", () => {
       const off = client.arcs.task.watch(created.key).onChange(vi.fn());
       try {
         expect(await client.arcs.task.retrieve(created.key)).toBeNull();
+        await waitForStreamLive(client.connection);
         const tsk = await attachTask(created.key);
         await expect
           .poll(() => {
@@ -222,6 +223,7 @@ describe("arc", () => {
       try {
         const res = await client.arcs.task.retrieve(created.key);
         expect(res?.key).toEqual(tsk.key);
+        await waitForStreamLive(client.connection);
         await client.statuses.set(
           status.create<ReturnType<typeof task.statusDetailsZ>>({
             owner: task.resourceID(tsk.key),
