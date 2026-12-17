@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -25,20 +28,25 @@ unindexed(const std::vector<synnax::channel::Key> &keys) {
         channels[i].key = keys[i];
     return channels;
 }
+
+/// @returns a frame of value on channel 1.
+x::telem::Frame frame_of(const float value) {
+    x::telem::Frame frame;
+    frame.emplace(1, x::telem::Series(value));
+    return frame;
+}
 }
 
 TEST(BusTest, PublishNoSubscribers) {
     Bus bus;
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
 }
 
 TEST(BusTest, SingleSubscriber) {
     Bus bus;
     auto sub = bus.subscribe({1, 2});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
+    auto frame = frame_of(42.0f);
     bus.publish(frame);
     x::telem::Frame received;
     ASSERT_TRUE(sub->try_pop(received));
@@ -49,8 +57,7 @@ TEST(BusTest, MultipleSubscribers) {
     Bus bus;
     auto sub1 = bus.subscribe({1});
     auto sub2 = bus.subscribe({1});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
     x::telem::Frame r1, r2;
     ASSERT_TRUE(sub1->try_pop(r1));
@@ -60,8 +67,7 @@ TEST(BusTest, MultipleSubscribers) {
 TEST(BusTest, SubscriberKeyFiltering) {
     Bus bus;
     auto sub = bus.subscribe({2});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
     x::telem::Frame received;
     ASSERT_FALSE(sub->try_pop(received));
@@ -71,8 +77,7 @@ TEST(BusTest, Unsubscribe) {
     Bus bus;
     auto sub = bus.subscribe({1});
     bus.unsubscribe(*sub);
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
     x::telem::Frame received;
     ASSERT_FALSE(sub->try_pop(received));
@@ -81,8 +86,7 @@ TEST(BusTest, Unsubscribe) {
 TEST(BusTest, DestroyedSubscriptionExpires) {
     Bus bus;
     { auto sub = bus.subscribe({1}); }
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
 }
 
@@ -91,8 +95,7 @@ TEST(BusTest, DestroyedSubscriptionDoesNotReceive) {
     auto sub1 = bus.subscribe({1});
     auto sub2 = bus.subscribe({1});
     sub1.reset();
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
     x::telem::Frame received;
     ASSERT_TRUE(sub2->try_pop(received));
@@ -102,8 +105,7 @@ TEST(BusTest, DestroyedSubscriptionDoesNotReceive) {
 TEST(BusTest, DeepCopyIsolation) {
     Bus bus;
     auto sub = bus.subscribe({1});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
+    auto frame = frame_of(42.0f);
     bus.publish(frame);
     frame.clear();
     x::telem::Frame received;
@@ -115,8 +117,7 @@ TEST(BusTest, MultipleFramesQueue) {
     Bus bus;
     auto sub = bus.subscribe({1});
     for (int i = 0; i < 3; i++) {
-        x::telem::Frame frame;
-        frame.emplace(1, x::telem::Series(static_cast<float>(i)));
+        auto frame = frame_of(static_cast<float>(i));
         bus.publish(frame);
     }
     x::telem::Frame r;
@@ -131,8 +132,7 @@ TEST(BusTest, BlockingPop) {
     auto sub = bus.subscribe({1});
     std::thread publisher([&bus] {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        x::telem::Frame frame;
-        frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
+        auto frame = frame_of(99.0f);
         bus.publish(frame);
     });
     x::telem::Frame received;
@@ -153,6 +153,46 @@ TEST(BusTest, CloseUnblocksPop) {
     closer.join();
 }
 
+/// @brief it should wake a pop that is about to wait when the subscription closes.
+TEST(BusTest, CloseNeverLosesWakeupOfPop) {
+    constexpr int iterations = 20000;
+    std::vector<std::unique_ptr<Subscription>> subs;
+    subs.reserve(iterations);
+    for (int i = 0; i < iterations; i++)
+        subs.push_back(
+            std::make_unique<Subscription>(std::vector<synnax::channel::Key>{1})
+        );
+    std::atomic<int> started{0};
+    std::atomic<int> returned{0};
+    std::thread popper([&] {
+        for (int i = 0; i < iterations; i++) {
+            while (started.load() <= i)
+                std::this_thread::yield();
+            x::telem::Frame received;
+            subs[i]->pop(received);
+            returned.store(i + 1);
+        }
+    });
+    int missed_at = -1;
+    for (int i = 0; i < iterations && missed_at < 0; i++) {
+        started.store(i + 1);
+        subs[i]->close();
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(2);
+        while (returned.load() <= i && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        if (returned.load() <= i) missed_at = i;
+    }
+    if (missed_at >= 0) {
+        subs[missed_at]->push(x::telem::Frame{});
+        for (int i = missed_at + 1; i < iterations; i++)
+            subs[i]->close();
+        started.store(iterations);
+    }
+    popper.join();
+    ASSERT_EQ(missed_at, -1) << "pop missed close at iteration " << missed_at;
+}
+
 TEST(BusTest, SingleDeliveryPerPublish) {
     Bus bus;
     auto sub = bus.subscribe({1, 2});
@@ -170,8 +210,7 @@ TEST(BusTest, ExpiredEntriesSweptOnPublish) {
     auto sub1 = bus.subscribe({1});
     auto sub2 = bus.subscribe({1});
     sub1.reset();
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
     x::telem::Frame received;
     ASSERT_TRUE(sub2->try_pop(received));
@@ -281,8 +320,7 @@ TEST(BusTest, PublishAlignmentAdvancesBySeriesSize) {
 TEST(BusTest, PublishAlignmentUnregisteredChannelLeftAtZero) {
     Bus bus;
     auto sub = bus.subscribe({1});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    auto frame = frame_of(1.0f);
     bus.publish(frame);
     x::telem::Frame r;
     ASSERT_TRUE(sub->try_pop(r));
@@ -386,8 +424,7 @@ TEST(BusTest, AdvanceAlignmentUpdatesCounter) {
     external.emplace(1, std::move(s));
     bus.advance_alignments(external);
 
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(static_cast<float>(2.0)));
+    auto frame = frame_of(2.0f);
     bus.publish(frame);
 
     x::telem::Frame received;
@@ -452,8 +489,7 @@ TEST(BusTest, AdvanceAlignmentConcurrentWithPublish) {
     });
     std::thread publisher([&bus] {
         for (int i = 0; i < iterations; i++) {
-            x::telem::Frame frame;
-            frame.emplace(1, x::telem::Series(static_cast<float>(i)));
+            auto frame = frame_of(static_cast<float>(i));
             bus.publish(frame);
         }
     });
@@ -482,8 +518,7 @@ TEST(SubscriptionTest, Empty) {
 TEST(SubscriptionTest, DropsOldestWhenFull) {
     Subscription sub({1}, 3);
     for (int i = 0; i < 5; i++) {
-        x::telem::Frame frame;
-        frame.emplace(1, x::telem::Series(static_cast<float>(i)));
+        auto frame = frame_of(static_cast<float>(i));
         sub.push(std::move(frame));
     }
     x::telem::Frame r;
@@ -499,8 +534,7 @@ TEST(SubscriptionTest, DropsOldestWhenFull) {
 TEST(SubscriptionTest, QueueStaysAtCapacity) {
     Subscription sub({1}, 3);
     for (int i = 0; i < 100; i++) {
-        x::telem::Frame frame;
-        frame.emplace(1, x::telem::Series(static_cast<float>(i)));
+        auto frame = frame_of(static_cast<float>(i));
         sub.push(std::move(frame));
     }
     int count = 0;

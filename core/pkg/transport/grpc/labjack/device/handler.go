@@ -13,7 +13,6 @@ package device
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/labjack/device/pb"
 	svcdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	devicepb "github.com/synnaxlabs/synnax/pkg/service/labjack/device/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -57,21 +55,17 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	dispatchRequestTranslator  struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	deleteRequestTranslator   struct{}
+	dispatchRequestTranslator struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[device.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[device.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[device.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[device.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[device.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
-	_ grpc.BackwardTranslator[device.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[device.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.ForwardTranslator[device.CreateResponse, *CreateResponse]    = createResponseTranslator{}
+	_ grpc.BackwardTranslator[device.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[device.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -96,20 +90,6 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Devices: devices}, nil
 }
 
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (device.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res device.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
@@ -129,20 +109,11 @@ func (dispatchRequestTranslator) Backward(
 ) (device.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return device.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return device.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcdevice.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err = json.Codec.Decode(b, &acts[i]); err != nil {
-			return device.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcdevice.Action](req.Actions)
+	if err != nil {
+		return device.DispatchRequest{}, err
 	}
 	return device.DispatchRequest{
 		Key:         key,
@@ -161,10 +132,14 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.LabJackDeviceCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &LabJackDeviceRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[device.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[device.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &LabJackDeviceRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.LabJackDeviceRetrieve = retrieve
 	del := &deleteServer{

@@ -22,7 +22,8 @@ pub struct Config {
     pub scale: f64,
     /// The number of consecutive failed runs after which the policy gives up.
     pub max_retries: u32,
-    /// A run at least this long is healthy: its exit resets the failure count.
+    /// A run that stays ready at least this long is healthy: its exit resets the
+    /// failure count.
     pub healthy_uptime: Duration,
 }
 
@@ -58,9 +59,10 @@ impl Policy {
         Self { cfg, failures: 0 }
     }
 
-    /// Records an unexpected exit after a run of `uptime` and returns the decision.
-    pub fn decide(&mut self, uptime: Duration) -> Decision {
-        if uptime >= self.cfg.healthy_uptime {
+    /// Records an unexpected exit and returns the decision. `healthy` is the time since
+    /// the Core passed the readiness probe, zero when it never did.
+    pub fn decide(&mut self, healthy: Duration) -> Decision {
+        if healthy >= self.cfg.healthy_uptime {
             self.failures = 0;
         }
         if self.failures >= self.cfg.max_retries {

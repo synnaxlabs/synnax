@@ -19,7 +19,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "driver/ethercat/errors/errors.h"
 #include "driver/ethercat/telem/telem.h"
@@ -51,7 +51,7 @@ struct KeyHash {
 };
 
 struct Offset {
-    /// @brief byte offset into the appropriate buffer (input_data or output_data).
+    /// @brief byte offset into the inputs or outputs of the process image.
     size_t byte = 0;
     /// @brief bit offset within the byte for sub-byte entries (0-7).
     uint8_t bit = 0;
@@ -239,18 +239,19 @@ struct Sync {
 };
 
 /// @brief appends the objects that pdo maps to pdos, as padding where the PDO maps no
-/// object. Infers a data type from the bit length when the CoE type is unknown.
+/// object. Skips objects with no bits. Infers a data type from the bit length when the
+/// CoE type is unknown.
 void append(std::vector<pdo::Properties> &pdos, bool is_input, const PDO &pdo);
 inline void
 append(std::vector<pdo::Properties> &pdos, const bool is_input, const PDO &pdo) {
     for (const auto &entry: pdo.entries) {
+        if (entry.bit_length == 0) continue;
         if (entry.index == 0) {
-            if (entry.bit_length > 0)
-                pdos.push_back({
-                    .pdo_index = pdo.index,
-                    .bit_length = entry.bit_length,
-                    .is_input = is_input,
-                });
+            pdos.push_back({
+                .pdo_index = pdo.index,
+                .bit_length = entry.bit_length,
+                .is_input = is_input,
+            });
             continue;
         }
         const auto data_type = telem::map_ethercat_to_synnax(

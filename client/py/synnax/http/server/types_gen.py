@@ -11,14 +11,23 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, rack as rack_, secret, status as status_, tls
+from synnax import (
+    channel as channel_,
+    group as group_,
+    icd,
+    rack as rack_,
+    status as status_,
+    tls,
+)
+from synnax.http import auth as auth_
 from synnax.resource import ID
-from x import filter, http, net, telem, validate
+from x import filter, http, net, payload, telem, validate
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -35,7 +44,7 @@ class BaseResponse(BaseModel):
         pointer: Is the JSON Pointer to the value in the response body.
     """
 
-    pointer: str
+    pointer: payload.Pointer
 
 
 class Request(BaseModel):
@@ -48,7 +57,7 @@ class Request(BaseModel):
     """
 
     method: http.Method = "POST"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -62,7 +71,7 @@ class ReadRequest(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -70,56 +79,12 @@ class Order(BaseModel):
     """Is a sort of servers.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
     field: OrderField
     descending: bool = False
-
-
-class NoneAuth(BaseModel):
-    """Sends no credentials."""
-
-    type: Literal["none"] = "none"
-
-
-class BearerAuth(BaseModel):
-    """Sends a bearer token in the Authorization header."""
-
-    type: Literal["bearer"] = "bearer"
-    token: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-
-
-class BasicAuth(BaseModel):
-    """Sends a user name and password with HTTP basic authentication."""
-
-    type: Literal["basic"] = "basic"
-    username: str = Field(min_length=1)
-    password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-
-
-class APIKeyHeaderAuth(BaseModel):
-    """Sends an API key in a request header."""
-
-    type: Literal["api_key_header"] = "api_key_header"
-    key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-    header: str = Field(min_length=1)
-
-
-class APIKeyQueryParamAuth(BaseModel):
-    """Sends an API key in a URL query parameter."""
-
-    type: Literal["api_key_query_param"] = "api_key_query_param"
-    key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-    parameter: str = Field(min_length=1)
-
-
-# Holds the credentials that the Driver sends with each request.
-Auth = Annotated[
-    NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth,
-    Field(discriminator="type"),
-]
 
 
 class StatusDetails(BaseModel):
@@ -146,6 +111,8 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the servers in any of the given groups.
+        grouped: Matches the servers in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -156,6 +123,13 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -169,6 +143,8 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -227,11 +203,13 @@ class Write(BaseModel):
         key: Uniquely identifies the binding within the server.
         request: Is the request that commands send.
         channel: Is the channel whose commands send the request.
+        field: Is the ICD field whose values the commands of the channel set, if any.
     """
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: Request
     channel: channel_.Key = Field(gt=0, le=4294967295)
+    field: icd.FieldKey | None = None
 
 
 class Read(BaseModel):
@@ -247,7 +225,7 @@ class Read(BaseModel):
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -261,7 +239,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
-        order: Sorts the servers. An absent order sorts them by key.
+        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -291,7 +269,7 @@ class HealthCheck(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     headers: list[http.Header] = Field(default_factory=list)
     query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""
@@ -317,6 +295,7 @@ class Server(BaseModel):
         reads: Bind the values that read tasks poll to channels.
         writes: Bind the requests that write tasks send to channels.
         status: Is the current connection status of the server.
+        group: Is the group the server sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -331,7 +310,7 @@ class Server(BaseModel):
         default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
     )
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
-    auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
+    auth: auth_.Auth = Field(default_factory=lambda: auth_.NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
     reads: Annotated[
         list[Read],
@@ -344,6 +323,7 @@ class Server(BaseModel):
         AfterValidator(validate.unique("key")),
     ] = Field(default_factory=list)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -355,9 +335,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

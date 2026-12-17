@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/node/v0"
 import "schemas/x/versions/control/v0"
+import "schemas/x/versions/filter/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
@@ -18,10 +19,108 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
-OperationType = v0.OperationType
-
-Operation = v0.Operation
+CommandStatePair = v1.CommandStatePair
 
 Channel struct extends v1.Channel {
     -internal
+    -operations
+    -expression
+    description string = "" {
+        @doc value "is free text that says what the channel holds."
+    }
+
+    @retrieve key "Key"
+}
+
+Where filter Channel {
+    key
+    name
+    leaseholder
+    data_type
+    is_index    {
+        @doc value "matches the index channels, or every other channel when false."
+    }
+    builtin     filter.Bool        {
+        @doc value "matches the built-in channels, or every other channel when false."
+    }
+    virtual     bool               {
+        @doc value "matches virtual channels, or every other channel when false."
+    }
+    path        filter.Set<string> {
+        @doc value """
+            matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
+        """
+    }
+    groups      group.Key[]        {
+        @doc value "matches the channels in any of the given groups."
+    }
+    within      group.Key[]        {
+        @doc value """
+            matches the channels in any of the given groups or in any group under them.
+        """
+    }
+    grouped     bool               {
+        @doc value "matches the channels in a group, or in no group when false."
+    }
+    calculated  bool               {
+        @doc value """
+            matches the channels that calculations write, or every other channel when
+            false. It counts every calculation, also one that the subject cannot
+            retrieve.
+        """
+    }
+    used        filter.Bool        {
+        @doc value """
+            matches channels that a record reads or writes through a stored link, or
+            channels with no such link when false. Records the caller cannot retrieve
+            count.
+        """
+    }
+
+    @doc value  "is a filter that selects channels."
+    @go marshal
+}
+
+Tombstone struct {
+    key   Key        {
+        @doc value "is the key of the deleted channel."
+        @key
+    }
+    name  Name       {
+        @doc value "is the name of the deleted channel."
+    }
+    group group.Key? {
+        @doc value "is the group of the deleted channel, if any."
+    }
+
+    @doc value  """
+        keeps the path of a deleted channel that a display still holds, so a channel
+        made at the path later can take its place.
+    """
+    @go entry   "channel_tombstone"
+    @go marshal
+}
+
+PendingDrop struct {
+    key  uuid  {
+        @doc value "is the key of the pending drop, made by the delete."
+        @key
+    }
+    keys Key[] {
+        @doc value """
+            are the channels whose records the delete removed and whose storage it
+            drops.
+        """
+    }
+
+    @doc value  """
+        is a channel delete whose storage drop has not finished. The delete saves it in
+        the transaction that removes the records, and the drop clears it once the
+        storage is gone. Each start drops the storage of every pending drop left, then
+        clears it.
+    """
+    @go entry
+    @go marshal
+    @go migrate
 }

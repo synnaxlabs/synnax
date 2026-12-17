@@ -19,7 +19,14 @@ import {
 import { holdRequests } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/feature/icd";
@@ -123,6 +130,36 @@ describe("ICD.Settings", () => {
     const { store } = await renderSettings(ic);
     fireEvent.click(await screen.findByRole("option", { name: ic.name }));
     expect(await focusedResourceKey(store)).toBe(ic.key);
+  });
+
+  describe("used by", () => {
+    it("should count the tasks that use an ICD and open one from the list", async () => {
+      const { ic, used } = await createUsedICD();
+      const { store } = await renderSettings(ic, {
+        retrieve: [task.resourceID(used.key)],
+      });
+      const item = await screen.findByRole("option", { name: ic.name });
+      const count = await within(item).findByText("Used by 1");
+      await act(async () => {
+        fireEvent.click(count);
+      });
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(await within(dialog).findByText(used.name));
+      expect(await focusedResourceKey(store)).toBe(task.resourceID(used.key).key);
+    });
+
+    it("should leave out the tasks that the user cannot read", async () => {
+      const shown = await createUsedICD();
+      const hidden = await createUsedICD();
+      await renderSettings([shown.ic, hidden.ic], {
+        retrieve: [task.resourceID(shown.used.key)],
+      });
+      // Both items read their uses from one request.
+      const shownItem = await screen.findByRole("option", { name: shown.ic.name });
+      await within(shownItem).findByText("Used by 1");
+      const hiddenItem = screen.getByRole("option", { name: hidden.ic.name });
+      expect(within(hiddenItem).queryByText(/^Used by/)).toBeNull();
+    });
   });
 
   describe("context menu", () => {

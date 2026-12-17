@@ -68,8 +68,7 @@ as `Config.Writes`. The tap filters these frames for the streamers.
 
 ## 2.0 - Relay startup
 
-The relay startup process is straightforward, and it all starts on a call to `Open`. The
-startup process is as follows:
+A call to `Open` builds the relay. It starts no goroutines. The steps are as follows:
 
 1. Create a new tapper and create a channel for it to receive demands on. We're going to
    pass this channel to any new streamers we create. When the tapper first gets opened,
@@ -81,7 +80,7 @@ startup process is as follows:
    receives on this channel are a major source for deadlocks in the relay pipeline.
    We'll discuss this in more detail in [Section 3](#3---avoiding-deadlocks).
 
-3. Start the delta and tapper under a single `signal.Context`.
+3. A call to `Run` starts the delta and the tapper under one `signal.Context`.
 
 ## 2.1 - Streamer startup
 
@@ -129,17 +128,13 @@ channel closure, and is as follows:
    point, the goroutine we started will exit, and we've safely disconnected from the
    delta.
 2. Send a demand to the tapper telling it to release the streamers demands.
-3. Close the demands channel, reducing its counter (this is used to signal that all
-   streamers have been shutdown and the relay can be closed).
 
 ## 2.3 - Relay shutdown
 
-Once a call to `Close` is made, the relay will begin its shutdown process. The first
-step is waiting for all streamers to close. The responsibility for ensuring all
-streamers are closed is on the caller. Once all streamers are closed, the tapper will
-close the `demand` channel that is the inlet to the tapper. This will cause the tapper
-to shut down, which will close the channel connected to the delta, which will cause the
-delta to shut down.
+The relay stops when the context given to `Run` ends. `Run` then stops the tap, drops
+every streamer, and returns. A streamer that runs after this fails. A `Close` before
+`Run` fails the streamers that wait and makes a later `Run` fail. A `Close` while `Run`
+runs returns an error.
 
 # 3 - Avoiding deadlocks
 

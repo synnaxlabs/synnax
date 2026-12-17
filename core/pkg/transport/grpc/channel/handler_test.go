@@ -11,15 +11,14 @@ package channel_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	grpcchannel "github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -64,9 +63,8 @@ var _ = Describe("Retrieve", func() {
 				IsIndex:     &filter.Bool{Eq: new(false)},
 				Virtual:     new(false),
 			},
-			SearchTerm:    "pressure",
-			Limit:         new(uint32(10)),
-			IncludeStatus: true,
+			SearchTerm: "pressure",
+			Limit:      new(uint32(10)),
 		}
 		MustSucceed(client.Exec(ctx, &grpcchannel.RetrieveRequest{
 			Request: MustSucceed(pb.RetrieveRequestToPB(req)),
@@ -110,20 +108,16 @@ var _ = Describe("Retrieve", func() {
 		)))
 	})
 
-	It("Should encode a channel with a status", func(ctx SpecContext) {
+	It("Should encode a calculated channel with its calculation", func(
+		ctx SpecContext,
+	) {
 		ch := channel.Channel{
-			Key:      1048577,
-			Name:     "pressure",
-			DataType: telem.Float32T,
-			Status: &channel.Status{
-				Key:     "channel:1048577",
-				Name:    "pressure",
-				Variant: status.VariantSuccess,
-				Message: "Calculation running",
-				Time:    telem.TimeStamp(1),
-				// The protobuf encoding has no nil list, so it decodes an empty one.
-				Labels: []label.Key{},
-			},
+			Key:         1048577,
+			Name:        "pressure",
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Calculated:  true,
+			Calculation: new(uuid.MustParse("6f1c2c4e-1a9b-4b8e-8d3f-2a7c5e9b0d14")),
 		}
 		response = channel.RetrieveResponse{Channels: []channel.Channel{ch}}
 		res := MustSucceed(pb.RetrieveResponseFromPB(
@@ -131,7 +125,6 @@ var _ = Describe("Retrieve", func() {
 				Request: &pb.RetrieveRequest{},
 			})),
 		))
-		Expect(res.Channels).To(HaveLen(1))
-		Expect(res.Channels[0].Status).To(Equal(ch.Status))
+		Expect(res.Channels).To(Equal([]channel.Channel{ch}))
 	})
 })

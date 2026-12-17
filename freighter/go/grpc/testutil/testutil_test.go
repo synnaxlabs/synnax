@@ -125,3 +125,16 @@ var _ = Describe("StartServer", func() {
 		Expect(began.Load()).To(BeTrue())
 	})
 })
+
+var _ = Describe("Connect", func() {
+	It("Should return a connection to the registered services", func(ctx SpecContext) {
+		conn := Connect(func(reg grpc.ServiceRegistrar) {
+			v1.RegisterTestUnaryServiceServer(reg, echoServer{})
+		})
+		res := MustSucceed(v1.NewTestUnaryServiceClient(conn).Exec(
+			ctx,
+			&v1.Request{Id: 41, Message: "hello"},
+		))
+		Expect(res.Id).To(Equal(int32(42)))
+	})
+})

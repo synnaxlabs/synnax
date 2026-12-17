@@ -11,12 +11,11 @@ import "@/feature/sift/range/UploadModal.css";
 
 import {
   channel,
-  type device,
   DisconnectedError,
   type ranger,
+  type sift,
   type status,
-  TimeRange,
-  TimeSpan,
+  UploadRejectedError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -25,24 +24,22 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import type { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Device as PDevice, Synnax } from "@synnaxlabs/pluto";
-import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
+import { Channel, Synnax } from "@synnaxlabs/pluto";
+import { type CrudeTimeRange, deep, errors } from "@synnaxlabs/x";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
-import { Triggers } from "@/platform/triggers";
 
-const UPLOAD_TIMEOUT = TimeSpan.seconds(15);
-
-// The device select sets rack, which the upload does not read.
+// The environment select sets rack, which the upload does not read.
 const formSchema = z.object({
   rack: z.number(),
   config: z.object({
@@ -63,25 +60,22 @@ export interface UploadModalParams {
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, builtIn: { eq: false } },
+  where: {
+    virtual: false,
+    isIndex: { eq: false },
+    builtin: { eq: false },
+  },
 };
-
-// The query keeps calculated channels, which the Core does not store.
-const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
 
 const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to upload",
 };
 
-// Case conversion drops the JSON form of a TimeRange, so the span goes as bare values.
-const encodeTimeRange = (tr: CrudeTimeRange) => {
-  const { start, end } = new TimeRange(tr);
-  return { start: start.valueOf(), end: end.valueOf() };
-};
+type Rejection = Pick<status.Status, "message" | "description">;
 
 interface UploadButtonProps extends UploadModalParams {
   onUploaded: () => void;
-  onRejection: (rejection: status.Status | null) => void;
+  onRejection: (rejection: Rejection | null) => void;
 }
 
 const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonProps) => {
@@ -98,24 +92,16 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
       async () => {
         if (client == null) throw new DisconnectedError();
         const { device, asset, channels } = get(path.config).value;
-        const data =
-          typeof source === "string"
-            ? { range: source }
-            : { timeRange: encodeTimeRange(source) };
-        const dev = await client.devices.retrieve({ key: device });
-        const scanTask = await client.tasks.retrieve({
-          type: Device.SCAN_TYPE,
-          rack: dev.rack,
-          one: true,
-          schemas: Device.SCAN_SCHEMAS,
-        });
-        const res = await scanTask.executeCommandSync({
-          type: Device.UPLOAD_COMMAND_TYPE,
-          timeout: UPLOAD_TIMEOUT,
-          args: { device, channels, asset, ...data },
-        });
-        // The reply of the scan task notifies a rejection on its own.
-        if (res.variant === "error") return onRejection(res);
+        const from =
+          typeof source === "string" ? { rangeKey: source } : { timeRange: source };
+        const env = await client.sift.environments.retrieve({ key: device });
+        try {
+          await client.sift.upload(env, { asset, channels, ...from });
+        } catch (e) {
+          // The reply of the scan task notifies a rejection on its own.
+          if (e instanceof UploadRejectedError) return onRejection(e.toStatus());
+          throw errors.fromUnknown(e);
+        }
         addStatus({
           variant: "success",
           name,
@@ -132,8 +118,8 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
       variant="filled"
       onClick={() => void handleClick()}
       status={pending ? "loading" : undefined}
-      trigger={Triggers.SAVE}
-      triggerIndicator
+      command={Shortcut.SUBMIT_COMMAND}
+      shortcut
     >
       Upload
     </Button.Button>
@@ -141,7 +127,7 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
 };
 
 interface UploadFormProps extends Modals.ContentProps<UploadModalParams, void> {
-  device: device.Key;
+  device: sift.environment.Key;
 }
 
 const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
@@ -149,7 +135,7 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
     schema: formSchema,
     values: { rack: 0, config: { device, asset: "", channels: [] } },
   });
-  const [rejection, setRejection] = useState<status.Status | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
   return (
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("sift-upload")}>
@@ -168,7 +154,7 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
           <Flex.Box x gap="large">
             <Asset.Destination
               path={path.config.asset}
-              devicePath={path.config.device}
+              environmentPath={path.config.device}
               grow
             />
           </Flex.Box>
@@ -178,7 +164,6 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
                 value={value}
                 onChange={onChange}
                 query={CHANNEL_QUERY}
-                filter={isStored}
                 triggerProps={CHANNEL_TRIGGER_PROPS}
                 full="x"
               />
@@ -208,11 +193,11 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
   );
 };
 
-// Two at most: the modal picks the connection only when it is the only one.
-const DEVICES_QUERY = { where: { make: { eq: Device.MAKE } }, limit: 2 };
+// Two at most: the modal picks the environment only when it is the only one.
+const ENVIRONMENTS_QUERY = { limit: 2 } as const;
 
 const Upload = (props: Modals.ContentProps<UploadModalParams, void>) => {
-  const { variant, data } = PDevice.useResultMultiple(DEVICES_QUERY);
+  const { variant, data } = Environment.useRetrieveMultiple(ENVIRONMENTS_QUERY);
   if (variant === "loading") return null;
   const device = data?.length === 1 ? data[0].key : "";
   return <UploadForm {...props} device={device} />;

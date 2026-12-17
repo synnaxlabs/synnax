@@ -13,7 +13,7 @@ import { useUsageDataModal } from "@/feature/account/useUsageDataModal";
 import { Command } from "@/platform/command";
 
 const OpenUsageDataCommand = Command.create({
-  key: "open_usage_data",
+  key: "usage_data_settings_open",
   name: "Change usage data settings",
   icon: <Icon.UsageData />,
   useOnSelect: useUsageDataModal,

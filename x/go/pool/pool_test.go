@@ -25,16 +25,16 @@ import (
 // channel lets a test gate when Close is allowed to return so we can exercise
 // concurrent Close + Acquire ordering.
 type fakeAdapter struct {
-	id         int
 	healthy    bool
 	closed     atomic.Bool
+	acquireErr error
 	closeErr   error
 	closeBlock chan struct{}
 }
 
-func (a *fakeAdapter) Healthy() bool { return a.healthy }
-func (*fakeAdapter) Acquire() error  { return nil }
-func (*fakeAdapter) Release()        {}
+func (a *fakeAdapter) Healthy() bool  { return a.healthy }
+func (a *fakeAdapter) Acquire() error { return a.acquireErr }
+func (*fakeAdapter) Release()         {}
 func (a *fakeAdapter) Close() error {
 	if a.closeBlock != nil {
 		<-a.closeBlock
@@ -45,7 +45,6 @@ func (a *fakeAdapter) Close() error {
 
 type fakeFactory struct {
 	mu         sync.Mutex
-	nextID     int
 	healthy    bool
 	closeErr   error
 	closeBlock chan struct{}
@@ -63,12 +62,10 @@ func (f *fakeFactory) Open(string) (*fakeAdapter, error) {
 		return nil, errors.New("factory: failed")
 	}
 	a := &fakeAdapter{
-		id:         f.nextID,
 		healthy:    f.healthy,
 		closeErr:   f.closeErr,
 		closeBlock: f.closeBlock,
 	}
-	f.nextID++
 	f.created = append(f.created, a)
 	return a, nil
 }
@@ -104,6 +101,17 @@ var _ = Describe("Pool", func() {
 
 			Expect(p.Acquire("k")).Error().
 				To(MatchError(ContainSubstring("factory: failed")))
+		})
+
+		It("propagates the error when a cached adapter fails to acquire", func() {
+			f := newFactory()
+			p := DeferClose(pool.Open(f))
+			a := MustSucceed(p.Acquire("k"))
+			a.acquireErr = errors.New("adapter: acquire failed")
+
+			Expect(p.Acquire("k")).Error().
+				To(MatchError(ContainSubstring("adapter: acquire failed")))
+			Expect(f.created).To(HaveLen(1))
 		})
 
 		It(

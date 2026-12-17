@@ -67,9 +67,11 @@ func writePair(
 	data, scratch channel.Channel,
 	payload []byte,
 ) error {
-	return e.cesium.Write(ctx, telem.TimeStamp(id)*telem.SecondTS, telem.MultiFrame(
+	clock := cesium.ChannelKey(e.clock.Key())
+	start := telem.TimeStamp(id) * telem.SecondTS
+	return commitFrame(ctx, e.cesium, clock, start, telem.MultiFrame(
 		[]cesium.ChannelKey{
-			cesium.ChannelKey(e.clock.Key()),
+			clock,
 			cesium.ChannelKey(data.Key()),
 			cesium.ChannelKey(scratch.Key()),
 		},
@@ -129,16 +131,18 @@ func (e recordFirst) Commit(
 		return 0, err
 	}
 	if err := e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.NewDelete[channel.Key, channel.Channel]().
-			Where(gorp.MatchKeys[channel.Key, channel.Channel](scratch.Key())).
+		return gorp.NewDelete[channel.Key, *channel.Channel]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Channel](scratch.Key())).
 			Exec(ctx, tx)
 	}); err != nil {
 		return 0, err
 	}
-	if err := e.cesium.DeleteChannel(cesium.ChannelKey(scratch.Key())); err != nil {
+	if err := e.cesium.Delete(
+		[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
+	); err != nil {
 		return 0, err
 	}
-	return crash.Visible, e.removed()
+	return crash.Visible, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
 // loseNewest removes, once for each crash image and the crash in its recovery, the
@@ -176,7 +180,7 @@ var _ = Describe("Crash adapter check", func() {
 		It("Should not make the bytes of a file durable with its rename",
 			func(ctx SpecContext) {
 				e := MustSucceed(openEngine(ctx, disk, true))
-				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+				DeferCleanup(func() { Expect(e.Close(ctx)).To(Succeed()) })
 				f := MustSucceed(e.ts.Open("probe.tmp", os.O_CREATE|os.O_WRONLY))
 				MustSucceed(f.Write([]byte("taco")))
 				Expect(f.Close()).To(Succeed())
@@ -191,7 +195,7 @@ var _ = Describe("Crash adapter check", func() {
 		It("Should make nothing durable on a Sub of a directory that exists",
 			func(ctx SpecContext) {
 				e := MustSucceed(openEngine(ctx, disk, true))
-				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+				DeferCleanup(func() { Expect(e.Close(ctx)).To(Succeed()) })
 				f := MustSucceed(disk.Open("kv/probe", os.O_CREATE|os.O_WRONLY))
 				MustSucceed(f.Write([]byte("taco")))
 				Expect(f.Close()).To(Succeed())
@@ -206,7 +210,7 @@ var _ = Describe("Crash adapter check", func() {
 	It("Should pass the audit of a crash that lost unsynced samples, under Partial",
 		func(ctx SpecContext) {
 			e := MustSucceed(openCrashEngine(ctx, disk))
-			DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
+			DeferCleanup(func() { Expect(e.Close(ctx)).To(Succeed()) })
 			data, scratch := createPair(ctx, e, 1)
 			// The creates are durable, as a Partial crash can keep them. No delete
 			// runs, so only the unsynced samples can differ.
@@ -233,7 +237,7 @@ var _ = Describe("Crash adapter check", func() {
 						)
 					}
 				}
-				Expect(r.Close()).To(Succeed())
+				Expect(r.Close(ctx)).To(Succeed())
 			}
 			Expect(failed).To(BeEmpty())
 		},
@@ -322,12 +326,10 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(violations(result)).To(ConsistOf(want))
 		},
 		Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
-		Entry("with durable Cesium directories", true, slices.Concat(
-			[]string{
-				"R4: the engine did not recover: data_type: required\n" +
-					"index: non-indexed channel must have an index",
-			},
+		Entry(
+			"with durable Cesium directories",
+			true,
 			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
-		)),
+		),
 	)
 })

@@ -19,8 +19,10 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
@@ -58,6 +60,15 @@ type Config struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Channel writes the channel links of exported members as paths and resolves the
+	// paths of imported members.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// DB holds the channels that Decode resolves paths against, in one snapshot.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 }
 
 var _ config.Config[Config] = Config{}
@@ -69,17 +80,21 @@ func (c Config) Override(other Config) Config {
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Panel = override.Nil(c.Panel, other.Panel)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.DB = override.Nil(c.DB, other.DB)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("project.bundle")
+	v := validate.New()
 	v.NotNil("resource", c.Resource)
 	v.NotNil("project", c.Project)
 	v.NotNil("group", c.Group)
 	v.NotNil("panel", c.Panel)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("channel", c.Channel)
+	v.NotNil("db", c.DB)
 	return v.Error()
 }
 
@@ -114,20 +129,23 @@ var unreachedTypes = set.New(
 // group children as directories, and a manifest naming the project at the root. It also
 // returns the resource ID of every document, panel, and group that shaped the artifact,
 // so a caller can enforce access on them. The encoder decides both the serialization
-// and the extension every file takes.
+// and the extension every file takes. Each channel link holds the path of its channel,
+// or the raw key of a channel that readable refuses or that sits in a group that
+// readable refuses.
 //
 // A child that is not a panel, a group, or a type the leaf registry exports is skipped,
 // along with every panel tab that references it. The tasks and Arcs a panel's tabs
 // reference export into the panel's directory, since the walk never reaches them
 // otherwise. A group with no exported descendants is dropped. Two members of one
-// directory that resolve to one file name, or a member claiming a reserved root file
-// name, keep distinct names through a numeric suffix. It returns query.ErrNotFound if
-// no project has key.
+// directory that resolve to one filename, or a member claiming a reserved root
+// filename, keep distinct names through a numeric suffix. It returns query.ErrNotFound
+// if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key project.Key,
 	encoder encoding.FileEncoder,
+	readable func(resource.ID) bool,
 ) (zip.Files, []resource.ID, error) {
 	var proj project.Project
 	if err := s.cfg.Project.NewRetrieve().
@@ -148,14 +166,15 @@ func (s *Service) Export(
 		return nil, nil, err
 	}
 	w.grouped = grouped
-	manifestFileName := imex.ManifestBaseName + w.ext
-	claims := imex.NewClaims(manifestFileName)
+	manifestFilename := imex.ManifestBaseName + w.ext
+	claims := imex.NewClaims(manifestFilename)
 	if err := w.directory(ctx, project.ResourceID(key), "", claims); err != nil {
 		return nil, nil, err
 	}
 	files := make(zip.Files, len(w.refs)+len(w.panels)+1)
+	exp := session.NewExport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, readable)
 	for id, path := range w.refs {
-		env, err := s.cfg.ImEx.Export(ctx, snap, id)
+		env, err := exp.Export(id)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -174,9 +193,13 @@ func (s *Service) Export(
 	if err != nil {
 		return nil, nil, err
 	}
-	files[manifestFileName] = manifest
+	files[manifestFilename] = manifest
 	return files, w.members(), nil
 }
+
+// everyRecord admits each resource. Export reads every record of the project, and its
+// caller enforces access on the members that Export returns.
+func everyRecord(resource.ID) bool { return true }
 
 // bundleWalk accumulates the bundle's members while directory recurses through the
 // project's groups.
@@ -222,7 +245,7 @@ func (w *bundleWalk) members() []resource.ID {
 }
 
 // directory walks the children of parent into the directory at prefix ("" for the
-// bundle root, "a/b/" otherwise). claims tracks the file names taken in this directory.
+// bundle root, "a/b/" otherwise). claims tracks the filenames taken in this directory.
 func (w *bundleWalk) directory(
 	ctx context.Context,
 	parent resource.ID,
@@ -248,13 +271,13 @@ func (w *bundleWalk) directory(
 				return err
 			}
 		case w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
-			fileName, err := filename.Sanitize(child.Name, w.ext)
+			file, err := filename.Sanitize(child.Name, w.ext)
 			if err != nil {
 				return err
 			}
-			fileName = claims.Claim(fileName, w.ext)
+			file = claims.Claim(file, w.ext)
 			w.visited.Add(child.ID)
-			w.refs[child.ID] = prefix + fileName
+			w.refs[child.ID] = prefix + file
 		}
 	}
 	return nil
@@ -304,14 +327,14 @@ func (w *bundleWalk) panel(
 	if p.Owner != nil {
 		return nil
 	}
-	fileName, err := filename.Sanitize(child.Name, w.ext)
+	file, err := filename.Sanitize(child.Name, w.ext)
 	if err != nil {
 		return err
 	}
-	fileName = claims.Claim(fileName, w.ext)
+	file = claims.Claim(file, w.ext)
 	w.panels = append(w.panels, bundlePanel{
 		panel: p,
-		path:  prefix + fileName,
+		path:  prefix + file,
 	})
 	return w.panelRefs(ctx, p, prefix, claims)
 }
@@ -337,7 +360,7 @@ func (w *bundleWalk) children(
 			return nil, err
 		}
 	}
-	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, ids...)
+	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 }
 
 // ungrouped returns the groups and ungrouped members of the project with id.
@@ -428,18 +451,18 @@ func (w *bundleWalk) panelRefs(
 			ids = append(ids, id)
 		}
 	}
-	members, err := w.svc.cfg.Resource.Retrieve(ctx, w.snap, ids...)
+	members, err := w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 	if err != nil {
 		return err
 	}
 	imex.SortResources(members)
 	for _, m := range members {
-		fileName, err := filename.Sanitize(m.Name, w.ext)
+		file, err := filename.Sanitize(m.Name, w.ext)
 		if err != nil {
 			return err
 		}
 		w.visited.Add(m.ID)
-		w.refs[m.ID] = prefix + claims.Claim(fileName, w.ext)
+		w.refs[m.ID] = prefix + claims.Claim(file, w.ext)
 	}
 	return nil
 }
@@ -474,26 +497,49 @@ type legacyMember struct {
 	path string
 	// layoutKey is the key mosaic tabs reference the member by.
 	layoutKey string
-	write     imex.Write
+	// env is the member's decoded envelope.
+	env   imex.Envelope
+	write imex.Write
 }
 
 // Decode reads the bundle in files and migrates each member, except panels, to its
-// current shape. It needs no transaction, so a caller can run it before taking the
-// write lock. The manifest, or the extension-stripped fileName, names the project. A
-// root LAYOUT.json with no manifest is the legacy (version 0) format. Invalid bundles
-// return validation errors naming the offending file.
+// current shape. The manifest, or the extension-stripped filename, names the project. A
+// root LAYOUT.json with no manifest is the legacy (version 0) format. A channel path
+// resolves only through the groups and channels that readable allows. Invalid bundles
+// return validation errors naming the offending file, and paths that match no such
+// channel return one validation error that lists every such path. Decode migrates the
+// members and resolves every channel path against one snapshot of the DB, which waits
+// for each open transaction and holds off each new one until Decode returns, so a
+// caller runs Decode before its own transaction. Decode stops between members once ctx
+// ends, and returns the error of ctx.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
-	fileName string,
+	file string,
+	readable func(resource.ID) bool,
 ) (Bundle, error) {
-	manifestFileName := imex.ManifestBaseName + json.Codec.Extension()
-	manifestData, ok := files[manifestFileName]
+	b, err := s.read(files, file)
+	if err != nil {
+		return Bundle{}, err
+	}
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.decodeMembers(ctx, snap, &b, readable)
+	}); err != nil {
+		return Bundle{}, err
+	}
+	return b, nil
+}
+
+// read reads the manifest or the legacy layout of the bundle in files, and the envelope
+// of each member, with no read of the DB.
+func (s *Service) read(files zip.Files, file string) (Bundle, error) {
+	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
+	manifestData, ok := files[manifestFilename]
 	if !ok {
-		layout, ok := files[legacy.LayoutFileName]
+		layout, ok := files[legacy.LayoutFilename]
 		if !ok {
 			return Bundle{}, errors.Wrapf(
-				validate.ErrValidation, "bundle holds no %s", manifestFileName,
+				validate.ErrValidation, "bundle holds no %s", manifestFilename,
 			)
 		}
 		members, err := legacy.Members(layout, files)
@@ -501,44 +547,68 @@ func (s *Service) Decode(
 			return Bundle{}, err
 		}
 		b := Bundle{
-			name:          filename.Stem(fileName),
+			name:          filename.Stem(file),
 			layout:        layout,
 			legacyMembers: make([]legacyMember, len(members)),
 		}
 		for i, m := range members {
-			write, err := s.cfg.ImEx.Decode(ctx, m.Env, m.Path)
-			if err != nil {
-				return Bundle{}, errors.Wrap(err, m.Path)
-			}
 			b.legacyMembers[i] = legacyMember{
 				path:      m.Path,
 				layoutKey: m.LayoutKey,
-				write:     write,
+				env:       m.Env,
 			}
 		}
 		return b, nil
 	}
-	manifest, err := decodeManifest(manifestData, manifestFileName)
+	manifest, err := decodeManifest(manifestData, manifestFilename)
 	if err != nil {
 		return Bundle{}, err
 	}
 	name := manifest.Name
 	if name == "" {
-		name = filename.Stem(fileName)
+		name = filename.Stem(file)
 	}
 	members, err := s.bundleMembers(files)
 	if err != nil {
 		return Bundle{}, err
 	}
-	for i, m := range members {
+	return Bundle{name: name, members: members}, nil
+}
+
+// decodeMembers migrates each member of b, except panels, with its channel paths
+// resolved against snap. It must not open a transaction, write, or call
+// gorp.DB.WithSnapshot, since each deadlocks inside the snapshot.
+func (s *Service) decodeMembers(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	b *Bundle,
+	readable func(resource.ID) bool,
+) error {
+	imp := session.NewImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, readable)
+	for i, m := range b.legacyMembers {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		write, err := imp.Decode(m.env, m.path)
+		if err != nil {
+			return errors.Wrap(err, m.path)
+		}
+		b.legacyMembers[i].write = write
+	}
+	for i, m := range b.members {
 		if m.env.Type == string(resource.TypePanel) {
 			continue
 		}
-		if members[i].write, err = s.cfg.ImEx.Decode(ctx, m.env, m.path); err != nil {
-			return Bundle{}, errors.Wrap(err, m.path)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		write, err := imp.Decode(m.env, m.path)
+		if err != nil {
+			return errors.Wrap(err, m.path)
+		}
+		b.members[i].write = write
 	}
-	return Bundle{name: name, members: members}, nil
+	return imp.Err()
 }
 
 // Import creates a fresh project from b on tx: directories become groups, members
@@ -638,10 +708,10 @@ type importMember struct {
 
 // decodeManifest reads and guards the bundle manifest: the type must be "project" and
 // the version exactly the current one, since version 0 wrote no manifest.
-func decodeManifest(data []byte, fileName string) (imex.Manifest, error) {
+func decodeManifest(data []byte, file string) (imex.Manifest, error) {
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(data, &manifest); err != nil {
-		return imex.Manifest{}, errors.Wrap(err, fileName)
+		return imex.Manifest{}, errors.Wrap(err, file)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, errors.Wrapf(
@@ -727,7 +797,7 @@ func validateMemberPaths(paths []string) error {
 			} else if !prev.dir || !isDir || prev.name != seg {
 				return errors.Wrapf(
 					validate.ErrValidation,
-					"members %q and %q have the same file name; rename one and import again",
+					"members %q and %q have the same filename; rename one and import again",
 					prev.path,
 					path,
 				)

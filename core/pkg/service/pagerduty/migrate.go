@@ -42,10 +42,9 @@ func (s *Service) SecretMigration(names config.TaskNames) gorp.Migration {
 				}
 			}
 			var cfgs []TaskConfig
-			if err = gorp.NewRetrieve[uuid.UUID, TaskConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, TaskConfig](lo.Keys(staged)...)).
-				SkipMissingKeys().
-				Entries(&cfgs).
+			if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *TaskConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *TaskConfig](lo.Keys(staged)...)).
+				SkipMissingKeys(), &cfgs).
 				Exec(ctx, tx); err != nil || len(cfgs) == 0 {
 				return err
 			}
@@ -68,7 +67,9 @@ func (s *Service) SecretMigration(names config.TaskNames) gorp.Migration {
 					return errors.Wrapf(err, "config %s", cfg.Key)
 				}
 			}
-			return gorp.WrapWriter[uuid.UUID, TaskConfig](tx).Set(ctx, cfgs...)
+			return gorp.WrapWriter[uuid.UUID, *TaskConfig](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(cfgs)...)
 		},
 	)
 }

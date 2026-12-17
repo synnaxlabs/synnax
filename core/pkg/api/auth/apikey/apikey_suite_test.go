@@ -11,9 +11,10 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -21,6 +22,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,6 +48,8 @@ func TestAPIKey(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	// seal seals the tokens of keyed creates in specs.
+	seal        cipher.AEAD
 	db          *gorp.DB
 	node        disttestutil.Node
 	authSvc     *auth.Service
@@ -64,6 +69,7 @@ var (
 		apiapikey.RetrieveResponse,
 	]
 	deleteKeys freighter.UnaryHandler[apiapikey.DeleteRequest, struct{}]
+	rotateKey  freighter.UnaryHandler[apiapikey.RotateRequest, apiapikey.CreateResponse]
 	root       user.User
 	creds      = auth.Credentials{Username: "api-apikey-suite-root", Password: "p"}
 )
@@ -72,7 +78,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = disttestutil.NewNode(ctx)
 	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -95,18 +104,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc, rackSvc = fixture.RBAC, fixture.Rack
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
 		},
 	}))
+	seal = MustSucceed(cipher.NewGCMWithRandomNonce(
+		MustSucceed(aes.NewCipher(make([]byte, 32))),
+	))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
-	createKey = bind.Write(binder, apiSvc.Create)
+	createKey = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	retrieveKeys = bind.Read(binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -115,6 +129,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return apiSvc.Retrieve(ctx, snap, req)
 	})
 	deleteKeys = bind.Write(binder, apiSvc.Delete)
+	rotateKey = bind.Write(binder, apiSvc.Rotate)
 })
 
 func newService(svc *auth.Service) *apiapikey.Service {
@@ -122,13 +137,13 @@ func newService(svc *auth.Service) *apiapikey.Service {
 	return MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
 		Auth:   svc,
 		APIKey: apiKeySvc,
+		Seal:   seal,
 	}))
 }
 
-// login opens a session with proof and returns its token.
-func login(ctx context.Context, proof auth.Proof) string {
+func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.Login(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
 	return token
 }
 
@@ -140,7 +155,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
 	fctx := requestCtx(ctx)
 	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	fctx.Set("Authorization", "Bearer "+token)
 	var seen freighter.Context
 	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
 		func(c freighter.Context) (freighter.Context, error) {

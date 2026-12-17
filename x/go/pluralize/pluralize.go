@@ -82,8 +82,8 @@ var fVesWords = set.New(
 )
 
 // String returns the plural form of the given word. It handles common English
-// pluralization rules including irregular forms, uncountable words, and
-// already-plural detection.
+// pluralization rules including irregular forms, uncountable words, and already-plural
+// detection.
 func String(name string) string {
 	if len(name) == 0 {
 		return name
@@ -125,10 +125,9 @@ func String(name string) string {
 	}
 
 	if len(name) > 1 && lower[len(lower)-1] == 'y' {
-		// Acronym ending in Y (e.g. "XY", "StickyXY"): the trailing "Y" is the
-		// letter Y of an uppercase abbreviation, not a consonant-y suffix. Add
-		// "s" rather than mangling to "ies". This subsumes the all-uppercase
-		// case ("XY" -> "XYs").
+		// Acronym ending in Y (e.g. "XY", "StickyXY"): the trailing "Y" is the letter Y
+		// of an uppercase abbreviation, not a consonant-y suffix. Add "s" rather than
+		// mangling to "ies". This subsumes the all-uppercase case ("XY" -> "XYs").
 		if name[len(name)-1] == 'Y' && isUpper(name[len(name)-2]) {
 			return name + "s"
 		}
@@ -181,15 +180,11 @@ func isAlreadyPlural(lower string) bool {
 		// If the stem doesn't end in a sibilant, this looks like a regular plural.
 		if stemEnd != 's' && stemEnd != 'x' && stemEnd != 'z' &&
 			!strings.HasSuffix(stem, "ch") && !strings.HasSuffix(stem, "sh") {
-			// But singular words ending in 's' (like "status", "alias", "bus")
-			// also end in 's'. We need to distinguish. A good heuristic: if the
-			// last char before 's' is a vowel + consonant pattern that forms a
-			// common singular ending, it's likely singular. For our use case,
-			// we check if removing the 's' leaves a word ending in a common
-			// singular suffix like "us", "is", "as".
+			// Singular words such as "status", "alias", and "bus" end in 's' too. A
+			// stem that ends in 'u', 'i', or 'a' leaves a singular suffix such as "us",
+			// "is", or "as".
 			if strings.HasSuffix(stem, "u") || strings.HasSuffix(stem, "i") ||
 				strings.HasSuffix(stem, "a") {
-				// e.g. "status" ends in "us", "alias" ends in "as" - these are singular
 				return false
 			}
 			return true

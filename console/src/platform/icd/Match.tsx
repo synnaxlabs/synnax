@@ -53,7 +53,7 @@ const BOOLEANS = { false: false, true: true } as const;
 
 type BooleanKey = keyof typeof BOOLEANS;
 
-const POINTER_INPUT_PROPS = { placeholder: "/type" } as const;
+const POINTER_INPUT_PROPS = { placeholder: "Whole document" } as const;
 
 interface ValueProps {
   path: deep.Target<icd.JSONMatch | undefined>;
@@ -152,7 +152,7 @@ export const Match = ({
             path={match.pointer}
             label="Pointer"
             padHelpText={false}
-            inputProps={POINTER_INPUT_PROPS}
+            inputProps={type === "present" ? undefined : POINTER_INPUT_PROPS}
           />
           <Value path={path.match} type={type} />
         </Flex.Box>

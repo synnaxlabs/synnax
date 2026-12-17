@@ -15,9 +15,9 @@
 // (localhost) or https://core.example.com. The default is 9090.
 
 import {
-  channel,
+  type channel,
   DataType,
-  group,
+  type group,
   type label,
   lineplot,
   log,
@@ -58,7 +58,7 @@ const KEYS = {
     log: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e33",
   },
   groups: {
-    channels: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e40",
+    arcChannels: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e43",
     liveViews: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e41",
     reports: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e42",
   },
@@ -306,15 +306,6 @@ const createValves = async (client: Synnax, ch: Channels): Promise<void> => {
   });
 };
 
-const createChannelGroup = async (client: Synnax, ch: Channels): Promise<void> => {
-  const key = KEYS.groups.channels;
-  await createGroup(client, key, "Sample tank");
-  const ids = [ch.time, ch.tankPT, ch.pressVlv, ch.ventVlv].map((k) =>
-    channel.resourceID(k),
-  );
-  await client.batch.send(client.groups.moveRequests(ids, group.resourceID(key)));
-};
-
 const createLabels = async (client: Synnax): Promise<void> => {
   const k = KEYS.labels;
   await client.labels.delete(Object.values(k));
@@ -419,7 +410,7 @@ const STATUSES: status.New[] = [
 const BAR_PROGRAM = `import time
 
 func convert() {
-    preview_tank_pt_bar = sample_tank_pt * 0.0689476
+    preview.tank_pt_bar = sample_tank_pt * 0.0689476
 }
 
 time.interval(period=100ms) -> convert()
@@ -434,20 +425,24 @@ func check() {
     } else {
         high = 0
     }
-    preview_tank_pt_high = high
+    preview.tank_pt_high = high
 }
 
 time.interval(period=100ms) -> check()
 `;
 
 // The bar converter runs, and the alarm is configured but stopped, so the task toolbar
-// shows both states.
+// shows both states. Their channels are in a folder, and they write them by path. The
+// sample channels stay at the top level, because the sample's Arc programs read them by
+// bare name. Arc reads only a folder whose name is an identifier.
 const createArcs = async (client: Synnax): Promise<void> => {
   const k = KEYS.arcs;
+  const folder = KEYS.groups.arcChannels;
+  await createGroup(client, folder, "preview");
   await client.channels.create(
     [
-      { name: "preview_tank_pt_bar", dataType: DataType.FLOAT64, virtual: true },
-      { name: "preview_tank_pt_high", dataType: DataType.UINT8, virtual: true },
+      { name: "tank_pt_bar", dataType: DataType.FLOAT64, virtual: true, group: folder },
+      { name: "tank_pt_high", dataType: DataType.UINT8, virtual: true, group: folder },
     ],
     { retrieveIfNameExists: true },
   );
@@ -522,7 +517,7 @@ const deleteOld = async (client: Synnax): Promise<void> => {
 const client = new Synnax({
   ...parse(process.argv[2] ?? process.env.SYNNAX_TEST_PORT ?? "9090"),
   username: "synnax",
-  password: "seldon",
+  password: process.env.SYNNAX_PASSWORD ?? "synnax-test-password",
 });
 const ch = await retrieveChannels(client);
 await deleteOld(client);
@@ -530,7 +525,6 @@ await createSampleAdditions(client, ch);
 await createOperations(client, ch);
 await createReview(client, ch);
 await createValves(client, ch);
-await createChannelGroup(client, ch);
 await createLabels(client);
 await createRanges(client);
 await client.statuses.set(STATUSES);

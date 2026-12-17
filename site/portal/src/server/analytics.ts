@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, unique } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { DAY_MS } from "@/server/usage";
 

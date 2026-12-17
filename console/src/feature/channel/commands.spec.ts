@@ -9,14 +9,14 @@
 
 import { channel } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined } from "@synnaxlabs/x/testutil";
-import { waitFor } from "@testing-library/react";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { findCommand } from "@/platform/command/testutil";
-import { renderHookWithConsole } from "@/testutil";
+import { renderPalette } from "@/feature/command/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
+import { Session } from "@/session";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -25,26 +25,37 @@ const NAMES = ["Create channel", "Create calculated channel"];
 
 describe("Channel Commands", () => {
   it.each(NAMES)("should offer %s to an engineer", async (name) => {
-    const gate = findCommand(Channel.COMMANDS, name).useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(Channel.COMMANDS, name, await roles.get("Engineer"));
   });
 
   it.each(NAMES)("should withhold %s from a viewer", async (name) => {
-    const gate = findCommand(Channel.COMMANDS, name).useVisible;
-    assertDefined(gate);
-    const viewer = await roles.get("Viewer");
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        loaded: Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),
-      }),
-      { client: viewer },
+    await expectWithheld(
+      Channel.COMMANDS,
+      name,
+      await roles.get("Viewer"),
+      channel.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.visible).toBe(false);
+  });
+
+  it("should offer Open channel explorer to a viewer", async () => {
+    await expectOffered(
+      Channel.COMMANDS,
+      "Open channel explorer",
+      await roles.get("Viewer"),
+    );
+  });
+
+  it("should open the channel explorer as a tab", async () => {
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    const { store, openCommandPalette, selectCommand } = await renderPalette({
+      commands: Channel.COMMANDS,
+      client,
+    });
+    store.dispatch(Session.Project.select(proj.key));
+    await openCommandPalette();
+    await selectCommand("Open channel explorer");
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "view") throw new Error("expected a view tab");
+    expect(tab.type).toBe(Channel.Explorer.TAB_TYPE);
   });
 });

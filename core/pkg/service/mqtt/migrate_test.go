@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
@@ -72,9 +73,9 @@ var _ = Describe("ReadMigration", func() {
 					}},
 				}}},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
-			Expect(gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(ctx, taskv3.Task{
+			Expect(gorp.WrapWriter[taskv3.Key, *taskv3.Task](db).Set(ctx, &taskv3.Task{
 				Key:  old.Key,
 				Name: "Tank",
 				Type: "mqtt_read",
@@ -103,6 +104,7 @@ var _ = Describe("ReadMigration", func() {
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
 			core, logs := observer.New(zapcore.WarnLevel)
+			groups := channeltestutil.OpenGroups(ctx, db)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
 				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
 					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
@@ -114,6 +116,8 @@ var _ = Describe("ReadMigration", func() {
 					DB:      db,
 					HostKey: node.Identity.HostKey,
 					Status:  statuses,
+					Group:   groups,
+					Framer:  node.Framer,
 				})),
 				ICD:         icds,
 				Enumeration: enumerations,
@@ -131,9 +135,8 @@ var _ = Describe("ReadMigration", func() {
 				Rack: racks,
 			}))
 			var cfg mqtt.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, mqtt.ReadConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *mqtt.ReadConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			plain, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
 			Expect(ok).To(BeTrue())
@@ -190,9 +193,9 @@ var _ = Describe("ICDMigration", func() {
 	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(
 			ctx,
-			mqtt.WriteConfig{Key: key, Targets: []mqtt.WriteTarget{}},
+			&mqtt.WriteConfig{Key: key, Targets: []mqtt.WriteTarget{}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(v3.InlineWrite{
 			Targets: []v3.InlineTarget{{
@@ -219,9 +222,8 @@ var _ = Describe("ICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) mqtt.WriteConfig {
 		GinkgoHelper()
 		var cfg mqtt.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, mqtt.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, mqtt.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *mqtt.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}

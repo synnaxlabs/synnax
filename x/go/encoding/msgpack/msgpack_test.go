@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"math"
 	"reflect"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,6 +35,12 @@ type rejected struct{}
 
 func (*rejected) DecodeMsgpack(*msgpack.Decoder) error {
 	return errors.Wrap(validate.ErrValidation, "rejected")
+}
+
+// decoderOf returns a decoder over the msgpack encoding of value.
+func decoderOf(value any) *msgpack.Decoder {
+	GinkgoHelper()
+	return msgpack.NewDecoder(bytes.NewReader(MustSucceed(msgpack.Marshal(value))))
 }
 
 var _ = Describe("Codec", func() {
@@ -220,8 +227,7 @@ var _ = Describe("EncodedJSON", func() {
 	})
 	It("Should handle map[any]any with string keys", func() {
 		m := map[string]any{"key": "value"}
-		b := MustSucceed(msgpack.Marshal(m))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
+		dec := decoderOf(m)
 		dec.SetMapDecoder(func(dec *msgpack.Decoder) (any, error) {
 			return dec.DecodeUntypedMap()
 		})
@@ -308,8 +314,7 @@ var _ = Describe("EncodedJSON", func() {
 	})
 	It("Should return an error for non-string map keys", func() {
 		m := map[int]string{1: "a"}
-		b := MustSucceed(msgpack.Marshal(m))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
+		dec := decoderOf(m)
 		dec.SetMapDecoder(func(dec *msgpack.Decoder) (any, error) {
 			return dec.DecodeUntypedMap()
 		})
@@ -371,8 +376,7 @@ var _ = Describe("EncodedJSON", func() {
 var _ = Describe("UnmarshalUint32", func() {
 	DescribeTable("Should decode various types to uint32",
 		func(value any, expected uint32) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
+			dec := decoderOf(value)
 			result := MustSucceed(xmsgpack.UnmarshalUint32(dec))
 			Expect(result).To(Equal(expected))
 		},
@@ -390,28 +394,19 @@ var _ = Describe("UnmarshalUint32", func() {
 		Entry("string", "65537", uint32(65537)),
 	)
 	It("Should return an error for unsupported types", func() {
-		b := MustSucceed(msgpack.Marshal(map[string]int{"a": 1}))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint32(dec),
-		).Error().
+		dec := decoderOf(map[string]int{"a": 1})
+		Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 			To(MatchError(ContainSubstring("cannot unmarshal")))
 	})
 	It("Should return an error for invalid string", func() {
-		b := MustSucceed(msgpack.Marshal("invalid"))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint32(dec),
-		).Error().
+		dec := decoderOf("invalid")
+		Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 			To(MatchError(ContainSubstring("invalid")))
 	})
 	DescribeTable("Should return an error for negative values",
 		func(value any) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
-			Expect(
-				xmsgpack.UnmarshalUint32(dec),
-			).Error().
+			dec := decoderOf(value)
+			Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 				To(MatchError(Or(ContainSubstring("negative"), ContainSubstring("out of uint32 range"))))
 		},
 		Entry("negative int64", int64(-1)),
@@ -424,24 +419,32 @@ var _ = Describe("UnmarshalUint32", func() {
 	)
 	DescribeTable("Should return an error for overflow values",
 		func(value any) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
-			Expect(
-				xmsgpack.UnmarshalUint32(dec),
-			).Error().
+			dec := decoderOf(value)
+			Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 				To(MatchError(Or(ContainSubstring("exceeds uint32 max"), ContainSubstring("out of uint32 range"))))
 		},
 		Entry("uint64 overflow", uint64(5000000000)),
 		Entry("int64 overflow", int64(5000000000)),
 		Entry("float64 overflow", float64(5000000000)),
+		Entry("float64 at 2^32", float64(1<<32)),
+		Entry("float32 at 2^32", float32(1<<32)),
+		Entry("float64 positive infinity", math.Inf(1)),
+		Entry("float32 positive infinity", float32(math.Inf(1))),
+	)
+	DescribeTable("Should return an error for NaN",
+		func(value any) {
+			Expect(xmsgpack.UnmarshalUint32(decoderOf(value))).Error().
+				To(MatchError(ContainSubstring("out of uint32 range")))
+		},
+		Entry("float64", math.NaN()),
+		Entry("float32", float32(math.NaN())),
 	)
 })
 
 var _ = Describe("UnmarshalUint64", func() {
 	DescribeTable("Should decode various types to uint64",
 		func(value any, expected uint64) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
+			dec := decoderOf(value)
 			result := MustSucceed(xmsgpack.UnmarshalUint64(dec))
 			Expect(result).To(Equal(expected))
 		},
@@ -459,28 +462,19 @@ var _ = Describe("UnmarshalUint64", func() {
 		Entry("string", "281543696187399", uint64(281543696187399)),
 	)
 	It("Should return an error for unsupported types", func() {
-		b := MustSucceed(msgpack.Marshal([]int{1, 2, 3}))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint64(dec),
-		).Error().
+		dec := decoderOf([]int{1, 2, 3})
+		Expect(xmsgpack.UnmarshalUint64(dec)).Error().
 			To(MatchError(ContainSubstring("cannot unmarshal")))
 	})
 	It("Should return an error for invalid string", func() {
-		b := MustSucceed(msgpack.Marshal("not-a-number"))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint64(dec),
-		).Error().
+		dec := decoderOf("not-a-number")
+		Expect(xmsgpack.UnmarshalUint64(dec)).Error().
 			To(MatchError(ContainSubstring("invalid")))
 	})
 	DescribeTable("Should return an error for negative values",
 		func(value any) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
-			Expect(
-				xmsgpack.UnmarshalUint64(dec),
-			).Error().
+			dec := decoderOf(value)
+			Expect(xmsgpack.UnmarshalUint64(dec)).Error().
 				To(MatchError(ContainSubstring("negative")))
 		},
 		Entry("negative int64", int64(-1)),
@@ -491,4 +485,21 @@ var _ = Describe("UnmarshalUint64", func() {
 		Entry("negative float64", float64(-1.5)),
 		Entry("negative float32", float32(-1.5)),
 	)
+	DescribeTable("Should return an error for a float outside the uint64 range",
+		func(value any) {
+			Expect(xmsgpack.UnmarshalUint64(decoderOf(value))).Error().
+				To(MatchError(ContainSubstring("out of uint64 range")))
+		},
+		Entry("float64 at 2^64", math.Pow(2, 64)),
+		Entry("float64 above 2^64", float64(1e20)),
+		Entry("float64 positive infinity", math.Inf(1)),
+		Entry("float64 NaN", math.NaN()),
+		Entry("float32 at 2^64", float32(math.Pow(2, 64))),
+		Entry("float32 positive infinity", float32(math.Inf(1))),
+		Entry("float32 NaN", float32(math.NaN())),
+	)
+	It("Should decode the largest float64 below 2^64", func() {
+		Expect(xmsgpack.UnmarshalUint64(decoderOf(math.Nextafter(math.Pow(2, 64), 0)))).
+			To(Equal(uint64(math.MaxUint64 - 2047)))
+	})
 })

@@ -25,5 +25,7 @@ fi
 PKG=github.com/synnaxlabs/synnax/pkg/version
 LDFLAGS="-w -s -X $PKG.version=${VERSION:-} -X $PKG.gitCommit=${GIT_COMMIT:-unknown}"
 LDFLAGS="$LDFLAGS -X $PKG.buildDate=${BUILD_DATE:-unknown}"
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags "$TAGS" -ldflags "$LDFLAGS" \
-    -o "$1/" .
+# Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot out
+# of memory.
+CGO_ENABLED=0 go build -p 4 -trimpath -buildvcs=false -tags "$TAGS" \
+    -ldflags "$LDFLAGS" -o "$1/" .

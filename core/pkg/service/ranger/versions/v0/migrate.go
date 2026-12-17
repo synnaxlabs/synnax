@@ -60,8 +60,8 @@ func swapInvalidTimeRanges(
 	ctx context.Context,
 	tx gorp.Tx,
 ) (ranges map[Key]Range, err error) {
-	writer := gorp.WrapWriter[Key, Range](tx)
-	iter, err := gorp.WrapReader[Key, Range](tx).OpenIterator(gorp.IterOptions{})
+	writer := gorp.WrapWriter[Key, *Range](tx)
+	iter, err := gorp.WrapReader[Key, *Range](tx).OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func swapInvalidTimeRanges(
 		}
 		if !rng.TimeRange.Valid() {
 			rng.TimeRange = rng.TimeRange.MakeValid()
-			if err := writer.Set(ctx, *rng); err != nil {
+			if err := writer.Set(ctx, rng); err != nil {
 				return nil, err
 			}
 		}
@@ -226,17 +226,17 @@ func createParentRange(
 		}
 	}
 	parent := Range{Key: uuid.New(), Name: name, TimeRange: tr.MakeValid()}
-	if err := gorp.WrapWriter[Key, Range](tx).Set(ctx, parent); err != nil {
+	if err := gorp.WrapWriter[Key, *Range](tx).Set(ctx, &parent); err != nil {
 		return err
 	}
 	parentID := parent.ResourceID()
 	if err := ontology.DefineResources(ctx, tx, parentID); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(
+	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(
 		ctx,
-		lo.Map(children, func(r Range, _ int) ontology.Relationship {
-			return ontology.Relationship{
+		lo.Map(children, func(r Range, _ int) *ontology.Relationship {
+			return &ontology.Relationship{
 				From: parentID,
 				Type: ontology.RelationshipTypeParentOf,
 				To:   r.ResourceID(),

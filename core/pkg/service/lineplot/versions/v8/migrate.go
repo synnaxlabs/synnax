@@ -96,12 +96,13 @@ func yAxisChannels(c Channels, k YAxisKey) []channel.Key {
 		return c.Y3
 	case YAxisKeyY4:
 		return c.Y4
+	default:
+		panic(errors.Newf("lineplot: unknown y-axis %q", k))
 	}
-	panic(errors.Newf("lineplot: unknown y-axis %q", k))
 }
 
-// builtInSpans are the rolling windows the Console offered as range keys before v8.
-var builtInSpans = map[string]telem.TimeSpan{
+// builtinSpans are the rolling windows the Console offered as range keys before v8.
+var builtinSpans = map[string]telem.TimeSpan{
 	"recent":     30 * telem.Second,
 	"rolling1m":  telem.Minute,
 	"rolling5m":  5 * telem.Minute,
@@ -127,7 +128,8 @@ const customKey = "custom"
 // v7 kept one line per range. They merge into one line per y-channel, which keeps the
 // styling of the first v7 line in key order. The plot then holds exactly the lines its
 // channel bindings imply: a v7 line whose channel is no longer bound, or whose key does
-// not parse, is dropped.
+// not parse, is dropped. With no x1 channel, a line keeps its styling whatever x
+// channel its key holds.
 func MigrateLinePlot(ctx context.Context, old v7.LinePlot) (LinePlot, error) {
 	oldLines := old.Lines
 	old.Lines = nil
@@ -151,6 +153,14 @@ func MigrateLinePlot(ctx context.Context, old v7.LinePlot) (LinePlot, error) {
 		}
 		merged = append(merged, l)
 	}
+	if out.Channels.X1 == 0 {
+		// An import reads an x1 channel that it drops as 0, but the keys of its lines
+		// still hold it. A line of channel 0 comes first.
+		for _, l := range merged {
+			l.XChannel = 0
+			merged = append(merged, l)
+		}
+	}
 	out.Lines = ReconcileLines(out.Key, out.Channels, merged)
 	return out, nil
 }
@@ -163,7 +173,7 @@ func migrateRanges(old v7.Ranges) []ranger.Ref {
 			continue
 		}
 		seen.Add(key)
-		if span, ok := builtInSpans[key]; ok {
+		if span, ok := builtinSpans[key]; ok {
 			refs = append(refs, windowRef(telem.Window{
 				Variant: telem.DynamicWindow{TimeSpan: span},
 			}))
@@ -266,21 +276,23 @@ var StrokeWidthMigration = migrate.NewEntry(
 
 // MembersMigration sets the group of each stored lineplot from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, LinePlot]{
-	Name:         "v61_lineplot_group_membership",
-	Type:         resource.TypeLineplot,
-	SetGroup:     func(e *LinePlot, g groupv1.Key) { e.Group = &g },
-	ProjectOwned: true,
-})
+var MembersMigration = groupv1.NewMembersMigration(
+	groupv1.MembersConfig[Key, *LinePlot]{
+		Name:         "v61_lineplot_group_membership",
+		Type:         resource.TypeLineplot,
+		SetGroup:     func(e *LinePlot, g groupv1.Key) { e.Group = &g },
+		ProjectOwned: true,
+	},
+)
 
 // OwnersMigration sets the project or range of each stored line plot from the ontology
 // edge that owned it, and deletes each line plot with no owner.
 var OwnersMigration = projectv3.NewOwnersMigration(
-	projectv3.OwnersConfig[Key, LinePlot]{
+	projectv3.OwnersConfig[Key, *LinePlot]{
 		Name:     "v61_lineplot_owner",
 		Type:     resource.TypeLineplot,
-		Owned:    func(e LinePlot) bool { return e.Project != nil || e.Range != nil },
-		NameOf:   func(e LinePlot) string { return e.Name },
+		Owned:    func(e *LinePlot) bool { return e.Project != nil || e.Range != nil },
+		NameOf:   func(e *LinePlot) string { return e.Name },
 		SetOwner: func(e *LinePlot, p, r *uuid.UUID) { e.Project, e.Range = p, r },
 	},
 )

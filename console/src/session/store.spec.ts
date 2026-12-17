@@ -56,7 +56,7 @@ const REMOTE: Session.Core.SetPayload = {
   port: 9090,
   username: "synnax",
   password: "seldon",
-  secure: true,
+  insecure: false,
 };
 const REMOTE_KEY = "REMOTE";
 const LOCAL_KEY = "LOCAL";
@@ -117,6 +117,17 @@ describe("createStore", () => {
       }),
     });
     expect(Session.Core.selectSelectedKey(store.getState())).toBe(REMOTE_KEY);
+  });
+
+  it("should hold the invite the address brought and never store it", async () => {
+    const invite = { core: REMOTE_KEY, code: "syi_code" };
+    const store = await createStore({ invite });
+    expect(store.getState()[Session.Link.SLICE_NAME].invite).toEqual(invite);
+    store.dispatch(Session.Core.select(REMOTE_KEY));
+    await Session.Persist.flush(store.dispatch);
+    expect(JSON.stringify(readPersisted(db))).not.toContain("syi_code");
+    const reloaded = await createStore();
+    expect(reloaded.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
   });
 
   it("should hold every dispatched change in storage once a flush resolves", async () => {
@@ -185,7 +196,7 @@ describe("createStore", () => {
         name: "Staging",
         host: "somewhere.com",
         port: 9090,
-        secure: false,
+        insecure: true,
         username: "",
         password: "",
       }),

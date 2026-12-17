@@ -10,6 +10,9 @@
 package set_test
 
 import (
+	"math"
+	"math/rand/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/set"
@@ -367,68 +370,6 @@ var _ = Describe("Integer", func() {
 		})
 	})
 
-	Describe("NumLessThan", func() {
-		It("Should return 0 when value is less than all elements", func() {
-			s.Insert(5, 6, 7, 8, 9)
-			Expect(s.NumLessThan(5)).To(Equal(0))
-			Expect(s.NumLessThan(0)).To(Equal(0))
-		})
-
-		It("Should return the full size when value exceeds all elements", func() {
-			s.Insert(1, 2, 3, 4, 5)
-			Expect(s.NumLessThan(6)).To(Equal(5))
-			Expect(s.NumLessThan(100)).To(Equal(5))
-		})
-
-		It("Should count correctly for a value in the middle of a range", func() {
-			s.Insert(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-			Expect(s.NumLessThan(5)).To(Equal(5))
-		})
-
-		It("Should count correctly for a value at the start of a range", func() {
-			s.Insert(5, 6, 7, 8, 9)
-			Expect(s.NumLessThan(5)).To(Equal(0))
-		})
-
-		It("Should count correctly at the exclusive end of a range", func() {
-			s.Insert(0, 1, 2, 3, 4)
-			Expect(s.NumLessThan(5)).To(Equal(5))
-		})
-
-		It("Should count correctly for a value in a gap between ranges", func() {
-			s.Insert(0, 1, 2)
-			s.Insert(8, 9, 10, 11)
-			Expect(s.NumLessThan(5)).To(Equal(3))
-		})
-
-		It("Should return 0 for an empty set", func() {
-			Expect(s.NumLessThan(0)).To(Equal(0))
-			Expect(s.NumLessThan(100)).To(Equal(0))
-		})
-
-		It("Should handle negative numbers", func() {
-			s.Insert(-5, -4, -3, -2, -1)
-			Expect(s.NumLessThan(-3)).To(Equal(2))
-			Expect(s.NumLessThan(0)).To(Equal(5))
-			Expect(s.NumLessThan(-10)).To(Equal(0))
-		})
-
-		It("Should count across multiple ranges", func() {
-			s.Insert(0, 1, 2)
-			s.Insert(5, 6, 7)
-			s.Insert(10, 11, 12)
-			Expect(s.NumLessThan(8)).To(Equal(6))
-			Expect(s.NumLessThan(11)).To(Equal(7))
-		})
-
-		It("Should handle a single-element set", func() {
-			s.Insert(5)
-			Expect(s.NumLessThan(5)).To(Equal(0))
-			Expect(s.NumLessThan(6)).To(Equal(1))
-			Expect(s.NumLessThan(4)).To(Equal(0))
-		})
-	})
-
 	Describe("Size", func() {
 		It("Should return 0 for an empty set", func() {
 			Expect(s.Size()).To(Equal(0))
@@ -481,5 +422,57 @@ var _ = Describe("Integer", func() {
 			s.Remove(10, 20)
 			Expect(s.Size()).To(Equal(3))
 		})
+	})
+
+	Describe("Bounds of the type", func() {
+		It("Should hold the largest value of the type", func() {
+			var u set.Integer[uint8]
+			u.Insert(254, 255)
+			Expect(u.Contains(254)).To(BeTrue())
+			Expect(u.Contains(255)).To(BeTrue())
+			Expect(u.Contains(0)).To(BeFalse())
+			Expect(u.Size()).To(Equal(uint8(2)))
+		})
+
+		It("Should not join the largest and the smallest values", func() {
+			var i set.Integer[int8]
+			i.Insert(math.MaxInt8, math.MinInt8)
+			Expect(i).To(HaveLen(2))
+			Expect(i.Contains(math.MaxInt8)).To(BeTrue())
+			Expect(i.Contains(math.MinInt8)).To(BeTrue())
+			Expect(i.Contains(0)).To(BeFalse())
+		})
+
+		It("Should remove the largest value of the type", func() {
+			var u set.Integer[uint32]
+			u.Insert(math.MaxUint32-2, math.MaxUint32-1, math.MaxUint32)
+			u.Remove(math.MaxUint32)
+			Expect(u.Contains(math.MaxUint32)).To(BeFalse())
+			Expect(u.Contains(math.MaxUint32 - 1)).To(BeTrue())
+			Expect(u.Size()).To(Equal(uint32(2)))
+		})
+	})
+
+	It("Should hold the same integers as a map set", func() {
+		r := rand.New(rand.NewPCG(1, 2))
+		var u set.Integer[uint8]
+		ref := set.New[uint8]()
+		for range 2000 {
+			nums := make([]uint8, r.IntN(6))
+			start := uint8(r.IntN(256))
+			for j := range nums {
+				nums[j] = start + uint8(j)
+			}
+			if r.IntN(2) == 0 {
+				u.Insert(nums...)
+				ref.Add(nums...)
+			} else {
+				u.Remove(nums...)
+				ref.Remove(nums...)
+			}
+			for n := range 256 {
+				Expect(u.Contains(uint8(n))).To(Equal(ref.Contains(uint8(n))))
+			}
+		}
 	})
 })

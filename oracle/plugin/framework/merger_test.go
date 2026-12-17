@@ -26,6 +26,16 @@ func TestFramework(t *testing.T) {
 	RunSpecs(t, "Plugin Framework Suite", SuiteConfig())
 }
 
+// goOutput returns the domains of a type whose go output is path.
+func goOutput(path string) map[string]resolution.Domain {
+	return map[string]resolution.Domain{
+		"go": {Expressions: []resolution.Expression{{
+			Name:   "output",
+			Values: []resolution.ExpressionValue{{StringValue: path}},
+		}}},
+	}
+}
+
 var _ = Describe("MergeTypes", func() {
 	It("Should combine two slices without duplicates by QualifiedName", func() {
 		a := []resolution.Type{
@@ -154,18 +164,7 @@ var _ = Describe("Collector", func() {
 			typ := resolution.Type{
 				Name:          "MyType",
 				QualifiedName: "test.MyType",
-				Domains: map[string]resolution.Domain{
-					"go": {
-						Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "pkg/types.go"},
-								},
-							},
-						},
-					},
-				},
+				Domains:       goOutput("pkg/types.go"),
 			}
 			Expect(c.Add(typ)).To(Succeed())
 			Expect(c.Has("pkg/types.go")).To(BeTrue())
@@ -189,43 +188,16 @@ var _ = Describe("Collector", func() {
 
 			types := []resolution.Type{
 				{
-					Name: "TypeA",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/a"},
-								},
-							},
-						}},
-					},
+					Name:    "TypeA",
+					Domains: goOutput("path/a"),
 				},
 				{
-					Name: "TypeB",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/b"},
-								},
-							},
-						}},
-					},
+					Name:    "TypeB",
+					Domains: goOutput("path/b"),
 				},
 				{
-					Name: "TypeC",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/a"},
-								},
-							}, // Same as first
-						}},
-					},
+					Name:    "TypeC",
+					Domains: goOutput("path/a"), // Same as first
 				},
 			}
 
@@ -243,17 +215,8 @@ var _ = Describe("Collector", func() {
 			c := framework.NewCollector("go", req)
 
 			typ := resolution.Type{
-				Name: "TypeA",
-				Domains: map[string]resolution.Domain{
-					"go": {Expressions: []resolution.Expression{
-						{
-							Name: "output",
-							Values: []resolution.ExpressionValue{
-								{StringValue: "pkg/types.go"},
-							},
-						},
-					}},
-				},
+				Name:    "TypeA",
+				Domains: goOutput("pkg/types.go"),
 			}
 			Expect(c.Add(typ)).To(Succeed())
 
@@ -270,30 +233,12 @@ var _ = Describe("Collector", func() {
 
 			types := []resolution.Type{
 				{
-					Name: "TypeA",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/first"},
-								},
-							},
-						}},
-					},
+					Name:    "TypeA",
+					Domains: goOutput("path/first"),
 				},
 				{
-					Name: "TypeB",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/second"},
-								},
-							},
-						}},
-					},
+					Name:    "TypeB",
+					Domains: goOutput("path/second"),
 				},
 			}
 
@@ -314,30 +259,12 @@ var _ = Describe("Collector", func() {
 
 			types := []resolution.Type{
 				{
-					Name: "TypeA",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/first"},
-								},
-							},
-						}},
-					},
+					Name:    "TypeA",
+					Domains: goOutput("path/first"),
 				},
 				{
-					Name: "TypeB",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "path/second"},
-								},
-							},
-						}},
-					},
+					Name:    "TypeB",
+					Domains: goOutput("path/second"),
 				},
 			}
 
@@ -405,30 +332,12 @@ var _ = Describe("Collector", func() {
 
 			types := []resolution.Type{
 				{
-					Name: "ValidType",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "valid/path"},
-								},
-							},
-						}},
-					},
+					Name:    "ValidType",
+					Domains: goOutput("valid/path"),
 				},
 				{
-					Name: "InvalidType",
-					Domains: map[string]resolution.Domain{
-						"go": {Expressions: []resolution.Expression{
-							{
-								Name: "output",
-								Values: []resolution.ExpressionValue{
-									{StringValue: "../../../etc/passwd"},
-								},
-							},
-						}},
-					},
+					Name:    "InvalidType",
+					Domains: goOutput("../../../etc/passwd"),
 				},
 			}
 			Expect(
@@ -476,59 +385,27 @@ var _ = Describe("Collect Helpers", func() {
 		table = resolution.NewTable()
 		Expect(table.Add(resolution.Type{
 			Name: "User", QualifiedName: "auth.User", Namespace: "auth",
-			Form: resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "core/auth"},
-						},
-					},
-				}},
-			},
+			Form:    resolution.StructForm{},
+			Domains: goOutput("core/auth"),
 		})).To(Succeed())
 		Expect(table.Add(resolution.Type{
-			Name: "Status", QualifiedName: "auth.Status", Namespace: "auth",
-			Form: resolution.EnumForm{Values: []resolution.EnumValue{{Name: "ACTIVE"}}},
-			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "core/auth"},
-						},
-					},
-				}},
+			Name:          "Status",
+			QualifiedName: "auth.Status",
+			Namespace:     "auth",
+			Form: resolution.EnumForm{
+				Values: []resolution.EnumValue{{Name: "ACTIVE"}},
 			},
+			Domains: goOutput("core/auth"),
 		})).To(Succeed())
 		Expect(table.Add(resolution.Type{
 			Name: "UserID", QualifiedName: "auth.UserID", Namespace: "auth",
-			Form: resolution.DistinctForm{Base: resolution.TypeRef{Name: "uuid"}},
-			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "core/auth"},
-						},
-					},
-				}},
-			},
+			Form:    resolution.DistinctForm{Base: resolution.TypeRef{Name: "uuid"}},
+			Domains: goOutput("core/auth"),
 		})).To(Succeed())
 		Expect(table.Add(resolution.Type{
 			Name: "StringAlias", QualifiedName: "auth.StringAlias", Namespace: "auth",
-			Form: resolution.AliasForm{Target: resolution.TypeRef{Name: "string"}},
-			Domains: map[string]resolution.Domain{
-				"go": {Expressions: []resolution.Expression{
-					{
-						Name: "output",
-						Values: []resolution.ExpressionValue{
-							{StringValue: "core/auth"},
-						},
-					},
-				}},
-			},
+			Form:    resolution.AliasForm{Target: resolution.TypeRef{Name: "string"}},
+			Domains: goOutput("core/auth"),
 		})).To(Succeed())
 		req = &plugin.Request{Resolutions: table}
 	})

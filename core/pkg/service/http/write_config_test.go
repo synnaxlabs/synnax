@@ -74,6 +74,7 @@ var _ = Describe("Write config", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -105,6 +106,29 @@ var _ = Describe("Write config", func() {
 		))
 	})
 
+	It("Should save an endpoint of a message with no fields and report it on the "+
+		"task status", func(ctx SpecContext) {
+		ping := jsonMessage("Ping")
+		pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Create(ctx, &pings)
+		})).To(Succeed())
+		key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(map[string]any{
+			"key":     uuid.New().String(),
+			"method":  "PUT",
+			"path":    "/ping",
+			"icd":     pings.Key,
+			"message": map[string]any{"message": ping.Key, "bindings": []any{}},
+		})))
+		Expect(MustSucceed(svc.Write.Read(ctx, db, key))["endpoints"]).To(HaveLen(1))
+		st := taskStatus(ctx, key)
+		Expect(st.Variant).To(Equal(status.VariantError))
+		Expect(st.Message).To(Equal("Task cannot start"))
+		Expect(st.Description).To(Equal(
+			`Message "Ping" has no fields. Change the config, then deploy the task.`,
+		))
+	})
+
 	It("Should save an endpoint that sends a message of its ICD", func(
 		ctx SpecContext,
 	) {
@@ -116,6 +140,34 @@ var _ = Describe("Write config", func() {
 			HaveKeyWithValue("icd", ic.Key.String()),
 			HaveKeyWithValue("message", HaveKeyWithValue("message", m.Key.String())),
 		)))
+	})
+
+	Describe("A save after an ICD edit removes the message of an endpoint", func() {
+		var (
+			key    uuid.UUID
+			stored map[string]any
+		)
+		BeforeEach(func(ctx SpecContext) {
+			stored = writeEndpoint(ic, m, cmd)
+			key = MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(stored)))
+			removeMessage(ctx, ic, m.Key)
+		})
+
+		It("Should accept the endpoint that the edit broke", func(ctx SpecContext) {
+			stored["method"] = "POST"
+			MustSucceed2(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored)))
+		})
+
+		It("Should refuse a new endpoint with the same break", func(ctx SpecContext) {
+			added := writeEndpoint(ic, m, valves)
+			added["path"] = "/valves"
+			Expect(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored, added))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("endpoints.1.message.message: endpoint "+
+					"PUT /valves: the ICD Plant does not have the message")),
+			))
+		})
 	})
 
 	DescribeTable(
@@ -142,22 +194,27 @@ var _ = Describe("Write config", func() {
 		),
 	)
 
-	It("Should reject an endpoint that sends a message its ICD lacks", func(
-		ctx SpecContext,
-	) {
-		lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
-		Expect(svc.Write.Prepare(
-			ctx,
-			db,
-			uuid.New(),
-			"Valves",
-			writeConfigOf(writeEndpoint(ic, lacked, cmd)),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError("endpoints.0.message: message "+lacked.Key.String()+
-				" does not exist in ICD Plant"),
-		))
-	})
+	DescribeTable("Should reject an endpoint that sends a message its ICD lacks",
+		func(ctx SpecContext, path, expected string) {
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ep := writeEndpoint(ic, lacked, cmd)
+			ep["path"] = path
+			Expect(svc.Write.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Valves",
+				writeConfigOf(ep),
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("endpoints.0.message.message: "+expected),
+			))
+		},
+		Entry("named by its method and path", "/setpoint",
+			"endpoint PUT /setpoint: the ICD Plant does not have the message"),
+		Entry("with an empty path, as a new endpoint", "",
+			"new PUT endpoint: the ICD Plant does not have the message"),
+	)
 
 	It("Should save a disabled endpoint without checking its message", func(
 		ctx SpecContext,
@@ -203,7 +260,7 @@ var _ = Describe("Write config", func() {
 					"type": "channel", "field": lacked.String(), "channel": ch.Key(),
 				}
 			},
-			"endpoints.0.message: message Pair: field "+lacked.String()+
+			"endpoints.0.message.bindings.1: message Pair: field "+lacked.String()+
 				" does not exist: validation error",
 		),
 		Entry(
@@ -244,8 +301,8 @@ var _ = Describe("Write config", func() {
 		Expect(svc.Write.Prepare(ctx, db, key, "Valves", stored)).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(`endpoints.0.message: message PUT /setpoint: field value "" `+
-				`and field unit "/unit" overlap: validation error`),
+			MatchError(`endpoints.0.message.message: message PUT /setpoint: field `+
+				`value "" and field unit "/unit" overlap: validation error`),
 		))
 	})
 
@@ -307,6 +364,7 @@ var _ = Describe("Write config", func() {
 				))
 				p, ok := m.Payload.Variant.(icd.JSONPayload)
 				Expect(ok).To(BeTrue())
+				unit := jsonField("unit", "/unit", icd.StringJSONField{})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return icdSvc.NewWriter(tx).
 						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
@@ -316,17 +374,14 @@ var _ = Describe("Write config", func() {
 								"payload",
 								"fields",
 							},
-							Value: append(
-								slices.Clone(p.Fields),
-								jsonField("unit", "/unit", icd.StringJSONField{}),
-							),
+							Value: append(slices.Clone(p.Fields), unit),
 						}))
 				})).To(Succeed())
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message Setpoint: field unit: needs a channel or a " +
-						"default",
+					"Message Setpoint: field unit: needs a channel or a default. Change " +
+						"the config, then deploy the task.",
 				))
 			},
 		)
@@ -387,7 +442,8 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message " + m.Key.String() + " does not exist in ICD",
+					"Endpoint PUT /setpoint: the ICD Plant does not have the " +
+						"message. Change the config, then deploy the task.",
 				))
 			},
 		)

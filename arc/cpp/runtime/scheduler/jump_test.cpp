@@ -25,10 +25,7 @@ namespace arc::runtime::scheduler {
 using namespace testutil;
 
 namespace {
-const node::Cycle JUMP_CYCLE{
-    .elapsed = x::telem::MICROSECOND,
-    .reason = node::RunReason::TimerTick
-};
+const node::Cycle JUMP_CYCLE = tick(x::telem::MICROSECOND);
 
 /// @brief activates a scope on trigger's truthy output.
 std::vector<ir::Activation> triggered() {
@@ -228,7 +225,7 @@ TEST_F(JumpTest, StopsTheScopesNestedInAScopeThatRestarts) {
         if (j.next_called == 2) ctx.mark_changed(0);
     };
     const auto &body = alive("body");
-    auto inner = parallel_scope("inner", {stratum_of({ir::node_member("body")})});
+    auto inner = node_scope("inner", "body");
     inner.activations = {
         {.on = ir::Handle{"start", "output"}, .kind = ir::EdgeKind::Conditional}
     };

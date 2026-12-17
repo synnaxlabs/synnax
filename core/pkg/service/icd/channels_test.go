@@ -39,13 +39,8 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: core.DB,
 		}))
-		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: core.Channel,
-			TS:      core.Storage.TS,
-			DB:      core.DB,
-			HostKey: core.Identity.HostKey,
-			Status:  statusSvc,
-		}))
+		groupSvc := OpenGroups(ctx, core.DB)
+		channelSvc := OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
 			Name:        UniqueChannelName(),

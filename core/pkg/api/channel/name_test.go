@@ -52,7 +52,9 @@ var _ = Describe("Names", func() {
 			// A Core with name validation off stored a name in NFC outside the rule.
 			stored := ch
 			stored.Name = name + "_\u00E9"
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, stored)).
+			Expect(
+				gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &stored),
+			).
 				To(Succeed())
 			where := match(name + "_e\u0301")
 			res := MustSucceed(retrieveChannels(
@@ -89,7 +91,10 @@ var _ = Describe("Names", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
-				validate.Errorf("channel with name '%v' already exists", name),
+				validate.Errorf(
+					"a channel named '%s' already exists at the top level",
+					name,
+				),
 				"1",
 				"name",
 			)))))

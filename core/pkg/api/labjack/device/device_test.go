@@ -10,8 +10,6 @@
 package device_test
 
 import (
-	"encoding/json/v2"
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,17 +19,12 @@ import (
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -39,11 +32,6 @@ import (
 var (
 	deviceType = resource.ID{Type: resource.TypeLabjackDevice}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -51,7 +39,7 @@ var _ = Describe("Service", func() {
 		u      user.User
 		serial uint32
 	)
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	edit := func(d device.Device, change func(*device.Device)) device.Device {
 		change(&d)
@@ -75,12 +63,26 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any LabJack device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, deviceType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, deviceType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			deviceType,
+		)
 	}
 	createDevice := func(ctx SpecContext, overrides ...func(*device.Device)) device.Device {
 		GinkgoHelper()
@@ -139,6 +141,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				d := newDevice()
+				req := func() apidevice.CreateRequest {
+					return apidevice.CreateRequest{Devices: []device.Device{d}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Devices[0].Key).To(Equal(res.Devices[0].Key))
+				Expect(res.Devices[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteDevice(ctx, res.Devices[0].Key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -153,25 +173,12 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			var ch channel.Channel
-			Expect(svc.Channel.NewRetrieve().
-				Where(channel.MatchNames("sy_labjack_device_action_set")).
-				Entry(&ch).
-				Exec(ctx, db)).To(Succeed())
-			streamer := MustSucceed(svc.Framer.NewStreamer(ctx, framer.StreamerConfig{
-				Keys:        channel.Keys{ch.Key()},
-				SendOpenAck: true,
-			}))
-			requests, responses := confluencetestutil.Attach(streamer, 2)
-			sCtx, cancel := signal.WithCancel(ctx)
-			shutdown := signal.NewHardShutdown(sCtx, cancel)
-			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			DeferCleanup(func() {
-				requests.Close()
-				confluence.Drain(responses)
-				Expect(shutdown.Close()).To(Succeed())
-			})
-			Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_labjack_device_action_set",
+			)
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.CreateRequest{
@@ -180,15 +187,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteDevice(ctx, res.Devices[0].Key)
-			var frame framer.StreamerResponse
-			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&frame))
-			var scoped struct {
-				DispatchKey string `json:"dispatch_key"`
-			}
-			for sample := range frame.Frame.SeriesAt(0).Samples() {
-				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
-			}
-			Expect(scoped.DispatchKey).To(Equal("dk-create"))
+			Expect(next(res.Devices[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {

@@ -33,10 +33,10 @@ import { List } from "@/list";
 import { Menu } from "@/menu";
 import type { position } from "@/position";
 import { Select } from "@/select";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { Shortcut } from "@/shortcut";
+import { computed, placed, renderThemed, resolve } from "@/styletest";
 import { Tag } from "@/tag";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 
 const TWO_LINE_KEYS = ["1", "2", "3", "4", "5", "6"];
 
@@ -58,7 +58,7 @@ const renderTwoLineOptions = async (): Promise<Element[]> => {
   );
   // The dialog caps its height once it is placed, and it shows only then.
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return getByRole("option").elements();
 };
 
@@ -128,15 +128,16 @@ const CHECKABLE_COLUMNS: List.Column[] = [
 
 const renderCheckable = async (
   favorite?: ReactElement,
+  value: string[] = ["1"],
 ): Promise<(text: string) => Element> => {
   const { getByText } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <List.Columns columns={CHECKABLE_COLUMNS}>
         <List.Headings checkable />
         <Select.Frame<string, undefined>
           multiple
           data={["1"]}
-          value={["1"]}
+          value={value}
           onChange={() => {}}
         >
           <List.Scroll>
@@ -154,7 +155,7 @@ const renderCheckable = async (
           </List.Scroll>
         </Select.Frame>
       </List.Columns>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   return (text) => getByText(text, { exact: true }).element();
 };
@@ -164,7 +165,7 @@ const KEYS = Array.from({ length: 30 }, (_, i) => `key-${i}`);
 
 const renderFooter = async (): Promise<Element> => {
   const { getByText } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame>
         <Select.Frame<string, undefined> data={KEYS} onChange={() => {}}>
           <Select.SingleTrigger placeholder="Pick" />
@@ -182,12 +183,12 @@ const renderFooter = async (): Promise<Element> => {
           </Select.Dialog>
         </Select.Frame>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await userEvent.click(getByText("Pick").element());
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toBeVisible();
-  await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+  await placed(dialog.element());
   return document.getElementById("footer") as Element;
 };
 
@@ -229,7 +230,7 @@ const listSelect = (
 
 const renderChoice = async (select: ReactElement): Promise<Element> => {
   const { container } = await renderThemed(
-    <Triggers.Provider>{select}</Triggers.Provider>,
+    <Shortcut.Provider>{select}</Shortcut.Provider>,
   );
   return container.querySelector(".lyra-dialog__trigger") as Element;
 };
@@ -237,7 +238,7 @@ const renderChoice = async (select: ReactElement): Promise<Element> => {
 const openDialog = async (trigger: Element): Promise<Element> => {
   await userEvent.click(trigger);
   const dialog = page.getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialog;
 };
 
@@ -264,7 +265,7 @@ const renderPinnedOptions = async (
   surface: Select.DialogProps["surface"],
 ): Promise<PinnedOptions> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame variant="floating">
         <Dialog.Trigger>Pick</Dialog.Trigger>
         <Select.Frame<string, undefined> data={["alpha"]} onChange={() => {}}>
@@ -289,11 +290,11 @@ const renderPinnedOptions = async (
           </Select.Dialog>
         </Select.Frame>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await userEvent.click(page.getByText("Pick"));
   const dialog = page.getByRole("dialog", { name: "Key" });
-  await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+  await placed(dialog.element());
   const body = document.querySelector(".lyra-select__body") as HTMLElement;
   const rect = (selector: string): DOMRect =>
     (document.querySelector(selector) as Element).getBoundingClientRect();
@@ -352,7 +353,7 @@ const renderDescribedOptions = async (
     </div>,
   );
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return getByRole("option")
     .elements()
     .map((option) => {
@@ -381,7 +382,7 @@ const LEVELS = [
 /** Opens a select from the keyboard, inside a modal. */
 const openInModal = async (multiple = false): Promise<HTMLElement> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame variant="modal" initialVisible>
         <Dialog.Dialog>
           {multiple ? (
@@ -400,7 +401,7 @@ const openInModal = async (multiple = false): Promise<HTMLElement> => {
           )}
         </Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   const trigger = page.getByRole("button", { name: /^Level/ }).element();
   assert(trigger instanceof HTMLElement);
@@ -558,7 +559,7 @@ const inWindow = (): boolean => {
 const openAt = async (tag: HTMLElement): Promise<number> => {
   await userEvent.click(tag);
   const dialog = page.getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialogBox().left;
 };
 
@@ -580,7 +581,7 @@ const renderSearchless = async (
     </Select.Item>
   ));
   const { getByRole } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       {multiple ? (
         <Select.Simple<string>
           resourceName="level"
@@ -602,11 +603,11 @@ const renderSearchless = async (
           {items}
         </Select.Simple>
       )}
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await userEvent.click(getByRole("button", { name: multiple ? "Levels" : /^Level/ }));
   const dialog = getByRole("dialog").element();
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   // The first arrow key moves on from the choice.
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await expect.poll(() => onChange).toHaveBeenCalledOnce();
@@ -640,7 +641,7 @@ const renderEditable = async (): Promise<ReturnType<typeof vi.fn>> => {
     </Select.Item>
   ));
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Select.Simple<string>
         resourceName="level"
         multiple
@@ -650,7 +651,7 @@ const renderEditable = async (): Promise<ReturnType<typeof vi.fn>> => {
       >
         {items}
       </Select.Simple>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await openEditable();
   return onChange;
@@ -690,7 +691,7 @@ const MenuSingle = ({
   });
   const [value, setValue] = useState<string>();
   return (
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Select.Single<string, MenuEntry>
         data={data}
         getItem={getItem}
@@ -707,7 +708,7 @@ const MenuSingle = ({
       >
         {renderMenuEntry}
       </Select.Single>
-    </Triggers.Provider>
+    </Shortcut.Provider>
   );
 };
 
@@ -763,7 +764,7 @@ describe("Select", () => {
     it("should close when Tab moves the focus on from its trigger", async () => {
       const onChange = vi.fn();
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Select.Simple<string>
             resourceName="level"
             value="low"
@@ -774,7 +775,7 @@ describe("Select", () => {
             {LEVELS}
           </Select.Simple>
           <input aria-label="After" />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const trigger = page.getByRole("button", { name: /^Level/ });
       trigger.element().focus();
@@ -799,7 +800,7 @@ describe("Select", () => {
     const openStage = async (surface: "dialog" | "menu"): Promise<Mock> => {
       const onChange = vi.fn();
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame variant="floating">
             <Dialog.Trigger>Stage</Dialog.Trigger>
             <Select.Frame<string, undefined> multiple value={[]} onChange={onChange}>
@@ -814,11 +815,11 @@ describe("Select", () => {
               </Select.Dialog>
             </Select.Frame>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       await userEvent.click(page.getByText("Stage"));
       const dialog = page.getByRole("dialog", { name: "Stage" });
-      await expect.poll(() => computed(dialog.element(), "opacity")).toBe("1");
+      await placed(dialog.element());
       return onChange;
     };
 
@@ -925,9 +926,9 @@ describe("Select", () => {
   describe("text multiple trigger", () => {
     it("should get the focus back once its last tag goes", async () => {
       const { container } = await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <TextTags />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const add = Array.from(container.querySelectorAll("button")).at(-1);
       assert(add instanceof HTMLElement);
@@ -1237,14 +1238,14 @@ describe("Select", () => {
 
     it("should scroll to a choice that loads after the dialog opens", async () => {
       const { container, rerender } = await renderThemed(
-        <Triggers.Provider>{listSelect(true, [])}</Triggers.Provider>,
+        <Shortcut.Provider>{listSelect(true, [])}</Shortcut.Provider>,
       );
       const dialog = await openDialog(
         container.querySelector(".lyra-dialog__trigger") as Element,
       );
       // The first try at the reveal finds no options.
       await scheduler.nextFrame();
-      await rerender(<Triggers.Provider>{listSelect(true)}</Triggers.Provider>);
+      await rerender(<Shortcut.Provider>{listSelect(true)}</Shortcut.Provider>);
       await expect.poll(() => isInView(dialog, CHOICE)).toBe(true);
     });
 
@@ -1258,7 +1259,7 @@ describe("Select", () => {
     ])("should not scroll to a late choice once the user %s", async (_, act) => {
       const early = MANY_KEYS.filter((key) => key !== CHOICE);
       const { container, rerender } = await renderThemed(
-        <Triggers.Provider>{listSelect(true, early)}</Triggers.Provider>,
+        <Shortcut.Provider>{listSelect(true, early)}</Shortcut.Provider>,
       );
       const dialog = await openDialog(
         container.querySelector(".lyra-dialog__trigger") as Element,
@@ -1267,7 +1268,7 @@ describe("Select", () => {
       // The reveal waits for the choice once the dialog shows.
       await scheduler.nextFrame();
       await act(scroll);
-      await rerender(<Triggers.Provider>{listSelect(true)}</Triggers.Provider>);
+      await rerender(<Shortcut.Provider>{listSelect(true)}</Shortcut.Provider>);
       await scheduler.nextFrame();
       await scheduler.nextFrame();
       expect(scroll.scrollTop).toBe(0);
@@ -1276,7 +1277,9 @@ describe("Select", () => {
     it("should not scroll to a late choice once the user searches", async () => {
       const early = MANY_KEYS.filter((key) => key !== CHOICE);
       const select = (data: string[]): ReactElement => (
-        <Triggers.Provider>{listSelect(true, data, () => {})}</Triggers.Provider>
+        <Shortcut.Provider>
+          <>{listSelect(true, data, () => {})}</>
+        </Shortcut.Provider>
       );
       const { container, rerender } = await renderThemed(select(early));
       const dialog = await openDialog(
@@ -1339,7 +1342,7 @@ describe("Select", () => {
       const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
       onTestFinished(() => scroll.mockRestore());
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame variant="modal" visible>
             <Dialog.Dialog>
               <Select.Frame<string, undefined>
@@ -1359,7 +1362,7 @@ describe("Select", () => {
               </Select.Frame>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       await scheduler.nextFrame();
       await scheduler.nextFrame();
@@ -1607,7 +1610,7 @@ describe("Select", () => {
       await expect.poll(() => scroll.scrollHeight).toBeGreaterThan(5000);
       // The dialog scrolls to its choice a frame after it shows.
       const dialog = getByRole("dialog").element();
-      await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+      await placed(dialog);
       await scheduler.nextFrame();
       scroll.scrollTop = scroll.scrollHeight;
       await expect.poll(() => getByText("old-199").elements().length).toBe(1);
@@ -1630,6 +1633,17 @@ describe("Select", () => {
       const item = (await renderCheckable())("type-1").closest(".lyra-list__item")!;
       const box = rect(item.querySelector(".lyra-input__checkbox-indicator")!);
       expect(box.left - rect(item).left).toBeCloseTo(box.top - rect(item).top, 0);
+    });
+
+    it("should show the hidden checkbox of an unselected item while it has keyboard focus", async () => {
+      const item = (await renderCheckable(undefined, []))("type-1").closest(
+        ".lyra-list__item",
+      )!;
+      const box = item.querySelector(".lyra-input__checkbox")!;
+      expect(computed(box, "opacity")).toBe("0");
+      // WebKit leaves checkboxes out of the tab order.
+      box.querySelector("input")!.focus({ focusVisible: true });
+      await expect.poll(() => computed(box, "opacity")).toBe("1");
     });
 
     it("should keep a checkbox in the content in its place", async () => {
@@ -1725,7 +1739,7 @@ describe("Select", () => {
           data: MENU_ENTRIES,
         });
         return (
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <Select.Single<string, MenuEntry>
               data={data}
               getItem={getItem}
@@ -1736,7 +1750,7 @@ describe("Select", () => {
             >
               {renderMenuEntry}
             </Select.Single>
-          </Triggers.Provider>
+          </Shortcut.Provider>
         );
       };
       await renderThemed(<Tall />);

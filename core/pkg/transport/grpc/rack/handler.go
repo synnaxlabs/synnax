@@ -13,7 +13,6 @@ package rack
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -21,11 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/rack/pb"
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/unsafe"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -57,21 +56,19 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	dispatchRequestTranslator  struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
+	dispatchRequestTranslator struct{}
 )
 
 var (
-	_ grpc.Translator[rack.CreateRequest, *CreateRequest]          = createRequestTranslator{}
-	_ grpc.Translator[rack.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.Translator[rack.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
-	_ grpc.Translator[rack.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.Translator[rack.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[rack.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
+	_ grpc.Translator[rack.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[rack.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[rack.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[rack.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.Translator[rack.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -141,20 +138,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(r.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res rack.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	res *pb.RetrieveResponse,
-) (rack.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(res)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	req rack.DeleteRequest,
@@ -182,10 +165,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.RackCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &RackRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[rack.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &RackRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.RackRetrieve = retrieve
 	del := &deleteServer{
@@ -228,15 +213,9 @@ func (dispatchRequestTranslator) Backward(
 	ctx context.Context,
 	req *DispatchRequest,
 ) (rack.DispatchRequest, error) {
-	acts := make([]svcrack.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return rack.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcrack.Action](req.Actions)
+	if err != nil {
+		return rack.DispatchRequest{}, err
 	}
 	return rack.DispatchRequest{
 		Key:         svcrack.Key(req.Key),

@@ -15,6 +15,8 @@ line.
 - Content patterns that worked
 - Content principles from page review
 
+<!-- R-eebf7a inherited -->
+
 ## Prose
 
 - ASD-STE100 Simplified Technical English, as the root `AGENTS.md` Prose section says.
@@ -40,6 +42,10 @@ line.
   materials: the website (`site/www`), the README, `llms.txt`, and the blog. Never a
   generic category label such as "a platform for hardware data". Say the concrete work:
   acquire, control, visualize, review, and automate.
+- Positioning words (source-available, the product category, the website voice) follow
+  `site/AGENTS.md`.
+
+<!-- R-400eef inherited -->
 
 ## Section and page structure
 
@@ -61,6 +67,8 @@ line.
 - The restructured site ships together with Synnax Desktop. Do not write a fallback for
   a site without Desktop.
 
+<!-- R-0edd97 inherited -->
+
 ## Editions and clients
 
 - The nav (`PageNavNode.edition`) marks whole pages and groups as Enterprise or Desktop.
@@ -72,6 +80,8 @@ line.
   TLS. Use an `Edition.Enterprise` block for such content inside a page, such as the
   Users page of Settings.
 
+<!-- R-165835 inherited -->
+
 ## Presentation
 
 - Videos stay videos. Each video has one purpose the reader needs, is zoomed out enough
@@ -81,6 +91,8 @@ line.
 - Lists, tables, steps, code, and editions follow `design-system.md`.
 - A new component or CSS change gets a look in Chrome before the user sees it. Visual
   choices the user has not approved get one real prototype on the real page.
+
+<!-- R-f872cb inherited -->
 
 ## Components and front matter
 
@@ -96,14 +108,19 @@ line.
   `edition`: order and edition come from the nav.
 - Docs for an unreleased feature merge to `main` and show only on the `next` site.
 - Every page is in the nav. `check-site` fails an orphan page.
-- Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`; `exclude` to drop
-  one), `Platform.Tabs` (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows
-  only in blocks that fill its `arc` slot. A page with an Arc tab lists `arc` in its
-  `clients` front matter.
+- Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`), `Platform.Tabs`
+  (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows only in blocks that
+  fill its `arc` slot. The page picker offers the clients that the slots of a page fill,
+  so a page has no `clients` front matter. A `Client.Tabs` block that leaves out
+  Console, Python, or TypeScript gives the reason with
+  `unavailable={{ console: "The Console cannot import samples." }}`, not `exclude`.
+  `check-site` warns on a block that leaves one out with no reason.
 - OS tabs always use `Platform.Tabs` or `Driver.Tabs`, never a hand-built `Tabs` with OS
   names.
 - `Note.Note` variants are `info`, `warning`, and `error` only. Use notes rarely.
 - `<Video id>` and `<Image id>` resolve to `-light` and `-dark` files on the CDN.
+
+<!-- R-7a11c1 inherited -->
 
 ## Links and moves
 
@@ -116,6 +133,8 @@ line.
   client docstrings.
 - Never move anything under `/releases/`: the Console updater reads it.
 
+<!-- R-26df77 inherited -->
+
 ## Content patterns that worked
 
 Use these when they fit. Each came from prior art and the user accepted it.
@@ -127,6 +146,8 @@ Use these when they fit. Each came from prior art and the user accepted it.
 - Name rule, then convention, then bad and good pairs (Prometheus, Tailscale).
 - A limits table (Cloudflare).
 - Symptom-first troubleshooting, then an FAQ (QuestDB).
+
+<!-- R-dbe962 inherited -->
 
 ## Content principles from page review
 

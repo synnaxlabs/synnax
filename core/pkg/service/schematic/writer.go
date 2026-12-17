@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -28,9 +29,11 @@ import (
 // method.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Schematic]
+	table      *gorp.Table[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
+	lines      map[EdgeConfigType]symbol.Builtin
+	outlines   set.Set[string]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -52,6 +55,9 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.checkBindings(ctx, *s, nil); err != nil {
 		return err
 	}
+	if err := w.checkOutlines(*s, nil); err != nil {
+		return err
+	}
 	return w.insert(ctx, s)
 }
 
@@ -68,6 +74,12 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		s.Project = proj
 	}
 	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := validateKeys(*s); err != nil {
+		return err
+	}
+	if err := validateNozzles(*s); err != nil {
 		return err
 	}
 	if err := validateParents(*s); err != nil {
@@ -94,12 +106,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Schematic](keys...),
+			gorp.MatchKeys[Key, *Schematic](keys...),
 			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Schematic) Schematic {
+		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -134,7 +146,7 @@ func (w Writer) Delete(
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Schematic](keys...)).
+		Where(gorp.MatchKeys[Key, *Schematic](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -146,15 +158,15 @@ func (w Writer) Delete(
 // and stores nothing, if the actions leave the schematic invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Schematic](key)).
-		ChangeErr(func(_ gorp.Context, prev Schematic) (Schematic, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Schematic](key)).
+		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			only, err := rebound(acts)
 			if err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -166,24 +178,82 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err := next.Validate(); err != nil {
-				return Schematic{}, err
+				return nil, err
+			}
+			if err := validateKeys(next); err != nil {
+				return nil, err
+			}
+			if err := validateNozzles(next); err != nil {
+				return nil, err
 			}
 			if err := validateParents(next); err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
 			if err := w.checkBindings(ctx, next, only); err != nil {
-				return Schematic{}, err
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			if err := w.checkOutlines(next, only); err != nil {
+				return nil, err
+			}
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// validateKeys returns an error wrapping validate.ErrValidation when a node or edge of
+// s has the key of an earlier node or edge of s.
+func validateKeys(s Schematic) error {
+	held := make(set.Set[string], len(s.Nodes)+len(s.Edges))
+	hold := func(list string, i int, key string) error {
+		if held.Contains(key) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"%s.%d.key: %s is the key of another element of the schematic",
+				list,
+				i,
+				key,
+			)
+		}
+		held.Add(key)
+		return nil
+	}
+	for i, n := range s.Nodes {
+		if err := hold("nodes", i, n.Key); err != nil {
+			return err
+		}
+	}
+	for i, e := range s.Edges {
+		if err := hold("edges", i, e.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateNozzles returns an error wrapping validate.ErrValidation when a tank of s
+// keys a nozzle by an empty string, which names no handle.
+func validateNozzles(s Schematic) error {
+	for i, n := range s.Nodes {
+		tank, ok := n.Config.Variant.(TankNodeConfig)
+		if !ok {
+			continue
+		}
+		if _, ok = tank.Nozzles[""]; ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"nodes.%d.config.nozzles: a nozzle needs a key",
+				i,
+			)
+		}
+	}
+	return nil
 }
 
 // validateParents returns an error wrapping validate.ErrValidation when the parent of a

@@ -259,6 +259,29 @@ describe("panel selectors", () => {
     return { result, renders: () => renders };
   };
 
+  const expectStableWhenSiblingJoins = async (
+    useTabPredicate: (key: string, tabKey: string) => boolean,
+  ): Promise<void> => {
+    const { Wrapper, store } = await setup();
+    act(() => {
+      selectTab(store, PANEL, TAB);
+      store.dispatch(Panel.select({ key: PANEL }));
+    });
+    const { result, renders } = renderCounted(
+      () => useTabPredicate(PANEL, TAB),
+      Wrapper,
+    );
+    expect(result.current).toBe(true);
+    const before = renders();
+    act(() => {
+      store.dispatch(
+        Panel.reconcileSelection({ key: PANEL, leaves: [[TAB], [OTHER_TAB]] }),
+      );
+    });
+    expect(result.current).toBe(true);
+    expect(renders()).toBe(before);
+  };
+
   describe("useSelectSelectedTabs", () => {
     it("should return a panel's stored tabs in recency order for an explicit key", async () => {
       const { Wrapper, store } = await setup();
@@ -448,27 +471,7 @@ describe("panel selectors", () => {
     });
 
     it("should not re-render when the selection grows behind the focused tab", async () => {
-      const { Wrapper, store } = await setup();
-      act(() => {
-        selectTab(store, PANEL, TAB);
-        store.dispatch(Panel.select({ key: PANEL }));
-      });
-      const { result, renders } = renderCounted(
-        () => Panel.useSelectIsTabFocused(PANEL, TAB),
-        Wrapper,
-      );
-      expect(result.current).toBe(true);
-      const before = renders();
-      act(() => {
-        store.dispatch(
-          Panel.reconcileSelection({
-            key: PANEL,
-            leaves: [[TAB], [OTHER_TAB]],
-          }),
-        );
-      });
-      expect(result.current).toBe(true);
-      expect(renders()).toBe(before);
+      await expectStableWhenSiblingJoins(Panel.useSelectIsTabFocused);
     });
   });
 
@@ -490,21 +493,6 @@ describe("panel selectors", () => {
         store.dispatch(Panel.select({ key: OTHER_PANEL }));
       });
       expect(get()).toBe(false);
-    });
-  });
-
-  describe("useGetIsOverlaid", () => {
-    it("should read the overlaid flag on demand across dispatches", async () => {
-      const { Wrapper, store } = await setup();
-      const { result } = renderHook(() => Panel.useGetIsOverlaid(), {
-        wrapper: Wrapper,
-      });
-      const get = result.current;
-      expect(get()).toBe(false);
-      act(() => {
-        store.dispatch(Panel.startOverlaying({}));
-      });
-      expect(get()).toBe(true);
     });
   });
 
@@ -607,32 +595,11 @@ describe("panel selectors", () => {
     });
 
     it("should not re-render a visible tab when a sibling joins the selection", async () => {
-      const { Wrapper, store } = await setup();
-      act(() => {
-        selectTab(store, PANEL, TAB);
-        store.dispatch(Panel.select({ key: PANEL }));
-      });
-      const { result, renders } = renderCounted(
-        () => Panel.useSelectIsTabVisible(PANEL, TAB),
-        Wrapper,
-      );
-      expect(result.current).toBe(true);
-      const before = renders();
-      act(() => {
-        store.dispatch(
-          Panel.reconcileSelection({
-            key: PANEL,
-            leaves: [[TAB], [OTHER_TAB]],
-          }),
-        );
-      });
-      expect(result.current).toBe(true);
-      expect(renders()).toBe(before);
+      await expectStableWhenSiblingJoins(Panel.useSelectIsTabVisible);
     });
 
-    // Regression: this previously read only the scoped panel's tab selection, so a
-    // mounted-but-unselected panel's tabs stayed visible and kept rendering into the
-    // shared canvas once panels were kept alive across switches.
+    // Panels stay mounted across switches, so the tabs of an unselected panel must hide
+    // or they render into the shared canvas.
     it("should hide every tab of a panel that is not the window's selected panel", async () => {
       const { Wrapper, store } = await setup({ scope: PANEL });
       const { result } = renderHook(
@@ -658,8 +625,7 @@ describe("panel selectors", () => {
       expect(result.current.foreign).toBe(false);
     });
 
-    // Regression: a leaf whose stored selection named a vanished tab rendered
-    // nothing. The reconcile synchronizer repairs the selection to the live tree.
+    // The reconcile synchronizer repairs a stored selection that names a vanished tab.
     it("should show a leaf's tab when the stored selection names a vanished tab", async () => {
       const client = createTestClient();
       const { Wrapper, store } = await setup({ client });

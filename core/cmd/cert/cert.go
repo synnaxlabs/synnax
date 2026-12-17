@@ -39,6 +39,7 @@ func BuildCertFactoryConfig(
 		LoaderConfig:  BuildLoaderConfig(ins),
 		AllowKeyReuse: new(viper.GetBool(FlagAllowKeyReuse)),
 		KeySize:       viper.GetInt(FlagKeySize),
+		KeyAlgorithm:  cert.KeyAlgorithm(viper.GetString(FlagKeyAlgorithm)),
 		Hosts:         hosts,
 	}
 }

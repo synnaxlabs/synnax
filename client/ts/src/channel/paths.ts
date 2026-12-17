@@ -9,19 +9,24 @@
 
 import type { Channel } from "@/channel/client";
 import type { Key, Payload, RetrieveRequest, Where } from "@/channel/types.gen";
+import { InternalError } from "@/errors";
 import type { group } from "@/group";
 import { query } from "@/query";
 
 /** Joins the names on a path. Matches the separator of the Core. */
 const SEPARATOR = ".";
 
-/** @returns whether the where, or a where inside it, filters by path. */
-const filtersPath = (where?: Where): boolean =>
+/**
+ * @returns whether the where, or a where inside it, filters by path or by the groups
+ * under a group, so a folder move can change what it matches.
+ */
+const filtersFolders = (where?: Where): boolean =>
   where != null &&
   (where.path != null ||
-    where.and?.some(filtersPath) === true ||
-    where.or?.some(filtersPath) === true ||
-    filtersPath(where.not));
+    where.within != null ||
+    where.and?.some(filtersFolders) === true ||
+    where.or?.some(filtersFolders) === true ||
+    filtersFolders(where.not));
 
 interface Folder {
   name: string;
@@ -49,7 +54,7 @@ export interface PathsConfig {
 export class Paths {
   /**
    * Composes again the members of an answer with paths when their paths change, and
-   * fetches again an answer that filters by path when a channel folder changes.
+   * fetches again an answer that filters by folders when a channel folder changes.
    */
   readonly triggers: Array<query.Trigger<RetrieveRequest, Key>>;
   private readonly cfg: PathsConfig;
@@ -82,10 +87,13 @@ export class Paths {
    * the chain of one makes it old. A new read would join its fetch, so it runs again.
    */
   private readonly reads = new Set<{ keys: group.Key[]; old: boolean }>();
+  /** The cached channels of each name. */
+  private readonly byName: query.LookupIndex<Key, Channel>;
 
   constructor(cfg: PathsConfig) {
     this.cfg = cfg;
     const { channels, groups } = cfg;
+    this.byName = channels.index(new query.LookupIndex<Key, Channel>((ch) => ch.name));
     // A folder that the Core deletes holds nothing, so a delete changes no path. This
     // subscriber counts before the triggers' subscribers read the counts.
     groups.store.subscribe((event) => {
@@ -169,8 +177,6 @@ export class Paths {
           moved.add(event.key);
           schedule();
         });
-        // A trim drops a folder with no event, which would drop the path from the
-        // answer.
         // A fetch for another answer can find that the Core now leaves a path absent,
         // or sends it again.
         const onHide = (keys: Set<Key>): void => {
@@ -178,6 +184,8 @@ export class Paths {
           if (hid.length > 0) onEvent(hid);
         };
         this.hideHandlers.add(onHide);
+        // A trim drops a folder with no event, which would drop the path from the
+        // answer.
         const offHold = groups.store.hold({
           held: () => {
             const held = new Set<group.Key>();
@@ -202,7 +210,7 @@ export class Paths {
     };
     const filtered: query.Trigger<RetrieveRequest, Key> = {
       attach: (params, onEvent) => {
-        if (!filtersPath(params.where)) return () => {};
+        if (!filtersFolders(params.where)) return () => {};
         let seen = this.pathMatches;
         return groups.store.subscribe(() => {
           if (this.pathMatches === seen) return;
@@ -232,6 +240,41 @@ export class Paths {
   known(ch: Pick<Payload, "key" | "name" | "group">): boolean {
     if (ch.group == null || this.hidden.get(ch.key) === ch.group) return true;
     return this.sent.get(ch.key) === ch.group && this.build(ch) != null;
+  }
+
+  /**
+   * @returns the one cached channel whose known path is the text in NFC, or undefined
+   * when no cached channel or more than one has that path, or when the path holds an
+   * edit that the Core has not applied.
+   */
+  at(text: string): Channel | undefined {
+    const path = text.normalize("NFC");
+    let found: Channel | undefined;
+    for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
+      if (!this.known(ch) || this.get(ch) !== path) continue;
+      if (found != null) return undefined;
+      found = ch;
+    }
+    // The Core can still refuse the edit.
+    return found == null || this.edited(found) ? undefined : found;
+  }
+
+  /**
+   * @returns whether the channel, or a folder on its path, shows an edit that the Core
+   * has not applied.
+   */
+  private edited(ch: Channel): boolean {
+    for (const key of this.cfg.channels.overlaid()) if (key === ch.key) return true;
+    const folders = new Set(this.cfg.groups.store.overlaid());
+    if (ch.group == null || folders.size === 0) return false;
+    return this.cfg.groups
+      .getCachedChain(ch.group)
+      .groups.some(({ key }) => folders.has(key));
+  }
+
+  /** Runs {@link fill} with no caller waiting, and reports a failed read. */
+  fillInBackground(payloads: Payload[]): void {
+    this.fill(payloads).catch((exc: unknown) => this.reportRead(exc));
   }
 
   /**
@@ -331,10 +374,17 @@ export class Paths {
     this.read(
       reads,
       async () => await this.cfg.groups.retrieve({ ancestorsOf: reads }),
-    ).catch((exc: unknown) => {
-      this.cfg.onError(
-        new Error("failed to read the folders of channel paths", { cause: exc }),
-      );
-    });
+    ).catch((exc: unknown) => this.reportRead(exc));
+  }
+
+  private reportRead(exc: unknown): void {
+    // A later lookup or answer reads the folders again.
+    if (query.isOffline(exc)) return;
+    this.cfg.onError(
+      new InternalError("recordLoad", {
+        cause: new Error("failed to read the folders of channel paths", { cause: exc }),
+        records: this.cfg.channels.name,
+      }),
+    );
   }
 }

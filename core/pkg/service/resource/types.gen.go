@@ -50,8 +50,6 @@ const (
 	TypeRack Type = versions.TypeRack
 	// TypeRange identifies a range.
 	TypeRange Type = versions.TypeRange
-	// TypeRangeAlias identifies a range alias. The Core no longer stores range aliases.
-	TypeRangeAlias Type = versions.TypeRangeAlias
 	// TypeRole identifies an access control role.
 	TypeRole Type = versions.TypeRole
 	// TypeSchematic identifies a schematic.
@@ -99,6 +97,12 @@ const (
 	TypeUDPSocket Type = versions.TypeUDPSocket
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = versions.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = versions.TypeCANBus
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = versions.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = versions.TypeWebsocketServer
 )
 
 // ID is a unique identifier for a Resource. An example:
@@ -122,7 +126,7 @@ type Resource struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Resource) Validate() error {
-	v := validate.New("Resource")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.ID.Validate(), "id") })
 	return v.Error()
 }

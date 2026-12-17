@@ -12,8 +12,15 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
-# the pull request already ran, because the Windows bots cannot keep up with the queue.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests other
+# than the Driver's, because the Windows bots cannot keep up with the queue. The pull
+# request already ran them, unless it came from a fork, which runs no C++ job. It skips
+# Go lint, go fix, and clang-tidy too, which the pull request already ran, unless a lint
+# input changed on main after the pull request branched.
+# A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
+# pull request only when it targets a release branch, which has no merge queue. A
+# Driver change starts the Windows Driver tests on the same events, because the Windows
+# bots cost the most.
 
 name: CI
 
@@ -31,6 +38,9 @@ on:
       core_image:
         description: The Core image the tests ran against, pinned by digest
         value: ${{ jobs.core-image.outputs.image }}
+      freighter_image:
+        description: The Freighter integration server image the tests ran against
+        value: ${{ jobs.freighter-image.outputs.image }}
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -64,10 +74,6 @@ on:
         required: false
       SYNNAX_LICENSE_TOKEN:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
   workflow_dispatch:
@@ -83,15 +89,18 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it replaces. A merge group run is
-# cancelled only by cancel.merge-group.yaml. Its key is its commit, since a rebuilt
-# group can reuse the branch name of the group it replaces. A called run takes the
-# caller's workflow name, so Nightly and Release never share a group.
+# A new push to a pull request, or a new dispatch on a branch, cancels the run it
+# replaces. A merge group run is cancelled only by cancel.merge-group.yaml. Its key is
+# its commit, since a rebuilt group can reuse the branch name of the group it replaces.
+# A called run takes the caller's workflow name and event, so Nightly and Release never
+# share a group and are never cancelled by a dispatch.
 concurrency:
   group:
     ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha ||
     format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress:
+    ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    && github.workflow == 'CI' }}
 
 # The test jobs pull the Core and Freighter images from GHCR.
 permissions:
@@ -101,14 +110,19 @@ permissions:
 jobs:
   # One output per key in .github/filters.yaml, true when the pull request or merge
   # group touched one of its paths. The ci output is a JSON list of the jobs that an
-  # edit to this file or the change map selects. spec_only is true when the change
-  # touches only unit tests.
+  # edit to this file or the change map selects. since_green.py leaves out of both what
+  # a green run passed. spec_only is true when the change touches only unit tests.
   changes:
-    # paths-filter lists the changed files of a pull request through the API.
+    name: Changes
+    # The API reads the pull request of a merge group and the green run records.
     permissions:
+      actions: read
       contents: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     outputs:
       actionlint: ${{ steps.filter.outputs.actionlint }}
       alamos_go: ${{ steps.filter.outputs.alamos_go }}
@@ -131,8 +145,10 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
       dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
       dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
+      desktop_shell: ${{ steps.filter.outputs.desktop_shell }}
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
@@ -147,9 +163,12 @@ jobs:
       freighter_integration: ${{ steps.filter.outputs.freighter_integration }}
       freighter_py: ${{ steps.filter.outputs.freighter_py }}
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
+      go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
+      green: ${{ steps.filter.outputs.green }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
+      lint_inputs_moved: ${{ steps.lint.outputs.moved }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
       oracle: ${{ steps.filter.outputs.oracle }}
@@ -159,13 +178,16 @@ jobs:
       portal: ${{ steps.filter.outputs.portal }}
       protobuf: ${{ steps.filter.outputs.protobuf }}
       py_packages: ${{ steps.filter.outputs.py_packages }}
+      release_notes: ${{ steps.filter.outputs.release_notes }}
       scripts: ${{ steps.filter.outputs.scripts }}
+      spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
       site_common: ${{ steps.filter.outputs.site_common }}
       studio: ${{ steps.filter.outputs.studio }}
       spec_only: ${{ steps.spec.outputs.spec_only }}
+      held: ${{ steps.hold.outputs.held }}
       stylelint: ${{ steps.filter.outputs.stylelint }}
       stylelint_config: ${{ steps.filter.outputs.stylelint_config }}
       vite_plugin: ${{ steps.filter.outputs.vite_plugin }}
@@ -181,6 +203,33 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # Every job but Format, Copyright, and Dependency review waits for this job, so it
+      # holds a branch of Agent - Issue before any of its code runs. A later push to the
+      # branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
+
       # Each checkout diffs against its first parent: the base of a pull request, or the
       # group ahead of a merge group. The queue merges a group only after every group
       # ahead passes, so a group tests only its own pull request.
@@ -188,27 +237,48 @@ jobs:
         id: base
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
-      # A pull request lists its changes through the API and ignores base.
+      # Without a token, a pull request also lists its changes with a git diff against
+      # base, at no cost to the API limit. Any other event diffs against main.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        id: filter
+        id: paths
         with:
           base:
-            ${{ github.event_name == 'merge_group' && steps.base.outputs.sha || '' }}
+            ${{ (github.event_name == 'pull_request' || github.event_name ==
+            'merge_group') && steps.base.outputs.sha || '' }}
           filters: .github/filters.yaml
+          token: ""
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
+      # After a green run, a push of only integration/ files starts only their checks.
+      - name: Leave out the filters that the last green run passed
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FILTERS: ${{ toJSON(steps.paths.outputs) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          filters=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
+            <<< "$FILTERS")
+          echo "$filters"
+          echo "$filters" >> "$GITHUB_OUTPUT"
+
+      # The green run passed the jobs of a CI edit, and the push changed no CI file.
       - name: Find the jobs a CI edit selects
         id: ci
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          REUSE: ${{ steps.filter.outputs.reuse }}
         run: |
-          jobs=$(uv run --locked --project .github/scripts \
-            python .github/scripts/changed_jobs.py "$BASE")
+          jobs='[]'
+          if [[ "$REUSE" != true ]]; then
+            jobs=$(uv run --locked --no-dev --project .github/scripts \
+              python .github/scripts/changed_jobs.py "$BASE")
+          fi
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
@@ -217,12 +287,29 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: |
-          spec_only=$(uv run --locked --project .github/scripts \
+          spec_only=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/spec_only.py "$BASE")
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
 
+      # A pull request need not be up to date, so a merge group lints when a lint input
+      # changed on main after the pull request branched.
+      - name: Find whether a lint input moved
+        id: lint
+        if: github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PARENT: ${{ steps.base.outputs.sha }}
+        run: |
+          moved=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
+          echo "$moved"
+          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+
   actionlint:
+    name: GitHub Actions
     needs: changes
     if:
       inputs.full || needs.changes.outputs.actionlint == 'true' ||
@@ -230,20 +317,26 @@ jobs:
     uses: ./.github/workflows/lint.actionlint.yaml
 
   alamos-go:
+    name: Alamos (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
       directory: alamos/go
+      lint_inputs_moved: &lint ${{ needs.changes.outputs.lint_inputs_moved == 'true' }}
       macos: &full ${{ inputs.full == true }}
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   alamos-py:
+    name: Alamos (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_py == 'true' ||
@@ -253,14 +346,18 @@ jobs:
       coverage_flag: alamos-py
       coverage_module: alamos
       directory: alamos/py
+      free_threaded: *full
       macos: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   alamos-py-lowest:
+    name: Alamos (Python, lowest)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_py == 'true' ||
@@ -274,6 +371,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   alamos-ts:
+    name: Alamos (TypeScript)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.alamos_ts == 'true' ||
@@ -293,19 +391,21 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   arc-cpp:
+    name: Arc (C++)
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.arc_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
+      inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: arc-cpp
       directories: arc/cpp
+      lint_inputs_moved: *lint
       macos: *full
-      targets: //arc/cpp/...
+      targets: //arc/cpp/... //vendor/wasmtime:version_test
       test_flags: --spawn_strategy=local --jobs=1
       windows:
         ${{ github.event_name != 'merge_group' && (inputs.full ||
@@ -315,21 +415,27 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   arc-go:
+    name: Arc (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
       directory: arc/go
       install_antlr4: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   arc-ts:
+    name: Arc (TypeScript)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.arc_ts == 'true' ||
@@ -347,6 +453,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   buildifier:
+    name: Buildifier
     needs: changes
     if:
       inputs.full || needs.changes.outputs.buildifier == 'true' ||
@@ -354,20 +461,27 @@ jobs:
     uses: ./.github/workflows/lint.buildifier.yaml
 
   cesium:
+    name: Cesium
     needs: changes
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
       directory: cesium
+      full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   ci-scripts:
+    name: CI scripts
     needs: changes
     if:
       inputs.full || needs.changes.outputs.ci_scripts == 'true' ||
@@ -382,17 +496,19 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   client-cpp:
+    name: C++ client
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
+      inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
+      != 'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-cpp
       directories: client/cpp client/clib
+      lint_inputs_moved: *lint
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
@@ -403,12 +519,15 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as only the rows of a full run other
+  # than Linux x64 need it. They then skip the tests that need a Core.
   client-py:
-    needs: [changes, core-image]
+    name: Python client
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_py == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-py')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_py == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-py')) }}
     uses: ./.github/workflows/test.py.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
@@ -416,17 +535,23 @@ jobs:
       coverage_module: synnax
       directory: client/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      native_artifact:
+        &native ${{ needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
       type_check_dir: ./synnax ./examples ./tests
-      # Not Windows on ARM: cryptography, which asyncua needs, has no wheel for it.
       ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   client-py-lowest:
+    name: Python client (lowest)
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.client_py == 'true' ||
@@ -442,12 +567,14 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as for the Python client.
   client-ts:
-    needs: [changes, core-image]
+    name: TypeScript client
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_ts == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-ts')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_ts == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-ts')) }}
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -456,6 +583,7 @@ jobs:
       directory: client/ts
       examples_package: "@synnaxlabs/client-examples"
       macos: *full
+      native_artifact: *native
       node_lts: true
       node_projects: client provided-core
       package: client
@@ -471,6 +599,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   console:
+    name: Console
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.console == 'true' ||
@@ -485,36 +614,58 @@ jobs:
       package: console
       shards: 5
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
-      webkit_files_per_page: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   copyright:
+    name: Copyright
     uses: ./.github/workflows/test.copyright.yaml
 
   core:
+    name: Core
     needs: changes
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
-      cached: ${{ !inputs.full }}
       coverage_flag: core
       directory: core
-      os_specific: true
+      full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
-      # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
-      shards: 3
+      # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
+      shards: 4
       warmed: true
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # Builds the Core once for each test platform, for the TLS tests and, in a full run,
+  # for the client tests on each platform but Linux x64, with the Freighter test server.
+  # A fork's run gets no license for the Core, so the merge queue runs the jobs that
+  # need it.
+  core-cross:
+    name: Core cross
+    needs: changes
+    if:
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      (inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core-cross'))
+    uses: ./.github/workflows/build.core.cross.yaml
+    with:
+      all_arches: *full
+      freighter: *full
+      linux_only: ${{ !inputs.full }}
+
   core-image:
+    name: Core image
     needs: changes
     if:
       inputs.full || needs.changes.outputs.core_image == 'true' ||
@@ -528,14 +679,54 @@ jobs:
       repository: ghcr.io/synnaxlabs/synnax
       unused_by_forks: true
       prebuilt: true
-      # The binary build sits on the merge-queue critical path. The larger runner is
-      # billed, so pull requests keep the free one.
+      # The binary build sits on the merge-queue critical path, so merge groups use a
+      # build bot. Pull requests keep the free hosted runner.
       runner:
-        ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+        ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest'
+        }}
+
+  # Pull requests only: a merge group's change already passed it, and a full run has no
+  # base to compare against. The bench/accepted label turns a regression into a warning.
+  # It runs without a Core when the PR builds no Core image.
+  cpp-bench:
+    name: C++ benchmarks
+    needs: [changes, core-image]
+    if:
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result ==
+      'success' && (needs.changes.outputs.cpp_bench == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench')) }}
+    # The job reads the labels of the pull request and pulls the Core image.
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+      core_image: ${{ needs.core-image.outputs.image }}
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Pull requests only, as for the C++ benchmarks. The bench/accepted label turns a
+  # regression into a warning.
+  go-bench:
+    name: Go benchmarks
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.go_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'go-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
   dead-code-go:
+    name: Dead code (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
@@ -565,10 +756,7 @@ jobs:
             freighter/integration gorp oracle x/go
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for new Go functions that nothing reaches
         run: uv run --project scripts scripts/check_dead_code_go.py
@@ -576,6 +764,7 @@ jobs:
   # Fails on dead Python code that vulture finds with high confidence, unless
   # .github/dead-code-py.json lists it, and on a listed finding that is gone.
   dead-code-py:
+    name: Dead code (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
@@ -589,10 +778,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for new dead Python code
         run: uv run --project scripts scripts/check_dead_code_py.py
@@ -605,7 +791,10 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
@@ -616,9 +805,9 @@ jobs:
   desktop-shell:
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.console == 'true' ||
+      inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')
-    name: desktop-shell (${{ matrix.os }})
+    name: Desktop shell (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -633,12 +822,53 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Ubuntu mirror once sent these packages so slowly that the job ran out of
+      # time. A key is immutable, so the date lets main replace the cache each day.
+      - name: Key the apt package cache
+        id: apt-key
+        if: runner.os == 'Linux'
+        run: |
+          echo "prefix=desktop-shell-apt-$ImageOS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt package cache
+        id: apt-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
       - name: Install the GTK and WebKit libraries
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
-            libayatana-appindicator3-dev
+          mkdir -p ~/.cache/apt-archives
+          find ~/.cache/apt-archives -name '*.deb' \
+            -exec sudo cp -t /var/cache/apt/archives {} +
+          .github/scripts/apt_install.sh libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev
+
+      # Only main saves. A save on any other branch helps only reruns of that branch.
+      - name: Collect the apt packages for the cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        run: |
+          sudo apt-get autoclean -y
+          rm -rf ~/.cache/apt-archives
+          mkdir -p ~/.cache/apt-archives
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
+            -exec cp -t ~/.cache/apt-archives {} +
+
+      - name: Save the apt package cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
 
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
@@ -652,7 +882,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.2
 
       - name: Create an empty frontend
         # The Tauri context embeds the frontend directory, so it must exist.
@@ -674,16 +904,19 @@ jobs:
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           files: console/src-tauri/lcov.info
           flags: desktop-shell
           token: ${{ secrets.CODECOV_TOKEN }}
 
   desktop-shell-audit:
+    name: Desktop shell audit
     needs: changes
     if:
       inputs.full || needs.changes.outputs.console_deps == 'true' ||
@@ -704,6 +937,7 @@ jobs:
         run: cargo audit
 
   docs:
+    name: Docs
     needs: changes
     if:
       inputs.full || needs.changes.outputs.docs == 'true' ||
@@ -723,6 +957,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   docs-site:
+    name: Docs site
     needs: changes
     if:
       inputs.full || needs.changes.outputs.docs == 'true' ||
@@ -734,6 +969,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   drift:
+    name: Drift
     needs: changes
     if:
       inputs.full || needs.changes.outputs.drift == 'true' ||
@@ -751,24 +987,27 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   driver:
+    name: Driver
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
       directories: driver
+      lint_inputs_moved: *lint
       macos: *full
-      targets: //driver/... //vendor/open62541:patch_test
+      targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
+      vcan: true
       windows:
-        ${{ github.event_name != 'merge_group' && (inputs.full ||
-        needs.changes.outputs.driver == 'true') }}
+        ${{ inputs.full || (needs.changes.outputs.driver == 'true' && (github.event_name
+        != 'pull_request' || github.base_ref != 'main')) }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -778,6 +1017,7 @@ jobs:
   # TSan. The GCC TSan runtime on the build bots aborts on the kernel's address
   # randomization, so the tests run with it off.
   driver-tsan:
+    name: Driver (TSan)
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.driver == 'true' ||
@@ -785,6 +1025,7 @@ jobs:
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
+      lint_inputs_moved: *lint
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
@@ -795,6 +1036,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   eslint-config:
+    name: ESLint config
     needs: changes
     if:
       inputs.full || needs.changes.outputs.eslint_config == 'true' ||
@@ -810,11 +1052,12 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Fails on the exported identifiers no other package uses that the change adds, and
-  # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
-  # checks each changed module and each module that depends on one. It counts the module
-  # of each pending entry as changed, so the change that adds its caller fails on the
-  # entry. Check - Go exports reports every finding each night.
+  # on every one of a module and usage that .github/exports-go.json gates, for Linux and
+  # Windows. It checks each changed module and each module that depends on one. It counts
+  # the module of each entry in .github/exports-go/ as changed, so the change that adds
+  # its caller fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
+    name: Exports (Go)
     needs: changes
     if:
       ${{ !inputs.full && (needs.changes.outputs.exports_go == 'true' ||
@@ -839,12 +1082,16 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
-            .github/exports-go.json)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
           # shellcheck disable=SC2086
           affected=$(printf '%s\n%s\n' "$changed" "$pending" |
             python3 .github/scripts/go_affected.py $MODULES | xargs)
-          if grep -qx .github/exports-go.json <<< "$changed"; then
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
             affected=$MODULES
           fi
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
@@ -885,8 +1132,9 @@ jobs:
         run: |
           set +e
           # shellcheck disable=SC2086
-          "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
-            -gates .github/exports-go.json -workspace "${MODULES// /,}" $AFFECTED \
+          "$RUNNER_TEMP/exports" -goos linux,windows -base "$RUNNER_TEMP/base" \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
           status=$?
           set -e
@@ -907,6 +1155,7 @@ jobs:
           exit "$status"
 
   exports-py:
+    name: Exports (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.exports_py == 'true' ||
@@ -920,10 +1169,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
@@ -931,6 +1177,7 @@ jobs:
   # Fails on any Python suppression in the repository: `# type: ignore`, `# noqa`,
   # `# pyright: ignore`, `cast` calls, and `TYPE_CHECKING`.
   suppressions-py:
+    name: Suppressions (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
@@ -944,18 +1191,35 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
 
+  # Fails on a release note in site/docs/src/releases/next with bad front matter.
+  release-notes:
+    name: Release notes
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.release_notes == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'release-notes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the release notes
+        run: python3 scripts/release_notes.py check
+
   format:
+    name: Format
     uses: ./.github/workflows/test.format.yaml
 
   foundation:
+    name: Foundation
     needs: changes
     if:
       inputs.full || needs.changes.outputs.foundation == 'true' ||
@@ -973,6 +1237,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   foundation-site:
+    name: Foundation build
     needs: changes
     if:
       inputs.full || needs.changes.outputs.foundation == 'true' ||
@@ -986,6 +1251,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   freighter-cpp:
+    name: Freighter (C++)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_cpp == 'true' ||
@@ -995,6 +1261,7 @@ jobs:
       clang_tidy: true
       coverage_flag: freighter-cpp
       directories: freighter/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //freighter/cpp/...
       windows: &windows ${{ github.event_name != 'merge_group' }}
@@ -1003,20 +1270,26 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   freighter-go:
+    name: Freighter (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
       directory: freighter/go
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   freighter-image:
+    name: Freighter image
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_image == 'true' ||
@@ -1030,39 +1303,52 @@ jobs:
       repository: ghcr.io/synnaxlabs/freighter-go-integration
 
   freighter-integration:
+    name: Freighter (integration)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
       directory: freighter/integration
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as for the Python client.
   freighter-py:
-    needs: [changes, freighter-image]
+    name: Freighter (Python)
+    needs: [changes, core-cross, freighter-image]
     if:
-      inputs.full || needs.changes.outputs.freighter_py == 'true' ||
+      ${{ !cancelled() && needs.freighter-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.freighter_py == 'true' ||
       needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')) }}
     uses: ./.github/workflows/test.py.yaml
     with:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
+      free_threaded: true
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
+      native_artifact: *native
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   freighter-py-lowest:
+    name: Freighter (Python, lowest)
     needs: [changes, freighter-image]
     if:
       inputs.full || needs.changes.outputs.freighter_py == 'true' ||
@@ -1078,6 +1364,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   freighter-ts:
+    name: Freighter (TypeScript)
     needs: [changes, freighter-image]
     if:
       inputs.full || needs.changes.outputs.freighter_ts == 'true' ||
@@ -1097,14 +1384,19 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   gorp:
+    name: Gorp
     needs: changes
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
       directory: gorp
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1113,6 +1405,7 @@ jobs:
   # A merge group that changes only unit tests skips integration. A merge group tests on
   # Ubuntu alone, as Windows runners cost about twice as much. A full run adds Windows.
   integration:
+    name: Integration
     needs: changes
     if:
       inputs.full || (github.event_name == 'merge_group' &&
@@ -1121,6 +1414,7 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'integration'))
     permissions:
       actions: read
+      checks: read
       contents: write
       packages: write
     uses: ./.github/workflows/test.integration.yaml
@@ -1143,11 +1437,10 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   knip:
+    name: Knip
     needs: changes
     if:
       inputs.full || needs.changes.outputs.knip == 'true' ||
@@ -1162,6 +1455,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the Vite plugin
         # Knip loads each Vite configuration, and they import the built plugin.
@@ -1174,6 +1468,7 @@ jobs:
         run: python3 scripts/check_exports_ts.py
 
   lint-integration:
+    name: Integration lint
     needs: changes
     if:
       inputs.full || needs.changes.outputs.lint_integration == 'true' ||
@@ -1188,6 +1483,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   lyra:
+    name: Lyra
     needs: changes
     if:
       inputs.full || needs.changes.outputs.lyra == 'true' ||
@@ -1207,22 +1503,28 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   oracle:
+    name: Oracle
     needs: changes
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
       install_pnpm: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   oracle-check:
+    name: Oracle codegen
     needs: changes
     if:
       inputs.full || needs.changes.outputs.oracle_check == 'true' ||
@@ -1230,6 +1532,7 @@ jobs:
     uses: ./.github/workflows/check.oracle.yaml
 
   oracle-language:
+    name: Oracle language
     needs: changes
     if:
       inputs.full || needs.changes.outputs.oracle_language == 'true' ||
@@ -1247,17 +1550,21 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   pluto:
+    name: Pluto
     needs: [changes, core-image]
     if:
       inputs.full || needs.changes.outputs.pluto == 'true' || needs.changes.outputs.core
       == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'pluto')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      # The bench calls Node APIs, so it fails when a browser project runs benches.
+      bench: src/telem/aether/remote.bench.ts
       browsers: true
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: pluto
       directory: pluto
       package: pluto
+      shards: 2
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1265,6 +1572,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   portal:
+    name: Portal
     needs: changes
     if:
       inputs.full || needs.changes.outputs.portal == 'true' ||
@@ -1284,6 +1592,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   portal-site:
+    name: Portal build
     needs: changes
     if:
       inputs.full || needs.changes.outputs.portal == 'true' ||
@@ -1297,6 +1606,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   protobuf:
+    name: Protobuf
     needs: changes
     if:
       inputs.full || needs.changes.outputs.protobuf == 'true' ||
@@ -1304,13 +1614,39 @@ jobs:
     uses: ./.github/workflows/test.protobuf.yaml
 
   py-packages:
+    name: Python packages
     needs: changes
     if:
       inputs.full || needs.changes.outputs.py_packages == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
     uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      full: *full
+
+  # Reads PyPI, so it runs only nightly and when a floor changes, and an outage skips it
+  # with a warning.
+  spec0-py:
+    name: SPEC 0 floors (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.spec0_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check the floors against the SPEC 0 window
+        run: uv run --project .github/scripts .github/scripts/check_spec0_py.py
 
   scripts:
+    name: Scripts
     needs: changes
     if:
       inputs.full || needs.changes.outputs.scripts == 'true' ||
@@ -1325,6 +1661,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   runners:
+    name: Runners
     needs: changes
     if:
       inputs.full || needs.changes.outputs.runners == 'true' ||
@@ -1339,6 +1676,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   site-common:
+    name: Site common
     needs: changes
     if:
       inputs.full || needs.changes.outputs.site_common == 'true' ||
@@ -1356,11 +1694,13 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   soem:
+    name: SOEM
     needs: changes
     # SOEM tests run only on macOS, so only a full run starts the job.
     if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
+      lint_inputs_moved: *lint
       macos: true
       sanitizers: false
       targets: //vendor/soem:all
@@ -1369,6 +1709,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   studio:
+    name: Studio
     needs: changes
     if:
       inputs.full || needs.changes.outputs.studio == 'true' ||
@@ -1383,6 +1724,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   stylelint:
+    name: Stylelint
     needs: changes
     if:
       inputs.full || needs.changes.outputs.stylelint == 'true' ||
@@ -1397,6 +1739,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Lint the styles of every package
         # The rules read the code of every package, so a change to one can break the
@@ -1406,6 +1749,7 @@ jobs:
           "./site/*" exec stylelint "src/**/*.{css,astro}" --allow-empty-input
 
   stylelint-config:
+    name: Stylelint config
     needs: changes
     if:
       inputs.full || needs.changes.outputs.stylelint_config == 'true' ||
@@ -1420,16 +1764,21 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   tls:
-    needs: changes
+    name: TLS
+    needs: [changes, core-cross]
     if:
-      inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
-      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'tls')
+      inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
+    with:
+      artifact: ${{ needs.core-cross.outputs.artifact }}
+      full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   vite-plugin:
+    name: Vite plugin
     needs: changes
     if:
       inputs.full || needs.changes.outputs.vite_plugin == 'true' ||
@@ -1447,6 +1796,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   www:
+    name: Website
     needs: changes
     if:
       inputs.full || needs.changes.outputs.www == 'true' ||
@@ -1464,6 +1814,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   www-site:
+    name: Website build
     needs: changes
     if:
       inputs.full || needs.changes.outputs.www == 'true' ||
@@ -1477,6 +1828,7 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   x-cpp:
+    name: X (C++)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_cpp == 'true' ||
@@ -1486,6 +1838,7 @@ jobs:
       clang_tidy: true
       coverage_flag: x-cpp
       directories: x/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //x/cpp/...
       windows: *windows
@@ -1494,15 +1847,19 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   x-go:
+    name: X (Go)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go
       directory: x/go
-      os_specific: true
+      lint_inputs_moved: *lint
       macos: *full
       shards: 2
       windows: *full
@@ -1510,6 +1867,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   x-py:
+    name: X (Python)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_py == 'true' ||
@@ -1520,14 +1878,19 @@ jobs:
       coverage_module: x
       directory: x/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   x-py-lowest:
+    name: X (Python, lowest)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_py == 'true' ||
@@ -1541,6 +1904,7 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   x-ts:
+    name: X (TypeScript)
     needs: changes
     if:
       inputs.full || needs.changes.outputs.x_ts == 'true' ||
@@ -1560,8 +1924,9 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A merge group cancels its run on the first failed job. The cancel frees the runners
-  # that the other jobs hold, and OK then fails at once, so the queue ejects the group.
-  # A job that no runner takes ends as cancelled, and counts as failed.
+  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
+  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
+  # job that no runner takes ends as cancelled, and counts as failed.
   fail-fast:
     name: Fail fast
     if: github.event_name == 'merge_group'
@@ -1577,6 +1942,7 @@ jobs:
       # budget that every job of the repository shares.
       - name: Cancel the run when a job fails
         env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -1613,6 +1979,13 @@ jobs:
             if [ -n "$failed" ]; then
               echo "$failed"
               echo "::error::A job failed, so the run is cancelled."
+              # Merge - Rerun reruns the failed jobs after the run completes.
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+                rerun="repos/$GITHUB_REPOSITORY/actions/workflows/merge.rerun.yaml"
+                gh api -X POST "$rerun/dispatches" \
+                  -f ref="$DEFAULT_BRANCH" -f "inputs[run]=$GITHUB_RUN_ID" ||
+                  echo "::warning::Could not start Merge - Rerun."
+              fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
               exit 1
             fi
@@ -1624,7 +1997,7 @@ jobs:
           done
 
   # GitHub skips a job whose dependency failed or was skipped, so always() makes this
-  # one run and report. A skipped job passed: the change map left it out on purpose.
+  # one run and report. A skipped job passed: the changes job left it out on purpose.
   ok:
     name: OK
     if: always()
@@ -1648,7 +2021,9 @@ jobs:
       - console
       - copyright
       - core
+      - core-cross
       - core-image
+      - cpp-bench
       - dead-code-go
       - dead-code-py
       - dependency-review
@@ -1672,6 +2047,7 @@ jobs:
       - freighter-py
       - freighter-py-lowest
       - freighter-ts
+      - go-bench
       - gorp
       - integration
       - knip
@@ -1685,10 +2061,12 @@ jobs:
       - portal-site
       - protobuf
       - py-packages
+      - release-notes
       - scripts
       - runners
       - site-common
       - soem
+      - spec0-py
       - studio
       - stylelint
       - stylelint-config
@@ -1702,7 +2080,10 @@ jobs:
       - x-py
       - x-py-lowest
       - x-ts
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - name: Fail on a failed or cancelled job
@@ -1713,15 +2094,33 @@ jobs:
           jq -e '[.[].result] | all(. == "success" or . == "skipped")' \
             <<< "$RESULTS" > /dev/null
 
+      # The changes job of the next push to the pull request reads this record.
+      - name: Write the green run record
+        if: needs.changes.outputs.green != ''
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: echo "$HEAD" > "$RUNNER_TEMP/green"
+
+      # A lost record costs one full run, so a failed upload does not fail the gate.
+      - name: Upload the green run record
+        if: needs.changes.outputs.green != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.changes.outputs.green }}
+          path: ${{ runner.temp }}/green
+          retention-days: 30
+
   # GitHub sends no event to the default branch for a failed run of a pull request.
+  # A held head waits for a person, so it is no work for the shepherd.
   shepherd:
     name: Wake the shepherd
-    needs: ok
+    needs: [changes, ok]
     if:
       ${{ failure() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
-    runs-on: ubuntu-latest
+      != 'dependabot[bot]' && needs.changes.outputs.held != 'true' }}
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read
@@ -1744,9 +2143,44 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # A bot's pull request gets its review request only once CI passes, so a pass starts
+  # Check - Review again. Dependabot gets a token that cannot dispatch, so Relay - Sweep
+  # starts it for Dependabot. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of OK.
+  review:
+    name: Relay the pass
+    needs: ok
+    if:
+      ${{ !cancelled() && needs.ok.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

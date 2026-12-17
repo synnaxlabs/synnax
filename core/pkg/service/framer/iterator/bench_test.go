@@ -10,7 +10,6 @@
 package iterator_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -31,7 +31,6 @@ import (
 )
 
 type benchIterEnv struct {
-	ctx         context.Context
 	node        testutil.Node
 	closer      io.MultiCloser
 	channelSvc  *channel.Service
@@ -69,31 +68,45 @@ func newBenchIterEnv(b *testing.B) *benchIterEnv {
 	channelSvc, err := channel.OpenService(b.Context(), channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	})
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)
 	}
+	calcSvc, err := calculation.OpenService(b.Context(), calculation.ServiceConfig{
+		DB:      node.DB,
+		Channel: channelSvc,
+		Framer:  node.Framer,
+	})
+	if err != nil {
+		b.Fatalf("failed to open calculation service: %v", err)
+	}
 
 	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
-		DB:      node.DB,
-		Framer:  node.Framer,
-		Channel: channelSvc,
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
 	})
 	if err != nil {
 		b.Fatalf("failed to open iterator service: %v", err)
 	}
 
 	return &benchIterEnv{
-		ctx:  b.Context(),
 		node: node,
 		closer: io.MultiCloser{
-			node, groupSvc, channelSvc, statusSvc, labelSvc,
+			node, groupSvc, calcSvc, channelSvc, statusSvc, labelSvc,
 		},
-		channelSvc:  channelSvc,
-		creator:     calctestutil.Creator{DB: node.DB, Channel: channelSvc},
+		channelSvc: channelSvc,
+		creator: calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		},
 		iteratorSvc: iteratorSvc,
 	}
 }
@@ -111,13 +124,14 @@ func (e *benchIterEnv) createChannels(
 	numDataChannels int,
 ) (*channel.Channel, []*channel.Channel) {
 	b.Helper()
+	ctx := b.Context()
 	indexCh := &channel.Channel{
 		Name:     prefix + "_time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, indexCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
 	}); err != nil {
 		b.Fatalf("failed to create index channel: %v", err)
 	}
@@ -128,8 +142,8 @@ func (e *benchIterEnv) createChannels(
 			DataType:   telem.Float32T,
 			LocalIndex: indexCh.LocalKey,
 		}
-		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-			return e.channelSvc.NewWriter(tx).Create(e.ctx, dataChannels[i])
+		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
 		}); err != nil {
 			b.Fatalf("failed to create data channel: %v", err)
 		}
@@ -144,12 +158,13 @@ func (e *benchIterEnv) writeData(
 	samplesPerChannel int,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	keys := make([]channel.Key, len(dataChannels)+1)
 	keys[0] = indexCh.Key()
 	for i, ch := range dataChannels {
 		keys[i+1] = ch.Key()
 	}
-	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Start:            telem.SecondTS,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
@@ -186,7 +201,8 @@ func (e *benchIterEnv) createCalculation(
 	name, expression string,
 ) *channel.Channel {
 	b.Helper()
-	calc, err := e.creator.Create(e.ctx, calctestutil.Calculation{
+	ctx := b.Context()
+	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
 		Name:       name,
 		DataType:   telem.Float32T,
 		Expression: expression,
@@ -197,16 +213,13 @@ func (e *benchIterEnv) createCalculation(
 	return &calc
 }
 
-func BenchmarkIteratorCalc_SingleResponse(b *testing.B) {
-	env := newBenchIterEnv(b)
-	defer env.close(b)
-
-	indexCh, dataChannels := env.createChannels(b, "single", 1)
-	env.writeData(b, indexCh, dataChannels, 100)
-	calc := env.createCalculation(b, "single_calc", "return single_sensor_0 * 2")
-
-	iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-		Keys:   []channel.Key{calc.Key(), calc.Index()},
+// iterate opens an iterator over keys, reads every frame b.N times, and reports
+// samples, the number of samples that one pass reads, per second.
+func (e *benchIterEnv) iterate(b *testing.B, keys []channel.Key, samples int) {
+	b.Helper()
+	ctx := b.Context()
+	iter, err := e.iteratorSvc.Open(ctx, iterator.Config{
+		Keys:   keys,
 		Bounds: telem.TimeRangeMax,
 	})
 	if err != nil {
@@ -230,7 +243,18 @@ func BenchmarkIteratorCalc_SingleResponse(b *testing.B) {
 		b.StartTimer()
 	}
 	b.StopTimer()
-	b.ReportMetric(float64(100*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	b.ReportMetric(float64(samples*b.N)/b.Elapsed().Seconds(), "samples/sec")
+}
+
+func BenchmarkIteratorCalc_SingleResponse(b *testing.B) {
+	env := newBenchIterEnv(b)
+	defer env.close(b)
+
+	indexCh, dataChannels := env.createChannels(b, "single", 1)
+	env.writeData(b, indexCh, dataChannels, 100)
+	calc := env.createCalculation(b, "single_calc", "return single_sensor_0 * 2")
+
+	env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 100)
 }
 
 func BenchmarkIteratorCalc_ManyChannels(b *testing.B) {
@@ -248,32 +272,7 @@ func BenchmarkIteratorCalc_ManyChannels(b *testing.B) {
 				fmt.Sprintf("return %s_sensor_0", prefix),
 			)
 
-			iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-				Keys:   []channel.Key{calc.Key(), calc.Index()},
-				Bounds: telem.TimeRangeMax,
-			})
-			if err != nil {
-				b.Fatalf("failed to open iterator: %v", err)
-			}
-			defer func() {
-				if err := iter.Close(); err != nil {
-					b.Errorf("failed to close iterator: %v", err)
-				}
-			}()
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			iter.SeekFirst()
-			for range b.N {
-				for iter.Next(iterator.AutoSpan) {
-					_ = iter.Value()
-				}
-				b.StopTimer()
-				iter.SeekFirst()
-				b.StartTimer()
-			}
-			b.StopTimer()
-			b.ReportMetric(float64(100*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 100)
 		})
 	}
 }
@@ -293,32 +292,7 @@ func BenchmarkIteratorCalc_LargeFrames(b *testing.B) {
 				fmt.Sprintf("return %s_sensor_0 * 2", prefix),
 			)
 
-			iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-				Keys:   []channel.Key{calc.Key(), calc.Index()},
-				Bounds: telem.TimeRangeMax,
-			})
-			if err != nil {
-				b.Fatalf("failed to open iterator: %v", err)
-			}
-			defer func() {
-				if err := iter.Close(); err != nil {
-					b.Errorf("failed to close iterator: %v", err)
-				}
-			}()
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			iter.SeekFirst()
-			for range b.N {
-				for iter.Next(iterator.AutoSpan) {
-					_ = iter.Value()
-				}
-				b.StopTimer()
-				iter.SeekFirst()
-				b.StartTimer()
-			}
-			b.StopTimer()
-			b.ReportMetric(float64(size*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, size)
 		})
 	}
 }
@@ -345,32 +319,7 @@ func BenchmarkIteratorCalc_CalculatorChain(b *testing.B) {
 				prevName = name
 			}
 
-			iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-				Keys:   []channel.Key{finalCalc.Key(), finalCalc.Index()},
-				Bounds: telem.TimeRangeMax,
-			})
-			if err != nil {
-				b.Fatalf("failed to open iterator: %v", err)
-			}
-			defer func() {
-				if err := iter.Close(); err != nil {
-					b.Errorf("failed to close iterator: %v", err)
-				}
-			}()
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			iter.SeekFirst()
-			for range b.N {
-				for iter.Next(iterator.AutoSpan) {
-					_ = iter.Value()
-				}
-				b.StopTimer()
-				iter.SeekFirst()
-				b.StartTimer()
-			}
-			b.StopTimer()
-			b.ReportMetric(float64(100*b.N)/b.Elapsed().Seconds(), "samples/sec")
+			env.iterate(b, []channel.Key{finalCalc.Key(), finalCalc.Index()}, 100)
 		})
 	}
 }
@@ -379,13 +328,14 @@ func BenchmarkIteratorCalc_CalculatorChain(b *testing.B) {
 // named with prefix, and returns their keys.
 func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []channel.Key {
 	b.Helper()
+	ctx := b.Context()
 	indexCh := &channel.Channel{
 		Name:     prefix + "_time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, indexCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
 	}); err != nil {
 		b.Fatalf("failed to create index channel: %v", err)
 	}
@@ -394,8 +344,8 @@ func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []chann
 		DataType:   telem.Float32T,
 		LocalIndex: indexCh.LocalKey,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, dataCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, dataCh)
 	}); err != nil {
 		b.Fatalf("failed to create data channel: %v", err)
 	}
@@ -406,9 +356,10 @@ func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []chann
 // channel and its data channel.
 func (e *benchIterEnv) writeDomains(b *testing.B, keys []channel.Key, numDomains int) {
 	b.Helper()
+	ctx := b.Context()
 	for d := range numDomains {
 		startTS := telem.TimeStamp(d*1000+1) * telem.SecondTS
-		w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+		w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:            startTS,
 			Keys:             keys,
 			EnableAutoCommit: new(true),
@@ -451,35 +402,7 @@ func BenchmarkIteratorCalc_MultipleDomains(b *testing.B) {
 				prefix+"_calc",
 				"return "+prefix+"_sensor * 2",
 			)
-			iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-				Keys:   []channel.Key{calc.Key(), calc.Index()},
-				Bounds: telem.TimeRangeMax,
-			})
-			if err != nil {
-				b.Fatalf("failed to open iterator: %v", err)
-			}
-			defer func() {
-				if err := iter.Close(); err != nil {
-					b.Errorf("failed to close iterator: %v", err)
-				}
-			}()
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			iter.SeekFirst()
-			for range b.N {
-				for iter.Next(iterator.AutoSpan) {
-					_ = iter.Value()
-				}
-				b.StopTimer()
-				iter.SeekFirst()
-				b.StartTimer()
-			}
-			b.StopTimer()
-			b.ReportMetric(
-				float64(50*numDomains*b.N)/b.Elapsed().Seconds(),
-				"samples/sec",
-			)
+			env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 50*numDomains)
 		})
 	}
 }
@@ -496,32 +419,7 @@ func BenchmarkIteratorCalc_TwoInputAdd(b *testing.B) {
 		"return twoinput_sensor_0 + twoinput_sensor_1",
 	)
 
-	iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-		Keys:   []channel.Key{calc.Key(), calc.Index()},
-		Bounds: telem.TimeRangeMax,
-	})
-	if err != nil {
-		b.Fatalf("failed to open iterator: %v", err)
-	}
-	defer func() {
-		if err := iter.Close(); err != nil {
-			b.Errorf("failed to close iterator: %v", err)
-		}
-	}()
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	iter.SeekFirst()
-	for range b.N {
-		for iter.Next(iterator.AutoSpan) {
-			_ = iter.Value()
-		}
-		b.StopTimer()
-		iter.SeekFirst()
-		b.StartTimer()
-	}
-	b.StopTimer()
-	b.ReportMetric(float64(100*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 100)
 }
 
 func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
@@ -542,30 +440,92 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 		calc.Key(),
 		calc.Index(),
 	}
-	iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
-		Keys:   requestKeys,
-		Bounds: telem.TimeRangeMax,
-	})
-	if err != nil {
-		b.Fatalf("failed to open iterator: %v", err)
-	}
-	defer func() {
-		if err := iter.Close(); err != nil {
-			b.Errorf("failed to close iterator: %v", err)
-		}
-	}()
+	env.iterate(b, requestKeys, 100)
+}
 
+// BenchmarkIteratorCalc_TwoClocks reads a calculation of a 10 Hz input and a 1 Hz input
+// over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone. A
+// full read steps every chunk, and a latest read takes the last chunk, as the latest
+// value of a readout does.
+func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
+	const (
+		chunk     = 1000
+		slowCount = 10 * chunk
+		fastCount = 10 * slowCount
+	)
+	env := newBenchIterEnv(b)
+	defer env.close(b)
+	fastIdx, fast := env.createChannels(b, "clocks_fast", 1)
+	slowIdx, slow := env.createChannels(b, "clocks_slow", 1)
+	env.writeHist(b, fastIdx, fast, fastCount, 100*telem.Millisecond)
+	env.writeHist(b, slowIdx, slow, slowCount, telem.Second)
+	calcs := []struct {
+		name string
+		calc *channel.Channel
+	}{
+		{"one_clock", env.createCalculation(
+			b, "clocks_one", "return clocks_fast_sensor_0 * 2",
+		)},
+		{"two_clocks", env.createCalculation(
+			b, "clocks_two", "return clocks_fast_sensor_0 + clocks_slow_sensor_0",
+		)},
+	}
+	for _, c := range calcs {
+		keys := []channel.Key{c.calc.Key(), c.calc.Index()}
+		b.Run("read/"+c.name, func(b *testing.B) {
+			runClocksCase(b, env, c.calc.Key(), keys, chunk, false)
+		})
+		b.Run("latest/"+c.name, func(b *testing.B) {
+			runClocksCase(b, env, c.calc.Key(), keys, chunk, true)
+		})
+	}
+}
+
+func runClocksCase(
+	b *testing.B,
+	env *benchIterEnv,
+	output channel.Key,
+	keys []channel.Key,
+	chunk int64,
+	latest bool,
+) {
+	b.Helper()
+	ctx := b.Context()
 	b.ReportAllocs()
-	b.ResetTimer()
-	iter.SeekFirst()
-	for range b.N {
-		for iter.Next(iterator.AutoSpan) {
-			_ = iter.Value()
+	outputs := 0
+	count := func(iter *iterator.Iterator) {
+		for _, s := range iter.Value().Get(output).Series {
+			outputs += int(s.Len())
 		}
-		b.StopTimer()
-		iter.SeekFirst()
-		b.StartTimer()
+	}
+	b.ResetTimer()
+	for range b.N {
+		iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
+			Keys:      keys,
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: chunk,
+		})
+		if err != nil {
+			b.Fatalf("failed to open iterator: %v", err)
+		}
+		if latest {
+			if iter.SeekLast() && iter.Prev(iterator.AutoSpan) {
+				count(iter)
+			}
+		} else {
+			iter.SeekFirst()
+			for iter.Next(iterator.AutoSpan) {
+				count(iter)
+			}
+		}
+		if err := iter.Close(); err != nil {
+			b.Fatalf("failed to close iterator: %v", err)
+		}
 	}
 	b.StopTimer()
-	b.ReportMetric(float64(100*b.N)/b.Elapsed().Seconds(), "samples/sec")
+	if outputs == 0 {
+		b.Fatal("the read gave no output")
+	}
+	b.ReportMetric(float64(outputs)/float64(b.N), "outputs/op")
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(outputs), "ns/output")
 }

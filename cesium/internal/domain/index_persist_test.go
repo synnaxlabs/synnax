@@ -11,13 +11,18 @@ package domain_test
 
 import (
 	"context"
+	"encoding/binary"
+	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
@@ -28,18 +33,27 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// hookedFS runs writeAt on each write to the index file.
+// hookedFS runs write on each write of the index file, in place or through the
+// temporary file that replaces it, counts the replaces, and fails the next failOpens
+// opens of the index file.
 type hookedFS struct {
 	xfs.FS
-	writeAt func(p []byte) error
+	write     func(p []byte) error
+	replaces  atomic.Int32
+	failOpens atomic.Int32
 }
 
 func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
+	if name == "index.domain" && fs.failOpens.Add(-1) >= 0 {
+		return nil, ErrFault
+	}
 	f, err := fs.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
 	}
-	if name != "index.domain" {
+	if name == "index.domain.tmp" {
+		fs.replaces.Add(1)
+	} else if name != "index.domain" {
 		return f, nil
 	}
 	return &hookedFile{File: f, fs: fs}, nil
@@ -50,11 +64,23 @@ type hookedFile struct {
 	fs *hookedFS
 }
 
+func (f *hookedFile) hook(p []byte) error {
+	if f.fs.write != nil {
+		return f.fs.write(p)
+	}
+	return nil
+}
+
+func (f *hookedFile) Write(p []byte) (int, error) {
+	if err := f.hook(p); err != nil {
+		return 0, err
+	}
+	return f.File.Write(p)
+}
+
 func (f *hookedFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.fs.writeAt != nil {
-		if err := f.fs.writeAt(p); err != nil {
-			return 0, err
-		}
+	if err := f.hook(p); err != nil {
+		return 0, err
 	}
 	return f.File.WriteAt(p, off)
 }
@@ -77,40 +103,50 @@ var _ = Describe("Index Persist", Ordered, func() {
 			})
 
 			Describe("Concurrent writers", func() {
-				It("Should persist every domain", func(ctx SpecContext) {
-					const (
-						workers = 8
-						commits = 128
-					)
-					var wg sync.WaitGroup
-					for w := range workers {
-						wg.Go(func() {
-							defer GinkgoRecover()
-							for c := range commits {
-								start := telem.TimeStamp(c*workers+w+1) * telem.SecondTS
-								w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
-									Start:            start,
-									End:              start + 1,
-									EnableAutoCommit: new(false),
-								}))
-								MustSucceed(w.Write([]byte{1}))
-								Expect(w.Commit(ctx, start+1, nil)).To(Succeed())
-								Expect(w.Close()).To(Succeed())
-							}
-						})
-					}
-					wg.Wait()
-					Expect(db.Close()).To(Succeed())
-					db = MustOpen(domain.Open(domain.Config{
-						FS:              fs,
-						FileSize:        5 * telem.Byte,
-						GCThreshold:     0,
-						Instrumentation: PanicLogger(),
-					}))
-					Expect(MustSucceed(
-						testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
-					)).To(HaveLen(workers * commits))
-				})
+				// The race is in the index, not the FS. On the OS FS, a sync on each
+				// write slows the writers, so the check runs on the memory FS.
+				if fsName == "memFS" {
+					It("Should persist every domain", func(ctx SpecContext) {
+						const (
+							workers = 8
+							commits = 128
+						)
+						var wg sync.WaitGroup
+						for w := range workers {
+							wg.Go(func() {
+								defer GinkgoRecover()
+								for c := range commits {
+									start := telem.TimeStamp(
+										c*workers+w+1,
+									) * telem.SecondTS
+									w := MustSucceed(
+										db.OpenWriter(ctx, domain.WriterConfig{
+											Start:            start,
+											End:              start + 1,
+											EnableAutoCommit: new(false),
+										}),
+									)
+									MustSucceed(w.Write([]byte{1}))
+									Expect(
+										w.CommitPrefix(ctx, start+1, w.Len(), nil),
+									).To(Succeed())
+									Expect(w.Close()).To(Succeed())
+								}
+							})
+						}
+						wg.Wait()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              fs,
+							FileSize:        5 * telem.Byte,
+							GCThreshold:     0,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(MustSucceed(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						)).To(HaveLen(workers * commits))
+					})
+				}
 
 				It(
 					"Should run writes in the order they prepare",
@@ -145,7 +181,12 @@ var _ = Describe("Index Persist", Ordered, func() {
 							if _, err = w.Write([]byte{1}); err != nil {
 								return err
 							}
-							if err = w.Commit(ctx, start+1, nil); err != nil {
+							if err = w.CommitPrefix(
+								ctx,
+								start+1,
+								w.Len(),
+								nil,
+							); err != nil {
 								return err
 							}
 							return w.Close()
@@ -181,7 +222,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 						AutoIndexPersistInterval: telem.Hour,
 					}))
 					MustSucceed(w.Write([]byte{10, 11}))
-					Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 11*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
 					// persisted reads what a DB opened on the same files sees.
 					persisted := func() []byte {
 						GinkgoHelper()
@@ -205,38 +248,30 @@ var _ = Describe("Index Persist", Ordered, func() {
 			Describe("Happy path", func() {
 				It("Should persist the index", func(ctx SpecContext) {
 					By("Writing some data")
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(15*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13, 14, 15},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(26 * telem.SecondTS).Range(30*telem.SecondTS+1),
-							[]byte{26, 27, 30},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(40 * telem.SecondTS).Range(42*telem.SecondTS+1),
-							[]byte{40, 41, 42},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(15*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13, 14, 15},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(26 * telem.SecondTS).Range(30*telem.SecondTS+1),
+						[]byte{26, 27, 30},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(40 * telem.SecondTS).Range(42*telem.SecondTS+1),
+						[]byte{40, 41, 42},
+					)
 
 					By("Deleting some data")
 					MustSucceed(db.Delete(
@@ -376,16 +411,20 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should keep a blocked write intact while another write prepares",
 					func(ctx SpecContext) {
 						w1 := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
-						Expect(w1.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w1.CommitPrefix(ctx, 12*telem.SecondTS, w1.Len(), nil),
+						).To(Succeed())
 						w2 := openWriter(ctx, 20*telem.SecondTS, []byte{3, 4})
-						Expect(w2.Commit(ctx, 22*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w2.CommitPrefix(ctx, 22*telem.SecondTS, w2.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w1.Write([]byte{5}))
 						MustSucceed(w2.Write([]byte{6}))
 
 						entered := make(chan struct{}, 2)
 						released, release := context.WithTimeout(ctx, 10*time.Second)
 						DeferCleanup(release)
-						hooked.writeAt = func(p []byte) error {
+						hooked.write = func(p []byte) error {
 							encoded := slices.Clone(p)
 							entered <- struct{}{}
 							<-released.Done()
@@ -395,14 +434,14 @@ var _ = Describe("Index Persist", Ordered, func() {
 							return nil
 						}
 						done := make(chan error, 2)
-						go func() { done <- w1.Commit(ctx, 13*telem.SecondTS, nil) }()
+						go func() { done <- w1.CommitPrefix(ctx, 13*telem.SecondTS, w1.Len(), nil) }()
 						Eventually(entered).Should(Receive())
-						go func() { done <- w2.Commit(ctx, 23*telem.SecondTS, nil) }()
+						go func() { done <- w2.CommitPrefix(ctx, 23*telem.SecondTS, w2.Len(), nil) }()
 						Consistently(done, 50*time.Millisecond).ShouldNot(Receive())
 						release()
 						Eventually(done).Should(Receive(BeNil()))
 						Eventually(done).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
@@ -419,16 +458,20 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should persist every pointer after a failed write",
 					func(ctx SpecContext) {
 						w := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
-						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w.Write([]byte{3}))
 
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(
-							w.Commit(ctx, 13*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 
-						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						expectDomains(
 							ctx,
@@ -442,13 +485,15 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should succeed when a first commit retries after a failed write",
 					func(ctx SpecContext) {
 						w := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(
-							w.Commit(ctx, 12*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 
-						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						expectDomains(
 							ctx,
@@ -484,7 +529,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 					released, release := context.WithTimeout(ctx, 10*time.Second)
 					DeferCleanup(release)
 					var blocked atomic.Bool
-					hooked.writeAt = func([]byte) error {
+					hooked.write = func([]byte) error {
 						if blocked.Swap(true) {
 							return nil
 						}
@@ -500,14 +545,14 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should write only the pointers after the last persist",
 					func(ctx SpecContext) {
 						var written []int
-						hooked.writeAt = func(p []byte) error {
+						hooked.write = func(p []byte) error {
 							written = append(written, len(p))
 							return nil
 						}
 						for second := 1; second <= 4; second++ {
 							Expect(writeSecond(ctx, second)).To(Succeed())
 						}
-						hooked.writeAt = nil
+						hooked.write = nil
 						Expect(written).To(HaveLen(4))
 						Expect(written).To(HaveEach(written[0]))
 						expectDomains(
@@ -522,9 +567,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should rewrite the pointers a failed write left out",
 					func(ctx SpecContext) {
 						Expect(writeSecond(ctx, 1)).To(Succeed())
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(writeSecond(ctx, 2)).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 						Expect(writeSecond(ctx, 3)).To(Succeed())
 						expectDomains(ctx, []byte{1, 2, 3}, secondRanges(1, 2, 3)...)
 					},
@@ -555,7 +600,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(earlier).Should(Receive(MatchError(ErrFault)))
 						Eventually(queued).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(
 							ctx,
 							[]byte{1, 2, 3},
@@ -593,7 +638,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(rewrite).Should(Receive(BeNil()))
 						Eventually(partial).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(
 							ctx,
 							[]byte{1, 2, 3, 4},
@@ -639,7 +684,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(deleted).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(ctx, []byte{1, 4}, secondRanges(1, 4)...)
 					},
 				)
@@ -654,9 +699,13 @@ var _ = Describe("Index Persist", Ordered, func() {
 							AutoIndexPersistInterval: telem.Hour,
 						}))
 						MustSucceed(w.Write([]byte{10, 11}))
-						Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 11*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w.Write([]byte{12}))
-						Expect(w.Commit(ctx, 12*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 12*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						entered, release := failFirstWrite(ctx)
 						failed := make(chan error, 1)
 						go func() { failed <- writeSecond(ctx, 20) }()
@@ -667,7 +716,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(closed).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(
 							ctx,
 							[]byte{1, 10, 11, 12, 20},
@@ -681,29 +730,33 @@ var _ = Describe("Index Persist", Ordered, func() {
 				It(
 					"Should persist an earlier unpersisted commit on a delete",
 					func(ctx SpecContext) {
-						Expect(testutil.WriteDomain(
+						writeDomain(
 							ctx,
 							db,
 							(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
 							[]byte{10, 11, 12},
-						)).To(Succeed())
-						Expect(testutil.WriteDomain(
+						)
+						writeDomain(
 							ctx,
 							db,
 							(30 * telem.SecondTS).Range(35*telem.SecondTS+1),
 							[]byte{30, 31, 32, 33, 34, 35},
-						)).To(Succeed())
+						)
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start:                    20 * telem.SecondTS,
 							EnableAutoCommit:         new(true),
 							AutoIndexPersistInterval: telem.Hour,
 						}))
 						MustSucceed(w.Write([]byte{20, 21}))
-						Expect(w.Commit(ctx, 21*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 21*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						// The writer persisted its first commit, so it keeps the
 						// second.
 						MustSucceed(w.Write([]byte{22, 23}))
-						Expect(w.Commit(ctx, 23*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 23*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
@@ -715,9 +768,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 						))
 						// Failing the persist of the writer's close leaves the index
 						// that the delete wrote.
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(w.Close()).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 						reopen(fs)
 						Expect(
 							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
@@ -784,10 +837,427 @@ var _ = Describe("Writer Persist", func() {
 		}))
 		Expect(w.SetStart(10 * telem.SecondTS)).To(Succeed())
 		MustSucceed(w.Write([]byte{1, 2}))
-		Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+		Expect(w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil)).To(Succeed())
 		Expect(w.Persist()).To(Succeed())
 		Expect(stored()).To(Equal([]byte{1, 2}))
 		Expect(w.Close()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
+	})
+})
+
+var _ = Describe("Index replace", func() {
+	var (
+		hooked *hookedFS
+		// current is the DB that a BeforeEach opens and its spec closes.
+		current *domain.DB
+	)
+	BeforeEach(func() { hooked = &hookedFS{FS: xfs.NewMem()} })
+	open := func() *domain.DB {
+		GinkgoHelper()
+		return MustSucceed(domain.Open(domain.Config{
+			FS:              hooked,
+			Instrumentation: PanicLogger(),
+		}))
+	}
+	write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
+		GinkgoHelper()
+		writeDomain(ctx, db, start.SpanRange(telem.Second), []byte{1, 2, 3, 4})
+	}
+	starts := func(ctx SpecContext, db *domain.DB) []telem.TimeStamp {
+		GinkgoHelper()
+		iter := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+		var read []telem.TimeStamp
+		for ok := iter.SeekFirst(ctx); ok; ok = iter.Next() {
+			read = append(read, iter.TimeRange().Start)
+		}
+		Expect(iter.Close()).To(Succeed())
+		return read
+	}
+	It(
+		"Should write an append in place, also first after an Open",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			Expect(db.Close()).To(Succeed())
+			db = DeferClose(open())
+			write(ctx, db, 30*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeZero())
+		},
+	)
+	// commit opens a writer at start, which writes and commits one byte each second
+	// until end, and returns it open.
+	commit := func(
+		ctx SpecContext,
+		db *domain.DB,
+		start, end telem.TimeStamp,
+	) *domain.Writer {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+			Start:            start,
+			End:              end + telem.SecondTS,
+			EnableAutoCommit: new(false),
+		}))
+		for at := start + telem.SecondTS; at <= end; at += telem.SecondTS {
+			MustSucceed(w.Write([]byte{1}))
+			Expect(w.CommitPrefix(ctx, at, w.Len(), nil)).To(Succeed())
+		}
+		return w
+	}
+	It("Should write each commit of the last domain in place", func(ctx SpecContext) {
+		db := DeferClose(open())
+		write(ctx, db, 10*telem.SecondTS)
+		w := commit(ctx, db, 20*telem.SecondTS, 23*telem.SecondTS)
+		Expect(w.Close()).To(Succeed())
+		Expect(hooked.replaces.Load()).To(BeZero())
+	})
+	It(
+		"Should replace the file for a commit before the last domain",
+		func(ctx SpecContext) {
+			db := DeferClose(open())
+			w := commit(ctx, db, 10*telem.SecondTS, 11*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			MustSucceed(w.Write([]byte{1}))
+			Expect(w.CommitPrefix(ctx, 12*telem.SecondTS, w.Len(), nil)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+		},
+	)
+	It("Should replace the file for a delete of a domain", func(ctx SpecContext) {
+		db := open()
+		for _, start := range []telem.TimeStamp{10, 20, 30} {
+			write(ctx, db, start*telem.SecondTS)
+		}
+		MustSucceed(db.Delete(
+			ctx,
+			(20 * telem.SecondTS).SpanRange(telem.Second),
+			fixedOffsetAndTimeStamp(0, 20*telem.SecondTS),
+			fixedOffsetAndTimeStamp(0, 21*telem.SecondTS),
+		))
+		Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+		Expect(db.Close()).To(Succeed())
+		db = DeferClose(open())
+		Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+			10 * telem.SecondTS,
+			30 * telem.SecondTS,
+		}))
+	})
+	Describe("A failed open of the replaced file", func() {
+		BeforeEach(func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 30*telem.SecondTS)
+			hooked.failOpens.Store(1)
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+				[]byte{1, 2, 3, 4},
+			)).To(MatchError(ErrFault))
+			current = db
+		})
+		It("Should let the next commit persist", func(ctx SpecContext) {
+			write(ctx, current, 40*telem.SecondTS)
+			Expect(current.Close()).To(Succeed())
+			db := DeferClose(open())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				20 * telem.SecondTS,
+				30 * telem.SecondTS,
+				40 * telem.SecondTS,
+			}))
+		})
+		It("Should let the DB close", func() {
+			Expect(current.Close()).To(Succeed())
+		})
+	})
+	It(
+		"Should open the file again for a write in place after a failed open of it",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			hooked.failOpens.Store(1)
+			deleted := (20 * telem.SecondTS).SpanRange(telem.Second)
+			changes, err := db.Delete(
+				ctx,
+				deleted,
+				fixedOffsetAndTimeStamp(0, 20*telem.SecondTS),
+				fixedOffsetAndTimeStamp(0, 21*telem.SecondTS),
+			)
+			Expect(err).To(MatchError(ErrFault))
+			Expect(changes).To(Equal([]telem.TimeRange{deleted}))
+			write(ctx, db, 30*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+			Expect(db.Close()).To(Succeed())
+			db = DeferClose(open())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				30 * telem.SecondTS,
+			}))
+		},
+	)
+	It(
+		"Should replace the file for a write before its last pointer",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 30*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+			Expect(db.Close()).To(Succeed())
+			db = DeferClose(open())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				20 * telem.SecondTS,
+				30 * telem.SecondTS,
+			}))
+		},
+	)
+	It(
+		"Should replace the file at the first write after an Open drops a torn tail",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			Expect(db.Close()).To(Succeed())
+			f := MustSucceed(hooked.FS.Open("index.domain", os.O_WRONLY))
+			MustSucceed(f.WriteAt(make([]byte, 26), 52))
+			Expect(f.Close()).To(Succeed())
+			db = DeferClose(open())
+			write(ctx, db, 30*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+			Expect(hooked.FS.Stat("index.domain")).To(HaveField("Size()", int64(78)))
+		},
+	)
+
+	Describe("A data file that does not exist", func() {
+		const (
+			second = "data file 2.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:20Z - :21 (1s)]"
+			third = "data file 3.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:30Z - :31 (1s)]"
+		)
+		// Each domain fills a data file of its own.
+		var (
+			fs   *FaultyFS
+			errs []error
+		)
+		// beMissing matches the report of the lost files, with text for each of them.
+		beMissing := func(text ...string) types.GomegaMatcher {
+			return SatisfyAll(
+				Satisfy(func(err error) bool {
+					return errors.Is(err, domain.ErrFileMissing)
+				}),
+				HaveField("Error()", Equal(strings.Join(text, "\n"))),
+			)
+		}
+		openFull := func() *domain.DB {
+			GinkgoHelper()
+			return MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        telem.Byte,
+				Instrumentation: PanicLogger(),
+				ErrorHandler:    func(err error) { errs = append(errs, err) },
+			}))
+		}
+		BeforeEach(func(ctx SpecContext) {
+			fs, errs = WrapFaultyFS(xfs.NewMem()), nil
+			db := openFull()
+			for _, start := range []telem.TimeStamp{10, 20, 30} {
+				write(ctx, db, start*telem.SecondTS)
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(errs).To(BeEmpty())
+		})
+
+		It("Should not stop the writes of the whole index, and report it once", func(
+			ctx SpecContext,
+		) {
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			db := openFull()
+			write(ctx, db, 15*telem.SecondTS)
+			write(ctx, db, 25*telem.SecondTS)
+			write(ctx, db, 40*telem.SecondTS)
+			Expect(errs).To(ConsistOf(beMissing(second)))
+			Expect(db.Close()).To(Succeed())
+
+			db = DeferClose(openFull())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				15 * telem.SecondTS,
+				20 * telem.SecondTS,
+				25 * telem.SecondTS,
+				30 * telem.SecondTS,
+				40 * telem.SecondTS,
+			}))
+		})
+
+		It(
+			"Should report the lost files again when they change",
+			func(ctx SpecContext) {
+				db := DeferClose(openFull())
+				Expect(fs.Remove("2.domain")).To(Succeed())
+				write(ctx, db, 15*telem.SecondTS)
+				Expect(fs.Remove("3.domain")).To(Succeed())
+				write(ctx, db, 16*telem.SecondTS)
+				write(ctx, db, 17*telem.SecondTS)
+				for _, start := range []telem.TimeStamp{20, 30} {
+					MustSucceed(db.Delete(
+						ctx,
+						(start * telem.SecondTS).SpanRange(telem.Second),
+						fixedOffset(0),
+						fixedOffset(0),
+					))
+				}
+				write(ctx, db, 18*telem.SecondTS)
+				Expect(errs).To(HaveExactElements(
+					beMissing(second),
+					beMissing(second, third),
+					beMissing(third),
+				))
+			},
+		)
+
+		// stored is an entry of the index file: a range in seconds and its data file.
+		type stored struct {
+			start, end telem.TimeStamp
+			file       uint16
+		}
+		// writeIndex writes entries as the whole index file.
+		writeIndex := func(entries ...stored) {
+			GinkgoHelper()
+			b := make([]byte, 26*len(entries))
+			for i, e := range entries {
+				ptr := b[26*i:]
+				binary.LittleEndian.PutUint64(ptr, uint64(e.start*telem.SecondTS))
+				binary.LittleEndian.PutUint64(ptr[8:], uint64(e.end*telem.SecondTS))
+				binary.LittleEndian.PutUint16(ptr[16:], e.file)
+				binary.LittleEndian.PutUint32(ptr[18:], uint32(i))
+				binary.LittleEndian.PutUint32(ptr[22:], 1)
+			}
+			Expect(xfs.WriteFile(fs, "index.domain", b)).To(Succeed())
+		}
+		DescribeTable("Should name the ranges of the lost file",
+			func(ctx SpecContext, ranges string, entries ...stored) {
+				writeIndex(entries...)
+				Expect(fs.Remove("2.domain")).To(Succeed())
+				db := DeferClose(openFull())
+				write(ctx, db, 50*telem.SecondTS)
+				Expect(errs).To(ConsistOf(beMissing(
+					"data file 2.domain does not exist, with the samples of " + ranges,
+				)))
+			},
+			Entry("as one over the gaps between its domains",
+				"[1970-01-01T00:00:10Z - :31 (21s)]",
+				stored{10, 11, 2}, stored{20, 21, 2}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("apart from a domain of another file",
+				"[1970-01-01T00:00:10Z - :11 (1s) 1970-01-01T00:00:30Z - :31 (1s)]",
+				stored{10, 11, 2}, stored{20, 21, 1}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("apart from a domain that is out of reads",
+				"[1970-01-01T00:00:10Z - :11 (1s) 1970-01-01T00:00:30Z - :31 (1s)]",
+				stored{10, 11, 2}, stored{0, 21, 2}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("and the number of the ranges after the eighth",
+				"["+strings.Join([]string{
+					"1970-01-01T00:00:01Z - :02 (1s)",
+					"1970-01-01T00:00:05Z - :06 (1s)",
+					"1970-01-01T00:00:09Z - :10 (1s)",
+					"1970-01-01T00:00:13Z - :14 (1s)",
+					"1970-01-01T00:00:17Z - :18 (1s)",
+					"1970-01-01T00:00:21Z - :22 (1s)",
+					"1970-01-01T00:00:25Z - :26 (1s)",
+					"1970-01-01T00:00:29Z - :30 (1s)",
+				}, " ")+"] and 2 more",
+				stored{1, 2, 2}, stored{3, 4, 1}, stored{5, 6, 2}, stored{7, 8, 1},
+				stored{9, 10, 2}, stored{11, 12, 1}, stored{13, 14, 2},
+				stored{15, 16, 1}, stored{17, 18, 2}, stored{19, 20, 1},
+				stored{21, 22, 2}, stored{23, 24, 1}, stored{25, 26, 2},
+				stored{27, 28, 1}, stored{29, 30, 2}, stored{31, 32, 1},
+				stored{33, 34, 2}, stored{35, 36, 1}, stored{37, 38, 2},
+				stored{59, 60, 1},
+			),
+		)
+
+		It("Should name each lost file once, in the order of the index, among many "+
+			"files", func(ctx SpecContext) {
+			const many = 70
+			var (
+				entries = make([]stored, 0, many+3)
+				ranges  = make([][]telem.TimeRange, many)
+			)
+			add := func(i int, start telem.TimeStamp) {
+				entries = append(entries, stored{start, start + 1, uint16(20 + i)})
+				ranges[i] = append(ranges[i], (start * telem.SecondTS).
+					SpanRange(telem.Second))
+			}
+			for i := range many {
+				add(i, telem.TimeStamp(100+2*i))
+			}
+			add(0, 300)
+			add(many-1, 302)
+			writeIndex(append(entries, stored{400, 401, 1})...)
+			lines := make([]string, 0, many)
+			for i, r := range ranges {
+				lines = append(lines, fmt.Sprintf(
+					"data file %d.domain does not exist, with the samples of %v",
+					20+i,
+					r,
+				))
+			}
+			db := DeferClose(openFull())
+			write(ctx, db, 50*telem.SecondTS)
+			Expect(errs).To(ConsistOf(beMissing(lines...)))
+		})
+
+		It("Should name the range of a lost file whose domain starts at 0", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(openFull())
+			write(ctx, db, 0)
+			Expect(errs).To(BeEmpty())
+			Expect(fs.Remove("4.domain")).To(Succeed())
+			MustSucceed(db.Delete(
+				ctx,
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+				fixedOffset(0),
+				fixedOffset(0),
+			))
+			Expect(errs).To(ConsistOf(beMissing(
+				"data file 4.domain does not exist, with the samples of " +
+					"[1970-01-01T00:00:00Z - :01 (1s)]",
+			)))
+		})
+
+		It("Should not need a handler", func(ctx SpecContext) {
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			db := DeferClose(MustSucceed(domain.Open(domain.Config{
+				FS:              fs,
+				FileSize:        telem.Byte,
+				Instrumentation: PanicLogger(),
+			})))
+			write(ctx, db, 15*telem.SecondTS)
+			Expect(starts(ctx, db)).To(HaveLen(4))
+		})
+
+		It("Should still fail the write when a data file that exists fails", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(openFull())
+			fs.SetOptions(WithFailOpen("2.domain"))
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				(15 * telem.SecondTS).SpanRange(telem.Second),
+				[]byte{1},
+			)).To(MatchError(ErrFault))
+			Expect(errs).To(BeEmpty())
+			fs.SetOptions()
+		})
 	})
 })

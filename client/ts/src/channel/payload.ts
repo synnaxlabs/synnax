@@ -7,29 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, math, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import {
   type Key,
-  keyZ,
   type Name,
   nameZ,
   type Payload,
   payloadZ,
-  type Where,
 } from "@/channel/types.gen";
-import { util } from "@/util";
 
-/** Contains parameters for creating a new channel. Only the Core sets builtIn. */
-export type New = Omit<z.input<typeof payloadZ>, "builtIn">;
+/** Contains parameters for creating a new channel. Only the Core sets builtin. */
+export type New = Omit<z.input<typeof payloadZ>, "builtin">;
 
 /** One or many channels, named by key or by name. */
 export type PrimitiveParams = Key | Name | Key[] | Name[];
 
-/** Zod schema for {@link Params}, resolving every form to a key array. */
+/**
+ * Zod schema for {@link Params}, resolving every form to an array of lookups. A string
+ * stays a string for the Core to read.
+ */
 export const paramsZ = z.union([
-  zod.toArray(keyZ),
+  zod.toArray(z.uint32()),
   zod.toArray(nameZ),
   zod.toArray(payloadZ).transform((p) => p.map((c) => c.key)),
 ]);
@@ -60,33 +60,26 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
   return result;
 };
 
-/** @returns whether the channel computes its samples from an expression. */
-export const isCalculated = ({ virtual, expression }: Payload): boolean =>
-  virtual && expression !== "";
+/**
+ * @returns whether the caller can retrieve the calculation that writes the channel. The
+ * Core sends the key of the calculation only to such a caller.
+ */
+export const isCalculationReadable = ({ calculation }: Payload): boolean =>
+  calculation != null;
+
+/** A channel as a caller names it: a key, or a path that the Core reads. */
+export type Lookup = Key | Name;
 
 /**
- * Resolves channel params into a normalized array, reporting whether the caller named
- * one channel or many, and whether by key or by name.
+ * @returns the lookup that the text names: a key when the text holds only digits and
+ * the number fits a key, as the Core reads it, and a path otherwise.
  */
-export const analyzeParams = (
-  channels: Params,
-): util.ParamAnalysisResult<Key | Name, { number: "keys"; string: "names" }> => {
-  if (Array.isArray(channels) && channels.length > 0 && typeof channels[0] === "object")
-    channels = (channels as Payload[]).map((c) => c.key);
-  else if (typeof channels === "object" && "key" in channels) channels = [channels.key];
-  return util.analyzeParams(channels as PrimitiveParams, {
-    number: "keys",
-    string: "names",
-  });
+export const lookupOf = (text: string): Lookup => {
+  if (!/^\d+$/.test(text)) return text;
+  const key = Number(text);
+  return key <= math.MAX_UINT32 ? key : text;
 };
 
-/**
- * @returns the filter that a retrieve of one channel sends. A string that analyzeParams
- * reads as a number is a key.
- */
-export const singleWhere = (channel: Key | Name): Where => {
-  const { variant, normalized } = analyzeParams(channel);
-  return variant === "keys"
-    ? { key: { eq: normalized[0] } }
-    : { name: { eq: normalized[0] } };
-};
+/** @returns the lookup of each channel of params, in order. A payload gives its key. */
+export const lookups = (params: Params): Lookup[] =>
+  array.toArray(params).map((p) => (typeof p === "object" ? p.key : p));

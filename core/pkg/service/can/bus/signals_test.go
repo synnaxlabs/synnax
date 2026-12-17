@@ -1,0 +1,60 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package bus_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Signals", Ordered, func() {
+	var (
+		env *svctestutil.Signals
+		svc *bus.Service
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		env = svctestutil.OpenSignals(ctx)
+		svc = MustOpen(bus.OpenService(ctx, bus.ServiceConfig{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+	})
+
+	newBus := func() bus.Bus {
+		return bus.Bus{
+			Rack:    env.Rack.EmbeddedKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
+		}
+	}
+
+	svctestutil.ItPublishesEntries(
+		"bus",
+		func() svctestutil.Entries[bus.Bus, bus.Action, bus.Writer] {
+			return svctestutil.Entries[bus.Bus, bus.Action, bus.Writer]{
+				Signals:   env,
+				Channel:   "sy_can_bus",
+				NewWriter: svc.NewWriter,
+				New:       newBus,
+				SetName: func(name string) bus.Action {
+					return bus.NewSetAction(
+						bus.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
+})

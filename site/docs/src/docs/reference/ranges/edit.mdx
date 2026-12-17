@@ -1,7 +1,6 @@
 ---
 title: "Edit and delete ranges"
 description: "Rename a range, change its times or stage, and delete it."
-clients: ["console", "python", "typescript", "arc"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -63,7 +62,8 @@ In the ranges toolbar or the range explorer, right-click a range and select **St
 **Stop**.
 
 To change the color, click the swatch on the range overview, or beside the range in the
-range explorer. The Console cannot change the parent of a range.
+range explorer. To change the parent, right-click the range and select **Parent**.
+Select **No parent** to make it a top-level range.
 
   </Fragment>
 
@@ -83,8 +83,8 @@ my_range = client.ranges.retrieve(name="My Range")
 client.ranges.set_time_range(
     my_range.key,
     sy.TimeRange(
-        start=sy.TimeStamp(datetime(2023, 2, 12, 13, 0)),
-        end=sy.TimeStamp(datetime(2023, 2, 12, 15, 0)),
+        start=sy.Timestamp(datetime(2023, 2, 12, 13, 0)),
+        end=sy.Timestamp(datetime(2023, 2, 12, 15, 0)),
     ),
 )
 client.ranges.set_color(my_range.key, "#00FF00")
@@ -95,27 +95,24 @@ client.ranges.set_parent(my_range.key, None)
 
   <Fragment slot="typescript">
 
-Call `client.ranges.dispatch` with a `ranger.set` action for each field to change. You
-can change `timeRange`, `color`, and `parent`. Set `color` to `null` to clear it.
-
-`dispatch` applies only to a range that the client holds in its cache. It throws a
-`NotCachedError` and sends nothing when the range is not in the cache, so retrieve the
-range first:
+Call `client.ranges.setTimeRange` to change the start and end, or `client.ranges.setEnd`
+to change only the end. Call `client.ranges.setColor` and `client.ranges.setParent` to
+change the color and the parent. Pass `null` to clear the color or to make the range
+top-level:
 
 ```typescript
-import { ranger, TimeRange, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeStamp } from "@synnaxlabs/client";
 
 const myRange = await client.ranges.retrieve("My Range");
-await client.ranges.dispatch(myRange.key, [
-  ranger.set({
-    path: ["timeRange"],
-    value: new TimeRange(
-      new TimeStamp("2023-02-12 13:00:00"),
-      new TimeStamp("2023-02-12 15:00:00"),
-    ),
-  }),
-  ranger.set({ path: ["color"], value: { type: "fixed", value: "#00FF00" } }),
-]);
+await client.ranges.setTimeRange(
+  myRange.key,
+  new TimeRange(
+    new TimeStamp("2023-02-12 13:00:00"),
+    new TimeStamp("2023-02-12 15:00:00"),
+  ),
+);
+await client.ranges.setColor(myRange.key, "#00FF00");
+await client.ranges.setParent(myRange.key, null);
 ```
 
   </Fragment>
@@ -128,7 +125,7 @@ current time. Give it the key that `ranges.create` output:
 ```arc channels="start_cmd, stop_cmd" bodies="test, idle, run, done"
 import ranges
 
-sequence test {
+sequence test() {
     run_key str $= ""
     stage idle {
         start_cmd == 1 => run
@@ -143,7 +140,7 @@ sequence test {
     }
 }
 
-true => test
+true => test()
 ```
 
 See [create ranges in Arc](/reference/ranges/arc).

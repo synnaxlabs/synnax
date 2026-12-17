@@ -13,7 +13,6 @@ package ranger
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/freighter/grpc"
@@ -22,10 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/pb"
 	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -51,11 +50,10 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	dispatchRequestTranslator  struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	dispatchRequestTranslator struct{}
 )
 
 var (
@@ -66,9 +64,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
 	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = (*dispatchRequestTranslator)(
@@ -143,20 +138,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(r.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	r ranger.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(r)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	r *pb.RetrieveResponse,
-) (ranger.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(r)
-}
-
 func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	r ranger.DispatchRequest,
@@ -183,15 +164,9 @@ func (dispatchRequestTranslator) Backward(
 	if err != nil {
 		return ranger.DispatchRequest{}, err
 	}
-	acts := make([]svcranger.Action, len(r.Actions))
-	for i, b := range r.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return ranger.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcranger.Action](r.Actions)
+	if err != nil {
+		return ranger.DispatchRequest{}, err
 	}
 	return ranger.DispatchRequest{
 		Key:         key,
@@ -209,10 +184,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.RangeCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &RangeRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[ranger.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &RangeRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.RangeRetrieve = retrieve
 	dispatch := &dispatchServer{

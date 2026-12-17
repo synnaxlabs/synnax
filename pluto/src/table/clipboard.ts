@@ -9,6 +9,7 @@
 
 import { query, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { strings, uuid } from "@synnaxlabs/x";
 import type { ClipboardEventHandler } from "react";
 
@@ -20,8 +21,6 @@ import { findCellPosition, layoutOf, useDispatch } from "@/table/queries";
 // the clipboard without it.
 const MIME = "web application/synnax-table+json";
 const VERSION = 1;
-// The base sizes come from the schema, which declares the default size of a row and a
-// column.
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 
@@ -103,6 +102,7 @@ export const useClipboard = ({
   };
 
   const handlePaste: ClipboardEventHandler = (e) => {
+    if (isInputOrContentEditable(e)) return;
     const raw = e.clipboardData.getData(MIME);
     if (raw === "") return;
     let payload: Payload;
@@ -136,10 +136,10 @@ export const useClipboard = ({
 
     const actions: table.Action[] = [];
     const defaultConfig = Cell.defaultConfig("text");
-    // keyAt maps a final-state grid position to the cell key at that
-    // position. Existing positions use the current document keys; newly-added
-    // positions get fresh UUIDs that are baked into the addCol/addRow
-    // actions below so the post-batch state is fully resolved.
+    // keyAt maps a final-state grid position to the cell key at that position. Existing
+    // positions use the current document keys; newly-added positions get fresh UUIDs
+    // that are baked into the addCol/addRow actions below so the post-batch state is
+    // fully resolved.
     const keyAt: Record<string, string> = {};
     const posKey = (r: number, c: number): string => `${r},${c}`;
     for (let r = 0; r < existingRows; r++)

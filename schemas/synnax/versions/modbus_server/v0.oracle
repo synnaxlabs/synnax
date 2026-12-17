@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v1"
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/net/v0"
@@ -288,6 +289,9 @@ WriteLocation union on table extends BaseLocation {
 }
 
 Read struct {
+    key      string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     location Location    {
         @doc value "is the value that the channel holds."
     }
@@ -303,6 +307,9 @@ Read struct {
 }
 
 Write struct {
+    key      string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     location WriteLocation {
         @doc value "is the value that the channel commands."
     }
@@ -382,16 +389,21 @@ Server struct {
     reads          Read[] = [] {
         @doc value       "bind the values that read tasks read to their channels."
         @validate unique channel
+        @validate unique key
     }
     writes         Write[] = [] {
         @doc value       """
             bind the values that write tasks write to their command channels.
         """
         @validate unique channel
+        @validate unique key
     }
     status         Status?       {
         @doc value  "is the current connection status of the server."
         @go marshal omit
+    }
+    group          group.Key?    {
+        @doc value "is the group the server sits in, if any."
     }
 
     @doc value     "is a Modbus server that a rack's Driver connects to."

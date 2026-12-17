@@ -22,9 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server/pb"
 	svcserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	serverpb "github.com/synnaxlabs/synnax/pkg/service/opcua/server/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
@@ -46,24 +47,28 @@ type (
 		server.DispatchResponse,
 		*DispatchResponse,
 	]
+	deleteServer = grpc.UnaryServer[
+		server.DeleteRequest,
+		*DeleteRequest,
+		struct{},
+		*emptypb.Empty,
+	]
 )
 
 type (
 	createRequestTranslator    struct{}
 	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
+	deleteRequestTranslator    struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[server.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[server.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
-	_ grpc.ForwardTranslator[server.DispatchResponse, *DispatchResponse]    = dispatchResponseTranslator{}
+	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]      = createRequestTranslator{}
+	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]     = createResponseTranslator{}
+	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]  = dispatchRequestTranslator{}
+	_ grpc.ForwardTranslator[server.DispatchResponse, *DispatchResponse] = dispatchResponseTranslator{}
+	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]      = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -72,10 +77,7 @@ func (createRequestTranslator) Backward(
 ) (server.CreateRequest, error) {
 	servers, err := serverpb.ServersFromPB(req.Servers)
 	if err != nil {
-		return server.CreateRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"servers",
-		)
+		return server.CreateRequest{}, common.Invalid(err, "servers")
 	}
 	return server.CreateRequest{Servers: servers}, nil
 }
@@ -91,40 +93,17 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Servers: servers}, nil
 }
 
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (server.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res server.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
 func (dispatchRequestTranslator) Backward(
 	_ context.Context,
 	req *DispatchRequest,
 ) (server.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return server.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return server.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcserver.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return server.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcserver.Action](req.Actions)
+	if err != nil {
+		return server.DispatchRequest{}, err
 	}
 	return server.DispatchRequest{
 		Key:         key,
@@ -148,6 +127,21 @@ func (dispatchResponseTranslator) Forward(
 	return &DispatchResponse{Actions: acts}, nil
 }
 
+func (deleteRequestTranslator) Backward(
+	_ context.Context,
+	req *DeleteRequest,
+) (server.DeleteRequest, error) {
+	keys := make([]svcserver.Key, len(req.Keys))
+	for i, k := range req.Keys {
+		key, err := uuid.Parse(k)
+		if err != nil {
+			return server.DeleteRequest{}, common.Invalid(err, "keys", strconv.Itoa(i))
+		}
+		keys[i] = key
+	}
+	return server.DeleteRequest{Keys: keys}, nil
+}
+
 // New binds the OPC UA server routes that the C++ client calls to t and returns their
 // gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
@@ -159,10 +153,14 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.OPCUAServerCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &OPCUAServerRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[server.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[server.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &OPCUAServerRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.OPCUAServerRetrieve = retrieve
 	dispatch := &dispatchServer{
@@ -172,5 +170,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.OPCUAServerDispatch = dispatch
-	return grpc.CompoundBindableTransport{create, retrieve, dispatch}
+	del := &deleteServer{
+		RequestTranslator:  deleteRequestTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
+		ServiceDesc:        &OPCUAServerDeleteService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.OPCUAServerDelete = del
+	return grpc.CompoundBindableTransport{create, retrieve, dispatch, del}
 }

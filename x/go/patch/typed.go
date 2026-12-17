@@ -28,6 +28,27 @@ import (
 // maxGuards bounds the guards of an action, as a Cursor tracks them in one word.
 const maxGuards = 64
 
+// patcher is a pointer to a typed document whose Patch method applies the action that a
+// cursor walks.
+type patcher[T any] interface {
+	*T
+	Patch(c Cursor) error
+}
+
+// Apply returns doc with a applied, through the Patch method of the document. It
+// returns the zero T and the error of Begin or of Patch when either fails.
+func Apply[T any, P patcher[T], A Action](doc T, a A) (T, error) {
+	c, err := Begin(a)
+	if err == nil {
+		err = P(&doc).Patch(c)
+	}
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return doc, nil
+}
+
 // Begin returns the cursor at the start of the action's path, for the Patch method of a
 // typed document. It returns an error wrapping validate.ErrValidation for an empty
 // path, an insert or move at the document, a path that names __proto__, or a guard
@@ -172,16 +193,52 @@ func (c Cursor) names(path []string, discriminator string) bool {
 // path goes into checks guards, so a guard on a union that the action replaces fails.
 // Every write calls it first.
 func (c Cursor) unguarded() error {
-	for i, g := range c.guards {
-		if c.checked&(1<<i) == 0 {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"%s: the guard names no union that the path goes into",
-				format(g.Path),
-			)
-		}
+	if i := c.unchecked(); i >= 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"%s: the guard names no union that the path goes into",
+			format(c.guards[i].Path),
+		)
 	}
 	return nil
+}
+
+// unchecked returns the index of the first guard that no union checked, or -1.
+func (c Cursor) unchecked() int {
+	for i := range c.guards {
+		if c.checked&(1<<i) == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// entryKey returns the key of the entry that an insert adds, from the JSON form of its
+// value.
+func (c Cursor) entryKey() (string, error) {
+	if key := keyOf(c.value); key != "" {
+		return key, nil
+	}
+	v, err := normalize(c.value)
+	if err != nil {
+		return "", err
+	}
+	if key := keyOf(v); key != "" {
+		return key, nil
+	}
+	return "", noKey(c.path)
+}
+
+// missing returns the error of an action whose path goes through a missing entry. The
+// JSON form checks the key of an insert before it walks the path, but only after its
+// guards hold. When a guard is not checked yet, the action does nothing, as the JSON
+// form does for a guard through the missing entry.
+func (c Cursor) missing() error {
+	if c.kind != kindInsert || c.unchecked() >= 0 {
+		return nil
+	}
+	_, err := c.entryKey()
+	return err
 }
 
 // fill records that the document no longer matches the JSON form that the action gives.

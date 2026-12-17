@@ -10,8 +10,6 @@
 package cluster_test
 
 import (
-	"bytes"
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -46,7 +44,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newCluster := func(overrides ...func(*cluster.Cluster)) cluster.Cluster {
 		var s cluster.Cluster
@@ -62,13 +60,27 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, clusterType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			clusterType,
+		)
 	}
 	// grantWrites lets u write any Kafka cluster, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, clusterType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveCluster := func(ctx SpecContext, key cluster.Key) cluster.Cluster {
 		GinkgoHelper()
@@ -276,119 +288,73 @@ var _ = Describe("Service", func() {
 			Expect(res.Clusters).To(BeEmpty())
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []cluster.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				named := func(name string) cluster.Key {
-					GinkgoHelper()
+		testutil.DescribeNameOrder(func() testutil.NameOrder[cluster.Key] {
+			return testutil.NameOrder[cluster.Key]{
+				Create: func(ctx SpecContext, name string) cluster.Key {
 					return createCluster(
 						ctx,
-						func(c *cluster.Cluster) { c.Name = prefix + name },
+						func(c *cluster.Cluster) { c.Name = name },
 					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []cluster.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b cluster.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []cluster.Key{tie[0], tie[1], beta, gamma}
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
-				GinkgoHelper()
-				var (
-					keys  []cluster.Key
-					after *apicluster.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apicluster.RetrieveRequest{
-							Where: &cluster.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Clusters) == 0 {
-						return keys
-					}
-					last := res.Clusters[len(res.Clusters)-1]
-					keys = append(keys, last.Key)
-					after = &apicluster.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apicluster.Order{Field: apicluster.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apicluster.Order{
-					Field:      apicluster.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apicluster.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apicluster.RetrieveRequest{
-						Order: &apicluster.Order{Field: apicluster.OrderFieldName},
-						After: &apicluster.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apicluster.RetrieveRequest{
-						SearchTerm: "Plant",
-						Order:      &apicluster.Order{Field: apicluster.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apicluster.RetrieveRequest{
-						Order: &apicluster.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[cluster.Key],
+				) ([]testutil.Named[cluster.Key], error) {
+					req := apicluster.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &cluster.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apicluster.Order{
+							Field:      apicluster.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apicluster.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[cluster.Key], len(res.Clusters))
+					for i, e := range res.Clusters {
+						named[i] = testutil.Named[cluster.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newCluster()
+				s.Key = uuid.Nil()
+				req := func() apicluster.CreateRequest {
+					return apicluster.CreateRequest{Clusters: []cluster.Cluster{s}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Clusters[0].Key).To(Equal(res.Clusters[0].Key))
+				key := res.Clusters[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveCluster(ctx, key).Name).To(Equal(s.Name))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Kafka.Clusters.NewWriter(tx).Delete(ctx, key)
+				})).To(Succeed())
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newCluster()
@@ -422,7 +388,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, clusterType, statusType)
+			testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
 			s := newCluster()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
@@ -507,7 +473,7 @@ var _ = Describe("Service", func() {
 		) {
 			other := rack.Rack{
 				Name:         "Other",
-				Integrations: []string{cluster.Integration},
+				Integrations: []rack.Integration{cluster.Integration},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Rack.NewWriter(tx).Create(ctx, &other)
@@ -522,7 +488,14 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx, s.Rack)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				other.ResourceID(),
+			)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveCluster(ctx, s.Key).Rack).To(Equal(other.Key))
 		})

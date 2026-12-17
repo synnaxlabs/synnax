@@ -34,6 +34,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -109,7 +110,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("kafka.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -127,26 +128,27 @@ type Service struct {
 	// Clusters stores Kafka clusters.
 	Clusters *cluster.Service
 	// Read stores kafka_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores kafka_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores kafka_scan task configuration records.
-	Scan     *config.Service[ScanConfig]
+	Scan     *config.Service[ScanConfig, *ScanConfig]
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
+	cfg      ServiceConfig
 }
 
-// OpenService opens the Kafka service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the Kafka service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{resolver: readResolver{
+	s = &Service{cfg: cfg, resolver: readResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
@@ -179,7 +181,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
+		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 			DB:               cfg.DB,
 			References:       writeConfigReferences(),
 			Instrumentation:  cfg.Instrumentation,
@@ -200,15 +202,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            ScanTaskType,
+			Rates:           scanRates,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
 			PatchEntry:      (*ScanConfig).Patch,
 			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   validateScanConfig,
+			ValidateEntry:   (*ScanConfig).Validate,
 		},
 	); !ok(err, s.Scan) {
 		return nil, err
@@ -221,8 +224,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func readServiceConfig(
 	cfg ServiceConfig,
 	resolver readResolver,
-) config.ServiceConfig[ReadConfig] {
-	return config.ServiceConfig[ReadConfig]{
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:               cfg.DB,
 		References:       readConfigReferences(),
 		Instrumentation:  cfg.Instrumentation,
@@ -248,4 +251,8 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

@@ -131,41 +131,30 @@ describe("ICD inferred formats", () => {
     });
   });
 
-  describe("createReadFields", () => {
-    it("should name each read field after its pointer and return its enumerations", () => {
-      const { fields, enumerations } = ICD.createReadFields([
-        { pointer: "/plant/state", kind: "string", enumLabels: ["OFF", "ON"] },
-        { pointer: "/speed", kind: "float", enumLabels: [] },
-      ]);
-      expect(fields).toMatchObject([
-        { name: "plant_state", pointer: "/plant/state", type: "integer" },
-        { name: "speed", pointer: "/speed", type: "float" },
-      ]);
-      expect(enumerations).toHaveLength(1);
-      expect(fields[0]).toMatchObject({ states: { enumeration: enumerations[0].key } });
-    });
-  });
-
   describe("nameEnumerations", () => {
-    it("should name the new enumeration of each field after the ICD and the field", () => {
-      const { fields, enumerations } = ICD.createReadFields([
+    const state = () =>
+      ICD.createReadField(
         { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
+        "state",
+      );
+
+    it("should name the new enumeration of each field after the ICD and the field", () => {
+      const { field, enumeration: created } = state();
+      if (created == null) throw new Error("state links no new enumeration");
+      const speed = ICD.createReadField(
         { pointer: "/speed", kind: "float", enumLabels: [] },
-      ]);
-      const [created] = enumerations;
+        "speed",
+      );
       const named = ICD.nameEnumerations(
         "Oven",
-        fields,
+        [field, speed.field],
         new Map([[created.key, created]]),
       );
       expect(named).toEqual([{ ...created, name: "Oven: state" }]);
     });
 
     it("should name no enumeration that the add did not create", () => {
-      const { fields } = ICD.createReadFields([
-        { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
-      ]);
-      expect(ICD.nameEnumerations("Oven", fields, new Map())).toEqual([]);
+      expect(ICD.nameEnumerations("Oven", [state().field], new Map())).toEqual([]);
     });
   });
 
@@ -189,12 +178,49 @@ describe("ICD inferred formats", () => {
     ])("should give no labels when the %s shape has none", (_, labels) => {
       const fields = labels.map((l) => ({
         pointer: "/state",
-        kind: "string",
+        kind: "string" as const,
         enumLabels: l,
       }));
       expect(ICD.mergeFields(fields)).toEqual([
         { pointer: "/state", kind: "string", enumLabels: [] },
       ]);
+    });
+
+    it.each([
+      ["integer", "float", "float"],
+      ["float", "integer", "float"],
+      ["unsigned", "float", "float"],
+      ["integer", "unsigned", "float"],
+      ["unsigned", "unsigned", "unsigned"],
+      ["boolean", "integer", "integer"],
+      ["unsigned", "boolean", "unsigned"],
+      ["boolean", "float", "float"],
+      ["string", "float", "string"],
+      ["integer", "string", "string"],
+      ["boolean", "string", "string"],
+      ["timestamp", "string", "timestamp"],
+    ] as const)(
+      "should widen the %s and %s kinds of a pointer to %s",
+      (first, second, kind) => {
+        const fields = [first, second].map((k) => ({
+          pointer: "/v",
+          kind: k,
+          enumLabels: [],
+        }));
+        expect(ICD.mergeFields(fields)).toEqual([
+          { pointer: "/v", kind, enumLabels: [] },
+        ]);
+      },
+    );
+
+    it("should widen a boolean and two number kinds to float", () => {
+      expect(
+        ICD.mergeFields([
+          { pointer: "/v", kind: "boolean", enumLabels: [] },
+          { pointer: "/v", kind: "integer", enumLabels: [] },
+          { pointer: "/v", kind: "unsigned", enumLabels: [] },
+        ]),
+      ).toEqual([{ pointer: "/v", kind: "float", enumLabels: [] }]);
     });
   });
 

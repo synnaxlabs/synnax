@@ -33,7 +33,7 @@ import { capture, fixtures } from "@/index";
 
 export default async (session: capture.CaptureSession) => {
   await fixtures.createRanges(["Hotfire 09"]);
-  await capture.login(session);
+  await capture.logIn(session);
 };
 ```
 
@@ -89,6 +89,8 @@ pnpm gallery              # write out/gallery.html for batch review
 pnpm run upload --dry-run # preview the CDN upload plan
 pnpm upload ranges        # push finals (needs DO_SPACES_KEY / DO_SPACES_SECRET)
 pnpm mail <hero id>       # make a letter's hero from a still
+pnpm mail <id>:<x>,<y>,<w>  # a letter's feature image of a box of a still, in
+                          # CSS pixels of the still
 pnpm mail <id>@<s>:<x>,<y>,<w>  # a letter's shot of a video frame, from the
                           # capture that batch --keep-frames left
 pnpm clean                # free disk: drop capture frames, keep videos
@@ -112,9 +114,11 @@ Batch captures both themes, skips the render, and writes the stills to
 `out/stills/<id>/<version>/<name>-<theme>.webp`, where `<version>` hashes their content.
 It writes the version and the regions to the entry's `regions` path, and fails when the
 two themes disagree. Upload serves each still at
-`docs/<id>/<version>/<name>-<theme>.webp`, so the CDN never serves a cached old still. A
-page or release hero is an entry made with `hero(id, script)` in `videos.ts`. It writes
-its regions to `site/docs/src/components/hero/stills/<id>.json`, where the docs `Hero`
+`docs/<id>/<version>/<name>-<theme>.webp`, so the CDN never serves a cached old still,
+and writes each still's size to `site/common/src/image/sizes.json`, which the sites read
+instead of fetching the image. Commit `sizes.json` with the docs change. A page or
+release hero is an entry made with `hero(id, script)` in `videos.ts`. It writes its
+regions to `site/docs/src/components/hero/stills/<id>.json`, where the docs `Hero`
 component finds the still by its id.
 
 ## One-off production

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { deep, xy } from "@synnaxlabs/x";
+import { deep, observe, xy } from "@synnaxlabs/x";
 
 import type { End, Line } from "@/schematic/edge/common/lines/layout";
 import type { Pen } from "@/schematic/edge/common/pen";
@@ -29,6 +29,10 @@ export interface Draft {
   replaces?: string;
   /** branches is the key of the pipe a branch leaves, whose look the draft takes. */
   branches?: string;
+  /** tees are where new tees form when the person lets go. */
+  tees?: xy.XY[];
+  /** heals is the key of the junction that goes away when the person lets go. */
+  heals?: string;
 }
 
 /**
@@ -39,12 +43,18 @@ export interface Store {
   /** subscribe notifies when a line changes. */
   subscribe: (onChange: () => void) => () => void;
   get: () => Line[];
+  /** drawn includes the open arms of a tee, which take no line gestures. */
+  drawn: () => Line[];
   line: (key: string) => Line | undefined;
-  /** meet returns where the lines at a junction meet, from its center. */
+  /** meet returns where the lines at a junction or line part meet, from its center. */
   meet: (key: string) => xy.XY | undefined;
-  /** commit swaps in new lines, and where they meet at each junction. Lines that did
-   * not change keep their identity. */
-  commit: (next: Line[], meets?: Map<string, xy.XY>) => void;
+  /** unrouted returns whether the last commit found no path for the line. */
+  unrouted: (key: string) => boolean;
+  /** commit swaps in new lines, where they meet at each junction and line part, and the
+   * lines with no path. Lines that did not change keep their identity. */
+  commit: (next: Line[], meets?: Map<string, xy.XY>, unrouted?: Set<string>) => void;
+  /** subscribeCommit notifies after each commit, also one that changes no line. */
+  subscribeCommit: (onCommit: () => void) => () => void;
   /** subscribeInput notifies when the draft or a dragged path changes. */
   subscribeInput: (onChange: () => void) => () => void;
   draft: () => Draft | null;
@@ -62,35 +72,43 @@ export interface Store {
   slide: (key: string, positions: schematic.EdgeLabelPosition[]) => void;
   /** release drops the dragged path and the slid labels of a line. */
   release: (key: string) => void;
+  /** subscribeHot notifies when the junction under the pointer changes. */
+  subscribeHot: (onChange: () => void) => () => void;
+  /** hot is the key of the junction under the pointer, whose lines follow its drag. */
+  hot: () => string | null;
+  setHot: (key: string | null) => void;
 }
 
 export const createStore = (): Store => {
   let lines: Line[] = [];
+  let drawn: Line[] = [];
   let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
+  let pathless = new Set<string>();
   let draft: Draft | null = null;
   let draftSignature = "null";
   let guides: Pen.Guide[] = [];
   let guidesSignature = "[]";
-  const guideListeners = new Set<() => void>();
+  const guideListeners = new observe.Observer<void>();
+  let hot: string | null = null;
+  const hotListeners = new observe.Observer<void>();
   const dragged = new Map<string, xy.XY[]>();
   const slid = new Map<string, schematic.EdgeLabelPosition[]>();
-  const outputs = new Set<() => void>();
-  const inputs = new Set<() => void>();
-  const listen = (set: Set<() => void>, f: () => void): (() => void) => {
-    set.add(f);
-    return () => set.delete(f);
-  };
-  const notify = (set: Set<() => void>): void => set.forEach((f) => f());
+  const outputs = new observe.Observer<void>();
+  const commits = new observe.Observer<void>();
+  const inputs = new observe.Observer<void>();
   return {
-    subscribe: (f) => listen(outputs, f),
+    subscribe: (f) => outputs.onChange(f),
     get: () => lines,
+    drawn: () => drawn,
     line: (key) => byKey.get(key),
     meet: (key) => meets.get(key),
-    commit: (next, nextMeets = new Map()) => {
+    unrouted: (key) => pathless.has(key),
+    commit: (next, nextMeets = new Map(), unrouted = new Set()) => {
+      pathless = unrouted;
       // A junction whose meet stays keeps the same point, so its grip draws again only
       // when it moves.
-      let changed = next.length !== lines.length || nextMeets.size !== meets.size;
+      let changed = next.length !== drawn.length || nextMeets.size !== meets.size;
       const keptMeets = new Map<string, xy.XY>();
       for (const [key, at] of nextMeets) {
         const prev = meets.get(key);
@@ -99,51 +117,64 @@ export const createStore = (): Store => {
         keptMeets.set(key, kept);
       }
       const nextByKey = new Map<string, Line>();
+      let hasOpenArms = false;
       const nextLines = next.map((line, i) => {
         const prev = byKey.get(line.key);
         const kept = prev != null && deep.equal(prev, line) ? prev : line;
-        if (kept !== lines[i]) changed = true;
+        if (kept !== drawn[i]) changed = true;
+        if (kept.openArm) hasOpenArms = true;
         nextByKey.set(line.key, kept);
         return kept;
       });
-      if (!changed) return;
-      lines = nextLines;
-      byKey = nextByKey;
-      meets = keptMeets;
-      notify(outputs);
+      if (changed) {
+        drawn = nextLines;
+        lines = hasOpenArms ? drawn.filter((line) => !line.openArm) : drawn;
+        byKey = nextByKey;
+        meets = keptMeets;
+        outputs.notify();
+      }
+      commits.notify();
     },
-    subscribeInput: (f) => listen(inputs, f),
+    subscribeCommit: (f) => commits.onChange(f),
+    subscribeInput: (f) => inputs.onChange(f),
     draft: () => draft,
     setDraft: (next) => {
       const signature = JSON.stringify(next);
       if (signature === draftSignature) return;
       draftSignature = signature;
       draft = next;
-      notify(inputs);
+      inputs.notify();
     },
-    subscribeGuides: (f) => listen(guideListeners, f),
+    subscribeGuides: (f) => guideListeners.onChange(f),
     guides: () => guides,
     setGuides: (next) => {
       const signature = JSON.stringify(next);
       if (signature === guidesSignature) return;
       guidesSignature = signature;
       guides = next;
-      notify(guideListeners);
+      guideListeners.notify();
     },
     dragged: (key) => dragged.get(key),
     drag: (key, bends) => {
       dragged.set(key, bends);
-      notify(inputs);
+      inputs.notify();
     },
     slid: (key) => slid.get(key),
     slide: (key, positions) => {
       slid.set(key, positions);
-      notify(inputs);
+      inputs.notify();
     },
     release: (key) => {
       const a = dragged.delete(key);
       const b = slid.delete(key);
-      if (a || b) notify(inputs);
+      if (a || b) inputs.notify();
+    },
+    subscribeHot: (f) => hotListeners.onChange(f),
+    hot: () => hot,
+    setHot: (next) => {
+      if (next === hot) return;
+      hot = next;
+      hotListeners.notify();
     },
   };
 };

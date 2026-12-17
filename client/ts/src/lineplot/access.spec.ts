@@ -16,6 +16,11 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
+const createLinePlot = async () => {
+  const proj = await client.projects.create({ name: "test" });
+  return await client.lineplots.create({ project: proj.key, name: "test" });
+};
+
 describe("lineplot", () => {
   describe("access control", () => {
     it("should deny access when no retrieve policy exists", async () => {
@@ -24,11 +29,7 @@ describe("lineplot", () => {
         objects: [],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLinePlot = await client.lineplots.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomLinePlot = await createLinePlot();
       await expect(userClient.lineplots.retrieve(randomLinePlot.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -40,11 +41,7 @@ describe("lineplot", () => {
         objects: [lineplot.resourceID("")],
         actions: ["retrieve"],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLinePlot = await client.lineplots.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomLinePlot = await createLinePlot();
       const retrieved = await userClient.lineplots.retrieve(randomLinePlot.key);
       expect(retrieved.key).toBe(randomLinePlot.key);
       expect(retrieved.name).toBe(randomLinePlot.name);
@@ -93,11 +90,7 @@ describe("lineplot", () => {
         },
         { name: "test", objects: [project.TYPE_RESOURCE_ID], actions: ["update"] },
       ]);
-      const proj = await client.projects.create({ name: "test" });
-      const randomLinePlot = await client.lineplots.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomLinePlot = await createLinePlot();
       await userClient.lineplots.delete(randomLinePlot.key);
       await expect(userClient.lineplots.retrieve(randomLinePlot.key)).rejects.toThrow(
         NotFoundError,
@@ -110,11 +103,7 @@ describe("lineplot", () => {
         objects: [lineplot.resourceID("")],
         actions: ["delete"],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLinePlot = await client.lineplots.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomLinePlot = await createLinePlot();
       await expect(userClient.lineplots.delete(randomLinePlot.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -126,11 +115,7 @@ describe("lineplot", () => {
         objects: [lineplot.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLinePlot = await client.lineplots.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomLinePlot = await createLinePlot();
       await expect(userClient.lineplots.delete(randomLinePlot.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );

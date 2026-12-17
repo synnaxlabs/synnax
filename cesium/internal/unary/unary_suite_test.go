@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -22,6 +23,7 @@ import (
 
 func TestUnary(t *testing.T) {
 	RegisterFailHandler(Fail)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Unary Suite", SuiteConfig())
 }
 
@@ -43,11 +45,23 @@ func hasDataFor(
 }
 
 func deleteRange(ctx context.Context, db *unary.DB, tr telem.TimeRange) error {
-	del, release, err := db.OpenDelete(tr)
+	del, release, err := db.OpenDelete(ctx, tr)
 	if err != nil {
 		return err
 	}
 	defer release()
 	_, err = del(ctx)
 	return err
+}
+
+// writeIndexed writes index to indexDB and data to db, both from start.
+func writeIndexed(
+	ctx context.Context,
+	indexDB, db *unary.DB,
+	start telem.TimeStamp,
+	index, data telem.Series,
+) {
+	GinkgoHelper()
+	Expect(unary.Write(ctx, indexDB, start, index)).To(Succeed())
+	Expect(unary.Write(ctx, db, start, data)).To(Succeed())
 }

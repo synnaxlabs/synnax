@@ -100,7 +100,7 @@ def start_sim_cmd(aut: sy.Controller) -> bool:
 def log(aut: sy.Controller, msg: str) -> None:
     aut.set(
         AUTO_LOGS,
-        f"TPC  {sy.TimeStamp.now().datetime().strftime('%H:%M:%S.%f')}  {msg}",
+        f"TPC  {sy.Timestamp.now().datetime().strftime('%H:%M:%S.%f')}  {msg}",
     )
 
 
@@ -132,7 +132,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
         try:
             parent_rng = client.ranges.create(
                 name="TPC Test",
-                time_range=sy.TimeRange(sy.TimeStamp.now(), sy.TimeStamp.now()),
+                time_range=sy.TimeRange(sy.Timestamp.now(), sy.Timestamp.now()),
             )
             log(ctrl, "Starting TPC Test. Setting initial system state.")
             ctrl.set(
@@ -153,7 +153,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             ctrl[TPC_CMD] = True
             ctrl[PRESS_ISO_CMD] = True
 
-            dual_press_start = sy.TimeStamp.now()
+            dual_press_start = sy.Timestamp.now()
 
             curr_target = params.press_1_step
             while True:
@@ -172,14 +172,14 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
                 )
                 ctrl.sleep(params.press_step_delay)
 
-            dual_press_end = sy.TimeStamp.now()
+            dual_press_end = sy.Timestamp.now()
             parent_rng.create_child_range(
                 name="Setup",
                 time_range=sy.TimeRange(dual_press_start, dual_press_end),
                 color="#D81E5B",
             )
 
-            press_tank_start = sy.TimeStamp.now()
+            press_tank_start = sy.Timestamp.now()
 
             log(ctrl, "L-Stand Pressurized. Waiting for five seconds")
             ctrl.sleep(params.press_step_delay)
@@ -208,14 +208,14 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             log(ctrl, "Pressurized. Waiting for five seconds")
             ctrl.sleep(2)
 
-            press_tank_end = sy.TimeStamp.now()
+            press_tank_end = sy.Timestamp.now()
             parent_rng.create_child_range(
                 name="Pressurization",
                 time_range=sy.TimeRange(press_tank_start, press_tank_end),
                 color="#1E90FF",
             )
 
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
 
             log(ctrl, "Opening MPV")
             ctrl[PRESS_ISO_CMD] = True
@@ -225,10 +225,10 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
 
             rng = parent_rng.create_child_range(
                 name="Test",
-                time_range=sy.TimeRange(start, sy.TimeStamp.now()),
+                time_range=sy.TimeRange(start, sy.Timestamp.now()),
                 color="#bada55",
             )
-            rng.meta_data.create(
+            rng.metadata.create(
                 {
                     "l_stand_press_target": f"{params.l_stand_press_target} PSI",
                     "scuba_press_target": f"{params.scuba_press_target} PSI",
@@ -271,7 +271,7 @@ def perform_analysis(params: TPCParameters, rng: sy.Range) -> TPCParameters:
     fuel_pt = rng[FUEL_TANK_PT].to_numpy()
     peaks, _ = find_peaks(fuel_pt, height=params.tpc_upper_bound)
     avg_diff = np.mean(fuel_pt[peaks] - params.tpc_upper_bound)
-    rng.meta_data.create("overshoot_avg", f"{avg_diff} PSI")
+    rng.metadata.create("overshoot_avg", f"{avg_diff} PSI")
     tpc_upper_bound = params.tpc_upper_bound - avg_diff
     return TPCParameters(
         l_stand_press_target=params.l_stand_press_target,

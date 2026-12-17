@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -136,7 +137,7 @@ var _ = Describe("Storage stream", func() {
 				Expect(res.Ack).To(BeFalse())
 				break
 			}
-			lens = append(lens, res.Frame.SeriesAt(0).Len())
+			lens = append(lens, SeriesAt(res.Frame, 0).Len())
 			Eventually(responses.Outlet()).Should(Receive(&res))
 			Expect(res.Variant).To(Equal(iterator.ResponseVariantAck))
 			Expect(res.Ack).To(BeTrue())
@@ -235,6 +236,9 @@ var _ = Describe("Storage stream read failures", func() {
 		good, bad channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
+		if runtime.GOOS == "windows" {
+			Skip("Windows does not remove a file that Cesium holds open")
+		}
 		dir := GinkgoT().TempDir()
 		layer := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname: dir,

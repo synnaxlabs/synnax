@@ -13,9 +13,13 @@ package server
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -26,7 +30,7 @@ const tableName = "tcp_server"
 // Retrieve is used to retrieve Server records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Server]
+	gorp    gorp.Retrieve[Key, *Server]
 	indexes indexes
 }
 
@@ -35,8 +39,13 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	rack   *gorp.KeyReference[Key, Server, rack.Key]
-	search *gorp.SearchIndex[Key, Server]
+	name          *gorp.SortedIndex[Key, *Server, string]
+	rack          *gorp.KeyReference[Key, *Server, rack.Key]
+	group         *gorp.KeyReference[Key, *Server, group.Key]
+	readsIndex    *gorp.KeyReference[Key, *Server, channel.Key]
+	readsChannels *gorp.KeyReference[Key, *Server, channel.Key]
+	writesChannel *gorp.KeyReference[Key, *Server, channel.Key]
+	search        *gorp.SearchIndex[Key, *Server]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -44,7 +53,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, rack.Key]{
+		name: gorp.NewSortedIndex[Key, *Server, string](
+			"name",
+			func(e *Server) string { return compare.TextKey(string(e.Name)) },
+		),
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -64,7 +77,178 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Server](
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Server) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Server, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
+			Name:     "reads.index",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					if v1.Index != 0 {
+						targets = append(targets, v1.Index)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for k6, v7 := range e.Reads {
+					if v7.Index == t {
+						return []string{"reads", fmt.Sprint(k6), "index"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				for k3, v2 := range e.Reads {
+					if v2.Index == t {
+						v2.Index = 0
+					}
+					e.Reads[k3] = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for k5, v4 := range e.Reads {
+					if t, ok := to[v4.Index]; ok {
+						v4.Index = t
+					}
+					e.Reads[k5] = v4
+				}
+				return nil
+			},
+		}),
+		readsChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
+			Name:     "reads.channels",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					for _, k2 := range v1.Channels {
+						targets = append(targets, k2)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for k11, v12 := range e.Reads {
+					for k13, v14 := range v12.Channels {
+						if v14 == t {
+							return []string{"reads", fmt.Sprint(k11), "channels", fmt.Sprint(k13)}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				for k4, v3 := range e.Reads {
+					for k5, v6 := range v3.Channels {
+						if v6 == t {
+							delete(v3.Channels, k5)
+						}
+					}
+					e.Reads[k4] = v3
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for k8, v7 := range e.Reads {
+					for k9, v10 := range v7.Channels {
+						if t, ok := to[v10]; ok {
+							v10 = t
+							v7.Channels[k9] = v10
+						}
+					}
+					e.Reads[k8] = v7
+				}
+				return nil
+			},
+		}),
+		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
+			Name:     "writes.channel",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Server) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Writes {
+					if v1.Channel != 0 {
+						targets = append(targets, v1.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Server, t channel.Key) []string {
+				for k6, v7 := range e.Writes {
+					if v7.Channel == t {
+						return []string{"writes", fmt.Sprint(k6), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Server, t channel.Key) {
+				for k3, v2 := range e.Writes {
+					if v2.Channel == t {
+						v2.Channel = 0
+					}
+					e.Writes[k3] = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
+				for k5, v4 := range e.Writes {
+					if t, ok := to[v4.Channel]; ok {
+						v4.Channel = t
+					}
+					e.Writes[k5] = v4
+				}
+				return nil
+			},
+		}),
+		search: gorp.NewSearchIndex[Key, *Server](
 			"search",
 			func(e *Server) []string {
 				return []string{e.Name}
@@ -75,25 +259,61 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Server] {
-	return []gorp.Index[Key, Server]{
+func (i indexes) all() []gorp.Index[Key, *Server] {
+	return []gorp.Index[Key, *Server]{
+		i.name,
 		i.search,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Server] {
-	return []gorp.Reference[Key, Server]{
+func (i indexes) references() []gorp.Reference[Key, *Server] {
+	return []gorp.Reference[Key, *Server]{
 		i.rack,
+		i.group,
+		i.readsIndex,
+		i.readsChannels,
+		i.writesChannel,
 	}
 }
 
 // MatchSearch matches the servers whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Server] {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
 		return r.indexes.search.Filter(term)
+	}
+}
+
+// Order is a sort that OrderBy applies. An OrderBy function builds one.
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Server]
+
+// OrderBy walks the servers in the order o defines.
+func (r Retrieve) OrderBy(o Order) Retrieve {
+	r.gorp = r.gorp.OrderBy(o(r))
+	return r
+}
+
+// OrderByName returns an Order by name in lower case, then in storage order.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Server] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Server] {
+		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
 	}
 }
 
@@ -106,27 +326,27 @@ func MatchSearch(term string) Filter {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Server]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Server]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Server) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Server](f)
+	return gorp.MatchBound[Retrieve, Key, *Server](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Server](fs...)
+	return gorp.AndBound[Retrieve, Key, *Server](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Server](fs...)
+	return gorp.OrBound[Retrieve, Key, *Server](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Server](f)
+	return gorp.NotBound[Retrieve, Key, *Server](f)
 }
 
 // Search filters the servers to those whose text matches
@@ -144,8 +364,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Server] {
-		return gorp.MatchKeys[Key, Server](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Server] {
+		return gorp.MatchKeys[Key, *Server](keys...)
 	}
 }
 
@@ -153,7 +373,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Server] {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -162,12 +382,51 @@ func MatchRacks(vals ...rack.Key) Filter {
 // servers whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Server] {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
 		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Server) (bool, error) {
-			return want.Contains(e.Name), nil
-		})
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Server) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
+}
+
+// MatchGroups returns a filter for servers
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for servers whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Server] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// servers with keys to v.
+func setGroup(
+	table *gorp.Table[Key, *Server],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, *Server] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Server](keys...)).
+		Change(func(_ gorp.Context, e *Server) *Server {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve
@@ -183,22 +442,22 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple servers match, the first one is
 // used.
 func (r Retrieve) Entry(e *Server) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of servers as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Server) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 
 // Limit sets the maximum number of servers to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

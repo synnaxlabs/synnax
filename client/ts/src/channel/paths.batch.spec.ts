@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { group } from "@/group";
-import { createTestClient, spyOnSend } from "@/testutil";
+import { countRequests, createTestClient, RECONCILE_RETRY } from "@/testutil";
 
 const remote = createTestClient();
 
@@ -35,6 +35,7 @@ describe("channel paths after one batch makes a folder and moves a channel into 
     ["inside another folder", true],
   ])(
     "should not fetch a watched answer again when another client makes a folder %s and moves the channel into it",
+    { retry: RECONCILE_RETRY },
     async (_, nested) => {
       const outer = await remote.groups.create({ name: id.create(), scope: "channel" });
       const ch = await remote.channels.create({
@@ -52,9 +53,7 @@ describe("channel paths after one batch makes a folder and moves a channel into 
       let latest: channel.Channel[] = [];
       onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
       await live.retrieve();
-      await settle();
-      const send = spyOnSend(client);
-      onTestFinished(() => send.mockRestore());
+      const count = await countRequests(client);
       const key = crypto.randomUUID();
       const name = id.create();
       await remote.batch.send([
@@ -72,8 +71,7 @@ describe("channel paths after one batch makes a folder and moves a channel into 
       await settle();
       // The change stream carries the new folder and the move, so the client builds the
       // path with no fetch.
-      const refetches = send.mock.calls.filter(([target, req]) => {
-        if (target !== "/channel/retrieve") return false;
+      const refetches = count.to("/channel/retrieve").filter((req) => {
         const { where, includePath } = req as Request;
         return includePath === true && where?.key?.in?.includes(ch.key) === true;
       });

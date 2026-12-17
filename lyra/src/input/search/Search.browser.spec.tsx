@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "@/dialog";
 import { Input } from "@/input";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 const ESCAPE = { key: "Escape", code: "Escape" };
 
@@ -24,13 +24,13 @@ describe("Search", () => {
 
   it("should close the enclosing dialog on Escape", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame initialVisible>
           <Dialog.Dialog>
             <Input.Search value="" onChange={vi.fn()} />
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.keyDown(c.getByRole("textbox"), ESCAPE);
     expect(c.queryByRole("textbox")).toBeNull();
@@ -38,7 +38,7 @@ describe("Search", () => {
 
   it("should close only the innermost dialog", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame initialVisible>
           <Dialog.Dialog>
             <p>Outer</p>
@@ -49,7 +49,7 @@ describe("Search", () => {
             </Dialog.Frame>
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.keyDown(c.getByRole("textbox"), ESCAPE);
     expect(c.queryByRole("textbox")).toBeNull();
@@ -58,7 +58,7 @@ describe("Search", () => {
 
   it("should close a dialog open inside its dialog first", () => {
     const c = render(
-      <Triggers.Provider>
+      <Shortcut.Provider>
         <Dialog.Frame initialVisible>
           <Dialog.Dialog>
             <Input.Search value="" onChange={vi.fn()} />
@@ -69,7 +69,7 @@ describe("Search", () => {
             </Dialog.Frame>
           </Dialog.Dialog>
         </Dialog.Frame>
-      </Triggers.Provider>,
+      </Shortcut.Provider>,
     );
     fireEvent.keyDown(c.getByRole("textbox"), ESCAPE);
     expect(c.queryByText("Child")).toBeNull();

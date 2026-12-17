@@ -24,6 +24,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/grant/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -31,6 +32,17 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+func keysWithPrefix(db *gorp.DB, prefix string) []string {
+	GinkgoHelper()
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
+	var keys []string
+	for ok := iter.First(); ok; ok = iter.Next() {
+		keys = append(keys, string(iter.Key()))
+	}
+	Expect(iter.Close()).To(Succeed())
+	return keys
+}
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() grant.ServiceConfig {
@@ -89,8 +101,7 @@ var _ = Describe("Service", func() {
 	stored := func(ctx SpecContext) []grant.Grant {
 		GinkgoHelper()
 		var grants []grant.Grant
-		Expect(gorp.NewRetrieve[grant.Key, grant.Grant]().
-			Entries(&grants).
+		Expect(gorp.BindValues(gorp.NewRetrieve[grant.Key, *grant.Grant](), &grants).
 			Exec(ctx, db)).To(Succeed())
 		return grants
 	}
@@ -118,6 +129,15 @@ var _ = Describe("Service", func() {
 			Expect(grant.OpenService(ctx, grant.ServiceConfig{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
+
+		It("Should store grants and their migrations under the name Grant",
+			func(ctx SpecContext) {
+				create(ctx)
+				Expect(keysWithPrefix(db, "gorp.Grant")).
+					To(ConsistOf(HaveLen(len("gorp.Grant") + len(uuid.UUID{}))))
+				Expect(keysWithPrefix(db, "gorp.migration.Grant")).
+					To(Equal([]string{"gorp.migration.Grant"}))
+			})
 	})
 
 	Describe("Writer", func() {
@@ -276,20 +296,19 @@ var _ = Describe("OpenService", func() {
 	It("Should give each stored v0 grant an empty command", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Grant]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Grant]{DB: db}))
 		old := v0.Grant{
 			Key:       uuid.New(),
 			Subject:   rack.Key(1).ResourceID(),
 			Secrets:   []uuid.UUID{uuid.New()},
 			ExpiresAt: 5,
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Grant]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.Grant]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: db}))
 		var got grant.Grant
-		Expect(gorp.NewRetrieve[grant.Key, grant.Grant]().
-			Where(gorp.MatchKeys[grant.Key, grant.Grant](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[grant.Key, *grant.Grant]().
+			Where(gorp.MatchKeys[grant.Key, *grant.Grant](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(grant.Grant{
 			Key:       old.Key,

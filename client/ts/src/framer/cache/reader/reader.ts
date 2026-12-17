@@ -66,15 +66,15 @@ interface Group {
 }
 
 export interface Props {
-  /** Function used to read remote data from the server. */
+  /** Reads data from the Core. */
   readRemote: Remote;
   /** Looks up the index of each channel a fetch reads. */
   retrieveChannels: ChannelRetriever;
   /** Caches fetched blocks, and holds the blocks the stream writes into. */
   store: cacheStore.Store;
   /**
-   * Used to batch read requests to the server to minimize traffic. The window is not
-   * extended by later reads, so it is also the maximum wait before a batch fires.
+   * Batches read requests to the Core to cut traffic. Later reads do not extend the
+   * window, so it is also the longest wait before a batch fires.
    * @default TimeSpan.milliseconds(50)
    */
   batchDebounce?: TimeSpan;
@@ -122,7 +122,8 @@ export class Reader {
   /**
    * Fetches the channel's raw blocks over the time range that their samples do not
    * cover yet. Settles once every fetch lands.
-   * @throws {UnexpectedError} if the reader is closed while the fill is pending.
+   * @throws {UnexpectedError} if the reader is closed while the fill is pending, or if
+   * the Core stamps a series with a clock the fetch did not read.
    * @throws {Unreachable} if a fetch serving the fill exceeds the fetch timeout.
    * @throws {NotFoundError} if the channel does not exist.
    */
@@ -165,7 +166,8 @@ export class Reader {
    * read misses. The store keeps the blocks the read fills until the returned
    * destructor runs, so the join finds the samples it numbers the stream's samples
    * after.
-   * @throws {UnexpectedError} if the reader is closed while the read is pending.
+   * @throws {UnexpectedError} if the reader is closed while the read is pending, or if
+   * the Core stamps a series with a clock the fetch did not read.
    * @throws {Unreachable} if the fetch exceeds the fetch timeout.
    * @throws {NotFoundError} if the channel does not exist.
    */
@@ -297,31 +299,59 @@ export class Reader {
       stopWatching();
     }
     if (this.closed) return refetch;
-    const stale = (k: channel.Key): boolean => rewritten.has(null) || rewritten.has(k);
     const grouped = new Map<channel.Key, Series[]>();
     frame.forEach((k, s) => {
-      map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
+      const key = k as channel.Key;
+      // A series pairs with the stamps of its clock, which the read must bring.
+      if (s.clock !== 0 && !indexOf.has(s.clock))
+        throw new UnexpectedError(
+          unreadClock(store, key, indexOf.get(key) ?? 0, s.clock),
+        );
+      map.getOrInsert(grouped, key, () => []).push(s);
     });
+    const stale = (k: channel.Key): boolean => rewritten.has(null) || rewritten.has(k);
     indexOf.forEach((idx, key) => {
       const series = grouped.get(key) ?? [];
-      const timestamps = idx === 0 ? [] : (grouped.get(idx) ?? []);
-      const parts = cacheBlock.split(timestamps, series);
+      // Each series pairs with the stamps of its own clock. The index's clock counts
+      // even with no series on it, as the join numbers the stream's samples by it.
+      const clocks = new Set<number>();
+      if (idx !== 0) clocks.add(idx);
+      series.forEach((s) => {
+        if (s.clock !== 0) clocks.add(s.clock);
+      });
+      const partsOf = new Map<number, Map<number, cacheBlock.Part>>();
+      clocks.forEach((c) =>
+        partsOf.set(
+          c,
+          cacheBlock.split(
+            grouped.get(c) ?? [],
+            series.filter((s) => s.clock === c),
+          ),
+        ),
+      );
+      const tiles = new Set<number>();
+      partsOf.forEach((parts) => parts.forEach((_, i) => tiles.add(i)));
       const targets = [...(requested.get(key) ?? [])];
-      // A read fills the blocks of the index it reads along with a channel, and a
+      // A read fills the blocks of the clocks it reads along with a channel, and a
       // catch-up fills the blocks of the newer samples it read.
-      const extra = [...parts.keys()].filter((i) => i > last);
+      const extra = [...tiles].filter((i) => i > last);
       if (targets.length === 0) for (let i = first; i <= last; i++) extra.push(i);
       extra.forEach((i) =>
         targets.push({ block: store.raw(key, i), end: tr.end, catchUp }),
       );
-      const trusted = catchUp ? newestEnd([...parts.values()], start) : committed;
+      const trusted = catchUp
+        ? [...partsOf.values()].reduce(
+            (end, parts) => TimeStamp.max(end, newestEnd([...parts.values()], start)),
+            start,
+          )
+        : committed;
       // The Core stamps a series with the span of its domain inside the read, so the
       // channel's samples reach seen.
       const seen = series.reduce(
         (end, s) => TimeStamp.max(end, s.timeRange.end),
         TimeStamp.ZERO,
       );
-      const rewrote = stale(key) || (idx !== 0 && stale(idx));
+      const rewrote = stale(key) || [...clocks].some((c) => stale(c));
       targets.forEach((r) => {
         const { block } = r;
         if (block.joined) return;
@@ -335,21 +365,25 @@ export class Reader {
           if (catchUp && requested.has(key)) refetch.add(r);
           return;
         }
-        const part = parts.get(block.tile) ?? { timestamps: [], series: [] };
         const end = TimeStamp.max(from, TimeStamp.min(block.range.end, trusted));
-        const base = merged ? 0 : block.coveredCount;
-        const aligned = cacheBlock.align(
-          block.tile,
-          base,
-          part.timestamps,
-          part.series,
-        );
+        const aligned: Series[] = [];
+        const counts = new Map<number, number>();
+        partsOf.forEach((parts, clock) => {
+          const part = parts.get(block.tile) ?? NO_PART;
+          const base = merged ? 0 : block.count(clock);
+          cacheBlock
+            .align(block.tile, base, part.timestamps, part.series)
+            .forEach((placed) => {
+              block.mark(placed);
+              aligned.push(placed.series);
+            });
+          counts.set(clock, base + cacheBlock.countBefore(part.timestamps, end));
+        });
         // An older read can end inside the coverage of a newer one, which then keeps
-        // its end, count, and seal.
-        if (block.coveredEnd.after(end))
-          block.fill(aligned, block.coveredEnd, block.coveredCount);
+        // its end, counts, and seal.
+        if (block.coveredEnd.after(end)) block.fill(aligned, block.coveredEnd);
         else {
-          block.fill(aligned, end, base + cacheBlock.countBefore(part.timestamps, end));
+          block.fill(aligned, end, counts);
           block.sealed = !seen.before(end);
         }
         // A pin before the set, since the set can evict the blocks filled before it.
@@ -388,16 +422,29 @@ export class Reader {
   }
 }
 
+// Returns the error message for a series of ch on a clock the read did not bring. It
+// names each channel with its key, or by its key alone when the store has no name.
+const unreadClock = (
+  store: cacheStore.Store,
+  ch: channel.Key,
+  index: channel.Key,
+  clock: number,
+): string => {
+  const nameOf = (k: channel.Key): string => {
+    const name = store.nameOf(k);
+    return name == null ? k.toString() : `${name} (${k})`;
+  };
+  const of =
+    index === 0 ? "it has no index channel" : `its index channel is ${nameOf(index)}`;
+  return `channel ${nameOf(ch)} has samples on clock ${clock}, but ${of}`;
+};
+
+const NO_PART: cacheBlock.Part = { timestamps: [], series: [], newestEnd: null };
+
 // Returns the end of the span of the newest sample in the parts, or start when there is
 // none.
-const newestEnd = (parts: cacheBlock.Part[], start: TimeStamp): TimeStamp => {
-  const part = parts.findLast((p) => p.series.length > 0);
-  if (part == null) return start;
-  const last = part.series[part.series.length - 1];
-  const alignment = last.alignment + BigInt(last.length - 1);
-  const ts = part.timestamps.find((t) => alignment < t.alignment + BigInt(t.length))!;
-  return new TimeStamp(BigInt(ts.data[Number(alignment - ts.alignment)]) + 1n);
-};
+const newestEnd = (parts: cacheBlock.Part[], start: TimeStamp): TimeStamp =>
+  parts.findLast((p) => p.newestEnd != null)?.newestEnd ?? start;
 
 // Splits one channel's pending requests into runs of adjacent blocks that one Core read
 // can fill: a run starts at the coverage end of its first block, and every later block

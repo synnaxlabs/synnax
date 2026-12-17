@@ -42,6 +42,7 @@ EOF
 echo "Starting Synnax with a certificate outside the trust anchors..."
 "$BINARY" start \
     -m \
+    --password synnax-test-password \
     -d "$WORK/data" \
     -c "$WORK/config.yaml" \
     --certs-dir "$WORK/certs" \
@@ -56,7 +57,7 @@ cleanup() {
 trap cleanup EXIT
 
 for _ in $(seq 1 "$DEADLINE"); do
-    if grep -q "the embedded Driver cannot verify it" "$WORK/core.log" 2> /dev/null; then
+    if grep -q "the embedded Driver cannot verify" "$WORK/core.log" 2> /dev/null; then
         echo "Core refused the unverifiable advertised certificate"
         exit 0
     fi
@@ -71,7 +72,7 @@ for _ in $(seq 1 "$DEADLINE"); do
     sleep 1
 done
 
-if grep -q "the embedded Driver cannot verify it" "$WORK/core.log" 2> /dev/null; then
+if grep -q "the embedded Driver cannot verify" "$WORK/core.log" 2> /dev/null; then
     echo "Core refused the unverifiable advertised certificate"
     exit 0
 fi

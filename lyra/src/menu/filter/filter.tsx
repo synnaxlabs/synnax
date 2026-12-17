@@ -31,7 +31,6 @@ import { Icon } from "@/icon";
 // The input barrel imports the menu, so the menu imports only the search module.
 import { Search, type SearchProps } from "@/input/search";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 import { ACTIVATION_KEYS, isMoveKey, moveIndex } from "@/util";
 
 const [FilterContext, useFilterContext] = context.create<string>({
@@ -226,7 +225,7 @@ export const useFilter = (): Filter => {
     if (e.shiftKey) return;
     // The menu keeps these keys from a list behind it that answers window keys.
     if (ACTIVATION_KEYS.includes(e.key)) return e.stopPropagation();
-    const key = Triggers.eventKey(e);
+    const { key } = e;
     if (!isMoveKey(key)) return;
     e.stopPropagation();
     const items = Array.from(surface.querySelectorAll<HTMLElement>(MENU_ITEMS));

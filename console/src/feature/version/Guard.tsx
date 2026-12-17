@@ -15,6 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
+import { url } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -39,7 +40,7 @@ interface MismatchProps {
 
 const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement => {
   const target = Session.Core.useSelectSelected();
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   const check = Version.useCheck();
   // A breaking update moves the Console past the Core, so it cannot fix the mismatch.
   const updatable =
@@ -47,10 +48,10 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
     check.available != null &&
     check.available.variant !== "breaking";
   const openInfo = Version.useInfoModal();
-  const url =
+  const href =
     target == null
       ? undefined
-      : `${target.secure ? "https" : "http"}://${target.host}:${target.port}`;
+      : `${target.insecure ? "http" : "https"}://${url.formatAddress(target.host, target.port)}`;
   return (
     <Shell.Frame className={CSS.B("version-mismatch")} connection={target}>
       <Flex.Box
@@ -68,7 +69,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
             color={11}
             className={CSS.BE("version-mismatch", "text")}
           >
-            {`Console ${clientVersion} cannot work with Core ${nodeVersion}`}
+            {`Console ${Version.format(clientVersion)} cannot work with Core ${Version.format(nodeVersion)}`}
           </Text.Text>
           <Text.Text level="p" color={9} className={CSS.BE("version-mismatch", "text")}>
             The Console and the Core must have the same minor version.
@@ -106,7 +107,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
             size="large"
             full="x"
             justify="center"
-            href={url}
+            href={href}
             target="_blank"
           >
             Open in browser
@@ -117,7 +118,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
             size="large"
             full="x"
             justify="center"
-            onClick={logout}
+            onClick={logOut}
           >
             Choose another Core
           </Button.Button>

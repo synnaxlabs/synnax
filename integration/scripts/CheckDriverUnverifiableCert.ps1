@@ -40,12 +40,12 @@ listen:
 
 Write-Host "Starting Synnax with a certificate outside the trust anchors..."
 $log = "$work\core.log"
-$cmdArgs = "/c `"`"$binary`" start -m -d `"$work\data`" -c `"$work\config.yaml`" --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
+$cmdArgs = "/c `"`"$binary`" start -m --password synnax-test-password -d `"$work\data`" -c `"$work\config.yaml`" --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
 $process = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle Hidden -PassThru
 
 try {
     for ($i = 0; $i -lt $deadline; $i++) {
-        if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify it" -Quiet)) {
+        if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify" -Quiet)) {
             Write-Host "Core refused the unverifiable advertised certificate"
             exit 0
         }
@@ -58,7 +58,7 @@ try {
         Start-Sleep -Seconds 1
     }
 
-    if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify it" -Quiet)) {
+    if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify" -Quiet)) {
         Write-Host "Core refused the unverifiable advertised certificate"
         exit 0
     }

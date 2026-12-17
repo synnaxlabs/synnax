@@ -18,9 +18,8 @@
 package pb
 
 import (
-	pb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
-	pb2 "github.com/synnaxlabs/synnax/pkg/service/status/pb"
-	pb1 "github.com/synnaxlabs/x/control/pb"
+	pb1 "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
+	pb "github.com/synnaxlabs/x/control/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -107,25 +106,25 @@ type Channel struct {
 	// virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `protobuf:"varint,7,opt,name=virtual,proto3" json:"virtual,omitempty"`
-	// built_in is true for a channel that a Core service makes for its own work.
-	BuiltIn bool `protobuf:"varint,8,opt,name=built_in,json=builtIn,proto3" json:"built_in,omitempty"`
-	// expression is an Arc expression for calculated channels. If set, the channel is
-	// automatically configured as virtual.
-	Expression string `protobuf:"bytes,9,opt,name=expression,proto3" json:"expression,omitempty"`
-	// operations contains optional aggregation operations (min, max, avg, derivative)
-	// applied to channel data over time or triggered by a reset channel.
-	Operations []*pb.Operation `protobuf:"bytes,10,rep,name=operations,proto3" json:"operations,omitempty"`
+	// builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `protobuf:"varint,8,opt,name=builtin,proto3" json:"builtin,omitempty"`
 	// concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
-	Concurrency pb1.Concurrency `protobuf:"varint,11,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
-	// status is the current operational status of the channel.
-	Status *pb2.Status `protobuf:"bytes,12,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Concurrency pb.Concurrency `protobuf:"varint,9,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
 	// group is the group the channel sits in, if any.
-	Group *string `protobuf:"bytes,13,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group *string `protobuf:"bytes,10,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// path is the names of the channel's folders from the top, then its name, joined by
 	// '.'. It is filled only when a retrieve request asks for it, and only when the
 	// caller can retrieve every folder on it.
-	Path          *string `protobuf:"bytes,15,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	Path *string `protobuf:"bytes,12,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	// description is free text that says what the channel holds.
+	Description string `protobuf:"bytes,13,opt,name=description,proto3" json:"description,omitempty"`
+	// calculated is true if a calculation writes the channel, whether or not the caller
+	// can retrieve the calculation.
+	Calculated bool `protobuf:"varint,14,opt,name=calculated,proto3" json:"calculated,omitempty"`
+	// calculation is the key of the calculation that writes the channel. It is set only
+	// when the caller can retrieve the calculation.
+	Calculation   *string `protobuf:"bytes,15,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,39 +208,18 @@ func (x *Channel) GetVirtual() bool {
 	return false
 }
 
-func (x *Channel) GetBuiltIn() bool {
+func (x *Channel) GetBuiltin() bool {
 	if x != nil {
-		return x.BuiltIn
+		return x.Builtin
 	}
 	return false
 }
 
-func (x *Channel) GetExpression() string {
-	if x != nil {
-		return x.Expression
-	}
-	return ""
-}
-
-func (x *Channel) GetOperations() []*pb.Operation {
-	if x != nil {
-		return x.Operations
-	}
-	return nil
-}
-
-func (x *Channel) GetConcurrency() pb1.Concurrency {
+func (x *Channel) GetConcurrency() pb.Concurrency {
 	if x != nil {
 		return x.Concurrency
 	}
-	return pb1.Concurrency(0)
-}
-
-func (x *Channel) GetStatus() *pb2.Status {
-	if x != nil {
-		return x.Status
-	}
-	return nil
+	return pb.Concurrency(0)
 }
 
 func (x *Channel) GetGroup() string {
@@ -254,6 +232,27 @@ func (x *Channel) GetGroup() string {
 func (x *Channel) GetPath() string {
 	if x != nil && x.Path != nil {
 		return *x.Path
+	}
+	return ""
+}
+
+func (x *Channel) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Channel) GetCalculated() bool {
+	if x != nil {
+		return x.Calculated
+	}
+	return false
+}
+
+func (x *Channel) GetCalculation() string {
+	if x != nil && x.Calculation != nil {
+		return *x.Calculation
 	}
 	return ""
 }
@@ -317,7 +316,7 @@ func (x *Cursor) GetName() string {
 // Order is a sort of channels.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.channel.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -373,19 +372,23 @@ func (x *Order) GetDescending() bool {
 type RetrieveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// where selects the channels to retrieve. An absent where selects all of them.
-	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
+	Where *pb1.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the channels that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the channels. An absent order sorts them by key.
+	// order sorts the channels. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the channels strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
 	// limit is the most channels to return.
 	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
-	// include_status includes the status of each record.
-	IncludeStatus bool `protobuf:"varint,6,opt,name=include_status,json=includeStatus,proto3" json:"include_status,omitempty"`
 	// include_path includes the path of each record.
-	IncludePath   bool `protobuf:"varint,8,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
+	IncludePath bool `protobuf:"varint,7,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
+	// strict looks up each key, name, and path of the where as the Core does: a name is
+	// the channel of that name at the top level, and a missing one fails as not found. A
+	// strict where holds only key, name, and path matches, at the top level or as the
+	// branches of one or. A strict retrieve takes no search term, order, cursor, or
+	// limit.
+	Strict        bool `protobuf:"varint,8,opt,name=strict,proto3" json:"strict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -420,7 +423,7 @@ func (*RetrieveRequest) Descriptor() ([]byte, []int) {
 	return file_core_pkg_api_channel_pb_channel_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *RetrieveRequest) GetWhere() *pb.Where {
+func (x *RetrieveRequest) GetWhere() *pb1.Where {
 	if x != nil {
 		return x.Where
 	}
@@ -455,16 +458,16 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 	return 0
 }
 
-func (x *RetrieveRequest) GetIncludeStatus() bool {
+func (x *RetrieveRequest) GetIncludePath() bool {
 	if x != nil {
-		return x.IncludeStatus
+		return x.IncludePath
 	}
 	return false
 }
 
-func (x *RetrieveRequest) GetIncludePath() bool {
+func (x *RetrieveRequest) GetStrict() bool {
 	if x != nil {
-		return x.IncludePath
+		return x.Strict
 	}
 	return false
 }
@@ -473,7 +476,10 @@ func (x *RetrieveRequest) GetIncludePath() bool {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// channels are the channels the request selects.
-	Channels      []*Channel `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	Channels []*Channel `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -515,11 +521,18 @@ func (x *RetrieveResponse) GetChannels() []*Channel {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\x80\x04\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xd6\x03\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -527,22 +540,20 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x19\n" +
 	"\bis_index\x18\x05 \x01(\bR\aisIndex\x12\x14\n" +
 	"\x05index\x18\x06 \x01(\rR\x05index\x12\x18\n" +
-	"\avirtual\x18\a \x01(\bR\avirtual\x12\x19\n" +
-	"\bbuilt_in\x18\b \x01(\bR\abuiltIn\x12\x1e\n" +
+	"\avirtual\x18\a \x01(\bR\avirtual\x12\x18\n" +
+	"\abuiltin\x18\b \x01(\bR\abuiltin\x12;\n" +
+	"\vconcurrency\x18\t \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12\x19\n" +
+	"\x05group\x18\n" +
+	" \x01(\tH\x00R\x05group\x88\x01\x01\x12\x17\n" +
+	"\x04path\x18\f \x01(\tH\x01R\x04path\x88\x01\x01\x12 \n" +
+	"\vdescription\x18\r \x01(\tR\vdescription\x12\x1e\n" +
 	"\n" +
-	"expression\x18\t \x01(\tR\n" +
-	"expression\x12=\n" +
-	"\n" +
-	"operations\x18\n" +
-	" \x03(\v2\x1d.service.channel.pb.OperationR\n" +
-	"operations\x12;\n" +
-	"\vconcurrency\x18\v \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x126\n" +
-	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\r \x01(\tH\x01R\x05group\x88\x01\x01\x12\x17\n" +
-	"\x04path\x18\x0f \x01(\tH\x02R\x04path\x88\x01\x01B\t\n" +
-	"\a_statusB\b\n" +
+	"calculated\x18\x0e \x01(\bR\n" +
+	"calculated\x12%\n" +
+	"\vcalculation\x18\x0f \x01(\tH\x02R\vcalculation\x88\x01\x01B\b\n" +
 	"\x06_groupB\a\n" +
-	"\x05_pathJ\x04\b\x0e\x10\x0f\"<\n" +
+	"\x05_pathB\x0e\n" +
+	"\f_calculationJ\x04\b\v\x10\f\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
@@ -551,22 +562,23 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xe0\x02\n" +
+	"descending\"\xd1\x02\n" +
 	"\x0fRetrieveRequest\x124\n" +
 	"\x05where\x18\x01 \x01(\v2\x19.service.channel.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
 	"searchTerm\x120\n" +
 	"\x05order\x18\x03 \x01(\v2\x15.api.channel.pb.OrderH\x01R\x05order\x88\x01\x01\x121\n" +
 	"\x05after\x18\x04 \x01(\v2\x16.api.channel.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
-	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12%\n" +
-	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatus\x12!\n" +
-	"\finclude_path\x18\b \x01(\bR\vincludePathB\b\n" +
+	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12!\n" +
+	"\finclude_path\x18\a \x01(\bR\vincludePath\x12\x16\n" +
+	"\x06strict\x18\b \x01(\bR\x06strictB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limitJ\x04\b\a\x10\b\"G\n" +
+	"\x06_limitJ\x04\b\x06\x10\a\"Y\n" +
 	"\x10RetrieveResponse\x123\n" +
-	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels*?\n" +
+	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -594,25 +606,21 @@ var file_core_pkg_api_channel_pb_channel_proto_goTypes = []any{
 	(*Order)(nil),            // 3: api.channel.pb.Order
 	(*RetrieveRequest)(nil),  // 4: api.channel.pb.RetrieveRequest
 	(*RetrieveResponse)(nil), // 5: api.channel.pb.RetrieveResponse
-	(*pb.Operation)(nil),     // 6: service.channel.pb.Operation
-	(pb1.Concurrency)(0),     // 7: x.control.pb.Concurrency
-	(*pb2.Status)(nil),       // 8: service.status.pb.Status
-	(*pb.Where)(nil),         // 9: service.channel.pb.Where
+	(pb.Concurrency)(0),      // 6: x.control.pb.Concurrency
+	(*pb1.Where)(nil),        // 7: service.channel.pb.Where
 }
 var file_core_pkg_api_channel_pb_channel_proto_depIdxs = []int32{
-	6, // 0: api.channel.pb.Channel.operations:type_name -> service.channel.pb.Operation
-	7, // 1: api.channel.pb.Channel.concurrency:type_name -> x.control.pb.Concurrency
-	8, // 2: api.channel.pb.Channel.status:type_name -> service.status.pb.Status
-	0, // 3: api.channel.pb.Order.field:type_name -> api.channel.pb.OrderField
-	9, // 4: api.channel.pb.RetrieveRequest.where:type_name -> service.channel.pb.Where
-	3, // 5: api.channel.pb.RetrieveRequest.order:type_name -> api.channel.pb.Order
-	2, // 6: api.channel.pb.RetrieveRequest.after:type_name -> api.channel.pb.Cursor
-	1, // 7: api.channel.pb.RetrieveResponse.channels:type_name -> api.channel.pb.Channel
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	6, // 0: api.channel.pb.Channel.concurrency:type_name -> x.control.pb.Concurrency
+	0, // 1: api.channel.pb.Order.field:type_name -> api.channel.pb.OrderField
+	7, // 2: api.channel.pb.RetrieveRequest.where:type_name -> service.channel.pb.Where
+	3, // 3: api.channel.pb.RetrieveRequest.order:type_name -> api.channel.pb.Order
+	2, // 4: api.channel.pb.RetrieveRequest.after:type_name -> api.channel.pb.Cursor
+	1, // 5: api.channel.pb.RetrieveResponse.channels:type_name -> api.channel.pb.Channel
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_api_channel_pb_channel_proto_init() }

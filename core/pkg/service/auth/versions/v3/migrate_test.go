@@ -37,8 +37,8 @@ var _ = Describe("v2 -> v3 Session migration", func() {
 			LastActive: 5,
 		}
 		orphan := v2.Session{Key: uuid.New(), Credential: uuid.New()}
-		Expect(gorp.WrapWriter[v2.SessionKey, v2.Session](db).
-			Set(ctx, kept, orphan)).To(Succeed())
+		Expect(gorp.WrapWriter[v2.SessionKey, *v2.Session](db).
+			Set(ctx, &kept, &orphan)).To(Succeed())
 		version := func(
 			_ context.Context,
 			_ gorp.Snapshot,
@@ -55,9 +55,10 @@ var _ = Describe("v2 -> v3 Session migration", func() {
 			Migrations: []gorp.Migration{v3.NewMigration(version)},
 		})).To(Succeed())
 		var sessions []v3.Session
-		Expect(gorp.NewRetrieve[v3.SessionKey, v3.Session]().
-			Entries(&sessions).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v3.SessionKey, *v3.Session](), &sessions).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(sessions).To(ConsistOf(v3.Session{
 			Key:               kept.Key,
 			Hash:              kept.Hash,

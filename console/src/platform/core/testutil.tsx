@@ -21,9 +21,9 @@ import {
 } from "@/testutil";
 
 /**
- * Renders ui together with a live {@link Modals.Stack} inside the full console provider
- * stack, so modals opened during the test actually mount. Returns the backing store so
- * a spec can inspect dispatched Core state.
+ * Renders ui together with a live {@link Modals.Stack} inside the full Console provider
+ * stack, so modals opened during the test mount. Returns the backing store so a spec
+ * can inspect dispatched Core state.
  */
 export const renderCoreUI = async (
   ui: ReactNode,
@@ -60,19 +60,20 @@ export const answerMethods = (
 
 /** The name field of the open connect modal. */
 export const connectNameInput = (): HTMLInputElement =>
-  screen.getByPlaceholderText<HTMLInputElement>("Synnax Core");
+  screen.getByLabelText<HTMLInputElement>(/^Name/);
 
-// The port field carries its default rather than a placeholder, so it is reached by
-// the field class instead.
-const connectPortInput = (): HTMLInputElement =>
+/** The host field of the open connect modal. */
+export const connectHostInput = (): HTMLInputElement =>
+  screen.getByLabelText<HTMLInputElement>(/^Host/);
+
+/** The port field of the open connect modal. */
+export const connectPortInput = (): HTMLInputElement =>
   getBySelector<HTMLInputElement>(document.body, ".lyra-field__port input");
 
 /** Fills the open connect modal's name, host, and port fields. */
 export const fillConnectForm = (name: string, host: string, port: string): void => {
   fireEvent.change(connectNameInput(), { target: { value: name } });
-  fireEvent.change(screen.getByPlaceholderText("localhost"), {
-    target: { value: host },
-  });
+  fireEvent.change(connectHostInput(), { target: { value: host } });
   fireEvent.change(connectPortInput(), { target: { value: port } });
   // A numeric input commits on blur, not per keystroke.
   fireEvent.blur(connectPortInput());

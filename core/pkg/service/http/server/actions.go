@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Server) (Server, error) {
 
 // Handle applies the set to the server.
 func (p SetPayload) Handle(s Server) (Server, error) {
-	return apply(s, patch.Set(p))
+	return patch.Apply(s, patch.Set(p))
 }
 
 // Handle applies the remove to the server.
 func (p RemovePayload) Handle(s Server) (Server, error) {
-	return apply(s, patch.Remove(p))
+	return patch.Apply(s, patch.Remove(p))
 }
 
 // Handle applies the insert to the server.
 func (p InsertPayload) Handle(s Server) (Server, error) {
-	return apply(s, patch.Insert(p))
+	return patch.Apply(s, patch.Insert(p))
 }
 
 // Handle applies the move to the server.
 func (p MovePayload) Handle(s Server) (Server, error) {
-	return apply(s, patch.Move(p))
-}
-
-func apply[A patch.Action](s Server, a A) (Server, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = s.Patch(c)
-	}
-	if err != nil {
-		return Server{}, err
-	}
-	return s, nil
+	return patch.Apply(s, patch.Move(p))
 }

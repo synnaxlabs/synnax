@@ -11,7 +11,7 @@
 
 Verifies that task configs deploy on the start command: a start picks up the
 latest saved config, metadata-only saves never restart a running instance, and
-a running instance survives its device and row moving to another rack.
+a running instance survives its server and row moving to another rack.
 """
 
 from examples.http_sim import HTTPSim
@@ -32,7 +32,7 @@ class HTTPDeployOnStart(SimulatorCase):
            unchanged config never rebuilds the instance.
         2. Rename does not restart — a metadata-only save leaves the running
            instance streaming with its config hash untouched.
-        3. Rack move keeps instance running — moving the device and row to
+        3. Rack move keeps instance running — moving the server and row to
            another rack leaves the live instance streaming, and stop still
            reaches it.
     """
@@ -41,7 +41,7 @@ class HTTPDeployOnStart(SimulatorCase):
 
     def setup(self) -> None:
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+        self.server = self.client.http.servers.retrieve(name=self.device_name)
 
     def run(self) -> None:
         self.test_start_deploys_latest_config()
@@ -52,7 +52,7 @@ class HTTPDeployOnStart(SimulatorCase):
         idx = create_index(self.client, f"{ch_name}_idx")
         return sy.http.ReadTask(
             name=name,
-            device=self.device.key,
+            device=self.server.key,
             rate=rate,
             endpoints=[
                 create_read_endpoint(
@@ -151,7 +151,7 @@ class HTTPDeployOnStart(SimulatorCase):
             cleanup_task(self.client, task)
 
     def test_rack_move_keeps_instance_running(self) -> None:
-        """Move the device and its task to another rack and verify the instance keeps
+        """Move the server and its task to another rack and verify the instance keeps
         running."""
         self.log("Testing: Rack move leaves the live instance running")
         task = self._make_task("HTTP Deploy Move Test", "http_deploy_move_ch", 10)
@@ -160,9 +160,9 @@ class HTTPDeployOnStart(SimulatorCase):
             self.client.tasks.configure(task)
             self._start(task)
 
-            self._move_device(ghost.key)
+            self._move_server(ghost.key)
             self.client.tasks.configure(task)
-            assert task._internal.rack == ghost.key, "task did not follow its device"
+            assert task._internal.rack == ghost.key, "task did not follow its server"
             self._assert_streaming(task, "after rack move")
             self.log("  Instance kept streaming after the rack move")
 
@@ -172,9 +172,10 @@ class HTTPDeployOnStart(SimulatorCase):
             self.log("  Stop reached the live instance")
         finally:
             cleanup_task(self.client, task)
-            self._move_device(self.device.rack)
+            self._move_server(self.server.rack)
 
-    def _move_device(self, rack: sy.rack.Key) -> None:
-        self.client.devices.dispatch(
-            self.device.key, sy.device.set_rack(sy.device.SetRackPayload(rack=rack))
+    def _move_server(self, rack: sy.rack.Key) -> None:
+        self.client.http.servers.dispatch(
+            self.server.key,
+            sy.http.server.set(sy.http.server.SetPayload(path=["rack"], value=rack)),
         )

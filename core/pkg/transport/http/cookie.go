@@ -13,13 +13,16 @@ import (
 	"fmt"
 	"net"
 	nethttp "net/http"
+	"net/url"
+	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // sessionCookiePrefix starts the name of the cookie that carries a browser client's
@@ -37,6 +40,18 @@ func sessionCookieName(host string, tls bool) string {
 	return sessionCookiePrefix + port
 }
 
+// apiBase starts the path of every route.
+const apiBase = "/api/v1"
+
+// route is a unary server that knows the path of its route below apiBase.
+type route[RQ, RS freighter.Payload] struct {
+	freighter.UnaryServer[RQ, RS]
+	path string
+}
+
+// Route returns the path of the route below apiBase.
+func (r *route[RQ, RS]) Route() string { return r.path }
+
 func unary[RQ, RS freighter.Payload](
 	router *http.Router,
 	path string,
@@ -44,7 +59,7 @@ func unary[RQ, RS freighter.Payload](
 ) freighter.UnaryServer[RQ, RS] {
 	s := router.NewUnaryServer[RQ, RS](path, opts...)
 	s.Use(sessionCookieMiddleware())
-	return s
+	return &route[RQ, RS]{UnaryServer: s, path: strings.TrimPrefix(path, apiBase)}
 }
 
 func stream[RQ, RS freighter.Payload](
@@ -59,7 +74,8 @@ func stream[RQ, RS freighter.Payload](
 
 // sessionCookieMiddleware refreshes or clears the cookie only for a client that sent
 // one. A token it reads from the cookie never reaches the Authorization header of the
-// response, even when a later middleware fails and returns the request context.
+// response, even when a later middleware fails and returns the request context. It
+// refuses a cookie sent from a page on another origin with [svcauth.ErrAccessDenied].
 func sessionCookieMiddleware() freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,
@@ -69,19 +85,38 @@ func sessionCookieMiddleware() freighter.Middleware {
 		// the value a handler leaves for this middleware.
 		delete(ctx.Params, auth.SessionCookieParam)
 		var host string
-		if h, ok := ctx.GetDefault(fiber.HeaderHost, "").(string); ok {
+		if h, ok := ctx.GetDefault("Host", "").(string); ok {
 			host = h
 		}
 		name := sessionCookieName(host, ctx.Sec.TLS.Used)
 		fromCookie := sessionCookieValue(ctx.Params, name)
-		_, hasHeader := ctx.Get(fiber.HeaderAuthorization)
+		// Earlier Cores could not see TLS under the multiplexer, so a secure Core on
+		// the default port named its cookie after port 80. Read that cookie, then move
+		// the session to the current name.
+		legacyName := sessionCookieName(host, false)
+		legacy := ctx.Sec.TLS.Used && legacyName != name &&
+			sessionCookieValue(ctx.Params, legacyName) != ""
+		if legacy && fromCookie == "" {
+			fromCookie = sessionCookieValue(ctx.Params, legacyName)
+		}
+		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
-			ctx.Set(fiber.HeaderAuthorization, "Bearer "+fromCookie)
+			origin, _ := ctx.GetDefault("Origin", "").(string)
+			if !sameOrigin(origin, host) {
+				return freighter.Context{}, errors.Wrapf(
+					svcauth.ErrAccessDenied,
+					"session cookie sent from origin %q to host %q; a reverse proxy "+
+						"must forward the Host header the browser sent",
+					origin,
+					host,
+				)
+			}
+			ctx.Set("Authorization", "Bearer "+fromCookie)
 		}
 		oCtx, err := next(ctx)
 		if injected {
-			delete(oCtx.Params, fiber.HeaderAuthorization)
+			delete(oCtx.Params, "Authorization")
 		}
 		v, ok := ctx.Get(auth.SessionCookieParam)
 		if !ok {
@@ -100,16 +135,52 @@ func sessionCookieMiddleware() freighter.Middleware {
 		if oCtx.Params == nil {
 			oCtx.Params = make(freighter.Params)
 		}
-		oCtx.Set(
-			fiber.HeaderSetCookie,
-			sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used),
-		)
+		lines := []string{sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used)}
+		if legacy {
+			lines = append(
+				lines,
+				sessionCookieHeader(legacyName, auth.SessionCookie{}, true),
+			)
+		}
+		oCtx.Set("Set-Cookie", lines)
 		return oCtx, err
 	})
 }
 
+// sameOrigin reports whether a request came from a page on the Core's own host and
+// port, or from no page at all. Browsers send Origin on every WebSocket upgrade and
+// POST. The origin's scheme gives the default port for a side that omits one. The
+// Core's own scheme is not compared, so a proxy that ends TLS keeps working. A proxy
+// must forward the Host header the browser sent.
+func sameOrigin(origin, host string) bool {
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	var port string
+	switch u.Scheme {
+	case "http":
+		port = "80"
+	case "https":
+		port = "443"
+	default:
+		return false
+	}
+	return strings.EqualFold(withPort(u.Host, port), withPort(host, port))
+}
+
+func withPort(host, port string) string {
+	if _, _, err := net.SplitHostPort(host); err == nil {
+		return host
+	}
+	return net.JoinHostPort(strings.Trim(host, "[]"), port)
+}
+
 func sessionCookieValue(params freighter.Params, name string) string {
-	raw, ok := params.Get(fiber.HeaderCookie)
+	raw, ok := params.Get("Cookie")
 	if !ok {
 		return ""
 	}

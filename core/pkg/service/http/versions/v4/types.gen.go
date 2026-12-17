@@ -23,6 +23,7 @@ import (
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -80,7 +81,7 @@ type ReadField struct {
 	// Channel is the Synnax channel the extracted value is written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Pointer is the JSON Pointer to the value within the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// DataType is the data type of the extracted value.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
@@ -117,7 +118,7 @@ func (r *ReadField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadField) Validate() error {
-	v := validate.New("ReadField")
+	v := validate.New()
 	if r.TimeFormat != nil {
 		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
 	}
@@ -132,7 +133,7 @@ type ReadEndpoint struct {
 	// Method is the HTTP method used to poll the endpoint.
 	Method Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -173,8 +174,9 @@ func (r *ReadEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadEndpoint) Validate() error {
-	v := validate.New("ReadEndpoint")
+	v := validate.New()
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
+	v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range r.Headers {
 		v.Exec(func() error { return validate.PathedError(r.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
 	}
@@ -232,7 +234,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.GreaterThan("rate", r.Rate, 0)
 	v.LessThanEq("rate", r.Rate, 10000)
 	v.Finite("rate", r.Rate)
@@ -247,7 +249,7 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the body. An
 	// empty pointer sends the bare value as the entire body, in which case the endpoint
 	// may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
 	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
 	// Channel is the Synnax command channel that triggers the request.
@@ -292,7 +294,7 @@ func (c *ChannelField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelField) Validate() error {
-	v := validate.New("ChannelField")
+	v := validate.New()
 	v.Ternaryf("json_type", !c.JSONType.IsValid(), "invalid json_type: %v", c.JSONType)
 	if c.TimeFormat != nil {
 		v.Ternaryf("time_format", !c.TimeFormat.IsValid(), "invalid time_format: %v", *c.TimeFormat)
@@ -338,7 +340,7 @@ func (s *StaticWriteField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticWriteField) Validate() error {
-	v := validate.New("StaticWriteField")
+	v := validate.New()
 	v.Ternaryf("json_type", !s.JSONType.IsValid(), "invalid json_type: %v", s.JSONType)
 	v.Exec(s.BaseWriteField.Validate)
 	return v.Error()
@@ -363,7 +365,7 @@ func (g *GeneratedWriteField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GeneratedWriteField) Validate() error {
-	v := validate.New("GeneratedWriteField")
+	v := validate.New()
 	v.Ternaryf("generator", !g.Generator.IsValid(), "invalid generator: %v", g.Generator)
 	if g.TimeFormat != nil {
 		v.Ternaryf("time_format", !g.TimeFormat.IsValid(), "invalid time_format: %v", *g.TimeFormat)
@@ -462,7 +464,7 @@ func (u WriteField) Type() WriteFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteField) Validate() error {
-	v := validate.New("WriteField")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StaticWriteField:
@@ -507,7 +509,7 @@ type WriteEndpoint struct {
 	// Method is the HTTP method used to send the request.
 	Method Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -546,7 +548,7 @@ func (w *WriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteEndpoint) Validate() error {
-	v := validate.New("WriteEndpoint")
+	v := validate.New()
 	v.Ternaryf("method", !w.Method.IsValid(), "invalid method: %v", w.Method)
 	v.Ternary("path", !validatePattern1.MatchString(string(w.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range w.Headers {
@@ -577,7 +579,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Endpoints {
 		v.Exec(func() error { return validate.PathedError(w.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
 	}

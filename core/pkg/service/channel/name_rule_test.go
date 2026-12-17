@@ -71,7 +71,7 @@ var _ = Describe("Name rule", Ordered, func() {
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 	}
 	rename := func(ctx SpecContext, k channel.Key, name string) error {
@@ -97,6 +97,18 @@ var _ = Describe("Name rule", Ordered, func() {
 		Expect(create(ctx, &ch)).To(Succeed())
 		Expect(rename(ctx, ch.Key(), "n\u0303ame_renamed")).To(Succeed())
 		Expect(stored(ctx, ch.Key())).To(Equal("\u00F1ame_renamed"))
+	})
+
+	It("Should leave the names that a rename takes as they are", func(ctx SpecContext) {
+		ch := virtual(UniqueChannelName())
+		Expect(create(ctx, &ch)).To(Succeed())
+		names := []string{"n\u0303ame_kept"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				RenameMany(ctx, []channel.Key{ch.Key()}, names, false)
+		})).To(Succeed())
+		Expect(names).To(Equal([]string{"n\u0303ame_kept"}))
+		Expect(stored(ctx, ch.Key())).To(Equal("\u00F1ame_kept"))
 	})
 
 	It("Should find a stored channel by the decomposed form of its name", func(

@@ -10,14 +10,15 @@
 package group_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,19 +38,6 @@ var (
 	remove       = []access.Action{access.ActionDelete}
 	groups       = resource.ID{Type: resource.TypeGroup}
 )
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 func retrieve(ctx SpecContext, key group.Key) group.Group {
 	GinkgoHelper()
@@ -94,6 +83,57 @@ func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {
 
 var _ = Describe("Group", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = newUser(ctx, grant(
+					[]access.Action{access.ActionCreate, access.ActionRetrieve},
+					groups,
+				))
+				key = uuid.New().String()
+			})
+			send := func(
+				ctx context.Context,
+				name string,
+			) (apigroup.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apigroup.CreateRequest{
+					Groups: []group.Group{{Name: name, Scope: resource.TypeChannel}},
+				})
+			}
+
+			It("Should return the same group for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Groups).To(HaveLen(1))
+				Expect(second.Groups[0].Key).To(Equal(first.Groups[0].Key))
+				var stored []group.Group
+				Expect(svc.Group.NewRetrieve().
+					Where(group.MatchNames(key)).
+					Entries(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored).To(HaveLen(1))
+			})
+
+			It("Should return a not found error for a deleted group", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Group.NewWriter(tx).Delete(ctx, first.Groups[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(send(ctx, "other")).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It("Should need create access on the group", func(ctx SpecContext) {
 			u := newUser(ctx)
 			key := uuid.New()
@@ -101,7 +141,7 @@ var _ = Describe("Group", func() {
 				Groups: []group.Group{
 					{Key: key, Name: "denied", Scope: resource.TypeChannel},
 				},
-			})).Error().To(denied(u, access.ActionCreate, group.ResourceID(key)))
+			})).Error().To(Denied(u, access.ActionCreate, group.ResourceID(key)))
 			Expect(exists(ctx, key)).To(BeFalse())
 		})
 
@@ -112,7 +152,7 @@ var _ = Describe("Group", func() {
 				Groups: []group.Group{
 					{Name: "child", Parent: new(parent.ResourceID())},
 				},
-			})).Error().To(denied(u, access.ActionUpdate, parent.ResourceID()))
+			})).Error().To(Denied(u, access.ActionUpdate, parent.ResourceID()))
 		})
 
 		It(
@@ -213,14 +253,14 @@ var _ = Describe("Group", func() {
 		It("Should need delete access on the group", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, parent.ResourceID()))
 			Expect(deleteAs(ctx, u, g.Key)).
-				Error().To(denied(u, access.ActionDelete, g.ResourceID()))
+				Error().To(Denied(u, access.ActionDelete, g.ResourceID()))
 			Expect(exists(ctx, g.Key)).To(BeTrue())
 		})
 
 		It("Should need update access on the parent", func(ctx SpecContext) {
 			u := newUser(ctx, grant(remove, g.ResourceID()))
 			Expect(deleteAs(ctx, u, g.Key)).
-				Error().To(denied(u, access.ActionUpdate, parent.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, parent.ResourceID()))
 			Expect(exists(ctx, g.Key)).To(BeTrue())
 		})
 
@@ -247,7 +287,7 @@ var _ = Describe("Group", func() {
 					grant(update, parent.ResourceID(), g.ResourceID()),
 				)
 				Expect(deleteAs(ctx, u, g.Key, nested.Key)).
-					Error().To(denied(u, access.ActionDelete, nested.ResourceID()))
+					Error().To(Denied(u, access.ActionDelete, nested.ResourceID()))
 				Expect(exists(ctx, nested.Key)).To(BeTrue())
 			},
 		)
@@ -276,7 +316,7 @@ var _ = Describe("Group", func() {
 		It("Should need update access on the group", func(ctx SpecContext) {
 			u := newUser(ctx)
 			Expect(renameAs(ctx, u)).
-				Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 			Expect(retrieve(ctx, g.Key).Name).To(Equal(g.Name))
 		})
 
@@ -306,13 +346,13 @@ var _ = Describe("Group", func() {
 		It("Should need update access on the destination", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, moved.ResourceID(), source.ResourceID()))
 			Expect(setParentAs(ctx, u)).
-				Error().To(denied(u, access.ActionUpdate, dest.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, dest.ResourceID()))
 		})
 
 		It("Should need update access on the source parent", func(ctx SpecContext) {
 			u := newUser(ctx, grant(update, moved.ResourceID(), dest.ResourceID()))
 			Expect(setParentAs(ctx, u)).
-				Error().To(denied(u, access.ActionUpdate, source.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, source.ResourceID()))
 		})
 
 		It(
@@ -405,7 +445,7 @@ var _ = Describe("Group", func() {
 					refused := refusedOn()
 					u := newUser(ctx, grant(update, lo.Without(objects, refused)...))
 					Expect(move(ctx, u)).
-						Error().To(denied(u, access.ActionUpdate, refused))
+						Error().To(Denied(u, access.ActionUpdate, refused))
 					var stored schematic.Schematic
 					Expect(svc.Schematic.NewRetrieve().
 						Where(schematic.MatchKeys(sc.Key)).

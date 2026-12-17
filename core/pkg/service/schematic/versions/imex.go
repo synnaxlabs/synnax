@@ -33,7 +33,7 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 	} else {
 		var s7 v7.Schematic
 		if s7, err = decodeConsole(ctx, env); err == nil {
-			sch, err = liftFirst(ctx, s7)
+			sch, err = liftFirst(ctx, s7, env.DecodeOptions()...)
 		}
 	}
 	if err != nil {

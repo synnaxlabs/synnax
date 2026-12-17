@@ -30,6 +30,7 @@ import { createTestLabel, createTestLabelName } from "@/platform/label/testutil"
 import { Modals } from "@/platform/modals";
 import {
   awaitGranted,
+  awaitOptionCount,
   awaitTextEditingElement,
   clickAndSettle,
   commitTextEdit,
@@ -61,7 +62,7 @@ const search = async (term: string, count = 1): Promise<void> => {
   fireEvent.change(await screen.findByPlaceholderText("Search labels"), {
     target: { value: term },
   });
-  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(count));
+  await awaitOptionCount(count);
 };
 
 const optionNames = (): Array<string | null> =>
@@ -139,7 +140,7 @@ describe("Label.Settings", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+    await awaitOptionCount(2);
     expect(optionNames()).toEqual([created, `${prefix}-a`]);
   });
 
@@ -188,7 +189,10 @@ describe("Label.Settings", () => {
       target: { value: "123456" },
     });
     await act(async () => {
-      fireEvent.keyDown(screen.getByLabelText("Hex"), { code: "Escape" });
+      fireEvent.keyDown(screen.getByLabelText("Hex"), {
+        key: "Escape",
+        code: "Escape",
+      });
     });
     await expect
       .poll(async () => (await client.labels.retrieve(l.key)).color)

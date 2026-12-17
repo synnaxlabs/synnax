@@ -15,8 +15,8 @@ in `tests/` (Python).
 ## Live-Core tests
 
 Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`seldon`). They read `SYNNAX_TEST_HOST` and
-`SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
+connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
+and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
 Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
 the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
 
@@ -25,8 +25,8 @@ free port. Never use, stop, or replace a Core that you did not start.
 
 ```bash
 cd core && go build -o synnax . && cd ..
-lsof -nP -iTCP:9190 -sTCP:LISTEN          # no output means the port is free
-./core/synnax start -mi -l localhost:9190 # -m in-memory storage, -i insecure
+lsof -nP -iTCP:9190 -sTCP:LISTEN # no output means the port is free
+./core/synnax start -mi -l localhost:9190 --password synnax-test-password
 ```
 
 Start it in the background; in-memory state is lost on restart. Then set
@@ -45,8 +45,8 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
   it after a merge.
-- `//driver/rack:config_test` and `channel/calc_type_cascade` need a Core on 9090. They
-  ignore `SYNNAX_TEST_PORT`.
+- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`,
+  and the root password with `--password synnax-test-password`.
 - A Pluto spec that changes a built-in record, such as a series color, goes in a
   `*.builtins.spec.ts` or `*.builtins.spec.tsx` file. The `builtins` project runs these
   files one at a time, after every other spec, because every spec file shares the
@@ -76,12 +76,12 @@ TS/Python/C++ clients. Console UI tests use Playwright.
 Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
-VITE_FLAGS_ENABLED=true pnpm build:console-vite                         # 1. build Console web assets
+pnpm build:console-vite                                                 # 1. build Console web assets
 cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
 cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
 mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
-./path/to/synnax start -mi &
-cd integration && uv run tc console # 5. run tests
+./path/to/synnax start -mi --password synnax-test-password &
+cd integration && uv run tc console --password synnax-test-password # 5. run tests
 ```
 
 The `-tags=console` build tag activates `core/pkg/console/enabled.go`
@@ -108,8 +108,8 @@ The `-tags=console` build tag activates `core/pkg/console/enabled.go`
 ### Organization
 
 JSON sequence files in `/integration/tests/`: `console_tests.json`, `driver_tests.json`,
-`arc_tests.json`, `client_tests.json`. Each defines sequences of cases running
-sequentially or async with configurable pool sizes. A case runs for at most its
+`arc_tests.json`, `control_tests.json`, and others. Each defines sequences of cases
+running sequentially or async with configurable pool sizes. A case runs for at most its
 `timeout` seconds (default 300), then the conductor marks it TIMEOUT and moves on.
 
 The conductor runs each failed case one more time. A failed case of an asynchronous
@@ -118,8 +118,8 @@ case keeps the result of its last run. Mark the sequence `independent` to run on
 failed cases again.
 
 Console test helpers in `/integration/console/`: `layout.py` (navigation, toolbars,
-keyboard), `context_menu.py`, `ranges.py` / `tasks.py` / `statuses.py` (resource
-helpers), `case.py` (base `ConsoleCase` with Playwright setup).
+keyboard), `context_menu.py`, `range/` / `tasks.py` / `statuses.py` (resource helpers),
+`case.py` (base `ConsoleCase` with Playwright setup).
 
 ### Environment dependencies
 

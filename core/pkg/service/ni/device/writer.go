@@ -15,6 +15,9 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -26,7 +29,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Device]
+	table      *gorp.Table[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -63,6 +66,9 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 		d.Key = uuid.New()
 	}
 	if err := d.Validate(); err != nil {
+		return err
+	}
+	if err := w.checkGroup(ctx, *d); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
@@ -104,22 +110,32 @@ func (w Writer) Update(
 	change func(Device) (Device, error),
 ) error {
 	var prev, next Device
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Device](key)).
-		ChangeErr(func(_ gorp.Context, d Device) (Device, error) {
-			prev = d
-			updated, err := change(d)
+		Where(gorp.MatchKeys[Key, *Device](key)).
+		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
+			prev = *d
+			updated, err := change(*d)
 			if err != nil {
-				return Device{}, err
+				return nil, err
+			}
+			if group.KeptOnMove(holder(*d), holder(updated), d.Group, updated.Group) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err := updated.Validate(); err != nil {
-				return Device{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -132,6 +148,29 @@ func (w Writer) Update(
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Device](keys...)).
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, d Device) error {
+	h := holder(d)
+	return group.CheckMember(ctx, w.tx, d.Group, resource.TypeNIDevice, &h)
+}
+
+// holder is the record that holds d: its chassis, or else its rack.
+func holder(d Device) resource.ID {
+	if d.Chassis != nil {
+		return chassis.ResourceID(*d.Chassis)
+	}
+	return d.Rack.ResourceID()
 }

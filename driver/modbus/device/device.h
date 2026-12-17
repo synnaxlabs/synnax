@@ -144,20 +144,6 @@ enum class Transport {
     RTU,
 };
 
-/// @brief the baud rates libmodbus sets on Linux, macOS, and Windows. On POSIX,
-/// libmodbus opens any other rate at 9600 without an error.
-const std::array<int, 9> BAUD_RATES = {
-    1200,
-    2400,
-    4800,
-    9600,
-    19200,
-    38400,
-    57600,
-    115200,
-    230400,
-};
-
 /// @brief the line settings of a serial port.
 struct Serial {
     /// @brief the data bits of each character. Modbus RTU requires 8.
@@ -171,13 +157,6 @@ struct Serial {
     char parity = 'E';
     /// @brief the stop bits of each character, 1 or 2.
     std::uint8_t stop_bits = 1;
-
-    /// @returns the parity as JSON stores it: none, even, or odd.
-    [[nodiscard]] std::string parity_name() const {
-        if (this->parity == 'N') return "none";
-        if (this->parity == 'O') return "odd";
-        return "even";
-    }
 
     /// @returns the line settings in their usual short form, such as "19200 8E1".
     [[nodiscard]] std::string line() const {
@@ -256,10 +235,11 @@ struct ConnectionConfig {
     std::uint16_t port = 0;
     /// @brief the serial port and line settings of an RTU device.
     Serial serial;
-    /// @brief whether to swap the byte order within each 16-bit word.
-    bool swap_bytes = false;
-    /// @brief whether to swap the word order of 32-bit and larger values.
-    bool swap_words = false;
+    /// @brief whether the device sends the low byte of each 16-bit word first.
+    bool bytes_swapped = false;
+    /// @brief whether the device sends the high word of 32-bit and larger values
+    /// first.
+    bool words_swapped = false;
     /// @brief the unit the device addresses. 255 addresses a TCP server itself.
     std::uint8_t unit_id = MODBUS_TCP_SLAVE;
     /// @brief the connect and response timeout.
@@ -272,108 +252,23 @@ struct ConnectionConfig {
     ConnectionConfig(
         std::string host,
         const std::uint16_t port,
-        const bool swap_bytes = false,
-        const bool swap_words = false
+        const bool bytes_swapped = false,
+        const bool words_swapped = false
     ):
         host(std::move(host)),
         port(port),
-        swap_bytes(swap_bytes),
-        swap_words(swap_words) {}
+        bytes_swapped(bytes_swapped),
+        words_swapped(words_swapped) {}
 
     /// @brief an RTU device on a serial port, addressing unit 1.
     explicit ConnectionConfig(Serial serial):
         transport(Transport::RTU), serial(std::move(serial)), unit_id(1) {}
-
-    /// @brief parses the connection from its JSON representation. Absent optional
-    /// fields take their defaults, and an absent transport is TCP.
-    explicit ConnectionConfig(x::json::Parser parser):
-        swap_bytes(parser.field<bool>("swap_bytes")),
-        swap_words(parser.field<bool>("swap_words")) {
-        if (const auto transport = parser.field<std::string>("transport", "tcp");
-            transport == "tcp") {
-            this->host = parser.field<std::string>("host");
-            this->port = parser.field<std::uint16_t>("port");
-        } else if (transport == "rtu") {
-            this->transport = Transport::RTU;
-            this->parse_serial(parser);
-        } else
-            parser.field_err("transport", "must be tcp or rtu");
-        const bool rtu = this->transport == Transport::RTU;
-        const auto unit_id = parser.field<int>("unit_id", rtu ? 1 : MODBUS_TCP_SLAVE);
-        if (rtu && (unit_id < 1 || unit_id > 247))
-            parser.field_err("unit_id", "must be between 1 and 247");
-        else if (unit_id < 0 || unit_id > 255)
-            parser.field_err("unit_id", "must be between 0 and 255");
-        else
-            this->unit_id = static_cast<std::uint8_t>(unit_id);
-        const auto timeout_ms = parser.field<int>("timeout_ms", 1000);
-        if (timeout_ms < 1 || timeout_ms > 60000)
-            parser.field_err("timeout_ms", "must be between 1 and 60000");
-        else
-            this->timeout = x::telem::MILLISECOND * timeout_ms;
-        const auto retries = parser.field<int>("retries", 1);
-        if (retries < 0 || retries > 10)
-            parser.field_err("retries", "must be between 0 and 10");
-        else
-            this->retries = static_cast<std::size_t>(retries);
-    }
-
-    /// @returns the JSON representation of the connection.
-    [[nodiscard]] x::json::json to_json() const {
-        x::json::json j = {
-            {"swap_bytes", swap_bytes},
-            {"swap_words", swap_words},
-            {"unit_id", unit_id},
-            {"timeout_ms", static_cast<int>(timeout.milliseconds())},
-            {"retries", retries},
-        };
-        if (this->transport == Transport::TCP) {
-            j["transport"] = "tcp";
-            j["host"] = host;
-            j["port"] = port;
-            return j;
-        }
-        j["transport"] = "rtu";
-        j["serial_port"] = serial.port;
-        j["baud_rate"] = serial.baud_rate;
-        j["parity"] = serial.parity_name();
-        j["stop_bits"] = serial.stop_bits;
-        return j;
-    }
 
     /// @returns the host and port for TCP, or the file that the serial port resolves to
     /// now for RTU.
     [[nodiscard]] std::string endpoint() const {
         if (this->transport == Transport::RTU) return canonical_port(this->serial.port);
         return host + ":" + std::to_string(port);
-    }
-
-private:
-    void parse_serial(x::json::Parser &parser) {
-        this->serial.port = parser.field<std::string>("serial_port");
-        if (parser.has("serial_port") && this->serial.port.empty())
-            parser.field_err("serial_port", "must not be empty");
-        const auto baud_rate = parser.field<int>("baud_rate", 19200);
-        if (std::ranges::find(BAUD_RATES, baud_rate) == BAUD_RATES.end()) {
-            std::string rates;
-            for (const int rate: BAUD_RATES)
-                rates += (rates.empty() ? "" : ", ") + std::to_string(rate);
-            parser.field_err("baud_rate", "must be one of " + rates);
-        } else {
-            this->serial.baud_rate = static_cast<std::uint32_t>(baud_rate);
-        }
-        if (const auto parity = parser.field<std::string>("parity", "even");
-            parity == "none")
-            this->serial.parity = 'N';
-        else if (parity == "odd")
-            this->serial.parity = 'O';
-        else if (parity != "even")
-            parser.field_err("parity", "must be none, even, or odd");
-        const auto stop_bits = parser.field<int>("stop_bits", 1);
-        if (stop_bits != 1 && stop_bits != 2)
-            parser.field_err("stop_bits", "must be 1 or 2");
-        else
-            this->serial.stop_bits = static_cast<std::uint8_t>(stop_bits);
     }
 };
 
@@ -391,6 +286,12 @@ int connect_tcp(
 struct RequestConfig {
     /// @brief the most registers one read covers.
     std::size_t max_registers = MODBUS_MAX_READ_REGISTERS;
+    /// @brief the most registers one write covers.
+    std::size_t max_write_registers = MODBUS_MAX_WRITE_REGISTERS;
+    /// @brief the most coils or discrete inputs one read covers.
+    std::size_t max_read_bits = MODBUS_MAX_READ_BITS;
+    /// @brief the most coils one write covers.
+    std::size_t max_write_bits = MODBUS_MAX_WRITE_BITS;
     /// @brief the most unused addresses one read can span between two channels.
     std::size_t max_gap = MODBUS_MAX_READ_REGISTERS;
     /// @brief the function codes writes use.
@@ -401,37 +302,6 @@ struct RequestConfig {
     /// @brief the wait between the end of one request on the connection and the start
     /// of the next.
     x::telem::TimeSpan delay;
-
-    RequestConfig() = default;
-
-    /// @brief parses the requests from their JSON representation. A missing object
-    /// takes every default.
-    explicit RequestConfig(x::json::Parser parser) {
-        const auto max_registers = parser.field<int>(
-            "max_registers",
-            MODBUS_MAX_READ_REGISTERS
-        );
-        if (max_registers < 1 || max_registers > MODBUS_MAX_READ_REGISTERS)
-            parser.field_err("max_registers", "must be between 1 and 125");
-        else
-            this->max_registers = static_cast<std::size_t>(max_registers);
-        const auto max_gap = parser.field<int>("max_gap", MODBUS_MAX_READ_REGISTERS);
-        if (max_gap < 0 || max_gap > 65535)
-            parser.field_err("max_gap", "must be between 0 and 65535");
-        else
-            this->max_gap = static_cast<std::size_t>(max_gap);
-        if (const auto codes = parser.field<std::string>("write_codes", "multiple");
-            codes == "single")
-            this->write_codes = WriteCodes::Single;
-        else if (codes != "multiple")
-            parser.field_err("write_codes", "must be multiple or single");
-        this->mask_write_supported = parser.field<bool>("mask_write_supported", false);
-        const auto delay_ms = parser.field<int>("delay_ms", 0);
-        if (delay_ms < 0 || delay_ms > 5000)
-            parser.field_err("delay_ms", "must be between 0 and 5000");
-        else
-            this->delay = x::telem::MILLISECOND * delay_ms;
-    }
 };
 
 /// @brief the properties of a Modbus server device.
@@ -440,13 +310,6 @@ struct Properties {
     ConnectionConfig connection;
     /// @brief how the device plans and paces its requests.
     RequestConfig requests;
-
-    Properties() = default;
-
-    /// @brief parses the properties from their JSON representation.
-    explicit Properties(const x::json::Parser &parser):
-        connection(parser.child("connection")),
-        requests(parser.optional_child("requests")) {}
 };
 
 /// @brief the request counters of one unit on a shared connection.

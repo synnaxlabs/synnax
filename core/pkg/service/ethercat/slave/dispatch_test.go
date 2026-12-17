@@ -20,7 +20,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -56,10 +55,7 @@ var _ = Describe("Dispatch", func() {
 	// Dispatch commits on its own, so the master and slave commit too. Deleting the
 	// master after each spec deletes the slave.
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -135,6 +131,20 @@ var _ = Describe("Dispatch", func() {
 			Key: "op_mode",
 		}))).To(Succeed())
 		Expect(retrieve(ctx).OpMode).To(BeNil())
+	})
+
+	It("Should set the catalog settings and refuse an invalid bus", func(
+		ctx SpecContext,
+	) {
+		settings := slave.Settings{
+			Mode: &slave.CatalogMode{Value: 1, Bus: new(uint8(2))},
+		}
+		Expect(dispatch(ctx, s.Key, set([]string{"settings"}, settings))).To(Succeed())
+		Expect(retrieve(ctx).Settings.Mode.Bus).To(Equal(new(uint8(2))))
+		settings.Mode.Bus = new(uint8(3))
+		Expect(dispatch(ctx, s.Key, set([]string{"settings"}, settings))).
+			To(MatchError(validate.ErrValidation))
+		Expect(retrieve(ctx).Settings.Mode.Bus).To(Equal(new(uint8(2))))
 	})
 
 	It("Should refuse a remove of a required field", func(ctx SpecContext) {

@@ -28,12 +28,12 @@ export const createValveSchematic = async (
   { authority }: ValveSchematicOptions = {},
 ): Promise<Locator> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());
-  // "Generic" is the catalog name of the plain valve; "Valve" is its label.
-  const symbol = await capture.place(session, "Generic", { x: 500, y: 200 });
+  // "Gate" is the catalog name of the plain valve; "Gate valve" is its label.
+  const symbol = await capture.place(session, "Gate", { x: 500, y: 200 });
 
   const properties = page.locator(".console-schematic__properties").first();
   await session.click(

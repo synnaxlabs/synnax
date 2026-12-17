@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import type { WebsocketMessage } from "@synnaxlabs/freighter";
 import { DataType, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -718,19 +718,19 @@ describe("encoder", () => {
 
     it("should commit nothing when a frame fails to encode", () => {
       const c = float32Codec();
-      // A Series of an unknown type cannot be built, so the payload is built by hand.
+      // A Series of the zero type cannot be built, so the payload is built by hand.
       const bad = {
         keys: [1],
         series: [
           {
             data: new Uint8Array(4).buffer,
-            dataType: new DataType("int128"),
+            dataType: new DataType(""),
             clock: 5,
           },
         ],
       };
       expect(() => c.encode(bad)).toThrow(
-        new ValidationError('data type "int128" of channel 1 has no type code'),
+        new ValidationError('data type "" of channel 1 has no type code'),
       );
       const good = new Series({ data: new Float32Array([1]), clock: 5 });
       expect(c.encode(new framer.Frame([1], [good]))).toEqual(hex(CLOCK_FRAME));

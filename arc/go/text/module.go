@@ -35,6 +35,9 @@ type LoaderConfig struct {
 	Ambient func() []*symbol.Symbol
 	// Config is the parser configuration for each module.
 	Config parser.Config
+	// ChannelNamesHidden hides channel names from the hints of each module's root, as
+	// symbol.WithChannelNamesHidden does.
+	ChannelNamesHidden bool
 }
 
 // unit is a loaded module, holding its lowered program and the variable nodes an
@@ -42,6 +45,13 @@ type LoaderConfig struct {
 type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
+	// names, lines, runs, and holders hold what the status labels of the scopes need.
+	names   map[string]*symbol.Symbol
+	lines   map[string]int
+	runs    set.Set[string]
+	holders map[string]string
+	// unbound holds each activation whose scope is in a module loaded before this one.
+	unbound map[string][]ir.Activation
 }
 
 // Loader resolves import paths to analyzed modules for one root. Each path loads
@@ -57,7 +67,7 @@ type Loader struct {
 	cycle []string
 }
 
-var _ symbol.Resolver = (*Loader)(nil)
+var _ symbol.ModuleResolver = (*Loader)(nil)
 
 // NewLoader returns a Loader that reads modules through cfg.
 func NewLoader(cfg LoaderConfig) *Loader {
@@ -105,7 +115,13 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 	if l.cfg.Ambient != nil {
 		ambient = l.cfg.Ambient()
 	}
-	root := symbol.NewRoot(l.cfg.Channels, ambient, symbol.WithModules(l))
+	root := symbol.NewRoot(
+		l.cfg.Channels,
+		ambient,
+		symbol.WithModules(l),
+		symbol.WithParserConfig(l.cfg.Config),
+		symbol.WithChannelNamesHidden(l.cfg.ChannelNamesHidden),
+	)
 	root.Name, root.UserDefined = path, true
 	u, diag := analyzeUnit(ctx, parsed, root, true, []parser.Config{l.cfg.Config})
 	if diag != nil && !diag.Ok() {
@@ -145,23 +161,26 @@ func LoadedPaths(root *symbol.Symbol) []string {
 	return slices.Sorted(maps.Keys(l.units))
 }
 
+// FailedPaths returns the import path of every module that root failed to load, at any
+// depth, sorted. A path that holds no module counts. It is nil when root resolves no
+// modules.
+func FailedPaths(root *symbol.Symbol) []string {
+	l := loaderOf(root)
+	if l == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(l.failed))
+}
+
 // link appends each unit's program to i. A module's top-level members join the
-// root stratum, and a pending activation binds to the module scope it names.
-func link(i *ir.IR, units []*unit, shell *shellBuilder, bound set.Set[string]) {
+// root stratum.
+func link(i *ir.IR, units []*unit) {
 	for _, u := range units {
 		i.Functions = append(i.Functions, u.ir.Functions...)
 		i.Nodes = append(i.Nodes, u.ir.Nodes...)
 		i.Edges = append(i.Edges, u.ir.Edges...)
-		maps.Copy(i.TypeMap, u.ir.TypeMap)
-		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 		for _, stratum := range u.ir.Root.Strata {
 			for _, m := range stratum {
-				if m.Scope != nil {
-					if a, ok := shell.activations[m.Scope.Key]; ok {
-						m.Scope.Activations = a
-						bound.Add(m.Scope.Key)
-					}
-				}
 				if len(i.Root.Strata) == 0 {
 					i.Root.Strata = []ir.Members{nil}
 				}

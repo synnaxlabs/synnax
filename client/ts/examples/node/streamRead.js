@@ -22,8 +22,8 @@ const client = new Synnax({
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
-  secure: false,
+  password: "synnax-test-password",
+  insecure: true,
 });
 
 // We can just specify the names of the channels we'd like to stream from.

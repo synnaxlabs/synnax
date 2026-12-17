@@ -50,7 +50,7 @@ type ClassValue =
   | Record<string, unknown>;
 
 const appendClasses = (out: string[], value: ClassValue): void => {
-  if (value == null || typeof value === "boolean" || !value) return;
+  if (!value || value === true) return;
   if (Array.isArray(value)) value.forEach((v) => appendClasses(out, v));
   else if (typeof value === "object")
     Object.entries(value).forEach(([name, on]) => {
@@ -116,9 +116,6 @@ export const newGridBuilder = (prefix?: string): CSSGridBuilder =>
 
 export const inheritDims = (inherit = true): string | false =>
   inherit && M("inherit-dims");
-
-export const dropRegion = (active: boolean): string | false =>
-  active && B("haul-drop-region");
 
 export const px = (value: number): string => `${value}px`;
 

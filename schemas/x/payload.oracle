@@ -51,6 +51,14 @@ Unsigned uint64 {
     @ts include  "x/ts/src/payload/number"
 }
 
+Pointer = string {
+    @doc value   """
+        is a JSON Pointer to a value within a JSON document. The empty pointer is the
+        whole document.
+    """
+    @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+}
+
 Kind enum {
     float     = "float" {
         @doc value "is a floating point number."
@@ -145,6 +153,7 @@ JSONType enum {
     }
 
     @doc value "is the JSON type a channel value is serialized as in a payload."
+    @pb
 }
 
 ScalarType enum extends JSONType {
@@ -209,4 +218,5 @@ Format enum {
     }
 
     @doc value "is the encoding of a whole payload."
+    @pb
 }

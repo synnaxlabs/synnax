@@ -21,6 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -34,7 +36,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Server]
+	table      *gorp.Table[Key, *Server]
 	certs      *certificate.Service
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -55,7 +57,7 @@ func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	v.Ternary(
 		"connection.endpoint",
 		!validIPv6Host(s.Connection.Endpoint),
@@ -229,7 +231,7 @@ func (w Writer) checkPrivateKeys(ctx context.Context, s Server) error {
 	if c, ok := securedChannel(s.Connection); ok && c.ClientCertificate != nil {
 		keys["connection.security.client_certificate"] = *c.ClientCertificate
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	for path, key := range keys {
 		var c certificate.Certificate
 		if err := w.certs.NewRetrieve().
@@ -285,6 +287,9 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 		s.Key = uuid.New()
 	}
 	if err := prepare(s); err != nil {
+		return err
+	}
+	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
@@ -353,25 +358,40 @@ func (w Writer) update(
 	change func(Server) (Server, error),
 ) (Server, error) {
 	var prev, next Server
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Server](key)).
-		ChangeErr(func(_ gorp.Context, s Server) (Server, error) {
-			prev = s
-			updated, err := change(s)
+		Where(gorp.MatchKeys[Key, *Server](key)).
+		ChangeErr(func(_ gorp.Context, s *Server) (*Server, error) {
+			prev = *s
+			updated, err := change(*s)
 			if err != nil {
-				return Server{}, err
+				return nil, err
+			}
+			if group.KeptOnMove(
+				s.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				s.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err := prepare(&updated); err != nil {
-				return Server{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return Server{}, err
 	}
+	if left {
+		w.leaveGroup(key)
+	}
 	if err := w.checkPrivateKeys(ctx, next); err != nil {
+		return Server{}, err
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return Server{}, err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -386,6 +406,26 @@ func (w Writer) update(
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Server](keys...)).
+		Where(gorp.MatchKeys[Key, *Server](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, s Server) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		s.Group,
+		resource.TypeOPCUAServer,
+		new(s.Rack.ResourceID()),
+	)
 }

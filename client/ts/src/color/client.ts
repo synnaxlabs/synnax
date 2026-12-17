@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import { array, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
@@ -42,6 +42,7 @@ import {
 } from "@/color/where.gen";
 import { group } from "@/group";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_color_action_set";
 export const DELETE_CHANNEL_NAME = "sy_color_delete";
@@ -52,10 +53,7 @@ const deleteReqZ = z.object({ keys: keyZ.array() });
 const retrieveBuiltinsResZ = z.object({ colors: namedZ.array() });
 const emptyZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one named color. */
 export type RetrieveSingleParams = { key: Key };
@@ -82,10 +80,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
   private readonly dispatcher: actions.Controller<Key, Named, Action>;
   /** Builds requests that move named colors between palettes. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor({ unary, cache }: ClientConfig) {
     const store = cache.createTable<Key, Named>({
-      name: "colors",
+      name: "named colors",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -93,9 +93,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     const dispatcher = new actions.Controller<Key, Named, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/color/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -120,6 +118,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/color/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(unary, this.setGroupRequest);
   }
 
   async create(named: New, opts?: query.WriteOptions<Named[]>): Promise<Named>;
@@ -170,15 +169,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.unary.send("/color/delete", { keys: keysArr }, deleteReqZ, emptyZ),
+      commit: async (keys) =>
+        await this.unary.send("/color/delete", { keys }, deleteReqZ, emptyZ),
     });
-    drop();
   }
 
   /** Builds a batch entry that deletes the named colors. */
@@ -224,13 +221,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     return res.colors;
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Named[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Named>> {
     const res = await this.unary.send(
       "/color/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.colors;
+    return { records: res.colors, seq: res.seq };
   }
 }

@@ -11,6 +11,8 @@ package rbac_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -256,6 +258,60 @@ var _ = Describe("Service", func() {
 				))
 			})
 
+			Describe("Many objects", func() {
+				var objects []resource.ID
+				BeforeEach(func(ctx SpecContext) {
+					r := &role.Role{Name: "many"}
+					Expect(roleWriter.Create(ctx, r)).To(Succeed())
+					objects = make([]resource.ID, 32)
+					for i := range objects {
+						objects[i] = resource.ID{
+							Type: "channel",
+							Key:  fmt.Sprintf("many-%d", i),
+						}
+					}
+					Expect(policyWriter.Create(ctx, &policy.Policy{
+						Role:    r.Key,
+						Name:    "many",
+						Objects: objects,
+						Actions: []access.Action{access.ActionRetrieve},
+					})).To(Succeed())
+					setRole(ctx, tx, subject, r.Key)
+				})
+				It("Should allow a request for objects that a policy names", func(
+					ctx SpecContext,
+				) {
+					Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
+						Subject: subject,
+						Objects: objects,
+						Action:  access.ActionRetrieve,
+					})).To(Succeed())
+				})
+				It("Should name the first object that no policy names", func(
+					ctx SpecContext,
+				) {
+					missing := resource.ID{Type: "channel", Key: "missing"}
+					Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
+						Subject: subject,
+						Objects: append(slices.Clone(objects), missing, obj2),
+						Action:  access.ActionRetrieve,
+					})).To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(ContainSubstring(missing.String())),
+						Not(MatchError(ContainSubstring(obj2.String()))),
+					))
+				})
+				It("Should deny an action that the policy leaves out", func(
+					ctx SpecContext,
+				) {
+					Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
+						Subject: subject,
+						Objects: objects,
+						Action:  access.ActionUpdate,
+					})).To(MatchError(access.ErrDenied))
+				})
+			})
+
 			It("Should allow access with ActionAll wildcard", func(ctx SpecContext) {
 				r := &role.Role{Name: "test-role", Description: "Test role"}
 				Expect(roleWriter.Create(ctx, r)).To(Succeed())
@@ -397,20 +453,23 @@ var _ = Describe("Service", func() {
 				},
 			)
 
-			It("Should reject a subject that cannot hold roles", func(ctx SpecContext) {
-				Expect(rbacSvc.NewEnforcer(tx).Allowed(
-					ctx,
-					obj1,
-					access.ActionRetrieve,
-				)).Error().To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("cannot hold roles")),
-				))
-			})
+			It(
+				"Should reject a subject that cannot hold a role",
+				func(ctx SpecContext) {
+					Expect(rbacSvc.NewEnforcer(tx).Allowed(
+						ctx,
+						obj1,
+						access.ActionRetrieve,
+					)).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("cannot hold a role")),
+					))
+				},
+			)
 		})
 
 		Describe("Policies", func() {
-			It("Should return the policies of the subject's roles", func(
+			It("Should return the policies of the subject's role", func(
 				ctx SpecContext,
 			) {
 				r := &role.Role{Name: "held"}
@@ -464,9 +523,180 @@ var _ = Describe("Service", func() {
 					To(BeFalse())
 				Expect(allows(access.ActionUpdate, obj1)).To(BeFalse())
 			})
+
+			// pad grants retrieve and update on enough schematics that Allows checks
+			// sets instead of scanning the policies.
+			pad := policy.Policy{Key: uuid.New(), Actions: access.AllActions}
+			for i := range 16 {
+				pad.Objects = append(pad.Objects, resource.ID{
+					Type: "schematic",
+					Key:  fmt.Sprintf("pad-%d", i),
+				})
+			}
+			channel1 := resource.ID{Type: "channel", Key: "1"}
+			channel2 := resource.ID{Type: "channel", Key: "2"}
+			channels := resource.ID{Type: "channel"}
+			retrieveOf := func(objects ...resource.ID) policy.Policy {
+				return policy.Policy{
+					Key:     uuid.New(),
+					Objects: objects,
+					Actions: []access.Action{access.ActionRetrieve},
+				}
+			}
+			for _, padded := range []bool{false, true} {
+				with := func(policies ...policy.Policy) []policy.Policy {
+					if padded {
+						return append(policies, pad)
+					}
+					return policies
+				}
+				DescribeTable(
+					fmt.Sprintf("Should cover an object (padded: %t)", padded),
+					func(
+						policies []policy.Policy,
+						action access.Action,
+						obj resource.ID,
+						covered bool,
+					) {
+						Expect(rbac.Allows(subject, with(policies...), action)(obj)).
+							To(Equal(covered))
+					},
+					Entry("by its type", []policy.Policy{retrieveOf(channels)},
+						access.ActionRetrieve, channel1, true),
+					Entry("as a type that a policy names",
+						[]policy.Policy{retrieveOf(channels)},
+						access.ActionRetrieve, channels, true),
+					Entry("not of another type", []policy.Policy{retrieveOf(channels)},
+						access.ActionRetrieve, resource.ID{Type: "task", Key: "1"},
+						false),
+					Entry("by its key", []policy.Policy{retrieveOf(channel1)},
+						access.ActionRetrieve, channel1, true),
+					Entry("not by another key of its type",
+						[]policy.Policy{retrieveOf(channel1)},
+						access.ActionRetrieve, channel2, false),
+					Entry("not by the same key of another type",
+						[]policy.Policy{retrieveOf(channel1)},
+						access.ActionRetrieve, resource.ID{Type: "task", Key: "1"},
+						false),
+					Entry("not as a type when a policy names one key",
+						[]policy.Policy{retrieveOf(channel1)},
+						access.ActionRetrieve, channels, false),
+					Entry("not for an action the policy leaves out",
+						[]policy.Policy{retrieveOf(channel1, channels)},
+						access.ActionUpdate, channel1, false),
+					Entry("for each action of AllActions", []policy.Policy{{
+						Key:     uuid.New(),
+						Objects: []resource.ID{channel1},
+						Actions: access.AllActions,
+					}}, access.ActionDelete, channel1, true),
+					Entry("by a later policy that names the action", []policy.Policy{
+						{
+							Key:     uuid.New(),
+							Objects: []resource.ID{channel1},
+							Actions: []access.Action{access.ActionUpdate},
+						},
+						retrieveOf(channel1),
+					}, access.ActionRetrieve, channel1, true),
+					Entry("by duplicate objects", []policy.Policy{
+						retrieveOf(channel1, channel1),
+						retrieveOf(channel1),
+					}, access.ActionRetrieve, channel1, true),
+					Entry("not by no policies", nil,
+						access.ActionRetrieve, channel1, false),
+					Entry("not by a policy with no objects", []policy.Policy{
+						retrieveOf(),
+					}, access.ActionRetrieve, channel1, false),
+					Entry("not as an empty ID", []policy.Policy{retrieveOf(channels)},
+						access.ActionRetrieve, resource.ID{}, false),
+				)
+				It(fmt.Sprintf(
+					"Should cover the subject and its policies for retrieve alone "+
+						"(padded: %t)",
+					padded,
+				), func() {
+					held := retrieveOf(channel1)
+					policies := with(held)
+					retrieve := rbac.Allows(subject, policies, access.ActionRetrieve)
+					update := rbac.Allows(subject, policies, access.ActionUpdate)
+					Expect(retrieve(subject)).To(BeTrue())
+					Expect(retrieve(held.ResourceID())).To(BeTrue())
+					Expect(update(subject)).To(BeFalse())
+					Expect(update(held.ResourceID())).To(BeFalse())
+					Expect(retrieve(policy.Policy{Key: uuid.New()}.ResourceID())).
+						To(BeFalse())
+				})
+			}
 		})
 
-		Describe("Policies of the subject's roles", func() {
+		Describe("SameAccess", func() {
+			labels := resource.ID{Type: "label"}
+			base := policy.Policy{
+				Key:     uuid.New(),
+				Name:    "base",
+				Role:    uuid.New(),
+				Objects: []resource.ID{{Type: "channel", Key: "1"}, labels},
+				Actions: []access.Action{access.ActionRetrieve},
+			}
+			DescribeTable("Should report whether two lists grant the same access",
+				func(change func(policy.Policy) []policy.Policy, same bool) {
+					Expect(rbac.SameAccess([]policy.Policy{base}, change(base))).
+						To(Equal(same))
+				},
+				Entry("the same policies", func(p policy.Policy) []policy.Policy {
+					return []policy.Policy{p}
+				}, true),
+				Entry("a new name", func(p policy.Policy) []policy.Policy {
+					p.Name = "renamed"
+					return []policy.Policy{p}
+				}, true),
+				Entry("another role", func(p policy.Policy) []policy.Policy {
+					p.Role = uuid.New()
+					return []policy.Policy{p}
+				}, true),
+				Entry("an internal policy", func(p policy.Policy) []policy.Policy {
+					p.Internal = true
+					return []policy.Policy{p}
+				}, true),
+				Entry("another key", func(p policy.Policy) []policy.Policy {
+					p.Key = uuid.New()
+					return []policy.Policy{p}
+				}, false),
+				Entry("another action", func(p policy.Policy) []policy.Policy {
+					p.Actions = []access.Action{access.ActionUpdate}
+					return []policy.Policy{p}
+				}, false),
+				Entry("one object fewer", func(p policy.Policy) []policy.Policy {
+					p.Objects = p.Objects[:1]
+					return []policy.Policy{p}
+				}, false),
+				Entry("another object type", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{{Type: "range", Key: "1"}, labels}
+					return []policy.Policy{p}
+				}, false),
+				Entry("another object key", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{{Type: "channel", Key: "2"}, labels}
+					return []policy.Policy{p}
+				}, false),
+				Entry("a type-only object", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{{Type: "channel"}, labels}
+					return []policy.Policy{p}
+				}, false),
+				Entry("reordered objects", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{p.Objects[1], p.Objects[0]}
+					return []policy.Policy{p}
+				}, false),
+				Entry("one more policy", func(p policy.Policy) []policy.Policy {
+					other := p
+					other.Key = uuid.New()
+					return []policy.Policy{p, other}
+				}, false),
+				Entry("no policies", func(policy.Policy) []policy.Policy {
+					return nil
+				}, false),
+			)
+		})
+
+		Describe("Policies of the subject's role", func() {
 			var held, other *policy.Policy
 			BeforeEach(func(ctx SpecContext) {
 				r := &role.Role{Name: "held"}
@@ -835,7 +1065,7 @@ var _ = Describe("Service", func() {
 			return ps
 		}
 
-		It("Should match the policies of a subject's roles", func(ctx SpecContext) {
+		It("Should match the policies of a subject's role", func(ctx SpecContext) {
 			Expect(retrieve(ctx, policy.MatchSubjects(subject))).
 				To(ConsistOf(heldPolicy))
 		})
@@ -905,12 +1135,12 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should return a validation error for a subject that cannot hold roles",
+			"Should return a validation error for a subject that cannot hold a role",
 			func(ctx SpecContext) {
 				Expect(rbacSvc.RolesOf(ctx, tx, resource.ID{
 					Type: resource.TypeChannel,
 					Key:  "ch1",
-				})).Error().To(MatchError(ContainSubstring("cannot hold roles")))
+				})).Error().To(MatchError(ContainSubstring("cannot hold a role")))
 			},
 		)
 	})
@@ -953,7 +1183,7 @@ var _ = Describe("Service", func() {
 				To(MatchError(access.ErrDenied))
 		})
 
-		It("Should reject a subject that cannot hold roles", func(ctx SpecContext) {
+		It("Should reject a subject that cannot hold a role", func(ctx SpecContext) {
 			Expect(rbacSvc.NewEnforcer(tx).Enforce(ctx, access.Request{
 				Subject: resource.ID{Type: resource.TypeChannel, Key: "ch1"},
 				Objects: []resource.ID{{Type: resource.TypeChannel, Key: "ch1"}},

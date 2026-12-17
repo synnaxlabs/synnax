@@ -58,7 +58,13 @@ edge_kind_from_pb(::arc::ir::pb::EdgeKind pb) {
         case ::arc::ir::pb::EDGE_KIND_CONDITIONAL:
             return {EdgeKind::Conditional, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized EdgeKind protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized EdgeKind protobuf value"
+                )
+            };
     }
 }
 
@@ -92,7 +98,13 @@ scope_mode_from_pb(::arc::ir::pb::ScopeMode pb) {
         case ::arc::ir::pb::SCOPE_MODE_SEQUENTIAL:
             return {ScopeMode::Sequential, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized ScopeMode protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ScopeMode protobuf value"
+                )
+            };
     }
 }
 
@@ -126,7 +138,13 @@ liveness_from_pb(::arc::ir::pb::Liveness pb) {
         case ::arc::ir::pb::LIVENESS_GATED:
             return {Liveness::Gated, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Liveness protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Liveness protobuf value"
+                )
+            };
     }
 }
 
@@ -241,6 +259,8 @@ Activation::to_proto() const {
         if (err) return {{}, err};
         pb.set_kind(v);
     }
+    for (const auto &item: this->path)
+        pb.add_path(item);
     return {pb, x::errors::NIL};
 }
 
@@ -257,6 +277,8 @@ Activation::from_proto(const ::arc::ir::pb::Activation &pb) {
         if (err) return {{}, err};
         cpp.kind = v;
     }
+    for (const auto &item: pb.path())
+        cpp.path.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -319,6 +341,9 @@ inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const
         if (err) return {{}, err};
         *pb.add_transitions() = v;
     }
+    pb.set_label(this->label);
+    for (const auto &item: this->start)
+        pb.add_start(item);
     return {pb, x::errors::NIL};
 }
 
@@ -354,6 +379,9 @@ Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
             pb.transitions()
         ))
         return {{}, err};
+    cpp.label = pb.label();
+    for (const auto &item: pb.start())
+        cpp.start.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -617,10 +645,7 @@ target_from_proto(const ::arc::ir::pb::Target &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Target: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Target: no variant set")};
     }
 }
 

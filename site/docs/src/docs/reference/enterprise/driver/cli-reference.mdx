@@ -62,9 +62,10 @@ service.
 
 ## login
 
-Asks for the address of the Core, the username, and the password. It creates a rack for
-the Driver and an API key for that rack, and saves only the key in the
-[state file](/reference/enterprise/driver/configuration#state-file).
+Asks for the address of the Core, the username, and the password. It creates an API key
+for the Driver it saved in the Core, or registers a new Driver when it cannot use the
+saved one (see [install](/reference/enterprise/driver/install)), and saves only the key
+in the [state file](/reference/enterprise/driver/configuration#state-file).
 
 ```bash
 sudo synnax-driver login
@@ -73,7 +74,7 @@ sudo synnax-driver login
 ```
 Host [localhost]: 10.0.0.45
 Port [9090]:
-Secure (Y/N) [N]:
+Connect without TLS? (Y/N) [N]:
 Username: driver
 Password:
 ```
@@ -85,7 +86,7 @@ only root can read. Restart a running Driver to use the new key.
 
 For a Core with a certificate from your own authority, give the CA certificate with
 `--ca-cert`. `login` then uses TLS, trusts only the certificates in that file, and does
-not ask for `Secure`.
+not ask "Connect without TLS?". For a Core that runs with `--insecure`, answer `Y`.
 
 | Flag           | Default                                                                 | Description                          |
 | -------------- | ----------------------------------------------------------------------- | ------------------------------------ |
@@ -147,26 +148,27 @@ or `false`.
 </Field.Item>
 
 <Field.Item name="--api-key" default='""'>
-  The API key of the Driver's rack. The Driver logs in as that rack.
+  The API key of the Driver. The Driver logs in with it.
 </Field.Item>
 
 <Field.Item name="--username" default="synnax">
-  The username to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The username to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="--password" default="seldon">
-  The password to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The password to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
-<Field.Item name="--secure" default="false">
-  Connect to the Core over TLS. Takes a value: `--secure true`.
+<Field.Item name="--insecure" default="false">
+  Connect to the Core without TLS, as to a Core that runs with `--insecure`. Takes a
+  value: `--insecure true`. `--secure`, its inverse, still works in 0.63 with a warning.
 </Field.Item>
 
 <Field.Item name="--ca-cert">
   The path to a PEM file of the CA certificates that sign the certificate of the Core.
-  Turns TLS on unless `--secure false` is also given, which is an error.
+  With `--insecure true`, it is an error.
 </Field.Item>
 
 <Field.Item name="--correct-skew" default="true">
@@ -175,38 +177,74 @@ or `false`.
 </Field.Item>
 
 <Field.Item name="--clock-skew-threshold" default="1000000000">
-  The difference between the clock of the computer and the clock of the Core, in
-  nanoseconds, above which the rack status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core).
+  The difference between the clock of the computer and the clock of the Core above which
+  the Driver status shows the warning [Clock out of sync with the
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). The
+  network delay hides a small difference, so a slow connection raises this limit by half
+  of its round trip time. A plain number is in nanoseconds.
 </Field.Item>
 
 <Field.Item name="--op-timeout" default="60">
-  The number of seconds that one step of a task operation, such as a start, can run
-  before the task status warns "Still working after" that time. The operation keeps
-  running.
+  The time, or number of seconds, that one step of a task operation, such as a start,
+  can run before the task status warns "Still working after" that time. The operation
+  keeps running.
 </Field.Item>
 
 <Field.Item name="--poll-interval" default="1">
-  The number of seconds between two checks for task operations that have not finished.
+  The time, or number of seconds, between two checks for task operations that have not
+  finished.
 </Field.Item>
 
 <Field.Item name="--shutdown-timeout" default="30">
-  The number of seconds that the Driver waits for task operations when it stops.
+  The time, or number of seconds, that the Driver waits for task operations when it
+  stops.
 </Field.Item>
 
 <Field.Item name="--worker-count" default="4">
   The number of threads that run task operations, from 1 to 64.
 </Field.Item>
 
+<Field.Item name="--startup-timeout" default="10800">
+  The time, or number of seconds, that the Driver retries before its first run when it
+  cannot use the Core. It then exits. Set it to `0` to retry with no limit. After its
+  first run, the Driver waits for the Core with no limit.
+</Field.Item>
+
+<Field.Item name="--core-warning-delay" default="30">
+  The time, or number of seconds, that a task or the Driver retries a Core error before
+  its status warns "Failed to reach the Core". It must be more than 0 and at most 3600
+  seconds.
+</Field.Item>
+
+<Field.Item name="--renew-lead" default="0.2">
+  The part of the API key's lifetime that is left when the Driver renews the key. It
+  must be greater than 0 and less than 1. See [API key
+  renewal](/reference/enterprise/driver/configuration#api-key-renewal).
+</Field.Item>
+
+<Field.Item name="--renew-retry-base-interval" default="10s">
+  How long the Driver waits after the first failed renewal, such as `10s`, or a number
+  of seconds. Each next wait is two times as long.
+</Field.Item>
+
+<Field.Item name="--renew-retry-max-interval" default="10m">
+  How long the Driver waits at most between two renewal attempts, such as `10m`, or a
+  number of seconds.
+</Field.Item>
+
 <Field.Item name="--enable-integrations">
-  The only integrations to run, separated by commas: `arc`, `ethercat`, `file`, `http`,
-  `labjack`, `modbus`, `ni`, or `opc`. For example, `--enable-integrations http`. You
-  cannot use it with `--disable-integrations`.
+  The only integrations to run, separated by commas: `arc`, `can`, `ethercat`, `file`,
+  `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, or `websocket`. For
+  example, `--enable-integrations http`. You cannot use it with
+  `--disable-integrations`. The Driver does not start when it names an integration that
+  the Driver for your platform does not have, such as `ni` on macOS.
 </Field.Item>
 
 <Field.Item name="--disable-integrations">
   Integrations to remove, separated by commas. For example, `--disable-integrations
-  ni,labjack`. You cannot use it with `--enable-integrations`.
+  http,labjack`. You cannot use it with `--enable-integrations`. As with
+  `--enable-integrations`, each one must be an integration that the Driver for your
+  platform has.
 </Field.Item>
 
 </Field.List>
@@ -247,8 +285,11 @@ synnax-driver status
 
 - **Linux** -> prints the output of `systemctl status synnax-driver`. When the service
   does not run, the command fails with `Service is not running`.
-- **NI Linux Real-Time and Windows** -> prints `Synnax Driver is running (PID: 28191)`,
-  or `Synnax Driver is not running`.
+- **NI Linux Real-Time** -> prints `Synnax Driver is running (PID: 28191)`, or
+  `Synnax Driver is not running`. When the service does not run, the command fails with
+  `Service is not running`.
+- **Windows** -> prints `Synnax Driver is running (PID: 28191)`, or
+  `Synnax Driver is not running`.
 - **macOS** -> prints the output of `launchctl print system/com.synnaxlabs.driver`.
 
 <Divider.Divider x />

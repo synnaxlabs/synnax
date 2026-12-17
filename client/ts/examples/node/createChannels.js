@@ -20,8 +20,8 @@ const client = new Synnax({
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
-  secure: false,
+  password: "synnax-test-password",
+  insecure: true,
 });
 
 const CHANNEL_COUNT = 100;

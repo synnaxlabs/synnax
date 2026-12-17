@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -41,15 +43,17 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat    *status.Service
-		rackSvc *rack.Service
-		secrets *secret.Service
-		certs   *certificate.Service
-		svc     *broker.Service
-		tx      gorp.Tx
+		stat       *status.Service
+		rackSvc    *rack.Service
+		secrets    *secret.Service
+		certs      *certificate.Service
+		channelSvc *channel.Service
+		svc        *broker.Service
+		tx         gorp.Tx
+		ch         channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -81,7 +85,26 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
+		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      db,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			Group:   groups,
+		}))
 		tx = DeferClose(db.OpenTx())
+		channels := make([]channel.Channel, 4)
+		for i := range channels {
+			channels[i] = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+		}
+		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
+		ch = channel.KeysFromChannels(channels)
 		Expect(rackSvc.NewWriter(tx).Apply(
 			ctx,
 			rackSvc.EmbeddedKey,
@@ -92,7 +115,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
@@ -111,8 +134,8 @@ var _ = Describe("Service", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   1,
-			Channel: 2,
+			Index:   ch[0],
+			Channel: ch[1],
 		}}
 	}
 	sparkplugRead := func(device, tag string) broker.Read {
@@ -121,15 +144,15 @@ var _ = Describe("Service", func() {
 			EdgeNode: "Line1",
 			Device:   device,
 			Tag:      tag,
-			Index:    1,
-			Channel:  2,
+			Index:    ch[0],
+			Channel:  ch[1],
 		}}
 	}
 	plainWrite := func(topic string, field uuid.UUID) broker.Write {
 		return broker.Write{Variant: broker.PlainWrite{
 			Topic:   topic,
 			Field:   field,
-			Channel: 3,
+			Channel: ch[2],
 		}}
 	}
 	sparkplugWrite := func(tag string) broker.Write {
@@ -137,7 +160,7 @@ var _ = Describe("Service", func() {
 			Group:    "Plant",
 			EdgeNode: "Line1",
 			Tag:      tag,
-			Channel:  3,
+			Channel:  ch[2],
 		}}
 	}
 	edgeCommand := func(tag string) broker.EdgeCommand {
@@ -145,7 +168,7 @@ var _ = Describe("Service", func() {
 			Group:    "Plant",
 			EdgeNode: "Synnax",
 			Tag:      tag,
-			Channel:  4,
+			Channel:  ch[3],
 		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
@@ -160,7 +183,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Broker password file"},
-			FileName: "password.txt",
+			Filename: "password.txt",
 			Rack:     r,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
@@ -179,9 +202,9 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name:            "Broker CA",
-			CertificatePath: "/certs/ca.pem",
-			Rack:            r,
+			Name: "Broker CA",
+			Path: "/certs/ca.pem",
+			Rack: r,
 		}
 		if privateKey {
 			f.PrivateKeyFile = new("client.pem")
@@ -260,6 +283,73 @@ var _ = Describe("Service", func() {
 			Expect(cfg.Rack).To(BeIdenticalTo(rackSvc))
 			Expect(cfg.Validate()).To(Succeed())
 		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[broker.Key]{
+				Keys: []broker.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
+	Describe("Channels", func() {
+		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
+			b := newBroker()
+			b.Writes = []broker.Write{{Variant: broker.PlainWrite{
+				Topic:   "plant/valve",
+				Field:   uuid.New(),
+				Channel: 99999,
+			}}}
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).
+				To(MatchError(ContainSubstring("channel 99999 does not exist")))
+		})
+
+		DescribeTable("Should keep a channel that a broker binds from being deleted",
+			func(ctx SpecContext, bind func(b *broker.Broker) channel.Key) {
+				b := newBroker()
+				key := bind(&b)
+				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"because mqtt_broker %s references it",
+						b.Key,
+					)),
+				))
+			},
+			Entry("a plain read index", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
+				return ch[0]
+			}),
+			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
+				return ch[1]
+			}),
+			Entry("a Sparkplug read index", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+				return ch[0]
+			}),
+			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+				return ch[1]
+			}),
+			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
+				b.Writes = []broker.Write{plainWrite("plant/valve", uuid.New())}
+				return ch[2]
+			}),
+			Entry("a Sparkplug write channel", func(b *broker.Broker) channel.Key {
+				b.Writes = []broker.Write{sparkplugWrite("Speed")}
+				return ch[2]
+			}),
+			Entry("an edge command channel", func(b *broker.Broker) channel.Key {
+				b.EdgeCommands = []broker.EdgeCommand{edgeCommand("Setpoint")}
+				return ch[3]
+			}),
+		)
 	})
 
 	Describe("Create", func() {
@@ -675,19 +765,25 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
 		})
 
+		// Each entry builds its action in the spec, after BeforeEach creates the
+		// channels that an edge command binds.
 		DescribeTable("Should reject an invalid write",
-			func(ctx SpecContext, act broker.Action) {
+			func(ctx SpecContext, act func() broker.Action) {
 				b := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, b.Key, act)).
+				Expect(svc.NewWriter(tx).Apply(ctx, b.Key, act())).
 					To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, b.Key)).To(Equal(b))
 			},
-			Entry("an empty name", set("name", "")),
-			Entry("a fractional keep alive", set("keep_alive", 2500*telem.Millisecond)),
-			Entry("a duplicate edge command", set("edge_commands", []broker.EdgeCommand{
-				edgeCommand("Setpoint"),
-				edgeCommand("Setpoint"),
-			})),
+			Entry("an empty name", func() broker.Action { return set("name", "") }),
+			Entry("a fractional keep alive", func() broker.Action {
+				return set("keep_alive", 2500*telem.Millisecond)
+			}),
+			Entry("a duplicate edge command", func() broker.Action {
+				return set("edge_commands", []broker.EdgeCommand{
+					edgeCommand("Setpoint"),
+					edgeCommand("Setpoint"),
+				})
+			}),
 		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
@@ -756,31 +852,13 @@ var _ = Describe("Service", func() {
 			})
 		}
 
-		DescribeTable(
-			"Should walk the brokers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, broker.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"brokers",
+			broker.OrderByName,
+			func(dir gorp.Direction) broker.Order {
+				return broker.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := broker.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(
@@ -857,4 +935,35 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"broker",
+		func() racktestutil.Groups[broker.Key, broker.Action] {
+			return racktestutil.Groups[broker.Key, broker.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{broker.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (broker.Key, rack.Key, error) {
+					e := newBroker()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) broker.Action {
+					return broker.NewSetAction(
+						broker.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key broker.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

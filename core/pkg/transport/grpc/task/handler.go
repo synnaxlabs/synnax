@@ -13,7 +13,6 @@ package task
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,10 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/task/pb"
 	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -61,20 +60,18 @@ type (
 	createRequestTranslator    struct{}
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
 	deleteRequestTranslator    struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
 )
 
 var (
-	_ grpc.Translator[task.CreateRequest, *CreateRequest]          = createRequestTranslator{}
-	_ grpc.Translator[task.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.Translator[task.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
-	_ grpc.Translator[task.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[task.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
-	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]       = dispatchResponseTranslator{}
+	_ grpc.Translator[task.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[task.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[task.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.Translator[task.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]  = dispatchResponseTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -144,20 +141,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(r.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res task.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	res *pb.RetrieveResponse,
-) (task.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(res)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	req task.DeleteRequest,
@@ -206,15 +189,9 @@ func (dispatchRequestTranslator) Backward(
 	if err != nil {
 		return task.DispatchRequest{}, err
 	}
-	acts := make([]svctask.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return task.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svctask.Action](req.Actions)
+	if err != nil {
+		return task.DispatchRequest{}, err
 	}
 	return task.DispatchRequest{
 		Key:         key,
@@ -248,10 +225,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.TaskCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &TaskRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[task.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &TaskRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.TaskRetrieve = retrieve
 	del := &deleteServer{

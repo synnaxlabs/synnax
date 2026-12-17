@@ -10,6 +10,7 @@
 package color_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apicolor "github.com/synnaxlabs/synnax/pkg/api/color"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -69,10 +71,58 @@ func colorExists(ctx SpecContext, key color.Key) bool {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			colors := resource.ID{Type: resource.TypeColor}
+			grant(ctx, access.ActionCreate, u.ResourceID(), colors)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), colors)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apicolor.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apicolor.CreateRequest{
+				Colors: []color.Named{{Name: name, Light: red}},
+			})
+		}
+
+		It("Should return the same named color for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			deleteAfter(first.Colors[0].Key)
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Colors).To(Equal(first.Colors))
+			var colors []color.Named
+			Expect(svc.Color.NewRetrieve().
+				Where(color.MatchNames(key)).
+				Entries(&colors).
+				Exec(ctx, db)).To(Succeed())
+			Expect(colors).To(HaveLen(1))
+		})
+
+		It("Should return a not found error for a deleted named color", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Color.NewWriter(tx).Delete(ctx, first.Colors[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			deleteAfter(first.Colors[0].Key)
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should create the named colors and stamp the dispatch key onto the broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
 				Type: resource.TypeColor,
 			})
@@ -92,16 +142,16 @@ var _ = Describe("Create", func() {
 	)
 
 	It("Should refuse a create without create on the color", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		n := color.Named{Key: uuid.New(), Name: "Breaker", Light: red}
 		Expect(create(AuthedCtx(ctx, u), apicolor.CreateRequest{
 			Colors: []color.Named{n},
-		})).Error().To(denied(u, access.ActionCreate, n.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, n.ResourceID()))
 		Expect(colorExists(ctx, n.Key)).To(BeFalse())
 	})
 
 	It("Should refuse a named color with no name", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
 			Type: resource.TypeColor,
 		})
@@ -118,7 +168,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the named colors that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createColor(ctx, "Breaker")
 		createColor(ctx, "Valve")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -127,17 +177,17 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should refuse a key that the subject cannot retrieve", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		n := createColor(ctx, "Breaker")
 		Expect(retrieve(AuthedCtx(ctx, u), apicolor.RetrieveRequest{
 			Where: &color.Where{Key: &filter.Set[color.Key]{Eq: &n.Key}},
-		})).Error().To(denied(u, access.ActionRetrieve, n.ResourceID()))
+		})).Error().To(Denied(u, access.ActionRetrieve, n.ResourceID()))
 	})
 
 	It("Should search the named colors by name, closest first", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		closed := createColor(ctx, "Breaker closed")
 		breaker := createColor(ctx, "Breaker")
 		createColor(ctx, "Valve")
@@ -157,7 +207,7 @@ var _ = Describe("Retrieve by name", func() {
 		amber color.Named
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeColor,
 		})
@@ -242,7 +292,7 @@ var _ = Describe("Dispatch", func() {
 		Value: "Valve",
 	})}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		n := createColor(ctx, "Breaker")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), n.ResourceID())
 		MustSucceed(dispatch(
@@ -252,16 +302,16 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieveColor(ctx, n.Key).Name).To(Equal("Valve"))
 	})
 	It("Should refuse the actions when update is not granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		n := createColor(ctx, "Breaker")
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
 			apicolor.DispatchRequest{Key: n.Key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(denied(u, access.ActionUpdate, n.ResourceID()))
+		)).Error().To(Denied(u, access.ActionUpdate, n.ResourceID()))
 		Expect(retrieveColor(ctx, n.Key).Name).To(Equal("Breaker"))
 	})
 	It("Should return the error of the dispatch", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), color.ResourceID(key))
 		Expect(dispatch(
@@ -273,7 +323,7 @@ var _ = Describe("Dispatch", func() {
 
 var _ = Describe("Delete", func() {
 	It("Should delete the named colors when delete is granted", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		n := createColor(ctx, "Breaker")
 		grant(ctx, access.ActionDelete, u.ResourceID(), n.ResourceID())
 		MustSucceed(del(AuthedCtx(ctx, u), apicolor.DeleteRequest{
@@ -282,11 +332,11 @@ var _ = Describe("Delete", func() {
 		Expect(colorExists(ctx, n.Key)).To(BeFalse())
 	})
 	It("Should refuse the delete without delete on the color", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		n := createColor(ctx, "Breaker")
 		Expect(del(AuthedCtx(ctx, u), apicolor.DeleteRequest{
 			Keys: []color.Key{n.Key},
-		})).Error().To(denied(u, access.ActionDelete, n.ResourceID()))
+		})).Error().To(Denied(u, access.ActionDelete, n.ResourceID()))
 		Expect(colorExists(ctx, n.Key)).To(BeTrue())
 	})
 })

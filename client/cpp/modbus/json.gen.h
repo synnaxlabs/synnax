@@ -17,11 +17,11 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/modbus/server/json.gen.h"
 #include "client/cpp/modbus/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::modbus {
@@ -96,7 +96,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::ReadConfig &>(
         result
     ) = ::synnax::task::ReadConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::modbus::server::Key>>(
+        "device"
+    );
     result.channels = [&] {
         std::vector<ReadChannel> result;
         if (parser.has("channels"))
@@ -105,6 +107,20 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(
+            parser,
+            "sample_rate",
+            result.sample_rate.hz(),
+            result.stream_rate.hz(),
+            result.channels,
+            [](const auto &item) {
+                return std::visit([](const auto &v) { return !v.disabled; }, item);
+            },
+            100000000,
+            "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none"
+        );
     return result;
 }
 
@@ -112,7 +128,7 @@ inline x::json::json ReadConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::ReadConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->channels)
@@ -124,9 +140,12 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::WriteConfig &>(
+    static_cast<::synnax::task::StartConfig &>(
         result
-    ) = ::synnax::task::WriteConfig::parse(parser);
+    ) = ::synnax::task::StartConfig::parse(parser);
+    result.device = parser.field<std::optional<::synnax::modbus::server::Key>>(
+        "device"
+    );
     result.channels = [&] {
         std::vector<WriteChannel> result;
         if (parser.has("channels"))
@@ -140,8 +159,9 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::WriteConfig::to_json(); parent.is_object())
+    if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->channels)

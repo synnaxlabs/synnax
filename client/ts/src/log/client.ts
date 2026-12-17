@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
@@ -42,6 +42,7 @@ import {
 } from "@/log/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_log_set";
 export const DELETE_CHANNEL_NAME = "sy_log_delete";
@@ -52,10 +53,7 @@ const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
@@ -75,7 +73,12 @@ export interface ClientConfig {
   cache: query.Cache;
 }
 
-export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Log> {
+export class Client extends actions.Retriever<
+  typeof retrieveMultiParamsZ,
+  Key,
+  Log,
+  Action
+> {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Log>;
   /**
@@ -83,9 +86,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
    * project also moves the log into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move logs out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
-  private readonly dispatcher: actions.Controller<Key, Log, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -100,16 +104,14 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     const dispatcher = new actions.Controller<Key, Log, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/log/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
-    super(cache, {
+    super(cache, dispatcher, {
       name: "log",
       table: store,
       request: {
@@ -125,8 +127,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     const build: group.EntryBuilder<Key> = (key, acts) =>
       dispatcher.request("/log/dispatch", key, acts, dispatchResZ);
     this.setGroupRequest = group.createMoveRequest(build);
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.setProjectRequest = project.createMoveRequest(build);
-    this.dispatcher = dispatcher;
   }
 
   async create(log: New, opts?: query.WriteOptions<Log[]>): Promise<Log>;
@@ -162,92 +164,28 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
-  /**
-   * Applies actions to the cached log and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
-   * @throws {NotCachedError} if the log isn't cached, before any change.
-   */
-  async dispatch(
-    key: Key,
-    actions: Action | Action[],
-    opts: actions.Options<Log, Action> = {},
-  ): Promise<boolean> {
-    return await this.dispatcher.dispatch(key, array.toArray(actions), opts);
-  }
-
-  /**
-   * Reverts the log's most recent undoable entry. Returns false when
-   * nothing is undoable.
-   */
-  async undo(key: Key): Promise<boolean> {
-    return await this.dispatcher.undo(key);
-  }
-
-  /**
-   * Re-applies the log's most recently undone entry. Returns false when
-   * nothing is redoable.
-   */
-  async redo(key: Key): Promise<boolean> {
-    return await this.dispatcher.redo(key);
-  }
-
-  /** Whether the log has a live undo entry. */
-  hasUndo(key: Key): boolean {
-    return this.dispatcher.hasUndo(key);
-  }
-
-  /** Whether the log has a live redo entry. */
-  hasRedo(key: Key): boolean {
-    return this.dispatcher.hasRedo(key);
-  }
-
-  /**
-   * Subscribes to changes in the log's undo/redo stacks. Returns a
-   * destructor that unsubscribes.
-   */
-  onUndoStateChange(callback: () => void, key?: Key): destructor.Destructor {
-    return this.dispatcher.onUndoStateChange(callback, key);
-  }
-
-  /**
-   * Stages actions committed atomically as one undoable entry.
-   * @throws {NotCachedError} if the document is not cached.
-   */
-  beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
-    return this.dispatcher.transaction(key, kind);
-  }
-
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/log/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/log/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every log delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Log[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Log>> {
     const res = await this.cfg.unary.send(
       "/log/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.logs;
+    return { records: res.logs, seq: res.seq };
   }
 }

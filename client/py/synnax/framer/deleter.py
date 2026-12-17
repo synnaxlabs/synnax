@@ -44,10 +44,10 @@ class Deleter:
         channels: channel.Params,
         tr: TimeRange,
     ) -> None:
-        normal = channel.normalize_params(channels)
-        req = _Request(bounds=tr)
-        if isinstance(normal, channel.NormalizedKeyResult):
-            req.keys = normal.channels
-        else:
-            req.names = normal.channels
+        refs = channel.lookups(channels)
+        req = _Request(
+            bounds=tr,
+            keys=[r for r in refs if not isinstance(r, str)],
+            names=[r for r in refs if isinstance(r, str)],
+        )
         self._client.send("/frame/delete", req, _Response)

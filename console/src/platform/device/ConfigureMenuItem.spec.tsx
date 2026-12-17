@@ -7,37 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { ni, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { record } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
-import { Device } from "@/platform/device";
 import {
+  ChangeIdentifierMenuItem,
+  ConfigureMenuItem,
   createDeviceResource,
   createTestDevice,
   renderMenuItem,
 } from "@/platform/device/testutil";
 import { createSelection } from "@/platform/tree/testutil";
 
-const ADAPTER = Device.createLegacyAdapter({
-  make: "acme",
-  zeroProperties: {},
-  schemas: { properties: record.unknownZ() },
-  suggestIdentifiers: () => [],
-});
-const ConfigureMenuItem = Device.createConfigureMenuItem(ADAPTER);
-const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
-  adapter: ADAPTER,
-  icon: "Hardware",
-});
-
 const client = createTestClient();
 const roles = new RoleClients(client);
 
 const renderItem = async (
-  devices: device.Device[],
+  devices: ni.device.Device[],
   itemClient: Synnax,
 ): Promise<Mock> => {
   const onConfigure = vi.fn();
@@ -81,7 +69,7 @@ describe("ConfigureMenuItem", () => {
   });
 
   it("should render nothing when the device is already configured", async () => {
-    const dev = await createTestDevice(client, { configured: true });
+    const dev = await createTestDevice(client);
     const resource = createDeviceResource(dev);
     const selection = createSelection({ ids: [resource.id] });
     await renderMenuItem(

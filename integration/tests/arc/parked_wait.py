@@ -17,7 +17,7 @@ SOURCE = """
 import time
 authority 200
 
-sequence main {
+sequence main() {
     hold := i64 ns(0s)
     stage parked {
         time.wait(duration=hold) -> pw_done
@@ -25,13 +25,13 @@ sequence main {
         time.wait(2s) => reenter
     }
     stage reenter {
-        time.wait(10ms) -> sequence {
+        time.wait(10ms) => inline sequence {
             hold = i64 ns(100ms)
         }
         time.wait(50ms) => parked
     }
 }
-pw_start_cmd => main
+pw_start_cmd => main()
 """
 
 # The message of the warning that a zero wait duration reports.

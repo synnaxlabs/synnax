@@ -22,7 +22,7 @@ import (
 
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Project]
+	table      *gorp.Table[Key, *Project]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -66,17 +66,17 @@ func (w Writer) Create(ctx context.Context, p *Project) error {
 // error wrapping query.ErrNotFound when no project has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Project](key)).
-		ChangeErr(func(_ gorp.Context, p Project) (Project, error) {
-			next, err := Reduce(p, acts...)
+		Where(gorp.MatchKeys[Key, *Project](key)).
+		ChangeErr(func(_ gorp.Context, p *Project) (*Project, error) {
+			next, err := Reduce(*p, acts...)
 			if err != nil {
-				return Project{}, err
+				return nil, err
 			}
 			if err := next.Validate(); err != nil {
-				return Project{}, err
+				return nil, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(p.Group) {
-				return next, nil
+				return &next, nil
 			}
 			if err := group.CheckMember(
 				ctx,
@@ -85,9 +85,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				resource.TypeProject,
 				nil,
 			); err != nil {
-				return Project{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -138,6 +138,6 @@ func (w Writer) Delete(
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Project](keys...)).
+		Where(gorp.MatchKeys[Key, *Project](keys...)).
 		Exec(ctx, w.tx)
 }

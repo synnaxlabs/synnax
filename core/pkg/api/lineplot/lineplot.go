@@ -13,6 +13,7 @@ package lineplot
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -41,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.lineplot")
+	v := validate.New()
 	v.NotNil("line_plot", c.LinePlot)
 	return v.Error()
 }
@@ -70,6 +71,42 @@ type CreateResponse struct {
 	LinePlots []lineplot.LinePlot `json:"line_plots"`
 }
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.LinePlots, func(e lineplot.LinePlot, _ int) resource.ID {
+		return lineplot.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the line plots of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, lineplot.Key] {
+	return bind.Replay[CreateResponse, lineplot.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []lineplot.Key {
+			return lo.Map(
+				res.LinePlots,
+				func(e lineplot.LinePlot, _ int) lineplot.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[lineplot.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(lineplot.MatchKeys(rec.Keys...)).
+				Entries(&res.LinePlots).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the line plots. It returns an error wrapping validate.ErrValidation
 // when a line plot with one of their keys exists.
 func (s *Service) Create(
@@ -86,8 +123,6 @@ func (s *Service) Create(
 }
 
 // DispatchRequest carries an action sequence to apply to a single line plot.
-// DispatchKey identifies the originating client's batch so cluster broadcasts can be
-// deduplicated against the local optimistic update.
 type DispatchRequest = actions.DispatchRequest[lineplot.Key, lineplot.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set
@@ -101,13 +136,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -127,7 +160,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.LinePlots))
 	if err != nil {
 		return RetrieveResponse{}, err

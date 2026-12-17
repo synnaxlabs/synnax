@@ -26,21 +26,10 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		db := openDBOnFS(ctx, fs)
 		stop := GoRun(ctx, db.Run)
 		const index, data cesium.ChannelKey = 1, 2
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      index,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    index,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(stamps.Write(ctx, telem.MultiFrame(
@@ -48,9 +37,10 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 		), nil))
 		MustSucceed2(stamps.Commit(ctx, nil))
-		Expect(stamps.Close()).To(Succeed())
+		Expect(stamps.Close(ctx)).To(Succeed())
 		values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{data},
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(values.Write(ctx, telem.MultiFrame(
@@ -60,10 +50,10 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		MustSucceed2(values.Commit(ctx, nil))
 		// A DB closes after Run returns.
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(MatchError(resource.ErrOpen))
+		Expect(db.Close(ctx)).To(MatchError(resource.ErrOpen))
 		// The Close of the writer persists the index of its data.
-		Expect(values.Close()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(values.Close(ctx)).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index, data))
 		Expect(fr.Get(index).Len()).To(Equal(int64(2)))

@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,9 +26,9 @@ var _ = Describe("Migration", func() {
 	It("Should make an empty serial and identifier absent", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Device]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Device]{DB: db}))
 		old := v1.Device{Key: uuid.New(), Name: "Simulated", ResourceName: "{GUID}"}
-		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -36,20 +36,19 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var got v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-			Where(gorp.MatchKeys[v2.Key, v2.Device](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Device](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Serial).To(BeNil())
 		Expect(got.Identifier).To(BeNil())
 	})
 
-	It("Should keep each field, leave unset channels and the hardware absent", func(
+	It("Should leave unset channels absent and drop commandless lines", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Device]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Device]{DB: db}))
 		old := v1.Device{
 			Key:          uuid.New(),
 			Rack:         1,
@@ -75,11 +74,13 @@ var _ = Describe("Migration", func() {
 					Lines: map[uint8]v1.CommandStatePair{
 						2: {Command: 8},
 						3: {},
+						4: {State: 9},
+						5: {Command: 10, State: 11},
 					},
 				},
 			},
 		}
-		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -87,9 +88,8 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var got v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-			Where(gorp.MatchKeys[v2.Key, v2.Device](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Device](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Hardware).To(BeNil())
 		Expect(got.Serial).To(Equal(new("01A")))
@@ -109,9 +109,9 @@ var _ = Describe("Migration", func() {
 		Expect(got.DigitalInput[0].Index).To(BeNil())
 		Expect(got.DigitalInput[0].Lines).To(Equal(map[uint8]channel.Key{1: 6}))
 		Expect(got.DigitalOutput[0].StateIndex).To(Equal(new(channel.Key(7))))
-		Expect(got.DigitalOutput[0].Lines).To(Equal(map[uint8]v2.CommandStatePair{
-			2: {Command: new(channel.Key(8))},
-			3: {},
+		Expect(got.DigitalOutput[0].Lines).To(Equal(map[uint8]channel.CommandStatePair{
+			2: {Command: 8},
+			5: {Command: 10, State: new(channel.Key(11))},
 		}))
 	})
 

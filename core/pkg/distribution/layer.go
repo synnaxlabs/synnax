@@ -60,7 +60,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("distribution")
+	v := validate.New()
 	v.NotNil("storage", c.Storage)
 	if c.Storage != nil {
 		v.NotNil("storage.gorp", c.Storage.Gorp)
@@ -131,8 +131,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
-		Instrumentation: cfg.Child("framer"),
-		TS:              cfg.Storage.TS,
+		Instrumentation:   cfg.Child("framer"),
+		TS:                cfg.Storage.TS,
+		PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
 	}); !ok(err, l.Framer) {
 		return nil, err
 	}

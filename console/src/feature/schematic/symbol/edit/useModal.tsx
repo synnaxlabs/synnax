@@ -17,9 +17,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as LyraTriggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import { id, type xy } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useState } from "react";
@@ -30,7 +30,11 @@ import { HandleInspector } from "@/feature/schematic/symbol/edit/HandleInspector
 import { Inspector } from "@/feature/schematic/symbol/edit/Inspector";
 import { Layers, type Tab } from "@/feature/schematic/symbol/edit/Layers";
 import { type Click, Preview } from "@/feature/schematic/symbol/edit/Preview";
-import { resolveScope, type Scope } from "@/feature/schematic/symbol/edit/scope";
+import {
+  resolveScope,
+  type Scope,
+  scopeAt,
+} from "@/feature/schematic/symbol/edit/scope";
 import {
   MenuItems,
   type Selection,
@@ -42,11 +46,9 @@ import { StateInspector } from "@/feature/schematic/symbol/edit/StateInspector";
 import { StateStrip } from "@/feature/schematic/symbol/edit/StateStrip";
 import { useConfirmSave } from "@/feature/schematic/symbol/edit/useConfirmSave";
 import { Spec } from "@/feature/schematic/symbol/spec";
-import { FLAGS } from "@/flags";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Schematic.Symbol.formPath;
 
@@ -56,10 +58,12 @@ export interface ModalParams {
   /** The group a new symbol joins. */
   group?: group.Key;
   scale?: number;
-  /// createKey, when set on a create-mode open, forces the new symbol to be
-  /// persisted under this key. Used by the missing-symbol re-link flow so
-  /// that creating a replacement symbol heals every node that already
-  /// references the dangling key, without a manual re-link.
+  /**
+   * createKey, when set on a create-mode open, forces the new symbol to be
+   * persisted under this key. Used by the missing-symbol re-link flow so
+   * that creating a replacement symbol heals every node that already
+   * references the dangling key, without a manual re-link.
+   */
   createKey?: string;
 }
 
@@ -97,8 +101,13 @@ const Editor = ({
   const stored = Schematic.Symbol.useResult(
     symbolKey == null ? null : { key: symbolKey, includeUses: true },
   );
+  // The uses load after the form. The symbol without them is in the cache once the form
+  // shows, so edits made while the uses load still ask before a close.
+  const loaded = Schematic.Symbol.useResult(
+    symbolKey == null ? null : { key: symbolKey },
+  );
   Modals.useUnsaved(() => {
-    const base = isCreate ? initialValues : stored.data;
+    const base = isCreate ? initialValues : loaded.data;
     // Until the stored symbol loads, there is nothing to compare with.
     if (base == null) return false;
     const { name, data } = form.value();
@@ -161,6 +170,8 @@ const Editor = ({
   };
   const current = (): Spec.Members =>
     selection.type === "drawing" ? selection : { parts: [], shapes: [] };
+  // Shapes picked with no part around them, which the group key makes into a part.
+  const loose = current().parts.length === 0 ? current().shapes : [];
 
   // A click selects a shape as its part holds it, and a double click selects the shape
   // itself. A click with a modifier key adds the shape or takes it out.
@@ -191,24 +202,11 @@ const Editor = ({
     canvasMenu.open(event);
   };
 
-  LyraTriggers.use({
-    triggers: [LyraTriggers.GROUP],
-    callback: ({ stage }: LyraTriggers.UseEvent) => {
-      const { parts, shapes } = current();
-      if (stage === "start" && parts.length === 0 && shapes.length > 0)
-        actions.make(shapes);
-    },
-  });
   const states = Form.useFieldValue(path.data.states, { ctx: form });
   const commands = Form.useFieldValue(path.data.commands, { ctx: form });
   const parts = Form.useFieldValue(path.data.parts, { ctx: form });
   const handles = Form.useFieldValue(path.data.handles, { ctx: form });
   const scope = resolveScope(states, scopeState);
-  const scopeDefault =
-    states.find(
-      (s): s is schematic.symbol.EnumerationState =>
-        s.type === "enumeration" && s.key === scope.state,
-    )?.default ?? 0;
   const itemsOf: Record<Exclude<Selection["type"], "drawing">, { key: string }[]> = {
     state: states,
     command: commands,
@@ -260,11 +258,9 @@ const Editor = ({
     if (name.trim() === "") select({ parts: [], shapes: [] });
     const spec = form.get(path.data).value;
     // A fill motion that cannot draw stops the save and selects its part, whose
-    // inspector shows why. The inspector shows the issues only with the flag on.
-    if (FLAGS.symbolMotion) {
-      const [part] = Spec.levelIssues(spec).keys();
-      if (part != null) return selectPart(part);
-    }
+    // inspector shows why.
+    const [part] = Spec.levelIssues(spec).keys();
+    if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
     if (stored.data != null && uses.length > 0) {
       const next = form.get(path.data).value;
@@ -287,6 +283,12 @@ const Editor = ({
         >
           {["Schematic", "Symbol", name === "" ? (isCreate ? "Create" : "Edit") : name]}
         </Modal.Header>
+        {loose.length > 0 && (
+          <Shortcut.Handler
+            command={Diagram.GROUP_COMMAND}
+            onRun={() => actions.make(loose)}
+          />
+        )}
         <Flex.Box x grow empty className={CSS.BE("symbol-editor", "body")}>
           {hasSVG && (
             <Layers
@@ -318,10 +320,7 @@ const Editor = ({
             >
               {({ onChange }) => (
                 <Preview
-                  value={Spec.stateValues({
-                    state: scope.state,
-                    value: scope.value ?? scopeDefault,
-                  })}
+                  value={Spec.stateValues(scopeAt(scope))}
                   unscoped={scope.value == null}
                   selectedHandle={shown.type === "handle" ? shown.key : undefined}
                   selected={selectedShapes}
@@ -386,8 +385,8 @@ const Editor = ({
               disabled={!hasSVG || (!isCreate && stored.variant === "error")}
               tooltip={hasSVG ? undefined : "Add a drawing first"}
               onClick={() => void handleSave()}
-              trigger={Triggers.SAVE}
-              triggerIndicator
+              command={Shortcut.SUBMIT_COMMAND}
+              shortcut
             >
               {createSaveText}
             </Button.Button>

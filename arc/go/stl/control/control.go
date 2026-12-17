@@ -40,7 +40,7 @@ var (
 		doc.Code("arc", "control.set_authority(value=255, channel=valve_cmd)"),
 		doc.Divider(),
 		doc.Paragraph(
-			"Authority is a u8 (0-255). Higher values take priority. Setting authority to 0 releases control of the channel.",
+			"Authority is a u8 (0-255). Higher values take priority. Setting authority to 0 does not release control of the channel.",
 		),
 	)
 	moduleDoc = doc.New(
@@ -80,7 +80,7 @@ func NewSymbols() []*symbol.Symbol {
 	mod.AddChild(member)
 	bare := *member
 	bare.Parent = nil
-	bare.Deprecated = mod.FindChild(symbolName)
+	bare.Deprecated = member
 	return []*symbol.Symbol{mod, &bare}
 }
 
@@ -95,6 +95,12 @@ type Host struct {
 // ProgramState. Control has no WASM host bindings; the Host is purely a
 // node factory.
 func NewHost(ab *ProgramState) *Host { return &Host{auth: ab} }
+
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string { return []string{symbolName} }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != symbolName {

@@ -16,7 +16,6 @@ import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Select } from "@/select";
 import { createRenderCounter, mockGeometry } from "@/testutil";
-import { Triggers } from "@/triggers";
 
 const DATA = Array.from({ length: 300 }, (_, i) => `${i}`);
 
@@ -32,22 +31,20 @@ interface PinnedProps {
 }
 
 const Pinned = ({ pinned, initialHover }: PinnedProps): ReactElement => (
-  <Triggers.Provider>
-    <Dialog.Frame visible>
-      <Select.Frame
-        data={DATA}
-        onChange={vi.fn()}
-        initialHover={initialHover}
-        pinned={pinned}
-        itemHeight={33}
-        virtual
-      >
-        <List.Scroll>
-          <Select.Items<string>>{row}</Select.Items>
-        </List.Scroll>
-      </Select.Frame>
-    </Dialog.Frame>
-  </Triggers.Provider>
+  <Dialog.Frame visible>
+    <Select.Frame
+      data={DATA}
+      onChange={vi.fn()}
+      initialHover={initialHover}
+      pinned={pinned}
+      itemHeight={33}
+      virtual
+    >
+      <List.Scroll>
+        <Select.Items<string>>{row}</Select.Items>
+      </List.Scroll>
+    </Select.Frame>
+  </Dialog.Frame>
 );
 
 describe("Select.Frame pinned", () => {
@@ -115,24 +112,22 @@ const Ordered = ({
   getItem,
   subscribe,
 }: OrderedProps): ReactElement => (
-  <Triggers.Provider>
-    <Dialog.Frame visible={visible} onVisibleChange={vi.fn()}>
-      <Select.Frame
-        multiple
-        data={["a", "b"]}
-        value={value}
-        onChange={vi.fn()}
-        getItem={getItem}
-        subscribe={subscribe}
-        selectedFirst={selectedFirst}
-      >
-        <Select.List>
-          <Select.Item itemKey="none">None</Select.Item>
-          <Select.Items<string>>{row}</Select.Items>
-        </Select.List>
-      </Select.Frame>
-    </Dialog.Frame>
-  </Triggers.Provider>
+  <Dialog.Frame visible={visible} onVisibleChange={vi.fn()}>
+    <Select.Frame
+      multiple
+      data={["a", "b"]}
+      value={value}
+      onChange={vi.fn()}
+      getItem={getItem}
+      subscribe={subscribe}
+      selectedFirst={selectedFirst}
+    >
+      <Select.List>
+        <Select.Item itemKey="none">None</Select.Item>
+        <Select.Items<string>>{row}</Select.Items>
+      </Select.List>
+    </Select.Frame>
+  </Dialog.Frame>
 );
 
 interface OrderedSingleProps extends Pick<
@@ -149,24 +144,22 @@ const OrderedSingle = ({
   getItem,
   subscribe,
 }: OrderedSingleProps): ReactElement => (
-  <Triggers.Provider>
-    <Dialog.Frame visible onVisibleChange={vi.fn()}>
-      <Select.Frame
-        data={["a", "b"]}
-        value={value}
-        onChange={vi.fn()}
-        getItem={getItem}
-        subscribe={subscribe}
-        selectedFirst
-      >
-        {search && <Select.Search />}
-        <Select.List>
-          <Select.Item itemKey="none">None</Select.Item>
-          <Select.Items<string>>{row}</Select.Items>
-        </Select.List>
-      </Select.Frame>
-    </Dialog.Frame>
-  </Triggers.Provider>
+  <Dialog.Frame visible onVisibleChange={vi.fn()}>
+    <Select.Frame
+      data={["a", "b"]}
+      value={value}
+      onChange={vi.fn()}
+      getItem={getItem}
+      subscribe={subscribe}
+      selectedFirst
+    >
+      {search && <Select.Search />}
+      <Select.List>
+        <Select.Item itemKey="none">None</Select.Item>
+        <Select.Items<string>>{row}</Select.Items>
+      </Select.List>
+    </Select.Frame>
+  </Dialog.Frame>
 );
 
 /** A fetched list whose entries load when the spec loads them. */
@@ -257,7 +250,10 @@ describe("Select.Frame selectedFirst", () => {
     ["scrolls", () => window.dispatchEvent(new WheelEvent("wheel"))],
     [
       "moves the cursor",
-      () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" })),
+      () =>
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+        }),
     ],
     [
       "searches",

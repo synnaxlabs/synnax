@@ -9,7 +9,7 @@
 
 import {
   array,
-  type destructor,
+  destructor,
   errors,
   map,
   type record,
@@ -20,11 +20,14 @@ import {
 
 import {
   AuthError,
+  DisconnectedError,
   ExpiredLicenseError,
+  InternalError,
   MissingLicenseError,
   NotFoundError,
 } from "@/errors";
 import { Deleted } from "@/query/deleted";
+import { isOffline } from "@/query/offline";
 import {
   type Cached,
   type ChangeHandler,
@@ -32,6 +35,14 @@ import {
   type Live,
   type Trigger,
 } from "@/query/query";
+import { Retries } from "@/query/retry";
+import {
+  type Members,
+  membership,
+  project,
+  Selection,
+  type Source,
+} from "@/query/selection";
 import { isChange, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
@@ -49,7 +60,7 @@ import type { Data, FetchOptions, Params } from "@/query/types";
  *    full answer that loses a member refetches to fill the slot.
  * 3. server-computed — any other field named in `serverFields` is set on the
  *    query, `serverComputed` holds, or neither `keyOf` nor `matches` applies:
- *    debounced wholesale refetch.
+ *    throttled wholesale refetch.
  */
 export interface Config<
   P extends Params,
@@ -187,17 +198,17 @@ interface Basis {
   mark: number;
 }
 
-type QueryState<K extends record.Key, D extends Data> =
+type QueryState<K extends record.Key, D extends Data, V> =
   | { variant: "unfetched" }
   | { variant: "loading"; promise: Promise<D>; basis: Basis }
-  | { variant: "ready"; keys: K[] }
+  | { variant: "ready"; keys: Members<K, V> }
   | { variant: "error"; error: Error }
   | { variant: "deleted"; key: K };
 
-const membersOf = <K extends record.Key>({
+const membersOf = <K extends record.Key, V>({
   state,
 }: {
-  state: QueryState<K, Data>;
+  state: QueryState<K, Data, V>;
 }): readonly K[] => (state.variant === "ready" ? state.keys : []);
 
 interface Query<
@@ -207,7 +218,7 @@ interface Query<
   V extends state.State,
 > {
   params: P;
-  state: QueryState<K, D>;
+  state: QueryState<K, D, V>;
   handlers: Set<ChangeHandler<D>>;
   /** Rule teardown; present exactly while the query is maintained. */
   teardown?: destructor.Destructor[];
@@ -215,17 +226,24 @@ interface Query<
   pendingRechecks?: Set<K>;
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
-  /** Keys rechecked while a refetch was in flight, replayed over its answer. */
+  attempt?: Selection;
+  readers?: { count: number; stop: AbortController };
+  /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
+   *  while the refetch of the current generation is in flight. */
   refetchRechecks?: Set<K>;
   /** Set when a full limited answer lost a member: it may leave out matches until a
    *  server answer replaces it. */
   vacated?: boolean;
-  /** Set when a fetch in flight deferred a refetch; honored on settle. */
+  /** Set when a fetch or refetch in flight deferred a refetch; honored when it ends. */
   refetchOnSettle?: boolean;
   /** Set when the stream reconnected during a fetch in flight. The fetch may predate
    *  the reconnect, so the query refetches on settle, even when the fetch failed. */
   reconnected?: boolean;
   refetchTimer?: ReturnType<typeof setTimeout>;
+  /** Set while the refetch timer runs a retry, not a change. */
+  retrying?: boolean;
+  /** Counts the background fetches that failed since one last succeeded. */
+  retries: Retries;
   /** When the last subscriber left; the sweep tears the query down once this
    *  outlives the grace window. Cleared on resubscribe. */
   idleSince?: TimeStamp;
@@ -281,6 +299,7 @@ export class Space<
   private sweepTimer?: ReturnType<typeof setTimeout>;
   /** Counts stale marks. */
   private marks = 0;
+  private selectionStop?: AbortController;
   private closed = false;
 
   constructor(config: Config<P, D, K, V>, hooks: Hooks = {}) {
@@ -295,7 +314,7 @@ export class Space<
     const refetchMaintained = (): void =>
       this.queries.forEach((query) => {
         if (query.teardown == null) return;
-        if (query.state.variant === "loading") query.reconnected = true;
+        if (query.state.variant === "loading") this.deferReconnect(query);
         else void this.refetch(query);
       });
     this.detachEpoch = hooks.onEpoch?.((epoch) => {
@@ -306,11 +325,21 @@ export class Space<
     this.detachMissed = hooks.onMissed?.(() => this.refetchOnMiss());
   }
 
+  private deferReconnect(query: Query<P, K, D, V>): void {
+    query.reconnected = true;
+    if (query.attempt != null) query.attempt.invalid = true;
+  }
+
   // Runs one refetch round of the maintained answers at a time. A miss during a round
   // runs one more round after it, since the running one can have fetched before the
   // change that the miss reports.
   private refetchOnMiss(): void {
     if (this.missRound != null) {
+      if (this.selectionStop != null)
+        this.queries.forEach((query) => {
+          if (query.teardown != null && query.attempt != null)
+            query.attempt.invalid = true;
+        });
       this.missQueued = true;
       return;
     }
@@ -319,7 +348,7 @@ export class Space<
       // An unmaintained answer can miss a record the table never held, so its next
       // subscriber fetches again.
       if (query.teardown == null) return this.markStale(query);
-      if (query.state.variant === "loading") query.reconnected = true;
+      if (query.state.variant === "loading") this.deferReconnect(query);
       else fetches.push(this.refetch(query));
     });
     this.missRound = Promise.allSettled(fetches).then(() => {
@@ -332,17 +361,36 @@ export class Space<
 
   /**
    * Returns the answer to the query: instantly when cached and subscribed,
-   * joining the in-flight fetch when one exists, fetching otherwise. Settled
+   * joining an active fetch unless a fresh membership check is needed. Settled
    * answers are kept fresh only while maintained (subscribed, or within the teardown
    * grace window after the last unsubscribe, and only while change delivery is on),
    * so an unmaintained read always refetches. A previously failed query refetches.
    * @throws {NotFoundError} if the queried record was deleted.
    */
   retrieve(params: P, options?: FetchOptions): Promise<D> {
+    const signal = options?.signal;
+    if (
+      (this.closed || signal?.aborted === true) &&
+      this.config.single === true &&
+      this.selected(params)
+    ) {
+      const { promise, reject } = Promise.withResolvers<never>();
+      reject(
+        signal?.aborted === true
+          ? signal.reason
+          : new DisconnectedError("The client is closed."),
+      );
+      return promise;
+    }
     const query = this.ensure(params);
     const { state } = query;
-    if (state.variant === "loading") return state.promise;
-    if (
+    if (state.variant === "loading") {
+      if (query.teardown != null) {
+        if (query.readers != null)
+          return this.readSelection(query, signal, state.promise);
+        if (query.attempt?.signal.aborted !== true) return state.promise;
+      } else if (!this.selected(params)) return state.promise;
+    } else if (
       query.teardown != null &&
       query.stale == null &&
       this.hooks.maintained?.() !== false
@@ -356,8 +404,37 @@ export class Space<
         case "unfetched":
           break;
       }
-    void startStreaming(this.hooks, (exc) => this.report(exc));
+    if (state.variant !== "loading")
+      void startStreaming(this.hooks, (exc) => this.report(exc));
+    if (this.config.single === true && this.selected(params))
+      return this.readSelection(query, signal);
     return this.fetch(query, options);
+  }
+
+  // Earlier readers can follow a replacement across a reset. Keep the fetch alive
+  // until the last caller leaves.
+  private async readSelection(
+    query: Query<P, K, D, V>,
+    signal?: AbortSignal,
+    join?: Promise<D>,
+  ): Promise<D> {
+    const readers = (query.readers ??= { count: 0, stop: new AbortController() });
+    readers.count++;
+    const leave = () => {
+      if (--readers.count > 0) return;
+      query.readers = undefined;
+      readers.stop.abort(signal?.reason);
+    };
+    signal?.addEventListener("abort", leave, { once: true });
+    try {
+      const result = join ?? this.fetch(query, { signal: readers.stop.signal });
+      return await (signal == null ? result : Selection.wait(result, signal));
+    } finally {
+      if (signal?.aborted !== true) {
+        signal?.removeEventListener("abort", leave);
+        leave();
+      }
+    }
   }
 
   /**
@@ -432,8 +509,10 @@ export class Space<
    * answer on every change or deletion. Maintenance for the query runs while at least
    * one subscriber exists and survives the last unsubscribe by the grace window, so a
    * quick remount skips the reconfirm refetch. Returns a destructor that unsubscribes.
+   * A closed space subscribes nothing.
    */
   onChange(params: P, handler: ChangeHandler<D>): destructor.Destructor {
+    if (this.closed) return destructor.NOOP;
     void startStreaming(this.hooks, (exc) => this.report(exc));
     const query = this.ensure(params);
     query.handlers.add(handler);
@@ -441,8 +520,8 @@ export class Space<
     if (query.teardown == null) this.maintain(query);
     else if (this.staleFor(query)) this.scheduleRefetch(query);
     return () => {
-      query.handlers.delete(handler);
-      if (query.handlers.size > 0) return;
+      // A second release, or one after close, finds no handler, so it does nothing.
+      if (!query.handlers.delete(handler) || query.handlers.size > 0) return;
       if (this.grace.isZero) return this.teardownQuery(query);
       query.idleSince = this.clock();
       this.armSweep();
@@ -472,13 +551,19 @@ export class Space<
         clearTimeout(query.refetchTimer);
         query.refetchTimer = undefined;
       }
+      query.refetchOnSettle = false;
+      query.refetchRechecks = undefined;
+      query.retries.reset();
+      if (query.attempt != null) query.attempt.invalid = true;
+      query.attempt = undefined;
       query.state = { variant: "unfetched" };
+      query.composed = undefined;
       query.generation++;
       query.handlers.forEach((handler) => {
         try {
           handler(undefined);
         } catch (exc) {
-          this.report(exc, `failed to notify ${this.config.name} answer subscriber`);
+          this.report(exc, "notify");
         }
       });
     });
@@ -497,9 +582,10 @@ export class Space<
       clearTimeout(this.sweepTimer);
       this.sweepTimer = undefined;
     }
+    this.selectionStop?.abort(new DisconnectedError("The client is closed."));
     this.queries.forEach((query) => {
-      query.teardown?.forEach((d) => d());
-      if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
+      this.teardownQuery(query);
+      query.handlers.clear();
     });
     this.queries.clear();
   }
@@ -571,16 +657,19 @@ export class Space<
       state: { variant: "unfetched" },
       handlers: new Set(),
       generation: 0,
+      retries: new Retries(),
     }));
   }
 
   private report(
     exc: unknown,
-    message = `failed to maintain ${this.config.name} answers`,
+    kind: "viewRefresh" | "notify" | "recordLoad" = "viewRefresh",
   ): void {
     // A closed space has no subscribers left to answer.
     if (this.closed) return;
-    this.hooks.onError(new Error(message, { cause: exc }));
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 
   /**
@@ -588,7 +677,7 @@ export class Space<
    * built from. A kept answer gets no trigger events, so only the versions tell it that
    * a trigger table changed.
    */
-  private composedOf(query: Query<P, K, D, V>, keys: K[]): D {
+  private composedOf(query: Query<P, K, D, V>, keys: Members<K, V>): D {
     const records = this.config.table.get(keys);
     const versions = (this.config.triggers ?? []).map((t) => t.version());
     const { composed } = query;
@@ -598,7 +687,11 @@ export class Space<
       array.equal(composed.versions, versions)
     )
       return composed.value;
-    const value = this.config.compose(records, query.params);
+    const apply = keys[project];
+    const value = this.config.compose(
+      apply == null ? records : records.map(apply),
+      query.params,
+    );
     query.composed = { records, versions, value };
     return value;
   }
@@ -667,8 +760,17 @@ export class Space<
   private touchMembers(query: Query<P, K, D, V>, keys: K[]): void {
     query.composed = undefined;
     if (query.state.variant !== "ready") return;
-    const members = new Set(query.state.keys);
-    if (keys.some((key) => members.has(key))) this.touch(query);
+    const { keys: members } = query.state;
+    if (this.config.single === true && this.selected(query.params)) {
+      if (!keys.includes(members[0])) return;
+      if (this.deletedWhileFetched(members))
+        query.state = { variant: "deleted", key: members[0] };
+      else if (this.missedWhileFetched(members)) query.state = { variant: "unfetched" };
+    } else {
+      const current = new Set(members);
+      if (!keys.some((key) => current.has(key))) return;
+    }
+    this.touch(query);
   }
 
   /** Notifies every subscriber with the query's current answer. */
@@ -678,19 +780,21 @@ export class Space<
     query.composed = undefined;
     if (query.handlers.size === 0) return;
     const result = this.cachedOf(query);
+    const { state } = query;
     query.handlers.forEach((handler) => {
       try {
-        handler(result);
+        if (state.variant === "error") handler(result, state.error);
+        else handler(result);
       } catch (exc) {
-        this.report(exc, `failed to notify ${this.config.name} answer subscriber`);
+        this.report(exc, "notify");
       }
     });
   }
 
   private settle(
     query: Query<P, K, D, V>,
-    expected: QueryState<K, D>,
-    next: QueryState<K, D>,
+    expected: QueryState<K, D, V>,
+    next: QueryState<K, D, V>,
     basis: Basis,
   ): void {
     // A late promise resolution must not clobber a maintenance update.
@@ -714,7 +818,7 @@ export class Space<
   /** Publishes a fetch's answer, which covers every change before the fetch started. */
   private confirm(
     query: Query<P, K, D, V>,
-    next: QueryState<K, D>,
+    next: QueryState<K, D, V>,
     basis: Basis,
   ): void {
     query.state = next;
@@ -737,6 +841,41 @@ export class Space<
     this.applyRechecks(query, pending);
   }
 
+  // Hydration leaves a tombstone in place, so a record deleted while its fetch was in
+  // flight answers as a deletion rather than an empty record.
+  private deletedWhileFetched(keys: K[]): boolean {
+    const { table, single } = this.config;
+    return (
+      single === true && keys.length === 1 && table.status(keys[0]) === "tombstoned"
+    );
+  }
+
+  // A key that the table does not hold after the fetch was deleted or dropped while the
+  // fetch was in flight, so only a new fetch can answer.
+  private missedWhileFetched(keys: K[]): boolean {
+    const { table, single } = this.config;
+    return single === true && keys.length === 1 && table.status(keys[0]) === "unknown";
+  }
+
+  private selected(params: P): boolean {
+    return (
+      this.config.triggers?.some((t: Source<P, K>) => t[membership]?.(params)) === true
+    );
+  }
+
+  private begin(
+    query: Query<P, K, D, V>,
+    options?: FetchOptions,
+  ): Selection | undefined {
+    if (this.config.single !== true || !this.selected(query.params)) return;
+    if (query.attempt != null) query.attempt.invalid = true;
+    // A reset can detach a read that still has a caller waiting for its replacement.
+    this.selectionStop ??= new AbortController();
+    query.reconnected = false;
+    query.attempt = new Selection(false, options?.signal, this.selectionStop);
+    return query.attempt;
+  }
+
   private fetch(query: Query<P, K, D, V>, options?: FetchOptions): Promise<D> {
     // This fetch covers what a pending refetch would confirm, and a refetch that fails
     // during this fetch would replace its loading state.
@@ -744,36 +883,75 @@ export class Space<
       clearTimeout(query.refetchTimer);
       query.refetchTimer = undefined;
     }
+    query.refetchOnSettle = false;
+    query.refetchRechecks = undefined;
     const basis = this.basis();
     query.generation++;
-    const promise = this.config.fetch(query.params, options).then(
-      (keys) => {
-        const { table, single, name } = this.config;
-        // Hydration leaves a tombstone in place, so a record deleted while its fetch
-        // was in flight answers as a deletion rather than an empty record.
-        if (
-          single === true &&
-          keys.length === 1 &&
-          table.status(keys[0]) === "tombstoned"
-        ) {
-          this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
-          throw new NotFoundError(`${name} was deleted`);
+    const attempt = this.begin(query, options);
+    const fail = (reason: unknown): never => {
+      const error = errors.fromUnknown(reason);
+      this.settle(query, loading, { variant: "error", error }, basis);
+      if (attempt != null && query.attempt === attempt) {
+        query.attempt = undefined;
+        if (attempt.signal.aborted && query.handlers.size > 0)
+          this.scheduleRefetch(query);
+      }
+      attempt?.signal.throwIfAborted();
+      throw error;
+    };
+    const current = (): D | Promise<D> => {
+      if (attempt?.signal.aborted === true) return fail(attempt.signal.reason);
+      const { state } = query;
+      if (state !== loading) {
+        if (state.variant === "loading")
+          return options?.signal == null
+            ? state.promise
+            : Selection.wait(state.promise, options.signal);
+        if (state.variant === "error") throw state.error;
+        if (state.variant === "deleted")
+          throw new NotFoundError(`${this.config.name} was deleted`);
+        if (state.variant === "ready") return this.composedOf(query, state.keys);
+      }
+      return this.fetch(query, options);
+    };
+    const read =
+      attempt == null
+        ? this.config.fetch(query.params, options)
+        : Selection.wait(this.config.fetch(query.params, attempt), attempt.signal);
+    const promise = read.then((keys) => {
+      if (query.state !== loading && this.selected(query.params)) {
+        if (attempt != null) return current();
+        if (query.state.variant === "loading") return query.state.promise;
+        if (query.state.variant === "error") throw query.state.error;
+      }
+      if (attempt != null) {
+        if (attempt.signal.aborted) return fail(attempt.signal.reason);
+        if (attempt.invalid) return attempt.delay(DEFAULT_DEBOUNCE).then(current, fail);
+        query.attempt = undefined;
+        try {
+          attempt.check?.();
+        } catch (error) {
+          return fail(error);
         }
-        this.settle(query, loading, { variant: "ready", keys }, basis);
-        // The settle drains membership changes that raced the fetch, so the answer
-        // comes off the query: the keys the fetch returned are already stale. A drain
-        // that leaves the query unfetched asks the server again.
-        const { state } = query;
-        if (state.variant === "unfetched") return this.fetch(query, options);
-        return this.composedOf(query, state.variant === "ready" ? state.keys : keys);
-      },
-      (reason: unknown) => {
-        const error = errors.fromUnknown(reason);
-        this.settle(query, loading, { variant: "error", error }, basis);
-        throw error;
-      },
-    );
-    const loading: QueryState<K, D> = { variant: "loading", promise, basis };
+      }
+      query.retries.reset();
+      if (this.deletedWhileFetched(keys)) {
+        this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
+        throw new NotFoundError(`${this.config.name} was deleted`);
+      }
+      if (query.state === loading && this.missedWhileFetched(keys)) {
+        query.state = { variant: "unfetched" };
+        return this.fetch(query, options);
+      }
+      this.settle(query, loading, { variant: "ready", keys }, basis);
+      // The settle drains membership changes that raced the fetch, so the answer
+      // comes off the query: the keys the fetch returned are already stale. A drain
+      // that leaves the query unfetched asks the server again.
+      const { state } = query;
+      if (state.variant === "unfetched") return this.fetch(query, options);
+      return this.composedOf(query, state.variant === "ready" ? state.keys : keys);
+    }, fail);
+    const loading: QueryState<K, D, V> = { variant: "loading", promise, basis };
     query.state = loading;
     return promise;
   }
@@ -788,16 +966,27 @@ export class Space<
     this.fetch(query).catch((exc: unknown) => {
       const key = this.config.keyOf?.(query.params);
       const deleted = key != null && this.config.table.status(key) === "tombstoned";
-      if (!(deleted && NotFoundError.matches(exc))) this.report(exc);
+      if (deleted && NotFoundError.matches(exc)) return;
+      const wait = NotFoundError.matches(exc) ? undefined : this.retryWait(query, exc);
+      if (wait == null) return this.report(exc);
+      query.retrying = true;
+      query.refetchTimer = setTimeout(() => {
+        query.refetchTimer = undefined;
+        this.fetchUncovered(query);
+      }, wait.milliseconds);
     });
   }
 
-  /** Never rejects: a failed refetch leaves the previous answer in place. */
+  /**
+   * Never rejects. A NotFound answers that nothing matches; any other failure keeps the
+   * previous answer, stale, and is retried with growing delay.
+   */
   private async refetch(query: Query<P, K, D, V>): Promise<void> {
     if (query.refetchTimer != null) {
       clearTimeout(query.refetchTimer);
       query.refetchTimer = undefined;
     }
+    query.retrying = false;
     // An idle answer has no subscriber to refresh, so it waits for the next one.
     if (query.handlers.size === 0) {
       this.markStale(query);
@@ -807,16 +996,49 @@ export class Space<
     const generation = ++query.generation;
     const rechecks = new Set<K>();
     query.refetchRechecks = rechecks;
-    let keys: K[];
+    const attempt = this.begin(query);
+    let keys: Members<K, V>;
     try {
-      keys = await this.config.fetch(query.params);
+      keys =
+        attempt == null
+          ? await this.config.fetch(query.params)
+          : await this.config.fetch(query.params, attempt);
+      if (attempt != null) {
+        if (query.attempt !== attempt || this.closed) return;
+        query.attempt = undefined;
+        if (attempt.invalid) {
+          query.refetchRechecks = undefined;
+          query.refetchOnSettle = false;
+          if (query.handlers.size === 0) this.markStale(query);
+          else this.scheduleRefetch(query);
+          return;
+        }
+        attempt.check?.();
+      }
     } catch (reason) {
+      if (attempt != null && query.attempt === attempt) query.attempt = undefined;
       if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
       if (query.generation !== generation) return;
+      const error = errors.fromUnknown(reason);
+      // A NotFound is the Core's answer that nothing matches, not a failure.
+      if (NotFoundError.matches(error)) {
+        const deleted = query.state.variant === "deleted";
+        // A change that raced the refetch may make a match that the Core had not seen.
+        const raced =
+          rechecks.size > 0 || !array.equal(basis.versions, this.basis().versions);
+        if (!deleted && raced) this.scheduleRefetch(query);
+        else if (!deleted) {
+          query.state = { variant: "error", error };
+          this.touch(query);
+        }
+        this.refetchDeferred(query);
+        return;
+      }
       // A refetch revalidates an answer the caller already has. Failing to
       // confirm it is not grounds for taking it away, but reads stop trusting it.
       if (query.state.variant === "ready") {
         this.markStale(query);
+        if (this.retryRefetch(query, reason)) return;
         if (
           reportsFailedRefetch(this.hooks, {
             subscribed: query.handlers.size > 0,
@@ -824,18 +1046,76 @@ export class Space<
           })
         )
           this.report(reason);
+        this.refetchDeferred(query);
         return;
       }
-      query.state = { variant: "error", error: errors.fromUnknown(reason) };
+      // An answer that a failed fetch left in error, such as an uncovered record,
+      // keeps its retries when a change refetches it during a retry wait.
+      const failed = query.state.variant === "error";
+      query.state = { variant: "error", error };
+      if (failed) {
+        if (this.retryRefetch(query, reason)) return;
+        if (!this.closed && query.teardown != null && !isOffline(reason))
+          this.report(reason);
+      }
+      this.refetchDeferred(query);
       return;
     }
     if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
     if (query.generation !== generation) return;
-    this.confirm(query, { variant: "ready", keys }, basis);
+    if (this.missedWhileFetched(keys)) {
+      await this.refetch(query);
+      return;
+    }
+    query.retries.reset();
+    this.confirm(
+      query,
+      this.deletedWhileFetched(keys)
+        ? { variant: "deleted", key: keys[0] }
+        : { variant: "ready", keys },
+      basis,
+    );
     // The answer is as of when the Core ran the fetch, so a change that raced it
     // applies again.
     this.applyRechecks(query, rechecks);
     this.touch(query);
+    this.refetchDeferred(query);
+  }
+
+  /**
+   * Counts a refetch that failed with the Core reachable and schedules its retry, or
+   * the refetch that a change deferred. A change during the retries keeps the count,
+   * so a failure that lasts is reported. Returns false when the retries ran out.
+   */
+  private retryRefetch(query: Query<P, K, D, V>, reason: unknown): boolean {
+    const wait = this.retryWait(query, reason);
+    if (wait == null) return false;
+    if (query.refetchOnSettle === true) {
+      this.refetchDeferred(query);
+      return true;
+    }
+    query.retrying = true;
+    query.refetchTimer = setTimeout(() => {
+      query.refetchTimer = undefined;
+      void this.refetch(query);
+    }, wait.milliseconds);
+    return true;
+  }
+
+  /**
+   * Counts a background fetch that failed with the Core reachable and returns the wait
+   * before its retry, or undefined when it is not retried.
+   */
+  private retryWait(query: Query<P, K, D, V>, reason: unknown): TimeSpan | undefined {
+    if (this.closed || query.teardown == null || isOffline(reason)) return undefined;
+    return query.retries.fail();
+  }
+
+  /** Schedules the refetch that a change during the ended refetch deferred. */
+  private refetchDeferred(query: Query<P, K, D, V>): void {
+    if (query.refetchOnSettle !== true) return;
+    query.refetchOnSettle = false;
+    if (query.teardown != null) this.scheduleRefetch(query);
   }
 
   /** The connection epoch, or null when change delivery is off. */
@@ -882,18 +1162,23 @@ export class Space<
   }
 
   private scheduleRefetch(query: Query<P, K, D, V>): void {
-    // A fetch in flight publishes its own keys on settle, and a refetch racing
-    // it resolves into a state its result no longer matches, so it is dropped.
-    if (query.state.variant === "loading") {
+    // A fetch in flight can predate the change, and a refetch that starts before it
+    // settles drops its answer. So the change refetches once the fetch ends.
+    if (query.state.variant === "loading" || query.refetchRechecks != null) {
       query.refetchOnSettle = true;
       return;
     }
-    if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
-    const wait = DEFAULT_DEBOUNCE.milliseconds;
+    // A set timer stays, so a steady stream of changes cannot hold the refetch off. A
+    // change refetches after the debounce, not after the wait of a retry.
+    if (query.refetchTimer != null) {
+      if (query.retrying !== true) return;
+      clearTimeout(query.refetchTimer);
+    }
+    query.retrying = false;
     query.refetchTimer = setTimeout(() => {
       query.refetchTimer = undefined;
       void this.refetch(query);
-    }, wait);
+    }, DEFAULT_DEBOUNCE.milliseconds);
   }
 
   private isServerComputed(params: P): boolean {
@@ -956,7 +1241,7 @@ export class Space<
     }
 
     if (this.isServerComputed(params) || (key == null && matches == null)) {
-      // Rule 3: server-computed. Any change triggers a debounced wholesale refetch, and
+      // Rule 3: server-computed. Any change triggers a throttled wholesale refetch, and
       // membership is never patched locally. A change to a current member's entry
       // notifies immediately, so optimistic writes render without waiting on the
       // refetch.
@@ -969,12 +1254,16 @@ export class Space<
           );
         }),
       );
-      triggers?.forEach((t) =>
+      triggers?.forEach((t: Source<P, K>) =>
         teardown.push(
           t.attach(
             params,
             (result) => {
-              if (result === "refetch") return this.scheduleRefetch(query);
+              if (result === "refetch") {
+                if (query.attempt != null && t[membership]?.(params) === true)
+                  query.attempt.invalid = true;
+                return this.scheduleRefetch(query);
+              }
               if (t.contentOnly !== true) this.scheduleRefetch(query);
               this.touchMembers(query, result);
             },
@@ -1149,7 +1438,7 @@ export class Space<
     );
     results.forEach((result) => {
       if (result.status === "rejected" && !NotFoundError.matches(result.reason))
-        this.report(result.reason, `failed to hydrate ${this.config.name} answers`);
+        this.report(result.reason, "recordLoad");
     });
     this.recheckKeys(query, missing);
   }

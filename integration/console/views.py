@@ -57,8 +57,6 @@ class ViewsClient(ResourceClient):
         self.tab_name = tab_name
         self.tab_prefix = tab_prefix
 
-    # ── Private Helpers ───────────────────────────────────────────────────
-
     def _strip(self) -> Locator:
         """Return the view strip locator.
 
@@ -68,10 +66,7 @@ class ViewsClient(ResourceClient):
         return self.page.get_by_role("tablist", name="Views").first
 
     def _search_input(self) -> Locator:
-        """Return the explorer search input locator."""
         return self.page.get_by_placeholder(self.search_placeholder)
-
-    # ── Explorer Tab ──────────────────────────────────────────────────────
 
     def _saved_tab_name(self, view: str) -> str:
         """Return a pattern for the tab name on a saved view. The view's name is a
@@ -117,8 +112,6 @@ class ViewsClient(ResourceClient):
         self.layout.ctx_menu.action(item, "Open in new tab")
         self.get_tab(name).wait_for(state="visible", timeout=5000)
 
-    # ── View Items ────────────────────────────────────────────────────────
-
     def get_view_item(self, name: str) -> Locator:
         """Return the clickable view item with the given name.
 
@@ -148,8 +141,6 @@ class ViewsClient(ResourceClient):
         """Wait for a view to leave the strip."""
         self.layout.wait_for_hidden(self.get_view_item(name))
 
-    # ── Select ────────────────────────────────────────────────────────────
-
     def select(self, name: str) -> None:
         """Switch to a view by clicking its item.
 
@@ -169,8 +160,6 @@ class ViewsClient(ResourceClient):
     def is_selected(self, name: str) -> bool:
         """Check whether the named view is the selected one."""
         return self.get_selected() == name
-
-    # ── Create / Rename / Delete ──────────────────────────────────────────
 
     def create(self, name: str) -> None:
         """Create a view from the current search and filters.
@@ -206,8 +195,6 @@ class ViewsClient(ResourceClient):
         self.layout.delete_with_confirmation(item)
         self.wait_for_removed(name)
 
-    # ── Search ────────────────────────────────────────────────────────────
-
     def search(self, term: str) -> None:
         """Type a search term into the explorer search input.
 
@@ -223,8 +210,6 @@ class ViewsClient(ResourceClient):
     def clear_search(self) -> None:
         """Clear the explorer search input."""
         self.search("")
-
-    # ── Filters ───────────────────────────────────────────────────────────
 
     def open_filter(self) -> Locator:
         """Open the filter dropdown in the explorer.

@@ -106,13 +106,13 @@ describe("Runtime.useDownload", () => {
             variant: "info",
             name: "data",
             message: "Downloading file",
-            description: "Saving to chosen.csv.",
+            description: "Saving to `chosen.csv`.",
           },
           {
             variant: "success",
             name: "data",
             message: "Downloaded file",
-            description: "Saved to chosen.csv.",
+            description: "Saved to `chosen.csv`.",
           },
         ]),
       );
@@ -203,19 +203,19 @@ describe("Runtime.useDownload", () => {
             variant: "info",
             name: "data",
             message: "Downloading file",
-            description: "Saving to /home/user/data.csv.",
+            description: "Saving to `/home/user/data.csv`.",
           },
           {
             variant: "success",
             name: "data",
             message: "Downloaded file",
-            description: "Saved to /home/user/data.csv.",
+            description: "Saved to `/home/user/data.csv`.",
           },
         ]),
       );
     });
 
-    it("should title the dialog with the raw name and sanitize the file name", async () => {
+    it("should title the dialog with the raw name and sanitize the filename", async () => {
       const { result } = await renderDownload();
       mocks.engine = "tauri";
       saveMock.mockResolvedValue("/home/user/new_ group_.zip");

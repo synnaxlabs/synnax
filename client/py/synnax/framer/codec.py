@@ -50,7 +50,6 @@ def _bit_packed_byte_count(n_samples: int) -> int:
 
 
 def _time_range_nanoseconds(tr: TimeRange | None) -> tuple[int, int]:
-    """Returns the start and end of tr in nanoseconds, with no time range as zero."""
     return (0, 0) if tr is None else (int(tr.start), int(tr.end))
 
 
@@ -374,7 +373,7 @@ class Codec:
             for k in plan.declared:
                 put(_U32, k)
         if eq_len:
-            put(_U32, max(ref_len, 0) if ref_len != -1 else 0xFFFFFFFF)
+            put(_U32, ref_len if ref_len != -1 else 0xFFFFFFFF)
         if eq_tr and not tr_zero:
             put(_TIME_RANGE, *ref_tr)
         if eq_align and not zero_align:

@@ -34,32 +34,32 @@ var _ = Describe("Check: switch", func() {
 			Prepare: func(next uint64) {
 				l.Prepared(next, errors.New("no space left on device"))
 			},
-			OnRefused:  func([]log.Record, error) {},
-			OnSwitched: func(uint64) {},
-			DB:         db,
-			Generation: generation,
-			Sequence:   5,
+			OnRefused:     func([]log.Record, error) {},
+			OnSwitched:    func(uint64) {},
+			DB:            db,
+			Generation:    generation,
+			Sequence:      5,
+			DeleteReserve: reserve,
 		}))
 		ran := make(chan error, 1)
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() { ran <- l.Run(ctx) }()
 		DeferCleanup(func() {
 			fs.Free()
-			Expect(l.Close()).To(Succeed())
-			Eventually(ran).Should(Receive(BeNil()))
 			cancel()
+			Eventually(ran).Should(Receive(BeNil()))
 		})
 		const (
 			limit = logSize - 2*log.BlockSize
-			x     = 200_000
+			x     = 12_504
 		)
-		// A ends past three quarters, so that X ends 1,000 bytes before the limit of
-		// an entry with no Commit.
+		// A ends past three quarters, so that X ends 1,000 bytes before the limit of a
+		// delete entry. Both are delete entries, which may use the delete reserve.
 		a := limit - 1_000 - (32 + x) - (log.FramesStart + 32)
 		fs.Hold()
-		first := l.Append(bigEntry(a))
+		first := l.Append(deleteEntry(a))
 		Eventually(fs.Held()).Should(Receive())
-		second := l.Append(bigEntry(x))
+		second := l.Append(deleteEntry(x))
 		del := l.Append(of(&log.Drop{Key: 1}))
 		fs.Free()
 		MustSucceed(first.Wait())

@@ -14,6 +14,7 @@ package schematic
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -42,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.schematic")
+	v := validate.New()
 	v.NotNil("schematic", c.Schematic)
 	return v.Error()
 }
@@ -71,6 +72,42 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Schematics, func(e schematic.Schematic, _ int) resource.ID {
+		return schematic.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the schematics of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, schematic.Key] {
+	return bind.Replay[CreateResponse, schematic.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []schematic.Key {
+			return lo.Map(
+				res.Schematics,
+				func(e schematic.Schematic, _ int) schematic.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[schematic.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(schematic.MatchKeys(rec.Keys...)).
+				Entries(&res.Schematics).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the schematics. It returns an error wrapping validate.ErrValidation
 // when a schematic with one of their keys exists.
 func (s *Service) Create(
@@ -87,9 +124,6 @@ func (s *Service) Create(
 }
 
 // DispatchRequest carries an action sequence to apply to a single schematic.
-// DispatchKey is a client-generated identifier for the batch, registered as outstanding
-// on the originator before the request is sent. The server echoes it verbatim on the
-// broadcast frame so the originator can recognize its own echo race-safely.
 type DispatchRequest = actions.DispatchRequest[schematic.Key, schematic.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set
@@ -103,13 +137,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	added, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: added}, nil
+	return actions.Added(
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -129,7 +161,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Schematics))
 	if err != nil {
 		return RetrieveResponse{}, err

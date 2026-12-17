@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, task } from "@synnaxlabs/client";
-import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
+import { DataType, sift, task } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  newCalculatedChannel,
+  newIndexedPair,
+} from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,7 +20,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createSiftDevice } from "@/feature/sift/testutil";
+import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import {
@@ -32,7 +36,7 @@ import { findDialogTriggerByText, pickOption } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(Sift.Task.FORMS);
+await preloadForms(Sift.Task.FORMS);
 
 const ZERO_DRAFT: task.New<Sift.Task.StreamSchemas> = {
   name: "Sift stream task",
@@ -60,9 +64,9 @@ describe("Sift stream form", () => {
     ).toBeTruthy();
   });
 
-  it("should start the task on the rack of its device", async () => {
-    const rack = await client.racks.create({ name: "sift" });
-    const dev = await createSiftDevice(client, { rack: rack.key });
+  it("should start the task on the rack of its environment", async () => {
+    const rack = await createRack(client);
+    const dev = await createSiftEnvironment(client, { rack: rack.key });
     const [, data] = await newIndexedPair(client);
     const t = await client.tasks.create(
       {
@@ -91,16 +95,16 @@ describe("Sift stream form", () => {
     });
   });
 
-  it("should start a new task at the last asset of its device", async () => {
+  it("should start a new task at the last asset of its environment", async () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Device.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
-    const dev = await createSiftDevice(client, { rack: rack.key });
+    const dev = await createSiftEnvironment(client, { rack: rack.key });
     const { answered } = await answerNextCommand(client, scan, {
-      type: Sift.Device.LIST_ASSETS_COMMAND_TYPE,
+      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
       data: { assets: ["rig", "stand"], last: "stand" },
     });
     await renderStream({
@@ -114,10 +118,10 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Device.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
-    const dev = await createSiftDevice(client, { rack: rack.key });
+    const dev = await createSiftEnvironment(client, { rack: rack.key });
     const t = await client.tasks.create(
       {
         ...ZERO_DRAFT,
@@ -126,7 +130,7 @@ describe("Sift stream form", () => {
       Sift.Task.STREAM_SCHEMAS,
     );
     const { answered } = await answerNextCommand(client, scan, {
-      type: Sift.Device.LIST_ASSETS_COMMAND_TYPE,
+      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
       data: { assets: ["rig", "stand"], last: "stand" },
     });
     await renderStream({ taskKey: t.key });
@@ -137,7 +141,7 @@ describe("Sift stream form", () => {
   });
 
   it("should show the saved asset without New asset to a user who cannot edit", async () => {
-    const dev = await createSiftDevice(client);
+    const dev = await createSiftEnvironment(client);
     const t = await client.tasks.create(
       {
         ...ZERO_DRAFT,
@@ -155,7 +159,7 @@ describe("Sift stream form", () => {
   });
 
   it("should not list the assets for a user who cannot edit", async () => {
-    const dev = await createSiftDevice(client);
+    const dev = await createSiftEnvironment(client);
     const t = await client.tasks.create(
       { ...ZERO_DRAFT, config: { ...ZERO_DRAFT.config, device: dev.key } },
       Sift.Task.STREAM_SCHEMAS,
@@ -172,7 +176,7 @@ describe("Sift stream form", () => {
   });
 
   it("should not say Sift has no assets when the list fails", async () => {
-    const dev = await createSiftDevice(client);
+    const dev = await createSiftEnvironment(client);
     await renderStream({
       task: { ...ZERO_DRAFT, config: { ...ZERO_DRAFT.config, device: dev.key } },
     });
@@ -181,15 +185,15 @@ describe("Sift stream form", () => {
     expect(screen.queryByText("No assets in Sift")).toBeNull();
   });
 
-  it("should keep the asset when another client changes the device", async () => {
+  it("should keep the asset when another client changes the environment", async () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Device.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
-    const first = await createSiftDevice(client, { rack: rack.key });
-    const second = await createSiftDevice(client, { rack: rack.key });
+    const first = await createSiftEnvironment(client, { rack: rack.key });
+    const second = await createSiftEnvironment(client, { rack: rack.key });
     const t = await client.tasks.create(
       {
         ...ZERO_DRAFT,
@@ -198,13 +202,13 @@ describe("Sift stream form", () => {
       Sift.Task.STREAM_SCHEMAS,
     );
     const { answered: listedFirst } = await answerNextCommand(client, scan, {
-      type: Sift.Device.LIST_ASSETS_COMMAND_TYPE,
+      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
       data: { assets: ["rig", "stand"], last: "stand" },
     });
     await renderStream({ taskKey: t.key });
     await listedFirst;
     const { answered: listedSecond } = await answerNextCommand(client, scan, {
-      type: Sift.Device.LIST_ASSETS_COMMAND_TYPE,
+      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
       data: { assets: ["pad"], last: "pad" },
     });
     const other = createTestClient();
@@ -217,13 +221,13 @@ describe("Sift stream form", () => {
     ).toBe(true);
     await listedSecond;
     fireEvent.click(await findDialogTriggerByText("rig"));
-    // The option shows once the field reads the assets of the new device.
+    // The option shows once the field reads the assets of the new environment.
     expect(await screen.findByText("pad")).toBeTruthy();
     expect(await findDialogTriggerByText("rig")).toBeTruthy();
   });
 
   it("should save the labels that the user picks", async () => {
-    const dev = await createSiftDevice(client);
+    const dev = await createSiftEnvironment(client);
     const [, data] = await newIndexedPair(client);
     const hotfire = await createTestLabel(client, {
       name: uniqueName("hotfire"),
@@ -265,12 +269,7 @@ describe("Sift stream form", () => {
       dataType: DataType.FLOAT64,
       index: index.key,
     });
-    await client.channels.create({
-      name: `${prefix}_calc`,
-      dataType: DataType.FLOAT64,
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
     fireEvent.click(screen.getByText("Select channels to send"));
     fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {

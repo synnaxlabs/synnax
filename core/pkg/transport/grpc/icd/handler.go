@@ -35,20 +35,22 @@ type (
 		icd.RetrieveResponse,
 		*pb.RetrieveResponse,
 	]
+	shapesServer = grpc.UnaryServer[
+		icd.ShapesRequest,
+		*pb.ShapesRequest,
+		icd.ShapesResponse,
+		*pb.ShapesResponse,
+	]
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
+	createRequestTranslator  struct{}
+	createResponseTranslator struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[icd.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[icd.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[icd.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[icd.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
+	_ grpc.BackwardTranslator[icd.CreateRequest, *CreateRequest]  = createRequestTranslator{}
+	_ grpc.ForwardTranslator[icd.CreateResponse, *CreateResponse] = createResponseTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -73,20 +75,6 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Icds: icds}, nil
 }
 
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (icd.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res icd.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
 // New binds the ICD create and retrieve routes to t and returns their gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
@@ -97,11 +85,26 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.ICDCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &ICDRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[icd.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[icd.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &ICDRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.ICDRetrieve = retrieve
-	return grpc.CompoundBindableTransport{create, retrieve}
+	shapes := &shapesServer{
+		RequestTranslator: grpc.BackwardFunc[icd.ShapesRequest, *pb.ShapesRequest](
+			pb.ShapesRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[icd.ShapesResponse, *pb.ShapesResponse](
+			pb.ShapesResponseToPB,
+		),
+		ServiceDesc: &ICDShapesService_ServiceDesc,
+		Errors:      errs,
+	}
+	t.ICDShapes = shapes
+	return grpc.CompoundBindableTransport{create, retrieve, shapes}
 }

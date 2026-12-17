@@ -29,6 +29,20 @@ import (
 	"go.lsp.dev/uri"
 )
 
+// initializeParams returns the params of an initialize request from a client that sets
+// workspace.semanticTokens.refreshSupport to refresh.
+func initializeParams(refresh bool) *protocol.InitializeParams {
+	return &protocol.InitializeParams{
+		Capabilities: protocol.ClientCapabilities{
+			Workspace: &protocol.WorkspaceClientCapabilities{
+				SemanticTokens: &protocol.SemanticTokensWorkspaceClientCapabilities{
+					RefreshSupport: new(refresh),
+				},
+			},
+		},
+	}
+}
+
 var _ = Describe("Server Diagnostics", func() {
 	var (
 		server *lsp.Server
@@ -339,6 +353,7 @@ var _ = Describe("Debounced Diagnostics", func() {
 	It(
 		"Should refresh semantic tokens after debounced analysis",
 		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
 			OpenArcDocument(server, ctx, docURI, "func test() {}")
 			baseline := client.SemanticRefreshCount()
 
@@ -362,6 +377,78 @@ var _ = Describe("Debounced Diagnostics", func() {
 		time.Sleep(50 * time.Millisecond)
 		// The final diagnostics should be clean (from the valid code)
 		Expect(client.Diagnostics()).To(BeEmpty())
+	})
+})
+
+// heldRefreshClient closes asked at its first semantic tokens refresh, and replies to
+// none until the ctx of the request ends.
+type heldRefreshClient struct {
+	*MockClient
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (c *heldRefreshClient) SemanticTokensRefresh(ctx context.Context) error {
+	c.once.Do(func() { close(c.asked) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+var _ = Describe("Run", func() {
+	const invalid = "func test() {\n\tx := undefined\n}"
+	var (
+		server *lsp.Server
+		docURI = uri.URI("file:///test.arc")
+		client *MockClient
+	)
+
+	BeforeEach(func(ctx SpecContext) {
+		server = MustSucceed(lsp.New(lsp.Config{
+			NewRoot:          func() *symbol.Symbol { return NewModuleRoot(nil) },
+			DebounceDelay:    time.Millisecond,
+			MaxDebounceDelay: 10 * time.Millisecond,
+		}))
+		client = &MockClient{}
+		server.SetClient(client)
+		OpenArcDocument(server, ctx, docURI, "func test() {}")
+		Expect(client.Diagnostics()).To(BeEmpty())
+	})
+
+	It("Should analyze a change from before Run once Run starts",
+		func(ctx SpecContext) {
+			ChangeDocument(server, ctx, docURI, invalid, 2)
+			Expect(client.Diagnostics()).To(BeEmpty())
+			StartRun(server.Run)
+			Eventually(client.Diagnostics).Should(HaveLen(1))
+		})
+
+	It("Should accept a change after Run returns, and not analyze it",
+		func(ctx SpecContext) {
+			stop := GoRun(ctx, server.Run)
+			Expect(stop()).To(Succeed())
+			baseline := client.PublishCount()
+			ChangeDocument(server, ctx, docURI, invalid, 2)
+			Consistently(client.PublishCount, 50*time.Millisecond).
+				Should(Equal(baseline))
+		})
+
+	It("Should analyze a document while the client holds the refresh of another",
+		func(ctx SpecContext) {
+			held := &heldRefreshClient{MockClient: client, asked: make(chan struct{})}
+			server.SetClient(held)
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			StartRun(server.Run)
+			ChangeDocument(server, ctx, docURI, "func dog() {}", 2)
+			Eventually(held.asked).Should(BeClosed())
+			other := uri.URI("file:///other.arc")
+			OpenArcDocument(server, ctx, other, "func test() {}")
+			ChangeDocument(server, ctx, other, invalid, 2)
+			Eventually(client.Diagnostics).Should(HaveLen(1))
+		})
+
+	It("Should fail a second Run", func(ctx SpecContext) {
+		StartRun(server.Run)
+		Expect(server.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 	})
 })
 
@@ -451,7 +538,7 @@ var _ = Describe("Incremental Sync", func() {
 	It(
 		"Should not break when selecting and replacing the first line",
 		func(ctx SpecContext) {
-			program := "sequence main {\n    stage first {\n         1 -> ox_mpv_cmd\n    }\n}"
+			program := "sequence main() {\n    stage first {\n         1 -> ox_mpv_cmd\n    }\n}"
 			OpenArcDocument(server, ctx, docURI, program)
 			baseline := client.PublishCount()
 
@@ -551,6 +638,7 @@ var _ = Describe("External Change Notifications", func() {
 	It(
 		"Should refresh semantic tokens when external state changes",
 		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			baseline := client.SemanticRefreshCount()
 
@@ -564,6 +652,32 @@ var _ = Describe("External Change Notifications", func() {
 			Eventually(
 				func() int { return client.SemanticRefreshCount() },
 			).Should(BeNumerically(">", baseline))
+		},
+	)
+
+	DescribeTable(
+		"Should not refresh semantic tokens for a client that does not take them",
+		func(ctx SpecContext, params *protocol.InitializeParams) {
+			if params != nil {
+				MustSucceed(server.Initialize(ctx, params))
+			}
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			published := client.PublishCount()
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.PublishCount).Should(BeNumerically(">", published))
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
+		},
+		Entry("a client that sent no initialize", nil),
+		Entry("a client with no workspace capabilities", &protocol.InitializeParams{}),
+		Entry("a client that declares no refresh support", initializeParams(false)),
+	)
+
+	It(
+		"Should not refresh semantic tokens when no document is open",
+		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			observer.Notify(ctx, struct{}{})
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
 		},
 	)
 
@@ -808,4 +922,110 @@ var _ = Describe("Server Lifecycle", func() {
 			})).To(Succeed())
 		})
 	})
+})
+
+var _ = Describe("Republish Races", func() {
+	var (
+		server    *lsp.Server
+		docURI    uri.URI
+		client    *MockClient
+		observer  observe.Observer[struct{}]
+		resolver  atomic.Pointer[StaticResolver]
+		gated     atomic.Bool
+		entered   chan struct{}
+		release   func()
+		myChannel = symbol.Symbol{
+			Name: "my_channel",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F32()),
+		}
+	)
+
+	BeforeEach(func() {
+		gated.Store(false)
+		resolver.Store(&StaticResolver{})
+		entered = make(chan struct{})
+		released := make(chan struct{})
+		release = sync.OnceFunc(func() { close(released) })
+		observer = observe.New[struct{}]()
+		server, docURI, client = SetupTestServerWithClient(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				r := *resolver.Load()
+				// The first analysis after the gate opens waits for release, then
+				// returns the root of the state it read before the wait.
+				if gated.CompareAndSwap(true, false) {
+					close(entered)
+					<-released
+				}
+				return NewRoot(r)
+			},
+			OnExternalChange: observer,
+			DebounceDelay:    time.Millisecond,
+		})
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(server.Shutdown(ctx)).To(Succeed())
+		})
+		// Runs before the shutdown, so a failed spec does not leave an analysis
+		// waiting.
+		DeferCleanup(func() { release() })
+	})
+
+	startRepublish := func(ctx context.Context) {
+		GinkgoHelper()
+		gated.Store(true)
+		observer.Notify(ctx, struct{}{})
+		Eventually(entered).Should(BeClosed())
+	}
+
+	It(
+		"Should not publish diagnostics of content that changed during a republish",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			startRepublish(ctx)
+			baseline := client.PublishCount()
+			ChangeDocument(server, ctx, docURI, "func test() {}", 2)
+			Eventually(client.PublishCount).Should(BeNumerically(">", baseline))
+			Expect(client.Diagnostics()).To(BeEmpty())
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+
+	It(
+		"Should not publish diagnostics of a document closed during a republish",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			startRepublish(ctx)
+			Expect(server.DidClose(ctx, &protocol.DidCloseTextDocumentParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			})).To(Succeed())
+			Expect(client.Diagnostics()).To(BeEmpty())
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+
+	It(
+		"Should not publish diagnostics of an analysis that read old external state",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			gated.Store(true)
+			ChangeDocument(
+				server,
+				ctx,
+				docURI,
+				"func test() {\n\ty := my_channel\n}",
+				2,
+			)
+			Eventually(entered).Should(BeClosed())
+			resolver.Store(new(resolver.Load().With(myChannel)))
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.Diagnostics).Should(BeEmpty())
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
 })

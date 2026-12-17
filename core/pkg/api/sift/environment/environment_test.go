@@ -45,7 +45,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newEnvironment := func(
 		overrides ...func(*environment.Environment),
@@ -58,7 +58,7 @@ var _ = Describe("Service", func() {
 				Variant: environment.PlaintextTransport{},
 			},
 			Address: net.Address{Host: "plc.example.com"},
-			APIKey:  apiKey,
+			APIKey:  &apiKey,
 		}
 		for _, override := range overrides {
 			override(&s)
@@ -69,9 +69,23 @@ var _ = Describe("Service", func() {
 	// update the rack r.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, environmentType, statusType)
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, secretType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, environmentType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			secretType,
+		)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveEnvironment := func(
 		ctx SpecContext,
@@ -92,7 +106,14 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, environmentType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			environmentType,
+		)
 	}
 	createEnvironment := func(
 		ctx SpecContext,
@@ -368,6 +389,31 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				e := newEnvironment()
+				e.Key = uuid.Nil()
+				req := func() apienvironment.CreateRequest {
+					return apienvironment.CreateRequest{
+						Environments: []environment.Environment{e},
+					}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Environments[0].Key).To(Equal(res.Environments[0].Key))
+				key := res.Environments[0].Key
+				Expect(key).ToNot(Equal(uuid.Nil()))
+				Expect(
+					MustSucceed(retrieveEnvironment(ctx, key)).Name,
+				).To(Equal(e.Name))
+				deleteEnvironment(ctx, key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			e := newEnvironment()
@@ -401,8 +447,15 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, environmentType, statusType)
-			grant(ctx, u, []access.Action{access.ActionRetrieve}, secretType)
+			testutil.Grant(ctx, db, svc, u, allWrites, environmentType, statusType)
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionRetrieve},
+				secretType,
+			)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apienvironment.CreateRequest{

@@ -20,7 +20,9 @@
 #include "client/cpp/ranger/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_range.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::ranger {
 
@@ -120,10 +122,10 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<std::string>>("name"),
-        .time_range_start = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .time_range_start = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_start"
         ),
-        .time_range_end = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .time_range_end = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_end"
         ),
     };
@@ -177,12 +179,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .ranges = parser.field<std::vector<Range>>("ranges", std::vector<Range>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["ranges"] = x::json::to_array(this->ranges);
+    j["seq"] = this->seq;
     return j;
 }
 

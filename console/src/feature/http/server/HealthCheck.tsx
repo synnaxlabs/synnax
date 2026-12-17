@@ -60,30 +60,26 @@ export const HealthCheckSection = (): ReactElement => {
         path={path.path}
         label="Path"
         padHelpText={false}
-        inputProps={PATH_INPUT_PROPS}
+        inputProps={NONE_INPUT_PROPS}
       />
       <PlatformForm.KeyValueEditor
         path={path.headers}
         resourceName="header"
         label="Headers"
         keyField="name"
-        keyPlaceholder="Content-Type"
-        valuePlaceholder="application/json"
       />
       <PlatformForm.KeyValueEditor
         path={path.queryParams}
         resourceName="parameter"
         label="Query parameters"
         keyField="parameter"
-        keyPlaceholder="limit"
-        valuePlaceholder="100"
       />
       {!BODILESS_METHODS.has(method) && (
         <Form.TextField
           path={path.body}
           label="Body"
           padHelpText={false}
-          inputProps={BODY_INPUT_PROPS}
+          inputProps={NONE_INPUT_PROPS}
         />
       )}
       {method !== "HEAD" && (
@@ -127,7 +123,6 @@ export const HealthCheckSection = (): ReactElement => {
               path={expectedString.expectedValue}
               label="Expected value"
               padHelpText={false}
-              inputProps={EXPECTED_INPUT_PROPS}
             />
           )}
           {valueType === "number" && (
@@ -150,13 +145,9 @@ export const HealthCheckSection = (): ReactElement => {
   );
 };
 
-const PATH_INPUT_PROPS = { placeholder: "/health" } as const;
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
-const BODY_INPUT_PROPS = { placeholder: '{"check": "ping"}' } as const;
-
-const POINTER_INPUT_PROPS = { placeholder: "/status" } as const;
-
-const EXPECTED_INPUT_PROPS = { placeholder: "ok" } as const;
+const POINTER_INPUT_PROPS = { placeholder: "Whole body" } as const;
 
 const MethodField = Form.buildSelectField<xhttp.Method>({
   fieldProps: { label: "Method", padHelpText: false },

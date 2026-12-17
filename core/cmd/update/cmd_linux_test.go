@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -115,6 +116,17 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 		})
 
+		It("Should name the Core to put back when it cannot read the update", func() {
+			// The data directory turns into a file, so no read of the state opens it.
+			systemctl.OnStart(fmt.Sprintf("rm -rf %q && printf x > %q", data, data))
+			Expect(run("--file", next)).To(MatchError(HavePrefix(
+				"installed Core 0.61.0, but did not see the end of its update. If the " +
+					"Core undoes the update, run `synnax update undo` to put back Core " +
+					"0.60.0: ",
+			)))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
+		})
+
 		It("Should not update to a version that failed before", func() {
 			Expect(os.WriteFile(
 				filepath.Join(data, "UPDATE_FAILED"),
@@ -193,9 +205,11 @@ var _ = Describe("Update with a Core service", func() {
 			DeferCleanup(server.Close)
 			cfg = release.DefaultConfig
 			cfg.URL, cfg.PublicKeys = server.URL, []string{signer.PublicKey}
+			cfg.MLDSAKeys = map[string]string{"1": signer.MLDSAKey}
 		})
 
-		// publish adds the Linux Core file and its signature to the release of version.
+		// publish adds the Linux Core file, its minisign signature, and its ML-DSA
+		// signature to the release of version.
 		publish := func(version string, core, signature []byte) {
 			GinkgoHelper()
 			path := filepath.Join(
@@ -207,6 +221,11 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 			Expect(os.WriteFile(path, core, 0o644)).To(Succeed())
 			Expect(os.WriteFile(path+".sig", signature, 0o644)).To(Succeed())
+			Expect(os.WriteFile(
+				path+".mldsa",
+				signer.SignMLDSA("1", filepath.Base(path), version, core),
+				0o644,
+			)).To(Succeed())
 		}
 
 		It("Should download the signed Core and wait for the commit", func() {
@@ -234,6 +253,27 @@ var _ = Describe("Update with a Core service", func() {
 				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.62.0")),
 			)
 			Expect(run("0.61.0")).To(MatchError(release.ErrSignature))
+			Expect(systemctl.Calls()).To(BeEmpty())
+			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
+			Expect(binary + ".new").ToNot(BeAnExistingFile())
+		})
+
+		It("Should keep the Core when the release has no ML-DSA signature", func() {
+			publish(
+				"0.61.0",
+				fakeCore("0.61.0"),
+				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.61.0")),
+			)
+			Expect(os.Remove(filepath.Join(
+				files,
+				"core",
+				"v0.61.0",
+				"synnax-v0.61.0-linux.mldsa",
+			))).To(Succeed())
+			Expect(run("0.61.0")).To(SatisfyAll(
+				MatchError(release.ErrSignature),
+				MatchError(ContainSubstring("has no ML-DSA signature")),
+			))
 			Expect(systemctl.Calls()).To(BeEmpty())
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(binary + ".new").ToNot(BeAnExistingFile())
@@ -351,6 +391,55 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
 		})
+
+		It(
+			"Should restore the data as its owner, and put back the binary as root",
+			func() {
+				if os.Geteuid() != 0 {
+					Skip("only root runs an undo as the owner of the data directory")
+				}
+				const nobody = 65534
+				createBackup(data, "0000000001-0.60.0", "kv/CURRENT")
+				// The service directory keeps the binaries of root and the data of
+				// nobody.
+				Expect(os.Chmod(filepath.Dir(data), 0o755)).To(Succeed())
+				Expect(
+					filepath.WalkDir(
+						data,
+						func(path string, _ fs.DirEntry, err error) error {
+							if err != nil {
+								return err
+							}
+							return os.Lchown(path, nobody, nobody)
+						},
+					),
+				).To(Succeed())
+				owner := func(path string) uint32 {
+					GinkgoHelper()
+					st, ok := MustSucceed(os.Lstat(path)).Sys().(*syscall.Stat_t)
+					Expect(ok).To(BeTrue())
+					return st.Uid
+				}
+				Expect(run(
+					"undo",
+					"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
+				)).To(Succeed())
+				Expect(out.String()).To(HaveSuffix(
+					"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+				))
+				Expect(filepath.Join(data, "kv", "CURRENT")).To(BeAnExistingFile())
+				Expect(
+					filepath.WalkDir(
+						data,
+						func(path string, _ fs.DirEntry, err error) error {
+							Expect(owner(path)).To(BeEquivalentTo(nobody), path)
+							return err
+						},
+					),
+				).To(Succeed())
+				Expect(owner(binary)).To(BeZero())
+			},
+		)
 
 		It("Should put back an older binary for a backup with no version", func() {
 			createBackup(data, "0000000001-unknown")

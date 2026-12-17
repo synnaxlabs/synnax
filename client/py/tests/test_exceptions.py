@@ -53,6 +53,7 @@ class TestError:
             "sy.auth.access_denied",
             "sy.control",
             "sy.control.unauthorized",
+            "sy.control.subject_taken",
             "sy.license",
             "sy.license.missing",
             "sy.license.expired",
@@ -63,6 +64,7 @@ class TestError:
             "sy.query",
             "sy.query.not_found",
             "sy.query.multiple_results",
+            "sy.idempotency.in_progress",
             "sy.route",
             "sy.unexpected",
             "sy.validation",
@@ -70,6 +72,7 @@ class TestError:
             "freighter.unreachable",
             "freighter.stream_closed",
             "freighter.eof",
+            "freighter.interrupted",
             "arc",
             "unknown",
         ],
@@ -78,6 +81,24 @@ class TestError:
         """Should decode each error type that the Core sends into an Error."""
         err = create_registry().decode(ExceptionPayload(type=type_, data="refused"))
         assert isinstance(err, sy.Error)
+
+    def test_decode_subject_taken(self) -> None:
+        """Should decode a writer that the Core refused for its control subject as a
+        ControlError."""
+        err = create_registry().decode(
+            ExceptionPayload(type="sy.control.subject_taken", data="refused")
+        )
+        assert type(err) is sy.ControlError
+        assert str(err) == "refused"
+
+    def test_decode_in_progress(self) -> None:
+        """Should decode a keyed create whose earlier send still runs as an
+        InProgressError."""
+        err = create_registry().decode(
+            ExceptionPayload(type="sy.idempotency.in_progress", data="in progress")
+        )
+        assert type(err) is sy.InProgressError
+        assert str(err) == "in progress"
 
     def test_decode_path(self) -> None:
         """Should decode a path error and its cause into Errors."""
@@ -105,3 +126,10 @@ class TestError:
     def test_local(self, exc: type[Exception]) -> None:
         """Should make each Synnax exception that the client raises locally an Error."""
         assert issubclass(exc, sy.Error)
+
+
+def test_exports_the_connection_errors() -> None:
+    """Should export the errors of Freighter that a caller can catch."""
+    assert sy.StreamClosed is freighter.StreamClosed
+    assert sy.Unreachable is freighter.Unreachable
+    assert sy.Timeout is freighter.Timeout

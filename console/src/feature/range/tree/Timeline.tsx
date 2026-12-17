@@ -27,7 +27,7 @@ import { Store } from "@synnaxlabs/lyra/store";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Color } from "@synnaxlabs/pluto";
+import { Access, Color, Ranger } from "@synnaxlabs/pluto";
 import { box, color, type TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type CSSProperties,
@@ -173,21 +173,32 @@ const ticks = (w: Window, width: number): Tick[] => {
   return out;
 };
 
+const MONTH_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short" });
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+const CLOCK_OPTIONS: Intl.DateTimeFormatOptions = {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+};
+const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, CLOCK_OPTIONS);
+const SECONDS_CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, {
+  ...CLOCK_OPTIONS,
+  second: "2-digit",
+});
+
 const formatTick = ({ at, unit, size }: Tick, first: boolean): string => {
   const d = new Date(at);
   if (unit === "year") return String(d.getFullYear());
   if (unit === "month" || unit === "quarter") {
-    const month = d.toLocaleDateString(undefined, { month: "short" });
+    const month = MONTH_FORMAT.format(d);
     return first || d.getMonth() === 0 ? `${month} ${d.getFullYear()}` : month;
   }
-  const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = DATE_FORMAT.format(d);
   if (unit !== "clock") return date;
-  const time = d.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: size < MINUTE ? "2-digit" : undefined,
-    hour12: false,
-  });
+  const time = (size < MINUTE ? SECONDS_CLOCK_FORMAT : CLOCK_FORMAT).format(d);
   const midnight = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
   if (midnight) return date;
   return first ? `${date} ${time}` : time;
@@ -237,6 +248,7 @@ interface BarProps {
 const Bar = ({ range }: BarProps): ReactElement | null => {
   const { origin, onZoom } = useContext("Tree.Bar");
   const resolve = Color.useResolve();
+  const now = Ranger.useClock(range.timeRange);
   if (!Range.scheduled(range.timeRange)) return null;
   const open = range.timeRange.end.equals(TimeStamp.MAX);
   const { start, end } = range.timeRange.makeValid();
@@ -260,7 +272,11 @@ const Bar = ({ range }: BarProps): ReactElement | null => {
         <Telem.Text.TimeRange level="small" color={9}>
           {range.timeRange}
         </Telem.Text.TimeRange>
-        {open ? (
+        {open && Ranger.getStage(range.timeRange, now) === "to_do" ? (
+          <Text.Text level="small" color={9}>
+            Planned
+          </Text.Text>
+        ) : open ? (
           <RunningFor start={start} />
         ) : (
           <Text.Text level="small" color={9}>

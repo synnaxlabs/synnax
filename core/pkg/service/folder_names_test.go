@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -24,7 +24,7 @@ import (
 var _ = Describe("Folder names", func() {
 	create := func(ctx SpecContext, scope resource.Type, name string) error {
 		n := testutil.NewNode(ctx)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		g := group.Group{Name: name, Scope: scope}
 		return n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Group.NewWriter(tx).Create(ctx, &g)
@@ -51,7 +51,7 @@ var _ = Describe("Folder names", func() {
 	It("Should refuse a rename of a channel folder to a name that holds a '.'",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			g := group.Group{Name: "Stand", Scope: resource.TypeChannel}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).Create(ctx, &g)

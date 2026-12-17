@@ -226,7 +226,6 @@ class Parser {
         return {T(), IntegerRead::OUT_OF_RANGE};
     }
 
-    /// @brief Helper to convert JSON key to map key type
     template<typename K>
     std::pair<K, bool>
     convert_key(const std::string &json_key, const std::string &path) {
@@ -263,7 +262,6 @@ class Parser {
         return {K{}, false};
     }
 
-    /// @brief Helper to join path segments for error reporting
     [[nodiscard]] static std::string
     join_path(const std::string &parent, const std::string &child) {
         return parent.empty() ? child : parent + "." + child;
@@ -275,7 +273,7 @@ class Parser {
         return parse_value<T>(path, *iter);
     }
 
-    /// @brief Helper method to parse JSON and handle errors
+    /// @brief runs parser, and records a parse error as an error at the root.
     void parse_with_err_handling(const std::function<json()> &parser) {
         try {
             config = parser();
@@ -315,16 +313,15 @@ public:
         parse_with_err_handling([&stream] { return nlohmann::json::parse(stream); });
     }
 
-    /// @brief default constructor constructs a parser that will fail fast.
+    /// @brief constructs a parser that fails fast.
     Parser(): noop(true), errors(std::make_shared<std::vector<json>>()) {}
 
-    /// @brief constructs a valid, empty parser {
+    /// @brief constructs an empty parser that fails fast when noop is true.
     explicit Parser(const bool noop):
         noop(noop), errors(std::make_shared<std::vector<json>>()) {}
 
-    /// @brief parses the parser's current value directly (when no path is specified).
-    /// This is used to parse root values or when you have a child parser and want
-    /// to parse its entire value.
+    /// @brief parses the whole current value of the parser, such as a root value or the
+    /// value of a child parser.
     /// @returns The parsed value of type T, or default-constructed T if parsing fails.
     template<typename T>
     T field() {
@@ -380,8 +377,8 @@ public:
 
     /// @brief attempts to pull the value at the provided path. If that path is not
     /// found, returns the default. Works for scalars, vectors, and maps.
-    /// Note that this function will still accumulate an error if the path is found
-    /// but the value is not of the expected type.
+    /// It still accumulates an error if the path is found but the value is not of the
+    /// expected type.
     /// @param path The JSON path to the value.
     /// @param default_value The default value to return if the path is not found or
     /// null.
@@ -563,7 +560,8 @@ public:
         });
     }
 
-    /// @returns true if the parser has accumulated no errors, false otherwise.
+    /// @returns true if the parser has accumulated no errors. A noop parser is never
+    /// ok.
     [[nodiscard]] bool ok() const {
         if (this->noop) return false;
         return this->errors == nullptr || this->errors->empty();
@@ -648,7 +646,6 @@ T Parser::parse_value(const std::string &path, const json &j) {
         using U = is_optional<T>::value_type;
         return std::make_optional(parse_value<U>(path, j));
     } else if constexpr (is_indirect_v<T>) {
-        // Parse the inner type and wrap in indirect
         using U = is_indirect<T>::value_type;
         return x::mem::indirect<U>(parse_value<U>(path, j));
     } else if constexpr (is_map_v<T>) {
@@ -825,6 +822,35 @@ void check_increasing(
         if (!key.empty()) item_path += "." + key;
         parser.field_err(item_path, "must be greater than the item before it");
     }
+}
+
+/// @brief binds message at path when one read holds more than limit samples. A read
+/// holds floor(sample_rate / stream_rate) samples of each item that counted accepts,
+/// or of one item when none does. It binds nothing while stream_rate is not positive.
+/// @param parser the parser to bind the error to.
+/// @param path the path of the sample rate field.
+/// @param sample_rate the sample rate, in Hz.
+/// @param stream_rate the stream rate, in Hz.
+/// @param items the items that a read samples.
+/// @param counted returns true for an item that a read samples.
+/// @param limit the most samples that one read may hold.
+/// @param message the error message.
+template<typename T, typename Counted>
+void check_samples_per_read(
+    const Parser &parser,
+    const std::string &path,
+    const double sample_rate,
+    const double stream_rate,
+    const std::vector<T> &items,
+    Counted counted,
+    const std::int64_t limit,
+    const std::string &message
+) {
+    if (stream_rate <= 0) return;
+    const auto n = std::count_if(items.begin(), items.end(), counted);
+    const double samples = std::floor(sample_rate / stream_rate) *
+                           static_cast<double>(std::max<std::ptrdiff_t>(n, 1));
+    if (!(samples <= static_cast<double>(limit))) parser.field_err(path, message);
 }
 
 /// @brief binds the error that error_of returns for each item i of items at path.i,
