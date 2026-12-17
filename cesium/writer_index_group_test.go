@@ -248,3 +248,96 @@ func TestIndexGroupHandoff(t *testing.T) {
 		g.Expect(to.Close(ctx)).To(Succeed())
 	})
 }
+
+func TestIndexGroupHandoffRefusal(t *testing.T) {
+	paths := []string{"old", "clock", "storage", "closed", "failed", "missing key"}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			ctx, g := t.Context(), NewWithT(t)
+			opts := []cesium.Option{cesium.WithFS(fs.NewMem())}
+			if path != "old" {
+				opts = append(opts, cesium.WithPointerLog())
+			}
+			withIndexGroupDB(t, "refusal", opts, func(db *cesium.DB) {
+				createIndexGroup(t, db)
+				other := cesium.Channel{
+					Key:      20,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}
+				g.Expect(db.CreateChannel(ctx, other)).To(Succeed())
+				first := indexGroup(10, 11)
+				second := indexGroup(10)
+				second.Inheriting = true
+				switch path {
+				case "old", "clock", "closed", "failed":
+					second = cesium.WriterConfig{Clock: 20, Channels: []uint32{20}}
+					if path == "old" {
+						first = cesium.WriterConfig{Clock: 10, Channels: []uint32{10}}
+					}
+				case "storage":
+					second.Unstored = true
+				}
+				from, err := db.OpenWriter(ctx, first)
+				g.Expect(err).NotTo(HaveOccurred())
+				to, err := db.OpenWriter(ctx, second)
+				g.Expect(err).NotTo(HaveOccurred())
+				if path == "closed" {
+					g.Expect(from.Close(ctx)).To(Succeed())
+				}
+				if path == "failed" {
+					fr := telem.UnaryFrame(uint32(11), telem.NewSeriesV[float32](1))
+					_, _, failed := from.Write(ctx, fr, nil)
+					g.Expect(failed).To(HaveOccurred())
+					err = db.Handoff(ctx, from, to)
+					g.Expect(errors.Is(err, cesium.ErrHandoffRefused)).To(BeTrue())
+					g.Expect(errors.Is(err, failed)).To(BeTrue())
+					g.Expect(errors.Is(from.Close(ctx), failed)).To(BeTrue())
+					g.Expect(to.Close(ctx)).To(Succeed())
+					return
+				}
+				err = db.Handoff(ctx, from, to)
+				var want error
+				switch path {
+				case "old":
+					want = errors.Wrap(
+						errors.ErrUnsupported,
+						"the old layout hands off no writer",
+					)
+				case "clock":
+					want = errors.Wrap(
+						validate.ErrValidation,
+						"a handoff of the writer of clock 10 writes that clock",
+					)
+				case "storage":
+					want = errors.Wrap(
+						validate.ErrValidation,
+						"a handoff of the writer of clock 10 keeps whether it stores samples",
+					)
+				case "closed":
+					want = cesium.ErrWriterClosed
+				case "missing key":
+					want = errors.Wrap(
+						errors.ErrUnsupported,
+						"the next writer of clock 10 does not write channel 11",
+					)
+				}
+				g.Expect(err).To(MatchError(want.Error()))
+				causes := []error{
+					validate.ErrValidation,
+					errors.ErrUnsupported,
+					cesium.ErrWriterClosed,
+				}
+				for _, cause := range causes {
+					g.Expect(errors.Is(err, cause)).To(Equal(errors.Is(want, cause)))
+				}
+				g.Expect(errors.Is(err, cesium.ErrHandoffRefused)).
+					To(Equal(path != "clock" && path != "storage"))
+				if path != "closed" {
+					g.Expect(from.Close(ctx)).To(Succeed())
+				}
+				g.Expect(to.Close(ctx)).To(Succeed())
+			})
+		})
+	}
+}

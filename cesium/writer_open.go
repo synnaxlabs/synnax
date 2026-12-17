@@ -238,7 +238,6 @@ func (db *DB) checkStart(cfg WriterConfig) error {
 // layout.
 func assembleWriter(cfg WriterConfig, idx *idxWriter, guard *skipGuard) *Writer {
 	w := &Writer{
-		cfg:        cfg,
 		idx:        idx,
 		autoCommit: *cfg.EnableAutoCommit,
 		guard:      guard,
