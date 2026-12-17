@@ -113,7 +113,8 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/results"
-          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+          .github/scripts/gh_api.sh --paginate \
+            "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
             --jq ".jobs[].name" > "$RUNNER_TEMP/results/jobs"
 
       - name: Classify

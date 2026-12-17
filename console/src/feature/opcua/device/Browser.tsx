@@ -47,7 +47,7 @@ import {
 import {
   type ScanTarget,
   sendScanCommand,
-  targetParams,
+  targetArgs,
 } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Section } from "@/platform/section";
@@ -118,11 +118,13 @@ const browseNodes = async (
   target: ScanTarget,
   parent?: ScannedNode,
 ): Promise<Browse> => {
-  const { args, ...grant } = await targetParams(client, target);
   const res = await sendScanCommand(client, target.rack, {
     type: BROWSE_COMMAND_TYPE,
-    args: { ...args, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
-    ...grant,
+    args: {
+      ...targetArgs(target),
+      node_id: parent?.nodeId ?? "",
+      field: parent?.field ?? "",
+    },
   });
   if (res.variant === "error") throw status.toError(res);
   const warning = res.variant === "warning" ? res.description : undefined;
