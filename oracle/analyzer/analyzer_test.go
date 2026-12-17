@@ -2581,6 +2581,11 @@ Node union on variant {
 			Entry("a min above the max of its type",
 				`value Decimal { @validate min 2 }`,
 				"test.Device.Set.value has rules that no value can satisfy"),
+			Entry("a non_nil rule on an integer", `value int32 { @validate non_nil }`,
+				"test.Device.Set.value has a non_nil rule, but its type is not a UUID"),
+			Entry("a required rule on an optional UUID",
+				`owner uuid? { @validate required }`,
+				"test.Device.Set.owner is an optional UUID with a required rule"),
 		)
 
 		It("Should reject an action field that loosens a rule of its base", func() {
@@ -2605,6 +2610,19 @@ Node union on variant {
 				Device struct {
 					key uint32
 					action Rename extends Named {}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("test.Named.name has a pattern"))
+			Expect(diag.String()).ToNot(ContainSubstring("test.Device.Rename"))
+		})
+
+		It("Should report a problem of an aliased struct only on the struct", func() {
+			_, diag := Analyze(`
+				Named struct { name string { @validate pattern "^[^/]+$" } }
+				Device struct {
+					key uint32
+					action Rename = Named
 				}
 			`, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
