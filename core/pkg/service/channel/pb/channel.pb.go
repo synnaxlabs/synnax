@@ -871,7 +871,10 @@ type Where struct {
 	// within matches the channels in any of the given groups or in any group under them.
 	Within *GroupKeyList `protobuf:"bytes,13,opt,name=within,proto3" json:"within,omitempty"`
 	// grouped matches the channels in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,14,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped *bool `protobuf:"varint,14,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	// calculated matches the channels that calculations write, or every other channel
+	// when false. It counts every calculation, also one that the subject cannot retrieve.
+	Calculated    *bool `protobuf:"varint,15,opt,name=calculated,proto3,oneof" json:"calculated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1004,6 +1007,13 @@ func (x *Where) GetGrouped() bool {
 	return false
 }
 
+func (x *Where) GetCalculated() bool {
+	if x != nil && x.Calculated != nil {
+		return *x.Calculated
+	}
+	return false
+}
+
 var File_core_pkg_service_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
@@ -1060,7 +1070,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\x1e.service.channel.pb.StringListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xc9\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xfd\x06\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -1076,7 +1086,11 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x04path\x18\v \x01(\v2\x1d.service.channel.pb.StringSetH\bR\x04path\x88\x01\x01\x128\n" +
 	"\x06groups\x18\f \x01(\v2 .service.channel.pb.GroupKeyListR\x06groups\x128\n" +
 	"\x06within\x18\r \x01(\v2 .service.channel.pb.GroupKeyListR\x06within\x12\x1d\n" +
-	"\agrouped\x18\x0e \x01(\bH\tR\agrouped\x88\x01\x01B\x06\n" +
+	"\agrouped\x18\x0e \x01(\bH\tR\agrouped\x88\x01\x01\x12#\n" +
+	"\n" +
+	"calculated\x18\x0f \x01(\bH\n" +
+	"R\n" +
+	"calculated\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\x0e\n" +
@@ -1090,7 +1104,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\b_virtualB\a\n" +
 	"\x05_pathB\n" +
 	"\n" +
-	"\b_grouped*\xaf\x01\n" +
+	"\b_groupedB\r\n" +
+	"\v_calculated*\xaf\x01\n" +
 	"\rOperationType\x12\x1e\n" +
 	"\x1aOPERATION_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12OPERATION_TYPE_MIN\x10\x01\x12\x16\n" +

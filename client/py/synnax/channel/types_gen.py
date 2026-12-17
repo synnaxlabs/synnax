@@ -128,6 +128,9 @@ class Where(BaseModel):
         within: Matches the channels in any of the given groups or in any group under
             them.
         grouped: Matches the channels in a group, or in no group when false.
+        calculated: Matches the channels that calculations write, or every other channel
+            when false. It counts every calculation, also one that the subject cannot
+            retrieve.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -146,6 +149,7 @@ class Where(BaseModel):
     groups: list[group_.Key] | None = None
     within: list[group_.Key] | None = None
     grouped: bool | None = None
+    calculated: bool | None = None
 
     @field_validator("groups", "within", mode="before")
     @classmethod
@@ -172,6 +176,7 @@ WhereInput = TypedDict(
         "groups": group_.Key | list[group_.Key],
         "within": group_.Key | list[group_.Key],
         "grouped": bool,
+        "calculated": bool,
     },
     total=False,
 )
