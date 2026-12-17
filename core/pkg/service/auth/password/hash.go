@@ -40,16 +40,12 @@ type verifier interface {
 type hasher interface {
 	verifier
 	hash(plaintext string) ([]byte, error)
-	// weaker returns true when hash, which the hasher made, has weaker parameters than
-	// the hashes the hasher makes now: for Argon2id, less memory, or the same memory
-	// and less time; for PBKDF2, fewer iterations.
+	// weaker returns true when hash, which the hasher made, has fewer iterations than
+	// the hashes the hasher makes now.
 	weaker(hash []byte) bool
 }
 
-const (
-	saltLen = 16
-	keyLen  = 32
-)
+const saltLen = 16
 
 func salt() ([]byte, error) {
 	s := make([]byte, saltLen)
@@ -85,42 +81,11 @@ func compare(stored, computed []byte) error {
 	return nil
 }
 
-// argon2id makes hashes with its memory in KiB and its time. A check reads the
-// parameters from the hash.
-type argon2id struct{ memory, time uint32 }
+// argon2idVerifier only checks hashes stored before PBKDF2; it never makes one. A check
+// reads the parameters from the hash.
+type argon2idVerifier struct{}
 
-const (
-	argon2idTag     = "$argon2id$"
-	argon2idThreads = 1
-)
-
-// owaspArgon2id uses the parameters OWASP recommends.
-var owaspArgon2id = argon2id{memory: 19 * 1024, time: 2}
-
-func (a argon2id) hash(plaintext string) ([]byte, error) {
-	s, err := salt()
-	if err != nil {
-		return nil, err
-	}
-	key := argon2.IDKey(
-		[]byte(plaintext),
-		s,
-		a.time,
-		a.memory,
-		argon2idThreads,
-		keyLen,
-	)
-	return fmt.Appendf(nil,
-		"%sv=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2idTag,
-		argon2.Version,
-		a.memory,
-		a.time,
-		argon2idThreads,
-		b64.EncodeToString(s),
-		b64.EncodeToString(key),
-	), nil
-}
+const argon2idTag = "$argon2id$"
 
 // argon2idParams reads the memory, time, and threads of an Argon2id hash.
 func argon2idParams(params string) (memory, time uint32, threads uint8, err error) {
@@ -136,7 +101,7 @@ func argon2idParams(params string) (memory, time uint32, threads uint8, err erro
 	return memory, time, threads, err
 }
 
-func (argon2id) verify(hash []byte, plaintext string) error {
+func (argon2idVerifier) verify(hash []byte, plaintext string) error {
 	params, s, key, err := phc(hash)
 	if err != nil {
 		return err
@@ -156,18 +121,8 @@ func (argon2id) verify(hash []byte, plaintext string) error {
 	return compare(key, computed)
 }
 
-func (argon2id) made(hash []byte) bool {
+func (argon2idVerifier) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte(argon2idTag))
-}
-
-func (a argon2id) weaker(hash []byte) bool {
-	params, _, _, err := phc(hash)
-	if err != nil {
-		return false
-	}
-	memory, time, _, err := argon2idParams(params)
-	return err == nil &&
-		(memory < a.memory || (memory == a.memory && time < a.time))
 }
 
 // pbkdf2Hasher makes PBKDF2 hashes, the one password hash NIST approves, with its HMAC
@@ -186,7 +141,7 @@ var owaspPBKDF2SHA512 = pbkdf2Hasher{
 	tag:        "$pbkdf2-sha512$",
 	hmac:       crypto.SHA512,
 	keyLen:     sha512.Size,
-	iterations: 210_000,
+	iterations: 220_000,
 }
 
 // owaspPBKDF2SHA256 only checks hashes that a Core with FIPS stored before
@@ -271,17 +226,15 @@ func (bcryptVerifier) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte("$2"))
 }
 
-// hashers allows only PBKDF2 in either role when fips is on, and makes new PBKDF2
-// hashes with HMAC-SHA-512. With weak on, new hashes take the least work each
-// algorithm allows.
+// hashers makes new hashes with PBKDF2 and HMAC-SHA-512 in both modes. It accepts only
+// PBKDF2 hashes when fips is on. With weak on, new hashes take one iteration.
 func hashers(fips, weak bool) (current hasher, accepted []verifier) {
-	a, p := owaspArgon2id, owaspPBKDF2SHA512
+	p := owaspPBKDF2SHA512
 	if weak {
-		a = argon2id{memory: 8 * argon2idThreads, time: 1}
 		p.iterations = 1
 	}
 	if fips {
 		return p, []verifier{p, owaspPBKDF2SHA256}
 	}
-	return a, []verifier{a, bcryptVerifier{}, p, owaspPBKDF2SHA256}
+	return p, []verifier{p, owaspPBKDF2SHA256, argon2idVerifier{}, bcryptVerifier{}}
 }

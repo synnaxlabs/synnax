@@ -67,6 +67,21 @@ func pbkdf2SHA256(plaintext string) []byte {
 	)
 }
 
+// pbkdf2SHA512 returns the PBKDF2 hash with HMAC-SHA-512 of plaintext.
+func pbkdf2SHA512(plaintext string, iterations int) []byte {
+	GinkgoHelper()
+	salt := []byte("0123456789abcdef")
+	key := MustSucceed(
+		pbkdf2.Key(sha512.New, plaintext, salt, iterations, sha512.Size),
+	)
+	return fmt.Appendf(nil,
+		"$pbkdf2-sha512$i=%d$%s$%s",
+		iterations,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key),
+	)
+}
+
 // argon2idHash returns the Argon2id hash of "p" with memory in KiB and time.
 func argon2idHash(memory, time uint32) []byte {
 	salt := []byte("0123456789abcdef")
@@ -228,7 +243,7 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("password: required")))
 		})
 		It(
-			"Should check a bcrypt hash and store it again as Argon2id",
+			"Should check a bcrypt hash and store it again as PBKDF2",
 			func(ctx SpecContext) {
 				bob := subject()
 				hash := MustSucceed(
@@ -242,7 +257,7 @@ var _ = Describe("Service", func() {
 					MustSucceed(svc.Authenticate(ctx, proof(p.Username, "p"))).Subject,
 				).
 					To(Equal(bob))
-				Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
+				Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
 				MustSucceed(svc.Authenticate(ctx, proof(p.Username, "p")))
 				Expect(svc.Authenticate(ctx, proof(p.Username, "wrong"))).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
@@ -267,27 +282,25 @@ var _ = Describe("Service", func() {
 			Entry("bcrypt with a bad body", "$2a$garbage"),
 		)
 	})
-	It(
-		"Should check and replace a PBKDF2 hash from a Core with FIPS",
-		func(ctx SpecContext) {
-			bob := subject()
-			name := uuid.New().String()
-			fipsDB := DeferClose(gorp.Wrap(memkv.New()))
-			StartRun(fipsDB.Run)
-			fips := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-				Cipher:     aead,
-				DB:         fipsDB,
-				FIPS:       new(true),
-				WeakHashes: new(true),
-			}))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "p"))
-			})).To(Succeed())
-			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
-			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
-			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
-		},
-	)
+	It("Should keep a PBKDF2 hash from a Core with FIPS", func(ctx SpecContext) {
+		bob := subject()
+		name := uuid.New().String()
+		fipsDB := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(fipsDB.Run)
+		fips := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
+			DB:         fipsDB,
+			FIPS:       new(true),
+			WeakHashes: new(true),
+		}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Set(ctx, bob, name, hash(fips, "p"))
+		})).To(Succeed())
+		stored := storedHash(ctx, svc, bob)
+		Expect(stored).To(HavePrefix("$pbkdf2-sha512$"))
+		MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+		Expect(storedHash(ctx, svc, bob)).To(Equal(stored))
+	})
 	It(
 		"Should check and replace a PBKDF2 hash with HMAC-SHA-256",
 		func(ctx SpecContext) {
@@ -295,7 +308,7 @@ var _ = Describe("Service", func() {
 			name := uuid.New().String()
 			createHash(ctx, db, bob, name, pbkdf2SHA256("p"))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
-			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$argon2id$"))
+			Expect(storedHash(ctx, svc, bob)).To(HavePrefix("$pbkdf2-sha512$"))
 		},
 	)
 	Describe("Hash", func() {
@@ -487,7 +500,7 @@ var _ = Describe("Hash slots", func() {
 		createHash(ctx, db, alice, name, pbkdf2SHA256("p"))
 		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
 			To(Equal(alice))
-		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$argon2id$"))
+		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha512$"))
 	})
 })
 
@@ -511,10 +524,10 @@ var _ = Describe("Hash strength", func() {
 			Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
 				To(Equal(alice))
 		},
-		Entry("Argon2id at the OWASP parameters", false, nil, "m=19456,t=2,p=1"),
-		Entry("PBKDF2 at the OWASP iteration count", true, nil, "i=210000"),
-		Entry("weak Argon2id", false, new(true), "m=8,t=1,p=1"),
-		Entry("weak PBKDF2", true, new(true), "i=1"),
+		Entry("PBKDF2 at the OWASP iteration count", false, nil, "i=220000"),
+		Entry("PBKDF2 at the OWASP iteration count with FIPS", true, nil, "i=220000"),
+		Entry("weak PBKDF2", false, new(true), "i=1"),
+		Entry("weak PBKDF2 with FIPS", true, new(true), "i=1"),
 	)
 })
 
@@ -554,26 +567,27 @@ var _ = Describe("Weak hashes", func() {
 			parts := strings.Split(string(storedHash(ctx, svc, alice)), "$")
 			Expect(parts[len(parts)-3]).To(Equal(params))
 		},
-		Entry("Argon2id", false, "m=19456,t=2,p=1"),
-		Entry("PBKDF2", true, "i=210000"),
+		Entry("without FIPS", false, "i=220000"),
+		Entry("with FIPS", true, "i=220000"),
 	)
 
 	DescribeTable(
-		"Should keep an Argon2id hash that is not weaker than a current one",
-		func(ctx SpecContext, memory, time uint32) {
+		"Should store a hash at the earlier iteration count again at the current one",
+		func(ctx SpecContext, fips bool) {
 			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 				DB:     db,
 				Cipher: aead,
+				FIPS:   new(fips),
 			}))
-			stored := argon2idHash(memory, time)
 			alice := subject()
 			name := uuid.New().String()
-			createHash(ctx, db, alice, name, stored)
+			createHash(ctx, db, alice, name, pbkdf2SHA512("p", 210_000))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
-			Expect(storedHash(ctx, svc, alice)).To(Equal(stored))
+			Expect(storedHash(ctx, svc, alice)).
+				To(HavePrefix("$pbkdf2-sha512$i=220000$"))
 		},
-		Entry("more memory and less time", uint32(64*1024), uint32(1)),
-		Entry("the same memory and more time", uint32(19*1024), uint32(3)),
+		Entry("without FIPS", false),
+		Entry("with FIPS", true),
 	)
 
 	It("Should keep a hash that takes more work than a current one", func(
@@ -588,6 +602,42 @@ var _ = Describe("Weak hashes", func() {
 		stored := storedHash(ctx, weak, alice)
 		MustSucceed(weak.Authenticate(ctx, proof(name, "p")))
 		Expect(storedHash(ctx, weak, alice)).To(Equal(stored))
+	})
+})
+
+var _ = Describe("Hash upgrade", func() {
+	var (
+		svc   *password.Service
+		alice resource.ID
+		name  string
+		old   []byte
+	)
+	BeforeEach(func(ctx SpecContext) {
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:     db,
+			Cipher: aead,
+		}))
+		alice = subject()
+		name = uuid.New().String()
+		old = argon2idHash(19*1024, 2)
+		createHash(ctx, db, alice, name, old)
+	})
+	It("Should store an Argon2id password again with PBKDF2 at the next login", func(
+		ctx SpecContext,
+	) {
+		Expect(MustSucceed(svc.Authenticate(ctx, proof(name, "p"))).Subject).
+			To(Equal(alice))
+		stored := storedHash(ctx, svc, alice)
+		Expect(stored).To(HavePrefix("$pbkdf2-sha512$i=220000$"))
+		MustSucceed(svc.Authenticate(ctx, proof(name, "p")))
+		Expect(storedHash(ctx, svc, alice)).To(Equal(stored))
+		Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should keep the Argon2id hash after a wrong password", func(ctx SpecContext) {
+		Expect(svc.Authenticate(ctx, proof(name, "wrong"))).Error().
+			To(MatchError(auth.ErrInvalidCredentials))
+		Expect(storedHash(ctx, svc, alice)).To(Equal(old))
 	})
 })
 
@@ -653,18 +703,8 @@ var _ = Describe("Service with FIPS", func() {
 		))
 	})
 	It("Should refuse an Argon2id hash", func(ctx SpecContext) {
-		alice := subject()
 		name := uuid.New().String()
-		plainDB := DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(plainDB.Run)
-		plain := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:     aead,
-			DB:         plainDB,
-			WeakHashes: new(true),
-		}))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, alice, name, hash(plain, "p"))
-		})).To(Succeed())
+		createHash(ctx, db, subject(), name, argon2idHash(8, 1))
 		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
 			MatchError(auth.ErrInvalidCredentials),
 			MatchError(ContainSubstring("does not accept")),
@@ -674,7 +714,7 @@ var _ = Describe("Service with FIPS", func() {
 
 var _ = Describe("Hash encryption", func() {
 	DescribeTable(
-		"Should encrypt each hash an earlier Core stored and still accept it",
+		"Should encrypt each hash an earlier Core stored and store it again as PBKDF2",
 		func(ctx SpecContext, hash []byte) {
 			oldDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(oldDB.Run)
@@ -698,6 +738,10 @@ var _ = Describe("Hash encryption", func() {
 			Expect(svc.NewRetrieve().Where(password.MatchKeys(p.Key)).
 				Entry(&migrated).Exec(ctx, oldDB)).To(Succeed())
 			Expect(open(migrated)).To(Equal(hash))
+			MustSucceed(svc.Authenticate(ctx, proof("old", "p")))
+			Expect(svc.NewRetrieve().Where(password.MatchKeys(p.Key)).
+				Entry(&migrated).Exec(ctx, oldDB)).To(Succeed())
+			Expect(open(migrated)).To(HavePrefix("$pbkdf2-sha512$"))
 			MustSucceed(svc.Authenticate(ctx, proof("old", "p")))
 			Expect(svc.Authenticate(ctx, proof("old", "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))

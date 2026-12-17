@@ -43,8 +43,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Cipher cipher.AEAD
-	// FIPS restricts password hashing to PBKDF2, the one password hash NIST approves.
-	// With it on, the service refuses to check a bcrypt or Argon2id hash.
+	// FIPS makes the service refuse to check a bcrypt or Argon2id hash, since NIST
+	// approves only PBKDF2. The service makes PBKDF2 hashes in both modes. Without
+	// FIPS,
+	// it stores a bcrypt or Argon2id password again with PBKDF2 at the next login.
 	//
 	// [OPTIONAL] - Defaults to false.
 	FIPS *bool
@@ -56,7 +58,7 @@ type ServiceConfig struct {
 	WeakHashes *bool
 	// MaxConcurrentHashes is the most password checks that run at once. A check
 	// includes the hash that upgrades the stored password or, in HashProven, hashes the
-	// new one. Each Argon2id hash holds about 19 MiB.
+	// new one. A check of an Argon2id hash holds about 19 MiB.
 	//
 	// [OPTIONAL] - Defaults to the number of CPUs.
 	MaxConcurrentHashes int

@@ -61,7 +61,7 @@ var _ = Describe("Password hashes", func() {
 			SecretsKey:      secret.EncryptionKey{1},
 			RootCredentials: root,
 		}))
-		Expect(rootHash(ctx, l, n)).To(ContainSubstring("$m=19456,t=2,p=1$"))
+		Expect(rootHash(ctx, l, n)).To(HavePrefix("$pbkdf2-sha512$i=220000$"))
 	})
 
 	It("Should pass weak hashes to the password service", func(ctx SpecContext) {
@@ -69,7 +69,7 @@ var _ = Describe("Password hashes", func() {
 		l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
 			RootCredentials: root,
 		}))
-		Expect(rootHash(ctx, l, n)).To(ContainSubstring("$m=8,t=1,p=1$"))
+		Expect(rootHash(ctx, l, n)).To(HavePrefix("$pbkdf2-sha512$i=1$"))
 	})
 
 	It("Should log in with a stored password after a reopen", func(ctx SpecContext) {
