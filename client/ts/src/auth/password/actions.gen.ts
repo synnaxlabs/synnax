@@ -23,7 +23,12 @@ export const setUsernamePayloadZ = z.object({
   username: z
     .string()
     .min(1, "Username is required")
-    .check(zod.maxLength(64, { label: "Username", when: zod.filled })),
+    .check(zod.maxLength(64, { label: "Username", when: zod.filled }))
+    .refine((v) => /^(?:[^\p{Z}\p{Cc}\p{Cf}\p{Co}]|[\u{200C}\u{200D}])+$/u.test(v), {
+      error:
+        "Username must not contain spaces, control characters, or other invisible characters",
+      when: zod.filled,
+    }),
 });
 
 export type SetUsernamePayload = z.infer<typeof setUsernamePayloadZ>;
