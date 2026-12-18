@@ -9,6 +9,7 @@
 
 import asyncio
 import json
+import pathlib
 import threading
 import time
 from collections.abc import Callable
@@ -1053,7 +1054,26 @@ class TestPasswords:
         ]
 
 
+_USERNAMES = json.loads(
+    (
+        pathlib.Path(__file__).parents[3] / "core/testdata/username/names.json"
+    ).read_text()
+)
+"""The names that the Go and TypeScript specs share."""
+
+
 class TestUsername:
+    @pytest.mark.parametrize("username", _USERNAMES["accepted"])
+    def test_accepted(self, username: str) -> None:
+        """Should accept a name that the Core accepts."""
+        SetUsernamePayload(username=username)
+
+    @pytest.mark.parametrize("username", _USERNAMES["refused"])
+    def test_refused(self, username: str) -> None:
+        """Should refuse a space, a control character, or an invisible character."""
+        with pytest.raises(ValidationError):
+            SetUsernamePayload(username=username)
+
     def test_valid(self) -> None:
         """Should accept 64 characters with one outside the BMP."""
         SetUsernamePayload(username="\U00020000" + "a" * 63)
