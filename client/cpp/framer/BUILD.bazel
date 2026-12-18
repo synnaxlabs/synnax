@@ -107,6 +107,7 @@ cc_test(
         "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/api/channel:channel_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
