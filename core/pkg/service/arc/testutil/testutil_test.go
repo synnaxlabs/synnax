@@ -78,34 +78,65 @@ var _ = Describe("AwaitLists", Ordered, func() {
 		AwaitLists(ctx, layer.Arc, db, a.Base().Key, reads)
 	})
 
-	It("Should read the Arc again after its commits and skip the commits of other "+
-		"Arcs", func(ctx SpecContext) {
-		_, a := createReader(ctx)
-		_, other := createReader(ctx)
-		edit := func(key arc.Key) {
-			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Arc.NewWriter(tx).EditText(
-					ctx,
-					key,
-					[]text.Edit{{Text: "// edit\n"}},
-				)
-			})).To(Succeed())
-		}
+	// settled creates an Arc that reads a channel and waits for the resync that stores
+	// its lists, so no later commit of the Arc comes from the Core.
+	settled := func(ctx SpecContext) arc.Key {
+		GinkgoHelper()
+		ch, a := createReader(ctx)
+		AwaitLists(ctx, layer.Arc, db, a.Base().Key,
+			HaveField("Reads", Equal([]channel.Key{ch.Key()})))
+		return a.Base().Key
+	}
+	edit := func(ctx SpecContext, key arc.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Arc.NewWriter(tx).EditText(
+				ctx,
+				key,
+				[]text.Edit{{Text: "// edit\n"}},
+			)
+		})).To(Succeed())
+	}
+
+	It("Should read the Arc again after two commits of it", func(ctx SpecContext) {
+		a := settled(ctx)
 		calls := 0
-		// The first read commits an edit of another Arc, then two edits of a before
-		// the wait reads its signal, and matches nothing.
+		// The first read commits two edits of the Arc before the wait reads its
+		// signal, and matches nothing.
 		second := gcustom.MakeMatcher(func(arc.Base) (bool, error) {
 			calls++
 			if calls > 1 {
 				return true, nil
 			}
-			edit(other.Base().Key)
-			edit(a.Base().Key)
-			edit(a.Base().Key)
+			edit(ctx, a)
+			edit(ctx, a)
 			return false, nil
 		})
-		AwaitLists(ctx, layer.Arc, db, a.Base().Key, second)
+		AwaitLists(ctx, layer.Arc, db, a, second)
+		Expect(calls).To(Equal(2))
+	})
+
+	It("Should not read the Arc again after a commit of another Arc", func(
+		ctx SpecContext,
+	) {
+		a := settled(ctx)
+		other := settled(ctx)
+		awaitCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		calls := 0
+		// The first read commits an edit of another Arc and ends the wait. A read
+		// after that commit would call the matcher once more before the failure.
+		never := gcustom.MakeMatcher(func(arc.Base) (bool, error) {
+			calls++
+			if calls == 1 {
+				edit(ctx, other)
+				cancel()
+			}
+			return false, nil
+		})
+		Expect(InterceptGomegaFailure(func() {
+			AwaitLists(awaitCtx, layer.Arc, db, a, never)
+		})).To(MatchError(ContainSubstring("the wait ended before a commit matched")))
 		Expect(calls).To(Equal(2))
 	})
 

@@ -65,6 +65,12 @@ func AwaitLists(
 		if testutil.MustSucceed(matcher.Match(base)) {
 			return
 		}
+		// A commit that came in before ctx ended is read first.
+		select {
+		case <-committed:
+			continue
+		default:
+		}
 		select {
 		case <-committed:
 		case <-ctx.Done():
