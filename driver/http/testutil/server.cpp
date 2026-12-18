@@ -70,6 +70,7 @@ struct Server::Impl {
             .body = req.body,
             .headers = std::move(headers),
             .query_params = std::move(params),
+            .remote_port = req.remote_port,
         });
     }
 

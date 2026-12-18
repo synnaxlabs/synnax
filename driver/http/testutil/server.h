@@ -60,6 +60,9 @@ struct ReceivedRequest {
     std::multimap<std::string, std::string> headers;
     /// @brief decoded query params.
     std::multimap<std::string, std::string> query_params;
+    /// @brief port of the client end of the connection. Requests on the same port came
+    /// on the same connection.
+    int remote_port = 0;
 };
 
 /// @brief configuration for the mock HTTP server.

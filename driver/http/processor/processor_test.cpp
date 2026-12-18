@@ -311,6 +311,62 @@ TEST(ProcessorTest, SerialRequestsAfterServerError) {
         EXPECT_EQ(received[i].body, bodies[i]);
 }
 
+/// @brief longer than the one second after which curl may close an idle connection
+/// when the pool holds more connections than it guesses it needs.
+const auto POLL_PERIOD = 1500 * x::telem::MILLISECOND;
+
+class ConnectionReuseTest : public ::testing::TestWithParam<bool> {};
+
+/// @brief it should send the next poll on the connection of the last one.
+TEST_P(ConnectionReuseTest, ReusesConnectionBetweenPolls) {
+    const bool secure = GetParam();
+    const auto server = secure ? serve_tls() : serve({route("/r")});
+    auto req = make_request(server->base_url(), "/r");
+    req.tls.verification_disabled = true;
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(req));
+    std::this_thread::sleep_for(POLL_PERIOD.chrono());
+    ASSERT_NIL_P(proc.execute(req));
+    const auto received = server->received_requests();
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_EQ(received[0].remote_port, received[1].remote_port);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ProcessorTest,
+    ConnectionReuseTest,
+    ::testing::Bool(),
+    [](const ::testing::TestParamInfo<bool> &info) {
+        return info.param ? "HTTPS" : "HTTP";
+    }
+);
+
+/// @brief it should keep the idle connection of each device while it polls another
+/// device.
+TEST(ProcessorTest, KeepsIdleConnectionsWhilePollingAnotherDevice) {
+    std::vector<std::unique_ptr<testutil::Server>> servers;
+    std::vector<Request> reqs;
+    for (int i = 0; i < 3; i++) {
+        servers.push_back(serve({route("/r")}));
+        reqs.push_back(make_request(servers.back()->base_url(), "/r"));
+    }
+
+    Processor proc;
+    for (const auto &result: proc.execute(reqs))
+        ASSERT_NIL_P(result);
+    std::this_thread::sleep_for(POLL_PERIOD.chrono());
+    ASSERT_NIL_P(proc.execute(reqs[0]));
+    for (const auto &result: proc.execute(reqs))
+        ASSERT_NIL_P(result);
+    for (std::size_t i = 0; i < servers.size(); i++) {
+        const auto received = servers[i]->received_requests();
+        ASSERT_EQ(received.size(), i == 0 ? 3U : 2U);
+        EXPECT_EQ(received.front().remote_port, received.back().remote_port)
+            << "device " << i;
+    }
+}
+
 /// @brief it should refuse a self-signed certificate unless verification is disabled.
 TEST(ProcessorTest, VerificationDisabled) {
     const auto server = serve_tls();
