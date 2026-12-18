@@ -66,6 +66,10 @@ var _ = Describe("MovingAvg", func() {
 				Expect(math.IsNaN(got[i])).To(BeTrue(), "sample %d is %v", i, got[i])
 				continue
 			}
+			if math.IsInf(v, 0) {
+				Expect(got[i]).To(Equal(v), "sample %d", i)
+				continue
+			}
 			Expect(got[i]).To(BeNumerically("~", v, 1e-9), "sample %d", i)
 		}
 	}
