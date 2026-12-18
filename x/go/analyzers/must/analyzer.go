@@ -586,9 +586,8 @@ type noDiagnosticsCheck struct {
 
 // matchExpectNoDiagnostics checks if call matches Expect(<d>.Ok()).To(BeTrue()) or
 // Expect(<d>.Empty()).To(BeTrue()), or the same with Should or with <d> == nil ||
-// before
-// the call, where <d> is a diagnostics.Diagnostics, a *diagnostics.Diagnostics, or a
-// *diagnostics.Files. Returns the match.
+// before the call, where <d> is a diagnostics.Diagnostics, a *diagnostics.Diagnostics,
+// or a *diagnostics.Files. Returns the match.
 func matchExpectNoDiagnostics(
 	pass *analysis.Pass,
 	call *ast.CallExpr,
