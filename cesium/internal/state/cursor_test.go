@@ -22,10 +22,10 @@ import (
 var _ = Describe("Cursor", func() {
 	var s *state.State
 	BeforeEach(func() {
-		a := &appended{}
-		s = MustSucceed(state.Open(config(a), head(5, 3)))
-		a.s, a.seq = s, 3
-		run(s)
+		a, h := &appended{}, head(5, 3)
+		s = MustSucceed(state.Open(config(a), h))
+		a.s, a.seq = s, h.Sequence
+		DeferCleanup(run(s))
 	})
 	open := func(cfg state.WriterConfig) *state.Writer {
 		GinkgoHelper()
@@ -50,7 +50,48 @@ var _ = Describe("Cursor", func() {
 			clock.Publish(next)
 			cursor, ok := MustSucceed2(data().Cursor(150))
 			Expect(ok).To(BeTrue())
-			Expect(cursor).To(Equal(next))
+			Expect(cursor.Next).To(Equal(next))
+		},
+	)
+
+	It("Should return where the uncommitted stamps of the writer of the clock lie",
+		func() {
+			clock := open(clockWriter(100, false, 5))
+			id := MustSucceed(clock.NewSegment(5))
+			n := MustSucceed(clock.NewAlignment())
+			clock.Publish(telem.NewAlignment(n, 3))
+			d := data()
+			before, ok := MustSucceed2(d.Cursor(150))
+			Expect(ok).To(BeTrue())
+			Expect(before.Uncommitted).To(Equal(telem.NewAlignment(n, 0)))
+			Expect(before.Segment.ID).To(Equal(id))
+			Expect(before.Segment.Length).To(BeZero())
+			Expect(
+				clock.Commit(nil, commit(2, n, 0, 100, 101, slot(id, 16))),
+			).Error().To(Succeed())
+			after, ok := MustSucceed2(d.Cursor(150))
+			Expect(ok).To(BeTrue())
+			Expect(after.Next).To(Equal(telem.NewAlignment(n, 3)))
+			Expect(after.Uncommitted).To(Equal(telem.NewAlignment(n, 2)))
+			Expect(after.Segment.ID).To(Equal(id))
+			Expect(after.Segment.Length).To(Equal(uint32(16)))
+			Expect(after.Segment.Pointers.Len()).To(BeZero())
+			Expect(after.Same(before)).To(BeFalse())
+		},
+	)
+
+	It("Should return the same Cursor while the writer of the clock only writes",
+		func() {
+			clock := open(clockWriter(100, false, 5))
+			MustSucceed(clock.NewSegment(5))
+			n := MustSucceed(clock.NewAlignment())
+			clock.Publish(telem.NewAlignment(n, 1))
+			d := data()
+			first, _ := MustSucceed2(d.Cursor(150))
+			clock.Publish(telem.NewAlignment(n, 2))
+			second, _ := MustSucceed2(d.Cursor(150))
+			Expect(second.Same(first)).To(BeTrue())
+			Expect(second.Next).To(Equal(telem.NewAlignment(n, 2)))
 		},
 	)
 
@@ -61,7 +102,7 @@ var _ = Describe("Cursor", func() {
 			clock.Publish(publish)
 			cursor, ok := MustSucceed2(data().Cursor(at))
 			Expect(ok).To(BeFalse())
-			Expect(cursor).To(BeZero())
+			Expect(cursor.Next).To(BeZero())
 		},
 		Entry(
 			"before the writer of the clock publishes",
