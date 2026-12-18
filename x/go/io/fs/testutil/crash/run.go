@@ -126,6 +126,11 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		r.work(workCtx, disk)
 	}()
 	r.finish(ctx)
+	return r.outcome()
+}
+
+// outcome returns the result of the finished run and the error that Run returns.
+func (r *run) outcome() (Result, error) {
 	if r.err != nil {
 		return r.result, errors.Wrap(r.err, "crash: harness")
 	}
@@ -134,13 +139,13 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			return r.result, errors.Wrapf(
 				errNoFault,
 				"profile %d: no %s",
-				cfg.Profile,
+				r.cfg.Profile,
 				strings.Join(unfired, ", no "),
 			)
 		}
 		return r.result, nil
 	}
-	if cfg.Exhaustive {
+	if r.cfg.Exhaustive {
 		// The live check of the workload can find its break after the image checks.
 		slices.SortStableFunc(r.result.Violations, func(a, b Violation) int {
 			return a.Event - b.Event
