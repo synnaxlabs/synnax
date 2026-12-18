@@ -258,6 +258,19 @@ describe("Label.Settings", () => {
     expect(await screen.findByText("No labels")).toBeTruthy();
   });
 
+  it("should render again while the list still holds a deleted label", async () => {
+    const l = await createLabel();
+    await renderLabels();
+    await search(l.name);
+    // The list drops the label at the next frame, so the click renders it first.
+    await act(async () => {
+      const deleting = client.labels.delete(l.key);
+      fireEvent.click(screen.getByRole("button", { name: "Create label" }));
+      await deleting;
+    });
+    expect(await screen.findByText("No labels")).toBeTruthy();
+  });
+
   it("should not let a user who cannot edit labels change or create them", async () => {
     const l = await createLabel();
     const limited = await createTestClientWithPolicy(client, {

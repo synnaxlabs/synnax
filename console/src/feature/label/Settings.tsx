@@ -29,7 +29,15 @@ const COLUMNS: List.Column[] = [{ name: "Name", width: "minmax(24rem, 1fr)" }];
 
 const path = Label.createFormPath;
 
-const Item = (props: List.ItemProps<label.Key>): ReactElement => {
+// The list drops a deleted label at the next frame, and a render before then must not
+// read the label's form.
+const Item = (props: List.ItemProps<label.Key>): ReactElement | null => {
+  const l = List.useItem<label.Key, label.Label>(props.itemKey);
+  if (l == null) return null;
+  return <Line {...props} />;
+};
+
+const Line = (props: List.ItemProps<label.Key>): ReactElement => {
   const { itemKey } = props;
   const { form } = Label.useForm({ query: { key: itemKey } });
   const name = Form.useField<string>(path.name, { ctx: form });
