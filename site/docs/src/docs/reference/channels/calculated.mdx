@@ -414,7 +414,9 @@ calculated channel whose expression compiles. Others get one at their next save.
 Pass the channel key as `primary` when you create the calculation. To change the primary
 input later, dispatch a `set` action to the calculation.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{ console: "The Console has no field for the primary input." }}
+>
 
   <Fragment slot="python">
 
@@ -500,8 +502,8 @@ Synnax receives, not one for each input sample. They reset in two ways:
 - **Window** (`duration`) -> the operation resets at the end of each window. Windows
   start at multiples of their length in UTC, so a 10-second window gives the average of
   12:00:00 to 12:00:10, then of 12:00:10 to 12:00:20, and a 1-day window starts at
-  midnight UTC. A window of `0` disables timed resets. A reset channel can still reset
-  the operation.
+  midnight UTC. Leave out the window to disable timed resets. In the Console, a window
+  of `0s` does the same. A reset channel can still reset the operation.
 - **Reset channel** (`reset`) -> a `true` sample of a `boolean` reset channel resets the
   operation at the first sample of the [primary input](#primary-input) at or after the
   time of the `true` sample. Each sample of a reset channel with no index takes the time
@@ -533,8 +535,8 @@ starts again from the current value, 75.
 | Use case                         | Operation  | Window | Reset channel    |
 | -------------------------------- | ---------- | ------ | ---------------- |
 | Average of each 10-second period | Average    | 10 s   | None             |
-| Maximum until a button press     | Max        | 0 s    | `reset_max_cmd`  |
-| Minimum of each cycle            | Min        | 0 s    | `cycle_complete` |
+| Maximum until a button press     | Max        | None   | `reset_max_cmd`  |
+| Minimum of each cycle            | Min        | None   | `cycle_complete` |
 | Rate of change                   | Derivative | None   | None             |
 
 The `peak_pressure` calculation keeps the highest tank pressure since the last reset.
@@ -570,13 +572,11 @@ peak = client.calculations.create(
   <Fragment slot="typescript">
 
 ```typescript
-import { TimeSpan } from "@synnaxlabs/client";
-
 const resetChannel = await client.channels.retrieve("reset_max_cmd");
 const peak = await client.calculations.create({
   name: "peak_pressure",
   expression: "return tank_pressure",
-  operations: [{ type: "max", duration: TimeSpan.ZERO, reset: resetChannel.key }],
+  operations: [{ type: "max", reset: resetChannel.key }],
 });
 ```
 

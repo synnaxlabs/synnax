@@ -1127,6 +1127,56 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
     ASSERT_TRUE(fr.empty());
 }
 
+/// @brief it should drop a JSON line whose index field repeats the last timestamp, and
+/// warn once the index has not increased for the stall delay.
+TEST(Receiver, WarnsWhenIndexFieldStalls) {
+    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    synnax::icd::TimestampJSONField ts;
+    ts.name = "t";
+    ts.pointer = "/t";
+    ts.time_format = "unix_ns";
+    cfg.bind<synnax::icd::JSONPayload>(ts, 1);
+    cfg.channels.insert_or_assign(1, channel(1, x::telem::TIMESTAMP_T, 1));
+    cfg.read.index = cfg.read.bindings.back().field;
+    auto r = create(cfg);
+    Memory t;
+    t.push(
+        R"({"v": 1, "t": 5})"
+        "\n"
+    );
+    x::telem::Frame first;
+    const auto first_res = r.read(t, first);
+    ASSERT_NIL(first_res.error);
+    ASSERT_TRUE(first_res.warning.empty());
+    ASSERT_EQ(first.at<std::int64_t>(1, 0), 5);
+    t.push(
+        R"({"v": 2, "t": 5})"
+        "\n"
+    );
+    t.time = ARRIVED + x::telem::SECOND;
+    x::telem::Frame early;
+    const auto early_res = r.read(t, early);
+    ASSERT_NIL(early_res.error);
+    ASSERT_TRUE(early_res.warning.empty());
+    ASSERT_TRUE(early.empty());
+    t.push(
+        R"({"v": 3, "t": 5})"
+        "\n"
+    );
+    t.time = ARRIVED + icd::STALL_WARNING_DELAY;
+    x::telem::Frame fr;
+    const auto res = r.read(t, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(fr.empty());
+    ASSERT_EQ(res.warning.message, "Index timestamps not increasing");
+    ASSERT_EQ(
+        res.warning.description,
+        "The timestamps of " + cfg.channels.at(1).name +
+            " have not increased for 5s or more, so the Driver drops their samples. "
+            "Check that the device updates its clock"
+    );
+}
+
 /// @brief it should give a binary frame to the entry with a message whose identifier it
 /// meets.
 TEST(Receiver, GivesBinaryFrameToEntryWithMatchingIdentifier) {

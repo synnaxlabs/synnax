@@ -64,11 +64,7 @@ func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	if len(w.imports) > 0 {
 		mods := w.imports.Slice()
 		slices.Sort(mods)
-		b.WriteString("import (")
-		for _, m := range mods {
-			b.WriteString(" " + m)
-		}
-		b.WriteString(" )\n\n")
+		b.WriteString("import ( " + strings.Join(mods, " ") + " )\n\n")
 	}
 	for _, f := range w.functions {
 		b.WriteString(f)
@@ -288,8 +284,7 @@ func (w *textWriter) resolveFunctions() {
 		if split < 0 {
 			continue
 		}
-		decl, ok := w.declaration(fn, split)
-		if ok {
+		if decl, ok := w.declaration(fn, split); ok {
 			w.functions = append(w.functions, decl)
 		}
 	}
@@ -637,9 +632,7 @@ func literal(v any, t types.Type) (string, bool) {
 		return number(x)
 	case float32:
 		return number(float64(x))
-	case int:
-		return strconv.Itoa(x), true
-	case int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return fmt.Sprint(x), true
 	}
 	return "", false

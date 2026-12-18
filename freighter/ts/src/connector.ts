@@ -134,7 +134,7 @@ const OPENSSL_GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024";
 
 // OpenSSL 3.5 added the ML-KEM groups and the DEFAULT group list.
 const hasMLKEM = (openssl: string): boolean => {
-  const [major, minor] = openssl.split(".").map(Number);
+  const [major = 0, minor = 0] = openssl.split(".").map(Number);
   return major > 3 || (major === 3 && minor >= 5);
 };
 
@@ -171,9 +171,9 @@ const offeredGroups = async (ecdhCurve?: string): Promise<string> => {
   // Skips the record and handshake headers, the version, the random, the session ID,
   // the cipher suites, and the compression methods.
   let i = 5 + 4 + 2 + 32;
-  i += 1 + hello[i];
+  i += 1 + hello.readUInt8(i);
   i += 2 + hello.readUInt16BE(i);
-  i += 1 + hello[i];
+  i += 1 + hello.readUInt8(i);
   const end = i + 2 + hello.readUInt16BE(i);
   i += 2;
   while (i < end) {

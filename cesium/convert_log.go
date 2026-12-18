@@ -59,7 +59,10 @@ func convertRoot(o *options, db uint64, pointers int) (*state.Snapshot, error) {
 	for name := range olds {
 		g.Go(func() error { return syncFile(convert.OldFS{FS: o.fs}, name) })
 	}
-	return plan.Snapshot, g.Wait()
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return plan.Snapshot, nil
 }
 
 // oldIntents returns the keys of the live delete intents of the old layout in the root

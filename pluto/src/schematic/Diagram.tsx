@@ -475,7 +475,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         width: spec.renderedWidth(config.strokeWidth),
       });
     }
-    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget });
+    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget, join: draft?.join });
     const byKey = new Map(laid.map((l) => [l.key, l.points]));
     const meets = new Map<string, xy.XY>();
     for (const pipe of pipes) {

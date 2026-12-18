@@ -1691,6 +1691,41 @@ var _ = Describe("Python Types Plugin", func() {
 		)
 
 		It(
+			"Should wrap the elements of an array default in the distinct type constructor",
+			func() {
+				loader.Add("schemas/telem", `
+				@py output "client/py/synnax/telem"
+
+				TimeSpan int64 {
+					@py hand
+				}
+
+				Rate float64 {
+					@py hand
+				}
+			`)
+				source := `
+				import "schemas/telem"
+
+				@py output "client/py/synnax/channel"
+
+				Operation struct {
+					windows telem.TimeSpan[] = [100, 0]
+					rates   telem.Rate[] = [2.5]
+				}
+			`
+				resp := MustGenerate(source, "channel", loader, typesPlugin)
+				content := MustContentOf(resp, "types_gen.py")
+				Expect(content).To(ContainSubstring(
+					`default_factory=lambda: [telem.TimeSpan(100), telem.TimeSpan(0)]`,
+				))
+				Expect(content).To(ContainSubstring(
+					`default_factory=lambda: [telem.Rate(2.500000)]`,
+				))
+			},
+		)
+
+		It(
 			"Should generate class inheritance for basic struct extension",
 			func() {
 				source := `

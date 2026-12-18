@@ -61,5 +61,10 @@ func (r *reader) ReadAt(p []byte, off int64) (int, error) {
 // Close releases the reader's file handle back to the DB.
 func (r *reader) Close() error { return r.internal.Close() }
 
+// Search implements RangeReader.
+func (r *reader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {
+	return SearchStamps(r, r.Size(), stamp)
+}
+
 // Size returns the number of bytes in the entire domain.
 func (r *reader) Size() telem.Size { return telem.Size(r.ptr.size) }

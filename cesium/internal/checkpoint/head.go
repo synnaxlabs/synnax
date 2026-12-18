@@ -45,6 +45,7 @@ const (
 	// of a part with no dead segment.
 	noPart        uint32 = 0xFFFFFFFF
 	flagSealed    uint8  = 1
+	flagKept      uint8  = 4
 	sectionParts         = 1
 	sectionDead          = 2
 	sectionChans         = 4
@@ -284,6 +285,9 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 				b[sAt+27] = flagSealed
 			}
 			binary.LittleEndian.PutUint16(b[sAt+28:], seg.File)
+			if seg.Kept {
+				b[sAt+27] |= flagKept
+			}
 			sAt += uint64(l.f.sizes[sectionSegs])
 			for _, p := range seg.Pointers.All() {
 				putLE64(b[pAt:], uint64(p.First), uint64(p.Last), uint64(p.Alignment))

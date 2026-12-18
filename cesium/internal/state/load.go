@@ -12,6 +12,7 @@ package state
 import (
 	"cmp"
 	"iter"
+	"maps"
 	"math"
 	"slices"
 
@@ -46,6 +47,7 @@ func (c *core) load(s *Snapshot, tags []Tag) error {
 			st := storedEntry(ch.Key, seg)
 			c.addSegment(st)
 			cs.segs = append(cs.segs, st)
+			c.testCandidate(st)
 		}
 		cs.respan()
 		if err := checkApart(ch); err != nil {
@@ -95,29 +97,44 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 	case seg.Version != 0 && seg.File != 0:
 		return refuse("segment %d of version %d names old file %d", seg.ID,
 			seg.Version, seg.File)
+	case (seg.Kept || seg.Version == progressionVersion) &&
+		(!seg.Sealed || seg.Clock != key):
+		return refuse("head names segment %d, kept or of version %d but no sealed "+
+			"clock segment", seg.ID, progressionVersion)
+	case seg.Kept && seg.Version == progressionVersion:
+		return refuse("head names segment %d, kept and of version %d", seg.ID,
+			progressionVersion)
 	}
-	var end uint32
 	for _, p := range seg.Pointers.All() {
 		a := p.Alignment
 		if err := checkShape(seg.ID, key, p); err != nil {
 			return err
 		}
+		if a.DomainIndex() == 0 || uint64(a.DomainIndex()) >= c.limits.Alignments ||
+			uint64(a.SampleIndex())+uint64(p.Samples)-1 > math.MaxUint32 {
+			return refuse("segment %d has a pointer with alignment %d of %d samples",
+				seg.ID, uint64(a), p.Samples)
+		}
+	}
+	return checkOffsets(seg.ID, seg.Pointers, offsetLimit(seg.Version, seg.Length))
+}
+
+// checkOffsets checks that ptrs, the pointers of segment id, rise in stream order with
+// no overlap and end at or before length.
+func checkOffsets(id uint64, ptrs Pointers, length uint32) error {
+	var end uint32
+	for _, p := range ptrs.All() {
 		switch {
 		case p.Offset < end:
 			return refuse(
 				"segment %d has a pointer at %d, before the end %d of the one "+
 					"before",
-				seg.ID,
+				id,
 				p.Offset,
 				end,
 			)
-		case a.DomainIndex() == 0 || uint64(a.DomainIndex()) >= c.limits.Alignments ||
-			uint64(a.SampleIndex())+uint64(p.Samples)-1 > math.MaxUint32:
-			return refuse("segment %d has a pointer with alignment %d of %d samples",
-				seg.ID, uint64(a), p.Samples)
-		case uint64(p.Offset)+uint64(p.Length) > uint64(seg.Length):
-			return refuse("segment %d has a pointer past its length %d", seg.ID,
-				seg.Length)
+		case uint64(p.Offset)+uint64(p.Length) > uint64(length):
+			return refuse("segment %d has a pointer past its length %d", id, length)
 		}
 		end = p.Offset + p.Length
 	}
@@ -226,5 +243,8 @@ func (c *core) snapshot() *Snapshot {
 		s.Kills = append(s.Kills, c.channels[k].kills...)
 	}
 	s.Kills = append(s.Kills, c.dropKills...)
+	if len(c.candidates) > 0 {
+		s.Candidates = slices.Sorted(maps.Keys(c.candidates))
+	}
 	return s
 }

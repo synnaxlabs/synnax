@@ -43,6 +43,7 @@ cc_library(
         "//driver/pipeline",
         "//driver/secret",
         "//driver/task",
+        "//freighter/cpp:freighter",
         "//vendor/open62541",
         "//x/cpp/breaker",
         "//x/cpp/defer",
@@ -64,9 +65,14 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
+        "//driver/common",
+        "//driver/errors",
         "//driver/opcua",
         "//driver/opcua/certificate",
         "//driver/opcua/testutil",

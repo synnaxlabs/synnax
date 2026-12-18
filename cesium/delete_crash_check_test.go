@@ -28,36 +28,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// deleteCrashes are the crashes that each step of a delete takes: one that keeps
-// nothing that is not durable, one that keeps all of it, and unordered and ordered
-// entries that each keep a part.
-var deleteCrashes = func() []fault.CrashConfig {
-	const keys = 6
-	cfgs := make([]fault.CrashConfig, 0, 2+2*keys)
-	cfgs = append(
-		cfgs,
-		fault.CrashConfig{},
-		fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
-	)
-	for key := range uint64(keys) {
-		cfgs = append(
-			cfgs,
-			fault.CrashConfig{
-				RunKey:            key,
-				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-				TornRate:          0.2,
-			},
-			fault.CrashConfig{
-				RunKey:            key,
-				EntrySurvivalRate: 0.5,
-				EntriesOrdered:    true,
-				DataSurvivalRate:  0.5,
-			},
-		)
-	}
-	return cfgs
-}()
+// deleteCrashes are the crashes that each step of a delete takes.
+var deleteCrashes = crashes(0.5, 0.2)
 
 // deleteImage is a crash image of a disk at one step of a delete.
 type deleteImage struct {

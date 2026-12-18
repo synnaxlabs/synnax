@@ -23,9 +23,10 @@ import (
 )
 
 type platform struct {
-	Signature      string `json:"signature"`
-	MLDSASignature string `json:"ml_dsa_signature,omitempty"`
-	URL            string `json:"url"`
+	Signature        string `json:"signature"`
+	Ed25519Signature string `json:"ed25519_signature,omitempty"`
+	MLDSASignature   string `json:"ml_dsa_signature,omitempty"`
+	URL              string `json:"url"`
 }
 
 type manifest struct {
@@ -53,39 +54,45 @@ var release = manifest{
 	PubDate: "2026-10-28T22:40:43Z",
 	Platforms: map[string]platform{
 		"darwin-aarch64": {
-			Signature:      "app-signature",
-			MLDSASignature: "app-ml-dsa-signature",
-			URL:            releaseURL + appFile,
+			Signature:        "app-signature",
+			Ed25519Signature: "app-ed25519-signature",
+			MLDSASignature:   "app-ml-dsa-signature",
+			URL:              releaseURL + appFile,
 		},
 		"darwin-x86_64": {
-			Signature:      "intel-signature",
-			MLDSASignature: "intel-ml-dsa-signature",
-			URL:            releaseURL + intelFile,
+			Signature:        "intel-signature",
+			Ed25519Signature: "intel-ed25519-signature",
+			MLDSASignature:   "intel-ml-dsa-signature",
+			URL:              releaseURL + intelFile,
 		},
 		"linux-x86_64": {Signature: linuxSignature, URL: releaseURL + appFile},
 		"windows-x86_64": {
-			Signature:      "nsis-signature",
-			MLDSASignature: "nsis-ml-dsa-signature",
-			URL:            releaseURL + nsisFile,
+			Signature:        "nsis-signature",
+			Ed25519Signature: "nsis-ed25519-signature",
+			MLDSASignature:   "nsis-ml-dsa-signature",
+			URL:              releaseURL + nsisFile,
 		},
 		"windows-x86_64-nsis": {
-			Signature:      "nsis-signature",
-			MLDSASignature: "nsis-ml-dsa-signature",
-			URL:            releaseURL + nsisFile,
+			Signature:        "nsis-signature",
+			Ed25519Signature: "nsis-ed25519-signature",
+			MLDSASignature:   "nsis-ml-dsa-signature",
+			URL:              releaseURL + nsisFile,
 		},
 		"windows-x86_64-msi": {
-			Signature:      "msi-signature",
-			MLDSASignature: "msi-ml-dsa-signature",
-			URL:            releaseURL + msiFile,
+			Signature:        "msi-signature",
+			Ed25519Signature: "msi-ed25519-signature",
+			MLDSASignature:   "msi-ml-dsa-signature",
+			URL:              releaseURL + msiFile,
 		},
 	},
 }
 
-// withoutMLDSA returns m with no ML-DSA signatures, as in the manifest of an old
-// release.
-func withoutMLDSA(m manifest) manifest {
+// withoutStatements returns m with no Ed25519 or ML-DSA statements, as in the manifest
+// of an old release.
+func withoutStatements(m manifest) manifest {
 	platforms := make(map[string]platform, len(m.Platforms))
 	for target, p := range m.Platforms {
+		p.Ed25519Signature = ""
 		p.MLDSASignature = ""
 		platforms[target] = p
 	}
@@ -253,17 +260,37 @@ var _ = Describe("Update", func() {
 			}))
 		})
 
+		It("Should keep the Ed25519 signatures", func() {
+			served := getManifest(open(updateFS, false), "synnax.example.com", "")
+			signatures := make(map[string]string, len(served.Platforms))
+			for target, p := range served.Platforms {
+				signatures[target] = p.Ed25519Signature
+			}
+			Expect(signatures).To(Equal(map[string]string{
+				"darwin-aarch64":      "app-ed25519-signature",
+				"linux-x86_64":        "",
+				"windows-x86_64":      "nsis-ed25519-signature",
+				"windows-x86_64-nsis": "nsis-ed25519-signature",
+				"windows-x86_64-msi":  "msi-ed25519-signature",
+			}))
+		})
+
 		It("Should leave out the ML-DSA signature of a platform that has none", func() {
 			fields := getPlatformFields(open(updateFS, false))
 			Expect(fields["linux-x86_64"]).
 				To(ConsistOf("signature", "url"))
 			Expect(fields["darwin-aarch64"]).
-				To(ConsistOf("signature", "ml_dsa_signature", "url"))
+				To(ConsistOf(
+					"signature",
+					"ed25519_signature",
+					"ml_dsa_signature",
+					"url",
+				))
 		})
 
 		It("Should serve a manifest that has no ML-DSA signatures", func() {
 			updateFS["latest.json"] = &fstest.MapFile{
-				Data: MustSucceed(json.Marshal(withoutMLDSA(release))),
+				Data: MustSucceed(json.Marshal(withoutStatements(release))),
 			}
 			app := open(updateFS, false)
 			fields := getPlatformFields(app)

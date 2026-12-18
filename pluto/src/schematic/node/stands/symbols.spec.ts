@@ -7,15 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
-import { expectHandlesInBox, specOf } from "@/schematic/testutil";
-
-const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
-const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
+import {
+  expectHandlesInBox,
+  expectMediaInNodeColor,
+  lookOf,
+  OFF,
+  ON,
+  PUMP_ENUMERATION,
+  specOf,
+  switchCommands,
+  switchState,
+} from "@/schematic/testutil";
 
 type Sides = Array<[key: string, side: string]>;
 
@@ -147,43 +153,6 @@ const REPORTS = ["quick_disconnect", "flare_stack"];
 /** STILL show no state. */
 const STILL = ["injector", "composite_bottle", "steel_bottle", "vent_stack"];
 
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
-const switchState = (): schematic.symbol.State => ({
-  type: "enumeration",
-  key: "active",
-  name: "State",
-  enumeration: SWITCH_ENUMERATION,
-  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-  default: 0,
-});
-
-const commands = (deactivate: string, activate: string): schematic.symbol.Command[] => [
-  {
-    key: "deactivate",
-    name: deactivate,
-    state: "active",
-    value: { type: "fixed", value: 0 },
-  },
-  {
-    key: "activate",
-    name: activate,
-    state: "active",
-    value: { type: "fixed", value: 1 },
-  },
-];
-
-const OFF: schematic.symbol.Condition = {
-  type: "equals",
-  state: "active",
-  values: [0],
-};
-const ON: schematic.symbol.Condition = { type: "equals", state: "active", values: [1] };
-
 describe("Test stands", () => {
   it("should list each part in the test stands group of the symbols toolbar", () => {
     expect([...Stands.GROUP.symbols].sort()).toEqual(HANDLES.map(([n]) => n).sort());
@@ -249,7 +218,7 @@ describe("Test stands", () => {
 
     it("should keep the state and the commands of the old thruster", () => {
       expect(spec.states).toEqual([switchState()]);
-      expect(spec.commands).toEqual(commands("Turn off", "Turn on"));
+      expect(spec.commands).toEqual(switchCommands("Turn off", "Turn on"));
       expect(spec.interactions).toEqual([]);
     });
 
@@ -298,7 +267,7 @@ describe("Test stands", () => {
 
     it("should turn on and off through the switch enumeration, with no click", () => {
       expect(spec.states).toEqual([switchState()]);
-      expect(spec.commands).toEqual(commands("Turn off", "Turn on"));
+      expect(spec.commands).toEqual(switchCommands("Turn off", "Turn on"));
       expect(spec.interactions).toEqual([]);
     });
 
@@ -321,10 +290,8 @@ describe("Test stands", () => {
     const spec = specOf(name);
 
     it("should start and stop as a pump does, with a click", () => {
-      expect(spec.states).toEqual([
-        { ...switchState(), enumeration: PUMP_ENUMERATION },
-      ]);
-      expect(spec.commands).toEqual(commands("Stop", "Start"));
+      expect(spec.states).toEqual([switchState(PUMP_ENUMERATION)]);
+      expect(spec.commands).toEqual(switchCommands("Stop", "Start"));
       expect(spec.interactions).toEqual([
         { type: "next", key: "click", commands: ["deactivate", "activate"] },
       ]);
@@ -451,20 +418,6 @@ describe("Test stands", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    for (const name of Stands.GROUP.symbols) {
-      const spec = specOf(name);
-      const solid = spec.looks.find((l) => l.key === "solid");
-      if (solid != null)
-        expect({ name, solid }).toEqual({
-          name,
-          solid: { key: "solid", part: "solid", fill: { type: "node" } },
-        });
-      const wall = spec.looks.find((l) => l.key === "wall");
-      if (wall != null)
-        expect({ name, wall }).toEqual({
-          name,
-          wall: { key: "wall", part: "wall", stroke: { type: "node" } },
-        });
-    }
+    expectMediaInNodeColor(Stands.GROUP.symbols);
   });
 });

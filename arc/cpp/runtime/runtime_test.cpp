@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <optional>
 
 #include "gtest/gtest.h"
 
@@ -706,6 +707,90 @@ struct WriteNode final : public node::Node {
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
 };
+
+/// @brief Mock node that writes one sample to channel 1 at a stamp it reserves, and on
+/// its next run one at late.
+struct StampNode final : public node::Node {
+    state::Node state;
+    std::optional<x::telem::Timestamp> late;
+    int runs = 0;
+
+    StampNode(state::Node &&state, const std::optional<x::telem::Timestamp> late):
+        state(std::move(state)), late(late) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        this->runs++;
+        if (this->runs == 1) return this->write(ctx.reserve_stamps(1));
+        if (this->runs == 2 && this->late.has_value())
+            return this->write(this->late.value());
+        return x::errors::NIL;
+    }
+
+    void reset(node::Context &) override {}
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+private:
+    [[nodiscard]] x::errors::Error write(const x::telem::Timestamp stamp) const {
+        return this->state.write_series(
+            1,
+            x::mem::make_local_shared<x::telem::Series>(1.0),
+            x::mem::make_local_shared<x::telem::Series>(stamp)
+        );
+    }
+};
+
+/// @brief it should move a late stamp past two that the clock gave in one cycle.
+TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
+    const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
+    auto prog = arc::ir::testutil::Builder()
+                    .node("first")
+                    .node("second")
+                    .strata({{"first", "second"}})
+                    .build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {
+                    {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+                    {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+                },
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    node_impls["first"] = std::make_unique<StampNode>(
+        ASSERT_NIL_P(state->node("first")),
+        std::nullopt
+    );
+    node_impls["second"] = std::make_unique<StampNode>(
+        ASSERT_NIL_P(state->node("second")),
+        start - x::telem::SECOND
+    );
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    const auto runtime = std::make_shared<Runtime>(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{},
+        std::vector<arc::types::ChannelKey>{1}
+    );
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
+    Output first;
+    ASSERT_TRUE(runtime->read(first));
+    EXPECT_EQ(first.frame.at<int64_t>(2, 0), start.nanoseconds());
+    EXPECT_EQ(first.frame.at<int64_t>(2, 1), start.nanoseconds() + 1);
+    Output second;
+    ASSERT_TRUE(runtime->read(second));
+    EXPECT_EQ(second.frame.at<int64_t>(2, 0), start.nanoseconds() + 2);
+}
 
 /// @brief a runtime that is never started, with a WriteNode as its only node.
 struct ComputeFixture {

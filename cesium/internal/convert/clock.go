@@ -633,14 +633,13 @@ type splitter struct {
 // placed is data pointer d, whose first sample is at position pos of pointer k of its
 // index. ok is false when no stamp places it. joined is true when d starts at the end
 // of the pointer before it, which is not torn. sure is true when a stamp at the start
-// of d, or the count from a sure pointer before it, proves pos. counted is true when n
-// holds the number of samples of d. filled is true when a piece of d took a sample for
-// each stamp with no walk, which can claim more samples than d holds.
+// of d, or the count from a sure pointer before it, proves pos. n is the number of
+// samples of d for a fixed density.
 type placed struct {
-	d                                 pointer
-	k                                 int
-	pos, n                            uint32
-	ok, joined, sure, counted, filled bool
+	d                pointer
+	k                int
+	pos, n           uint32
+	ok, joined, sure bool
 }
 
 // count is the number of whole samples in the size bytes at offset of old data file
@@ -711,12 +710,11 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 	if err != nil {
 		return spot{}, 0, err
 	}
-	// lead can count the samples of the pointer before d, so d is counted first.
-	samples, counted := s.counted(d)
 	n, ok, err := s.lead(d, from)
 	if err != nil {
 		return spot{}, 0, err
 	}
+	samples, _ := s.counted(d)
 	at := placed{k: from.k, pos: from.pos - n}
 	if ok && n == 0 {
 		if at, err = s.repeats(d, from); err != nil {
@@ -724,14 +722,13 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 		}
 	}
 	s.prev = placed{
-		d:       d,
-		k:       at.k,
-		pos:     at.pos,
-		n:       samples,
-		ok:      ok && from.k < len(s.c.ptrs),
-		joined:  s.prev.d.tear == 0 && s.prev.d.end == d.start && d.start != 0,
-		sure:    at.sure,
-		counted: counted,
+		d:      d,
+		k:      at.k,
+		pos:    at.pos,
+		n:      samples,
+		ok:     ok && from.k < len(s.c.ptrs),
+		joined: s.prev.d.tear == 0 && s.prev.d.end == d.start && d.start != 0,
+		sure:   at.sure,
 	}
 	if !ok {
 		s.h.w.warn(
@@ -757,10 +754,11 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 // and whether that place is sure. A write that goes on in a new file inside a group of
 // equal stamps t puts its first samples on t, 1 ns below the start of d and right after
 // the last sample of the pointer before d. So the count from a sure pointer before d
-// that ends where d starts proves the place of d, inside the group or at from. Else d
-// starts at from, and that is sure when a stamp is at its start, or when d is whole and
-// starts where index pointer from.k starts, as one write that opened before its first
-// stamp leaves them.
+// that ends where d starts proves the place of d, inside the group or at from, when the
+// count of d from there reaches its last stamp. Text has no such count. Else d starts
+// at from, and that is sure when a stamp is at its start, or when d is whole and starts
+// where index pointer from.k starts, as one write that opened before its first stamp
+// leaves them.
 func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 	at := placed{k: from.k, pos: from.pos, sure: from.first == d.start}
 	if from.pos == 0 && from.k < len(s.c.ptrs) && d.tear == 0 &&
@@ -768,9 +766,8 @@ func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 		at.sure = true
 	}
 	prev := s.prev
-	if at.sure || from.k == len(s.c.ptrs) || d.start == 0 || !prev.sure ||
-		!prev.counted || prev.filled || prev.d.cut || prev.d.tear > 0 ||
-		prev.d.end != d.start {
+	if at.sure || s.density == 0 || from.k == len(s.c.ptrs) || d.start == 0 ||
+		!prev.sure || prev.d.cut || prev.d.tear > 0 || prev.d.end != d.start {
 		return at, nil
 	}
 	k, pos := prev.k, prev.pos+prev.n
@@ -788,6 +785,14 @@ func (s *splitter) repeats(d pointer, from spot) (placed, error) {
 	}
 	for _, p := range []uint32{pos - 1, pos} {
 		if t, err := s.stampAt(k, p); err != nil || t != d.start-1 {
+			return at, err
+		}
+	}
+	// A writer opened at the end of prev, after the group, leaves d too few samples to
+	// reach its last stamp from pos.
+	n, _ := s.counted(d)
+	if j, q, ok := s.c.at(k, pos, max(n, 1)-1); ok {
+		if t, err := s.stampAt(j, q); err != nil || t != 0 && t < d.end-1 {
 			return at, err
 		}
 	}
@@ -976,7 +981,6 @@ func (s *splitter) fill(p *piece, off, end uint32) error {
 	for {
 		if whole && n <= (end-off)/prefixSize {
 			p.n, p.length = n, end-off
-			s.prev.filled = true
 		} else if p.n, p.length, err = s.span(p.d.file, off, end, n); err != nil ||
 			p.n == 0 {
 			return err

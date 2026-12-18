@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -165,17 +166,74 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(logIn(ctx, "alpha", "p1")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
-	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
-		_, changed := MustSucceed2(user.ProvisionRoot(
+	It("Should keep the stored password when none is given", func(ctx SpecContext) {
+		before := provision(ctx, "beta", "p1")
+		hash := storedHash(ctx, "beta")
+		after, changed := MustSucceed2(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "beta"},
+			owner,
+		))
+		Expect(changed).To(BeFalse())
+		Expect(after.Key).To(Equal(before.Key))
+		Expect(storedHash(ctx, "beta")).To(Equal(hash))
+		MustSucceed(logIn(ctx, "beta", "p1"))
+	})
+	It("Should reject no password when the username holds none", func(
+		ctx SpecContext,
+	) {
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha"},
+			owner,
+		)).Error().To(MatchError(query.ErrNotFound))
+		Expect(rootUsers(ctx)).To(BeEmpty())
+	})
+	It("Should not report a rotation when it creates the password", func(
+		ctx SpecContext,
+	) {
+		_, rotated := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
 			auth.Credentials{Username: "alpha", Password: "p1"},
 			owner,
 		))
-		Expect(changed).To(BeTrue())
+		Expect(rotated).To(BeFalse())
+		MustSucceed(logIn(ctx, "alpha", "p1"))
+	})
+	It("Should return the error of a stored hash it cannot check", func(
+		ctx SpecContext,
+	) {
+		provision(ctx, "alpha", "p1")
+		var p password.Password
+		Expect(passwordSvc.NewRetrieve().
+			Where(password.MatchUsernames("alpha")).
+			Entry(&p).
+			Exec(ctx, db)).To(Succeed())
+		p.Hash = []byte("corrupt")
+		Expect(gorp.NewCreate[password.Key, *password.Password]().
+			Entry(&p).
+			Exec(ctx, db)).To(Succeed())
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "p2"},
+			owner,
+		)).Error().To(SatisfyAll(
+			MatchError(ContainSubstring("decrypt the stored hash")),
+			Not(MatchError(auth.ErrInvalidCredentials)),
+		))
+	})
+	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
+		provision(ctx, "alpha", "p1")
 		before := storedHash(ctx, "alpha")
-		_, changed = MustSucceed2(user.ProvisionRoot(
+		_, changed := MustSucceed2(user.ProvisionRoot(
 			ctx,
 			svc,
 			passwordSvc,
@@ -211,6 +269,16 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		MustSucceed(logIn(ctx, "gamma", "p3"))
 		Expect(logIn(ctx, "gamma", "x")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
+	})
+	It("Should promote a user that holds the username in another case", func(
+		ctx SpecContext,
+	) {
+		before := createUser(ctx, "Delta", "x", false)
+		after := provision(ctx, "delta", "p")
+		Expect(after.Key).To(Equal(before.Key))
+		Expect(after.RootUser).To(BeTrue())
+		Expect(rootUsers(ctx)).To(HaveLen(1))
+		MustSucceed(logIn(ctx, "delta", "p"))
 	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
 		prev := provision(ctx, "old-root", "p")
