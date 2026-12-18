@@ -518,7 +518,9 @@ std::vector<Request> build_requests(
         req_cfg.request_content_type = CONTENT_TYPES.at(
             writers.at(requests.size()).format()
         );
-        requests.push_back(device::build_request(conn, req_cfg));
+        auto req = device::build_request(conn, req_cfg);
+        req.idempotent = ep.idempotent;
+        requests.push_back(std::move(req));
     }
     return requests;
 }

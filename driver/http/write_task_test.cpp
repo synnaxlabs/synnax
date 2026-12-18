@@ -2076,6 +2076,74 @@ TEST(HTTPWriteTask, IdempotentPOSTIsResent) {
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
+/// @brief it should send a command to an idempotent POST endpoint again, with its
+/// body, when the device moved the endpoint with a 301.
+TEST(HTTPWriteTask, IdempotentPOSTFollowsMovedEndpoint) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/old",
+                    .status_code = 301,
+                    .redirect_to = "/new",
+                },
+                {.method = Method::POST, .path = "/new"},
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto ep = endpoint("POST", "/old", 1);
+    ep.idempotent = true;
+    auto cfg = write_config({ep});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    ASSERT_NIL(sink->write(frame));
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[1].path, "/new");
+    EXPECT_EQ(reqs[1].method, Method::POST);
+    EXPECT_EQ(reqs[1].body, reqs[0].body);
+}
+
+/// @brief it should fail a command to a POST endpoint that the device moved with a
+/// 301, and name the new path, without sending the command again.
+TEST(HTTPWriteTask, POSTToMovedEndpointFails) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/old",
+                    .status_code = 301,
+                    .redirect_to = "/new",
+                },
+                {.method = Method::POST, .path = "/new"},
+                {.method = Method::GET, .path = "/new"},
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = write_config({endpoint("POST", "/old", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    x::telem::Frame frame;
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    const auto err = sink->write(frame);
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "POST " + server.base_url() +
+            "/old: the device moved the endpoint to /new (301 Moved Permanently). Set "
+            "the endpoint path to it."
+    );
+    ASSERT_EQ(server.received_requests().size(), 1);
+}
+
 /// @brief it should mark an enabled endpoint idempotent when its method is, or when
 /// the endpoint says so, and skip a disabled endpoint.
 TEST(HTTPWriteTask, IdempotentEndpoints) {
