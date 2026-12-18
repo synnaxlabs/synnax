@@ -15,6 +15,7 @@ import { id } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import * as z from "zod";
 
 import { Log } from "@/feature/log";
@@ -238,14 +239,6 @@ describe("log/Controls search", () => {
     expect(screen.queryByText("Reading stored lines")).toBeNull();
   });
 
-  it("should end the search when the close button is clicked", async () => {
-    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
-    await openSearch("err");
-    fireEvent.click(screen.getByRole("button", { name: "Close search" }));
-    await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
-    expect(screen.queryByLabelText("Search text")).toBeNull();
-  });
-
   it("should keep the row 1 buttons in place when the search opens", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     const toggle = await searchToggle();
@@ -274,16 +267,35 @@ describe("log/Controls search", () => {
     expect((await searchToggle()).getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("should draw the close button with the border of the other buttons", async () => {
+  it("should name the Cancel shortcut in the search toggle while open", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     await openSearch("err");
-    const close = getComputedStyle(
-      screen.getByRole("button", { name: "Close search" }),
+    await act(async () => await userEvent.hover(await searchToggle()));
+    expect((await screen.findByRole("tooltip")).textContent).toMatch(/^Close search/);
+  });
+
+  it("should keep every tooltip off the search field and the buttons", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await openSearch("err");
+    const names = [
+      "Search",
+      "Pause scrolling",
+      "Use regex",
+      "Show only matching lines",
+    ];
+    const buttons = names.map((name) => screen.getByRole("button", { name }));
+    const covered = [screen.getByLabelText("Search text"), ...buttons].map((el) =>
+      el.getBoundingClientRect(),
     );
-    const regex = getComputedStyle(screen.getByRole("button", { name: "Use regex" }));
-    expect(close.borderTopWidth).not.toBe("0px");
-    expect(close.borderTopWidth).toBe(regex.borderTopWidth);
-    expect(close.borderTopStyle).toBe(regex.borderTopStyle);
+    const overlaps = (a: DOMRect, b: DOMRect): boolean =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const button of buttons) {
+      await act(async () => await userEvent.hover(button));
+      const tip = (await screen.findByRole("tooltip")).getBoundingClientRect();
+      expect(covered.filter((r) => overlaps(tip, r))).toEqual([]);
+      await act(async () => await userEvent.unhover(button));
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    }
   });
 
   it("should end the search on Escape", async () => {
