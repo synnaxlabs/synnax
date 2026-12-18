@@ -18,7 +18,6 @@ import {
   useState,
 } from "react";
 
-import { Arc } from "@/session/arc";
 import { Core } from "@/session/core";
 import { ICD } from "@/session/icd";
 import { LinePlot } from "@/session/lineplot";
@@ -60,7 +59,6 @@ export const Context = ({ children, beforeClose, invite }: ContextProps) => {
 };
 
 const MAIN_SYNCHRONIZERS: Synchronizer.Synchronizers<State, Action> = [
-  ...Arc.SYNCHRONIZERS,
   ...Core.SYNCHRONIZERS,
   ...ICD.SYNCHRONIZERS,
   ...LinePlot.SYNCHRONIZERS,

@@ -509,6 +509,29 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It(
+			"Should publish no NDATA when no sample fits its tag",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				stream(
+					ctx,
+					channel.Channel{},
+					ch,
+					telem.NewSeriesV(1.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 1.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(host.data()).To(BeEmpty())
+			},
+		)
+
 		DescribeTable("Should encode a sample as the Sparkplug B data type of its tag",
 			func(
 				ctx SpecContext,

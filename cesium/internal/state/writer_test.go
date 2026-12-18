@@ -2630,6 +2630,28 @@ var _ = Describe("Writer", func() {
 			return st, ok
 		}
 
+		It("Should give a Cursor the kept next stamp as the first uncommitted one",
+			func() {
+				keep(kept)
+				later := open(clockWriter(130, false, 5))
+				_, continues := MustSucceed2(later.Continue(130, 1))
+				Expect(continues).To(BeTrue())
+				at := telem.NewAlignment(kept.Number, kept.Next)
+				later.Publish(at)
+				data := open(state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 135,
+				})
+				cursor, ok := MustSucceed2(data.Cursor(135))
+				Expect(ok).To(BeTrue())
+				Expect(cursor.Uncommitted).To(Equal(at))
+				Expect(cursor.Next).To(Equal(at))
+				Expect(data.Close()).To(Succeed())
+				Expect(later.Close()).To(Succeed())
+			},
+		)
+
 		// next is nextFrom for a writer that starts at first.
 		next := func(first int64) (state.Stretch, bool) {
 			GinkgoHelper()

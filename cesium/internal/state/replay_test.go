@@ -99,6 +99,21 @@ var _ = Describe("Config", func() {
 			func(c *state.Config) { c.OpenPointers = -1 },
 			"open_pointers",
 		),
+		Entry(
+			"a negative threshold",
+			func(c *state.Config) { c.Threshold = -0.1 },
+			"threshold",
+		),
+		Entry(
+			"a threshold above one",
+			func(c *state.Config) { c.Threshold = 1.5 },
+			"threshold",
+		),
+		Entry(
+			"a threshold with no entry limit",
+			func(c *state.Config) { c.Threshold = 0.2 },
+			"entry_limit",
+		),
 	)
 
 	It("Should give the bounds with each zero field set to its default", func() {
@@ -489,8 +504,9 @@ var _ = Describe("Replay", func() {
 			refused(), "drop of key 5, the clock of segment 3 of key 6"),
 		Entry("a clear of a key with no intent", &log.Intent{Key: 9, Cleared: true},
 			refused(), "intent of key 9 cleared, but it has none"),
-		Entry("a replace", &log.Replace{Old: 2, New: 5}, MatchError(log.ErrUnknown),
-			"Replace"),
+		Entry("a replace by a segment that no create made",
+			&log.Replace{Old: 2, New: 5}, refused(),
+			"replace of segment 2 by 5, which is not a new segment"),
 		Entry("a check", &log.Check{Segment: 2}, MatchError(log.ErrUnknown), "Check"),
 	)
 

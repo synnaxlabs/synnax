@@ -174,19 +174,29 @@ const x::breaker::Config UNLIMITED_RETRY{
     .max_interval = x::telem::MILLISECOND * 50,
 };
 
-/// @returns arguments for a rack that cannot reach the Core, with retry as the retry
-/// settings of its config file.
-x::args::Parser unreachable_args(const std::string &retry) {
+/// @returns arguments for a rack that cannot reach the Core through the paused pipe,
+/// with retry as the retry settings of its config file. A closed port is not enough:
+/// Windows tries a refused connect again for about 2 s.
+x::args::Parser unreachable_args(const CorePipe &pipe, const std::string &retry) {
     const std::string config_path = RACK_DIR + "/config.json";
     std::filesystem::create_directories(RACK_DIR);
     std::ofstream(config_path) << R"({"retry": )" << retry << "}";
-    return fresh_args({"--port", "1", "--config", config_path});
+    return fresh_args({
+        "--host",
+        "127.0.0.1",
+        "--port",
+        std::to_string(pipe.port),
+        "--config",
+        config_path,
+    });
 }
 
 /// @brief it should stop once the startup timeout of its config file passes when it
 /// cannot reach the Core before its first run.
 TEST_F(RackTest, StopsAfterTheStartupTimeout) {
-    auto args = unreachable_args(R"({"startup_timeout": 0.3})");
+    CorePipe pipe(test_client_config().port);
+    pipe.pause();
+    auto args = unreachable_args(pipe, R"({"startup_timeout": 0.3})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
@@ -197,7 +207,9 @@ TEST_F(RackTest, StopsAfterTheStartupTimeout) {
 /// @brief it should keep waiting for the Core before its first run when the startup
 /// timeout is zero.
 TEST_F(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
-    auto args = unreachable_args(R"({"startup_timeout": 0})");
+    CorePipe pipe(test_client_config().port);
+    pipe.pause();
+    auto args = unreachable_args(pipe, R"({"startup_timeout": 0})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
@@ -297,7 +309,7 @@ TEST_F(RackTest, StopsSoonAfterASilentLossOfTheCore) {
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.stall();
     // A heartbeat is now in flight with no answer.
-    ASSERT_EVENTUALLY_GE(pipe.lost(), 1);
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(pipe.lost(), 1, TIMEOUT, INTERVAL);
     EXPECT_LT(time_stop(r), STOP_LIMIT);
 }
 

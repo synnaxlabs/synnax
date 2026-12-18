@@ -415,6 +415,9 @@ var _ = Describe("Create", func() {
 			Username: configuredRoot, Password: "p",
 		})).Error().To(MatchError(auth.ErrRepeatedUsername))
 		Expect(create(ctx, token, apipassword.CreateRequest{
+			Username: strings.ToUpper(configuredRoot), Password: "p",
+		})).Error().To(MatchError(auth.ErrRepeatedUsername))
+		Expect(create(ctx, token, apipassword.CreateRequest{
 			Username: nopass.Name, Password: "p",
 		})).Error().ToNot(HaveOccurred())
 	})

@@ -16,6 +16,8 @@
 #include "client/cpp/connection/replay.h"
 #include "client/cpp/errors/errors.h"
 
+#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+
 namespace synnax::connection {
 namespace {
 /// @brief the param that carries the idempotency key of a create.

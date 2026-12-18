@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package wrapverb provides an analyzer that forbids formatting an error argument of
-// errors.Newf with a verb other than %w.
+// Package wrapverb provides an analyzer that checks how calls to the errors package
+// format their messages.
 package wrapverb
 
 import (
@@ -24,14 +24,21 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// Analyzer reports each error argument of errors.Newf not formatted with %w.
+// Analyzer reports each error argument of errors.Newf not formatted with %w, and each
+// message of errors.New or errors.Wrap built with fmt.Sprintf or fmt.Sprint.
 var Analyzer = &analysis.Analyzer{
 	Name: "wrapverb",
-	Doc: `forbids formatting an error argument of errors.Newf with a verb other than %w.
+	Doc: `checks how calls to github.com/synnaxlabs/x/errors format their messages.
 
-github.com/synnaxlabs/x/errors.Newf makes a %w argument the cause of the new error. A
-%v or %s argument is only a secondary error, so errors.Is and errors.As do not find it.
-Use %w when the argument is a cause. Pass err.Error() when it is only a message.`,
+errors.Newf makes a %w argument the cause of the new error. A %v or %s argument is only
+a secondary error, so errors.Is and errors.As do not find it. Use %w when the argument
+is a cause. Pass err.Error() when it is only a message.
+
+errors.New(fmt.Sprintf(format, args...)) and errors.Wrap(err, fmt.Sprintf(format,
+args...)) are errors.Newf(format, args...) and errors.Wrapf(err, format, args...) with
+an extra step. The same applies to fmt.Sprint. The analyzer suggests the formatting
+form. The %w rule then checks a new errors.Newf. It does not check errors.Wrapf, which
+keeps err as the cause and makes each error argument a secondary error, even with %w.`,
 	Run: run,
 }
 
@@ -51,21 +58,34 @@ func errorInterface() *types.Interface {
 }
 
 func run(pass *analysis.Pass) (any, error) {
+	var err error
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				check(pass, call)
+			if call, ok := n.(*ast.CallExpr); ok && err == nil {
+				err = check(pass, call)
 			}
-			return true
+			return err == nil
 		})
 	}
-	return nil, nil
+	return nil, err
 }
 
-func check(pass *analysis.Pass, call *ast.CallExpr) {
+func check(pass *analysis.Pass, call *ast.CallExpr) error {
 	fn := typeutil.StaticCallee(pass.TypesInfo, call)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != errorsPath ||
-		fn.Name() != "Newf" || len(call.Args) == 0 || call.Ellipsis.IsValid() {
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != errorsPath {
+		return nil
+	}
+	if _, ok := formatForms[fn.Name()]; ok {
+		return checkSprint(pass, call, fn.Name())
+	}
+	if fn.Name() == "Newf" {
+		checkVerbs(pass, call)
+	}
+	return nil
+}
+
+func checkVerbs(pass *analysis.Pass, call *ast.CallExpr) {
+	if len(call.Args) == 0 || call.Ellipsis.IsValid() {
 		return
 	}
 	value := pass.TypesInfo.Types[call.Args[0]].Value

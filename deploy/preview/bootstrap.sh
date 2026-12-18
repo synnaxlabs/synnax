@@ -57,3 +57,5 @@ systemctl enable --now preview-sweep.timer
 # The certificate fails until the parent zone delegates the domain. install.sh
 # then runs the upgrade again.
 /usr/local/bin/preview upgrade
+# The SSM agent reads the settings that upgrade wrote only when it starts.
+systemctl restart amazon-ssm-agent
