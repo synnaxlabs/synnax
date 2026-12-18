@@ -796,6 +796,35 @@ TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should return no series when every bus cycle fails, so the pipeline
+/// writes no empty frame before it backs off.
+TEST_F(EtherCATReadTest, SourceClearsTheFrameWhenEveryCycleFails) {
+    auto cfg = this->create_int16_config();
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    this->mock_master->inject_receive_error(
+        x::errors::Error(errors::WORKING_COUNTER_ERROR, "expected 3, got 1")
+    );
+
+    x::breaker::Breaker brk;
+    brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
+    x::telem::Frame frame;
+    common::ReadResult result;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        (result = source.read(brk, frame), static_cast<bool>(result.error)),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    EXPECT_TRUE(frame.empty());
+    this->mock_master->clear_injected_errors();
+    brk.stop();
+    ASSERT_NIL(source.stop());
+}
+
 /// @brief it should skip the map scale check on a disabled channel.
 TEST_F(EtherCATReadTest, ParseConfigSkipsTheMapScaleCheckOnADisabledChannel) {
     const auto valid_ch = create_data_channel("valid", x::telem::INT16_T);

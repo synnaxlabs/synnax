@@ -20,10 +20,6 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#else
-#include <csignal>
-
-#include <sys/resource.h>
 #endif
 
 #include "absl/crc/crc32c.h"
@@ -31,6 +27,7 @@
 
 #include "x/cpp/fs/file.h"
 #include "x/cpp/fs/fs.h"
+#include "x/cpp/fs/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -187,30 +184,6 @@ std::vector<Record> read_all(Reader &reader) {
 }
 }
 
-#ifndef _WIN32
-/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
-/// until it is destroyed.
-class FileSizeLimit {
-    rlimit prev{};
-    void (*prev_handler)(int);
-
-public:
-    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
-        getrlimit(RLIMIT_FSIZE, &this->prev);
-        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
-        setrlimit(RLIMIT_FSIZE, &next);
-    }
-
-    FileSizeLimit(const FileSizeLimit &) = delete;
-    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
-
-    ~FileSizeLimit() {
-        setrlimit(RLIMIT_FSIZE, &this->prev);
-        signal(SIGXFSZ, this->prev_handler);
-    }
-};
-#endif
-
 class JournalTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -263,7 +236,7 @@ TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
     ASSERT_EQ(writer->buffered(), 109);
     x::errors::Error err;
     {
-        FileSizeLimit limit(flushed);
+        x::fs::FileSizeLimit limit(flushed);
         err = writer->write({.type = 1, .payload = std::string(200, 'c')});
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
@@ -292,7 +265,7 @@ TEST_F(JournalTest, CutsBackAPartWrittenBuffer) {
     const auto buffered = writer->buffered();
     x::errors::Error err;
     {
-        FileSizeLimit limit(flushed + buffered + 10);
+        x::fs::FileSizeLimit limit(flushed + buffered + 10);
         err = writer->write({.type = 1, .payload = std::string(200, 'c')});
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);

@@ -59,8 +59,8 @@ public:
     /// @return TimeSpan representing the clock skew
     [[nodiscard]] TimeSpan skew() const { return this->last_skew; }
 
-    /// @brief checks if the absolute value of the average clock skew exceeds a
-    /// threshold
+    /// @brief checks if the absolute value of the most recently measured clock skew
+    /// exceeds a threshold
     /// @param threshold The maximum acceptable clock skew
     /// @return true if the absolute skew exceeds the threshold, false otherwise
     [[nodiscard]] bool exceeds(const TimeSpan &threshold) const {

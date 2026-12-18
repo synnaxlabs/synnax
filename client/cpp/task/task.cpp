@@ -13,6 +13,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/struct.h"
 
+#include "core/pkg/api/task/pb/task.pb.h"
+#include "core/pkg/transport/grpc/task/task.pb.h"
+
 namespace synnax::task {
 std::pair<Task, x::errors::Error>
 Client::retrieve(const Key key, const RetrieveOptions &options) const {

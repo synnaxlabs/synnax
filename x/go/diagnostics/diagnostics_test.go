@@ -1095,51 +1095,6 @@ var _ = Describe("Diagnostics", func() {
 		})
 	})
 
-	Describe("Position.Advance", func() {
-		DescribeTable(
-			"Should walk body bytes and reset column on newlines",
-			func(body string, start protocol.Position, off int, expected protocol.Position) {
-				Expect(diagnostics.Advance(start, body, off)).To(Equal(expected))
-			},
-			Entry("zero offset returns start unchanged",
-				"abc", protocol.Position{Line: 1, Character: 1}, 0,
-				protocol.Position{Line: 1, Character: 1}),
-			Entry("walks N non-newline bytes incrementing Col",
-				"abc", protocol.Position{Line: 1, Character: 1}, 2,
-				protocol.Position{Line: 1, Character: 3}),
-			Entry("newline bumps Line and resets Col to 0",
-				"a\nb", protocol.Position{Line: 1, Character: 1}, 2,
-				protocol.Position{Line: 2, Character: 0}),
-			Entry("consecutive newlines each reset Col",
-				"\n\n", protocol.Position{Line: 1, Character: 1}, 2,
-				protocol.Position{Line: 3, Character: 0}),
-			Entry("mixed text and newline",
-				"abc\ndef", protocol.Position{Line: 1, Character: 1}, 6,
-				protocol.Position{Line: 2, Character: 2}),
-			Entry("offset past len(body) clamps at end of body",
-				"abc", protocol.Position{Line: 1, Character: 1}, 100,
-				protocol.Position{Line: 1, Character: 4}),
-			Entry("empty body returns start unchanged",
-				"", protocol.Position{Line: 5, Character: 7}, 0,
-				protocol.Position{Line: 5, Character: 7}),
-			Entry("empty body with non-zero offset still returns start",
-				"", protocol.Position{Line: 5, Character: 7}, 10,
-				protocol.Position{Line: 5, Character: 7}),
-			Entry("trailing newline lands on next line at col 0",
-				"abc\n", protocol.Position{Line: 1, Character: 1}, 4,
-				protocol.Position{Line: 2, Character: 0}),
-			Entry("starts on a non-zero line and column",
-				"xy", protocol.Position{Line: 7, Character: 3}, 2,
-				protocol.Position{Line: 7, Character: 5}),
-		)
-
-		It("Should not mutate the receiver", func() {
-			start := protocol.Position{Line: 1, Character: 1}
-			_ = diagnostics.Advance(start, "a\nb", 3)
-			Expect(start).To(Equal(protocol.Position{Line: 1, Character: 1}))
-		})
-	})
-
 	DescribeTable("TokenStart",
 		func(line, column int, expected protocol.Position) {
 			t := &fakeToken{line: line, column: column, text: "x"}

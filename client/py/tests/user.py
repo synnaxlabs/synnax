@@ -7,8 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from uuid import uuid4
 
 import synnax as sy
+from tests.conftest import HOST, PORT
 
 
 def create_user(
@@ -22,3 +24,21 @@ def create_user(
         username, password, subject=sy.user.resource_id(user.key)
     )
     return user
+
+
+def log_in(username: str, password: str) -> sy.Synnax:
+    """Returns a client of the test Core that logs in with the username and password."""
+    return sy.Synnax(
+        host=HOST, port=PORT, username=username, password=password, insecure=True
+    )
+
+
+def create_user_client(
+    client: sy.Synnax, role: sy.access.role.Key
+) -> tuple[sy.user.User, sy.Synnax]:
+    """Creates a user with the role and a random name, and returns it with a client
+    that logs in as it.
+    """
+    username, password = str(uuid4()), "seldon"
+    user = create_user(client, username, password, role)
+    return user, log_in(username, password)
