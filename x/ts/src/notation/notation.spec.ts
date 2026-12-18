@@ -230,6 +230,26 @@ const TEST_CASES: TestCase[] = [
     precision: 0,
     expected: { standard: "-1000", scientific: "-1ᴇ3", engineering: "-1ᴇ3" },
   },
+  // === Just below a power of ten, at a precision that keeps its last digits. ===
+  {
+    number: 999.9999999999995,
+    precision: 15,
+    expected: {
+      standard: "999.999999999999545",
+      scientific: "9.999999999999995ᴇ2",
+      engineering: "999.999999999999545ᴇ0",
+    },
+  },
+  // === Just below a power of ten that a float holds only approximately. ===
+  {
+    number: 9.999999999999999e-298,
+    precision: 16,
+    expected: {
+      standard: "0.0000000000000000",
+      scientific: "9.9999999999999987ᴇ-298",
+      engineering: "999.9999999999998699ᴇ-300",
+    },
+  },
   {
     number: 1n,
     precision: 0,
