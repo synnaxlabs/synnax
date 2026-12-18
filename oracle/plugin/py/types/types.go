@@ -1489,6 +1489,40 @@ func boundConstraint(name string, n validation.Number) string {
 	return fmt.Sprintf("%s=%s", name, literal.Float(n.Float))
 }
 
+// scalarDefault returns the default constraint of the integer, float, or string
+// defaultVal for a field of typeRef.
+func scalarDefault(
+	defaultVal resolution.ExpressionValue,
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	data *templateData,
+) string {
+	switch defaultVal.Kind {
+	case resolution.ValueKindInt:
+		// Type-aware: uuid with default 0 → UUID(int=0)
+		if resolution.PrimitiveBase(typeRef, table) == "uuid" &&
+			defaultVal.IntValue == 0 {
+			data.imports.addUUID("UUID")
+			return "default=UUID(int=0)"
+		}
+		// Wrap int defaults in the distinct type constructor (e.g., TimeSpan(0)).
+		return distinctDefault("%d", defaultVal.IntValue, typeRef, table, data)
+	case resolution.ValueKindFloat:
+		value := literal.Float(defaultVal.FloatValue)
+		return distinctDefault("%s", value, typeRef, table, data)
+	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return distinctDefault("%s", `b""`, typeRef, table, data)
+		}
+		return distinctDefault("%q", defaultVal.StringValue, typeRef, table, data)
+	case resolution.ValueKindBool,
+		resolution.ValueKindIdent,
+		resolution.ValueKindArray,
+		resolution.ValueKindStruct:
+	}
+	panic(fmt.Sprintf("value kind %d is not a scalar", defaultVal.Kind))
+}
+
 // appendDefault appends the default= or default_factory= constraints for the default
 // value of a field of type typeRef.
 func appendDefault(
@@ -1505,40 +1539,8 @@ func appendDefault(
 			return append(constraints, "default=True")
 		}
 		return append(constraints, "default=False")
-	case resolution.ValueKindInt:
-		// Type-aware: uuid with default 0 → UUID(int=0)
-		if resolution.PrimitiveBase(typeRef, table) == "uuid" &&
-			defaultVal.IntValue == 0 {
-			data.imports.addUUID("UUID")
-			return append(constraints, "default=UUID(int=0)")
-		}
-		// Wrap int defaults in the distinct type constructor (e.g., TimeSpan(0)).
-		return append(
-			constraints,
-			distinctDefault("%d", defaultVal.IntValue, typeRef, table, data),
-		)
-	case resolution.ValueKindFloat:
-		return append(
-			constraints,
-			distinctDefault(
-				"%s",
-				literal.Float(defaultVal.FloatValue),
-				typeRef,
-				table,
-				data,
-			),
-		)
-	case resolution.ValueKindString:
-		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
-			return append(
-				constraints,
-				distinctDefault("%s", `b""`, typeRef, table, data),
-			)
-		}
-		return append(
-			constraints,
-			distinctDefault("%q", defaultVal.StringValue, typeRef, table, data),
-		)
+	case resolution.ValueKindInt, resolution.ValueKindFloat, resolution.ValueKindString:
+		return append(constraints, scalarDefault(defaultVal, typeRef, table, data))
 	case resolution.ValueKindIdent:
 		return appendIdentDefault(
 			constraints,
@@ -1706,18 +1708,7 @@ func pyDefaultLiteral(
 		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
-		elem := pyArrayElementType(typeRef, table)
-		parts := make([]string, 0, len(val.Elements))
-		for _, el := range val.Elements {
-			parts = append(parts, pyDefaultLiteral(elem, el, table, data))
-		}
-		if _, fixed := resolution.ArraySize(typeRef, table); !fixed {
-			return "[" + strings.Join(parts, ", ") + "]"
-		}
-		if len(parts) == 1 {
-			return "(" + parts[0] + ",)"
-		}
-		return "(" + strings.Join(parts, ", ") + ")"
+		return pyArrayLiteral(typeRef, val, table, data)
 	case resolution.ValueKindStruct:
 		if kind, _ := resolution.CollectionKind(
 			typeRef,
@@ -1730,6 +1721,28 @@ func pyDefaultLiteral(
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
+}
+
+// pyArrayLiteral renders an array default as a Python list literal, or as a tuple
+// literal for a fixed-size array.
+func pyArrayLiteral(
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	table *resolution.Table,
+	data *templateData,
+) string {
+	elem := pyArrayElementType(typeRef, table)
+	parts := make([]string, 0, len(val.Elements))
+	for _, el := range val.Elements {
+		parts = append(parts, pyDefaultLiteral(elem, el, table, data))
+	}
+	if _, fixed := resolution.ArraySize(typeRef, table); !fixed {
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	if len(parts) == 1 {
+		return "(" + parts[0] + ",)"
+	}
+	return "(" + strings.Join(parts, ", ") + ")"
 }
 
 // pyRecordLiteral renders a record default as a Python dict literal. Record

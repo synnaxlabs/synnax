@@ -603,68 +603,45 @@ func (p *Plugin) processField(
 	data *templateData,
 ) (fieldData, error) {
 	field.Type = protoShape(field.Type)
-	if arrays.IsFixedSizeUint8(field.Type, data.table) {
-		return fieldData{
-			Name:       casing.FieldSnake(field.Name),
-			Doc:        doc.Get(field.Domains),
-			Type:       "bytes",
-			Number:     number,
-			IsOptional: field.Optional,
-			IsRepeated: false, // bytes is not repeated
-		}, nil
+	fd := fieldData{
+		Name:       casing.FieldSnake(field.Name),
+		Doc:        doc.Get(field.Domains),
+		Number:     number,
+		IsOptional: field.Optional,
 	}
-
+	if arrays.IsFixedSizeUint8(field.Type, data.table) {
+		// bytes is not repeated.
+		fd.Type = "bytes"
+		return fd, nil
+	}
 	isArray := arrays.IsArray(field.Type, data.table)
-
+	var err error
 	if arrays.IsNested(field.Type, data.table) {
-		wrapperName, err := p.generateNestedArrayWrapper(field.Type, data)
-		if err != nil {
+		if fd.Type, err = p.generateNestedArrayWrapper(field.Type, data); err != nil {
 			return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 		}
-		return fieldData{
-			Name:       casing.FieldSnake(field.Name),
-			Doc:        doc.Get(field.Domains),
-			Type:       wrapperName,
-			Number:     number,
-			IsOptional: field.Optional,
-			IsRepeated: true,
-		}, nil
+		fd.IsRepeated = true
+		return fd, nil
 	}
-
 	// An optional list cannot be `optional repeated` in proto3, so wrap the repeated
 	// field in a message: an absent message is "not loaded" (null), a present message
 	// with an empty list is "loaded, empty". The message field is inherently nullable.
 	if field.Optional && isArray {
-		wrapperName, err := p.generateOptionalArrayWrapper(field.Type, data)
-		if err != nil {
+		if fd.Type, err = p.generateOptionalArrayWrapper(field.Type, data); err != nil {
 			return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 		}
-		return fieldData{
-			Name:       casing.FieldSnake(field.Name),
-			Doc:        doc.Get(field.Domains),
-			Type:       wrapperName,
-			Number:     number,
-			IsOptional: false,
-			IsRepeated: false,
-		}, nil
+		fd.IsOptional = false
+		return fd, nil
 	}
-
-	protoType, err := p.typeToProto(field.Type, data)
-	if err != nil {
+	if fd.Type, err = p.typeToProto(field.Type, data); err != nil {
 		return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 	}
-
 	// Protobuf allows no label on a map field.
 	kind, _ := resolution.CollectionKind(field.Type, data.table)
 	isMap := kind == "Map" && !field.Type.IsTypeParam()
-	return fieldData{
-		Name:       casing.FieldSnake(field.Name),
-		Doc:        doc.Get(field.Domains),
-		Type:       protoType,
-		Number:     number,
-		IsOptional: field.Optional && !isMap,
-		IsRepeated: isArray,
-	}, nil
+	fd.IsOptional = field.Optional && !isMap
+	fd.IsRepeated = isArray
+	return fd, nil
 }
 
 // generateOptionalArrayWrapper registers (once) a wrapper message holding the
