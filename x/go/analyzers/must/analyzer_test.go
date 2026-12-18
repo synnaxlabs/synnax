@@ -216,6 +216,15 @@ var _ = Describe("Analyzer", func() {
 		)
 	})
 
+	It("Should call MustBeOK without a qualifier inside testutil", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(),
+			analysistest.TestData(),
+			must.Analyzer,
+			"github.com/synnaxlabs/x/testutil",
+		)
+	})
+
 	It("Should add a dot import for MustBeOK when testutil is missing", func() {
 		analysistest.RunWithSuggestedFixes(
 			GinkgoT(), analysistest.TestData(), must.Analyzer, "okdot",

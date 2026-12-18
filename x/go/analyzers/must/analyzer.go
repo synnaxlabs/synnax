@@ -60,6 +60,9 @@ var asyncGomegaFuncs = set.New("Eventually", "Consistently")
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		info := fileImportInfo(file)
+		if `"`+pass.Pkg.Path()+`"` == testutilImport {
+			info = importInfo{hasTestutil: true}
+		}
 		var needsImport bool
 		skipFuncLits := collectAsyncFuncLits(file)
 		ast.Inspect(file, func(n ast.Node) bool {
