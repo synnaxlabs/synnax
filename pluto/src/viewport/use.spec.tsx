@@ -884,6 +884,12 @@ describe("viewport/use", () => {
       expect(h.onChange).not.toHaveBeenCalled();
     });
 
+    it("should not zoom for a mostly horizontal scroll", () => {
+      const h = setup();
+      fireEvent.wheel(h.canvas, { deltaX: 40, deltaY: 1, clientX: 50, clientY: 50 });
+      expect(h.onChange).not.toHaveBeenCalled();
+    });
+
     it("should accumulate onto the current viewport", () => {
       const h = setup();
       fireEvent.wheel(h.canvas, { deltaY: 1, clientX: 50, clientY: 50 });

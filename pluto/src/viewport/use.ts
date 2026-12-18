@@ -549,8 +549,9 @@ export const use = ({
         return;
       const canvasBox = box.construct(canvas);
       if (!box.contains(canvasBox, xy.construct(e))) return;
-      // A horizontal scroll, such as a sideways trackpad swipe, has no zoom direction.
-      if (e.deltaY === 0) return;
+      // A mostly horizontal scroll, such as a sideways trackpad swipe, has no zoom
+      // direction.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const sf = e.deltaY < 0 ? 1 - 0.035 : 1 + 0.035;
       const s2 = constructScale(stateRef.current, canvasBox);
       const cursor = s2.pos(xy.construct(e));
