@@ -301,7 +301,8 @@ var _ = Describe("CheckOperandUnits", func() {
 
 	DescribeTable("operands that convert",
 		func(bCtx SpecContext, left, right types.Type, warnings ...string) {
-			diag := MustBeOK(check(bCtx, left, right))
+			diag, ok := check(bCtx, left, right)
+			Expect(ok).To(BeTrue())
 			Expect(diag.Errors()).To(BeEmpty())
 			found := testutil.Warnings(diag)
 			Expect(found).To(HaveLen(len(warnings)), diag.String())

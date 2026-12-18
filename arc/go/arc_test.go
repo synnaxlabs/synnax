@@ -496,11 +496,10 @@ sequence main() {
 		Expect(stop.Scope).ToNot(BeNil())
 		Expect(scopeNodeRefs(*stop.Scope)).ToNot(BeEmpty())
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("stop"))
 
-		_, ok = nextMember(main, "stop")
+		_, ok := nextMember(main, "stop")
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
@@ -575,11 +574,10 @@ sequence main() {
 		Expect(vent.Scope).ToNot(BeNil())
 		Expect(vent.Scope.Strata).ToNot(BeEmpty())
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("vent"))
 
-		_, ok = nextMember(main, "vent")
+		_, ok := nextMember(main, "vent")
 		Expect(ok).To(BeFalse())
 
 		// Two => transitions: press→next and vent→press.
@@ -1336,7 +1334,8 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 		defer h.Close(ctx)
 
 		h.Step(ctx, 100, telem.NewSeriesV[float32](15))
-		out := MustBeOK(h.Flush())
+		out, changed := h.Flush()
+		Expect(changed).To(BeTrue())
 		Expect(
 			out.Get(200).Series[0].Unmarshal[bool](),
 		).To(Equal([]bool{true}))
@@ -1367,7 +1366,8 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 
 			h.Ingest(100, telem.NewSeriesV[float32](1))
 			h.Step(ctx, 200, telem.NewSeriesV[float32](2))
-			out := MustBeOK(h.Flush())
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
 			Expect(
 				out.Get(300).Series[0].Unmarshal[bool](),
 			).To(Equal([]bool{true}))
@@ -1398,7 +1398,8 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 
 		h.Ingest(100, telem.NewSeriesV(true))
 		h.Step(ctx, 200, telem.NewSeriesV(true))
-		out := MustBeOK(h.Flush())
+		out, changed := h.Flush()
+		Expect(changed).To(BeTrue())
 		Expect(
 			out.Get(300).Series[0].Unmarshal[bool](),
 		).To(Equal([]bool{true}))
@@ -1432,7 +1433,8 @@ var _ = Describe("Cycle stamps end-to-end runtime", func() {
 			h.clock.Source = func() telem.TimeStamp { return stepped }
 
 			h.Step(ctx, 100, telem.NewSeriesV[float32](1, 2, 3))
-			out := MustBeOK(h.Flush())
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
 			Expect(
 				out.Get(199).Series[0].Unmarshal[telem.TimeStamp](),
 			).To(Equal([]telem.TimeStamp{stepped, stepped + 1, stepped + 2}))

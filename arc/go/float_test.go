@@ -63,7 +63,8 @@ var _ = Describe("NaN and infinity", func() {
 		defer h.Close(ctx)
 		h.Ingest(100, in)
 		h.Tick(ctx, telem.Millisecond)
-		out := MustBeOK(h.Flush())
+		out, changed := h.Flush()
+		Expect(changed).To(BeTrue())
 		series := out.Get(200).Series
 		Expect(series).To(HaveLen(1))
 		return series[0].Unmarshal[bool]()[0]

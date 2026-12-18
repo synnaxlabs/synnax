@@ -64,7 +64,8 @@ var _ = Describe("Body reads across a type change", func() {
 		a, b := uuid.New(), uuid.New()
 		cs.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV(a, b)))
 		result := rt.Call(ctx, "channels", "read_str", testutil.U32(3))
-		read := MustBeOK(ss.Get(testutil.AsU32(result[0])))
+		read, ok := ss.Get(testutil.AsU32(result[0]))
+		Expect(ok).To(BeTrue())
 		Expect(read).To(Equal(b.String()))
 	})
 

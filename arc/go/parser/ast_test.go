@@ -674,8 +674,9 @@ var _ = Describe("AST Utilities", func() {
 
 			It("Should return the stage that a flow node declares", func() {
 				node := items("a => inline stage {}")[0].FlowStatement().FlowNode(1)
-				decl := MustBeOK(parser.DeclarationOf(node))
+				decl, inline := parser.DeclarationOf(node)
 				Expect(decl.GetText()).To(Equal("stage{}"))
+				Expect(inline).To(BeTrue())
 			})
 
 			DescribeTable("Should return no declaration",

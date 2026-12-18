@@ -42,7 +42,8 @@ var _ = Describe("Params", func() {
 	})
 	Describe("Get", func() {
 		It("Should return parameter when found", func() {
-			param := MustBeOK(params.Get("x"))
+			param, ok := params.Get("x")
+			Expect(ok).To(BeTrue())
 			Expect(param.Name).To(Equal("x"))
 			Expect(param.Type).To(Equal(types.I32()))
 			Expect(param.Value).To(Equal(42))
@@ -53,7 +54,8 @@ var _ = Describe("Params", func() {
 			Expect(param).To(Equal(types.Param{}))
 		})
 		It("Should find last parameter", func() {
-			param := MustBeOK(params.Get("flag"))
+			param, ok := params.Get("flag")
+			Expect(ok).To(BeTrue())
 			Expect(param.Name).To(Equal("flag"))
 		})
 		It("Should work with empty params", func() {

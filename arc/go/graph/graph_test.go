@@ -60,7 +60,8 @@ var _ = Describe("Graph", func() {
 	Describe("ChannelKey", func() {
 		DescribeTable("Should read a number as a channel key",
 			func(v any, want uint32) {
-				k := MustBeOK(graph.ChannelKey(v))
+				k, ok := graph.ChannelKey(v)
+				Expect(ok).To(BeTrue())
 				Expect(k).To(Equal(want))
 			},
 			Entry("a decoded JSON number", float64(12), uint32(12)),

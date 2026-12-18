@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 const (
@@ -142,7 +141,8 @@ var _ = Describe("Math Flow Chains", func() {
 			resultTime := h.OutputTime("avg_0", 0)
 			Expect(resultTime.Len()).To(Equal(int64(1)))
 
-			out := MustBeOK(h.Flush())
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
 			Expect(out.Get(200).Series).To(HaveLen(1))
 			Expect(
 				out.Get(200).Series[0].Unmarshal[float64]()[0],
@@ -168,7 +168,8 @@ var _ = Describe("Math Flow Chains", func() {
 				result.Unmarshal[int32]()[0],
 			).To(BeNumerically("~", 20, 1))
 
-			out := MustBeOK(h.Flush())
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
 			Expect(
 				out.Get(200).Series[0].Unmarshal[int32]()[0],
 			).To(BeNumerically("~", 20, 1))
@@ -252,7 +253,8 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 			).To(BeNumerically("~", 10.0, 0.01))
 			Expect(h.OutputTime("min_0", 0).Len()).To(Equal(int64(1)))
 
-			out := MustBeOK(h.Flush())
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
 			Expect(
 				out.Get(200).Series[0].Unmarshal[float64]()[0],
 			).To(BeNumerically("~", 10.0, 0.01))
@@ -304,7 +306,8 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 			).To(BeNumerically("~", 50.0, 0.01))
 			Expect(h.OutputTime("max_0", 0).Len()).To(Equal(int64(1)))
 
-			out := MustBeOK(h.Flush())
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
 			Expect(
 				out.Get(200).Series[0].Unmarshal[float64]()[0],
 			).To(BeNumerically("~", 50.0, 0.01))
@@ -344,7 +347,8 @@ my_sensor -> math.max() -> output_sensor`, resolver,
 				Expect(result.Len()).To(Equal(int64(3)))
 				Expect(h.OutputTime("derivative_0", 0).Len()).To(Equal(int64(3)))
 
-				out := MustBeOK(h.Flush())
+				out, changed := h.Flush()
+				Expect(changed).To(BeTrue())
 				vals := out.Get(200).Series[0].Unmarshal[float64]()
 				Expect(vals).To(HaveLen(3))
 				Expect(vals[0]).To(BeNumerically("~", 0.0, 0.01))
@@ -361,7 +365,8 @@ my_sensor -> math.derivative() -> rate_out`)
 				result := h.Output("math.derivative_0", 0)
 				Expect(result.Len()).To(Equal(int64(3)))
 
-				out := MustBeOK(h.Flush())
+				out, changed := h.Flush()
+				Expect(changed).To(BeTrue())
 				vals := out.Get(200).Series[0].Unmarshal[float64]()
 				Expect(vals[0]).To(BeNumerically("~", 0.0, 0.01))
 				Expect(vals[1]).To(BeNumerically("~", 10.0, 0.01))

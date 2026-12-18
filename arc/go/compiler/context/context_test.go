@@ -165,8 +165,7 @@ var _ = Describe("Context", func() {
 				branch := root.EnterLoop(entry)
 				_, ok := root.CurrentLoop()
 				Expect(ok).To(BeFalse())
-				got, ok := branch.CurrentLoop()
-				Expect(ok).To(BeTrue())
+				got := MustBeOK(branch.CurrentLoop())
 				Expect(got).To(Equal(entry))
 			},
 		)
