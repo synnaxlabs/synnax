@@ -42,13 +42,16 @@ type compactor struct {
 	e     *engine
 	limit *limiter
 	wake  chan struct{}
-	// failed holds the segments that failed a block check, which stay out of the
-	// rewrites until the next open.
+	// failed holds the segments whose file failed a read or a block check, which stay
+	// out of the rewrites until the next open.
 	failed set.Set[uint64]
 	// tried is the last segment that a pass tried only to encode.
 	tried uint64
-	rd    *segment.Reader
-	buf   []byte
+	// unopened holds the candidates whose file failed to open since the last open of
+	// it, so that each failure goes to the error handler once.
+	unopened set.Set[uint64]
+	rd       *segment.Reader
+	buf      []byte
 	// job is the rewrite in progress.
 	job     rewrite
 	step    func()
@@ -77,14 +80,15 @@ type rewrite struct {
 
 func newCompactor(e *engine, limit *limiter) *compactor {
 	c := &compactor{
-		e:       e,
-		limit:   limit,
-		wake:    make(chan struct{}, 1),
-		failed:  set.New[uint64](),
-		rd:      segment.NewReader(nil),
-		buf:     make([]byte, rewriteChunk),
-		stepped: make(chan error, 1),
-		fired:   make(chan struct{}, 1),
+		e:        e,
+		limit:    limit,
+		wake:     make(chan struct{}, 1),
+		failed:   set.New[uint64](),
+		unopened: set.New[uint64](),
+		rd:       segment.NewReader(nil),
+		buf:      make([]byte, rewriteChunk),
+		stepped:  make(chan error, 1),
+		fired:    make(chan struct{}, 1),
 	}
 	c.step = func() { c.stepped <- c.copyChunk() }
 	c.fire = func() { c.fired <- struct{}{} }
@@ -122,10 +126,8 @@ func (c *compactor) run(ctx context.Context) {
 	}
 }
 
-// errSourceFailed marks a failure of the file of the segment that a rewrite copies: a
-// read, or an open of a missing file. The next candidate does not meet it. Any other
-// failure of an open, such as a full table of file descriptors, can come from the
-// process.
+// errSourceFailed marks a failed read of the file of the segment that a rewrite copies.
+// The next candidate does not meet it.
 var errSourceFailed = errors.New("failed to read the file of the segment")
 
 // pass rewrites the candidates of the state in rising order of identity: first each one
@@ -174,8 +176,9 @@ func (c *compactor) pass(ctx context.Context) error {
 // rewrite copies the live bytes of cand into a new segment, then replaces cand with it,
 // and asks for the removal of the old file. A candidate of encoding whose progressions
 // do not fit, and that no rewrite frees enough of, gets a Kept mark in place of a copy.
-// It does nothing when the state no longer holds cand. A stale Replace removes the new
-// file and returns nil. A segment whose file fails a read or a block check goes to the
+// It does nothing when the state no longer holds cand, or when its file fails to open.
+// A stale Replace removes the new file and returns nil. A segment whose file fails a
+// read or a block check goes to the
 // error handler once and stays out of the rewrites until the next open. Any other error
 // ends the pass. A Replace that the log refused and does not hold removes the new file
 // too.
@@ -185,25 +188,21 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	count := c.e.register()
 	defer c.e.unregister(count)
 	if !c.e.holds(cand.Key, cand.Segment.ID) {
+		c.unopened.Remove(cand.Segment.ID)
 		return nil
 	}
+	file, release := c.open(cand)
+	if file == nil {
+		return nil
+	}
+	defer release()
 	id, err := c.e.state.NewID()
 	if err != nil {
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
-	r, encoded, err := c.copyLive(ctx, cand, id)
+	r, encoded, err := c.copyLive(ctx, cand, id, file)
 	if errors.Is(err, errSourceFailed) {
-		c.failed.Add(cand.Segment.ID)
-		failure := "a read"
-		if errors.Is(err, place.ErrCorrupt) {
-			failure = "a block check"
-		}
-		c.e.errorHandler(errors.Wrapf(
-			err,
-			"segment %d failed %s, so it is not rewritten until the next open",
-			cand.Segment.ID,
-			failure,
-		))
+		c.skip(cand.Segment.ID, err)
 		return nil
 	}
 	if err != nil {
@@ -232,6 +231,53 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	default:
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
+}
+
+// open holds the file of cand and returns it with the function that gives it back. A
+// missing file keeps cand out of the rewrites until the next open. Any other failure
+// can end before the next pass, so cand stays a candidate, and the failure goes to the
+// error handler once until the file opens. Both return a nil file.
+func (c *compactor) open(cand state.Candidate) (io.ReaderAt, func()) {
+	id := cand.Segment.ID
+	hs := c.e.readHandles(cand.Key, id)
+	h := hs.take(c.e.budget, c.e.fs)
+	file, err := h.Hold()
+	if err != nil {
+		hs.give(h)
+		switch {
+		case errors.Is(err, place.ErrCorrupt):
+			c.skip(id, err)
+		case !c.unopened.Contains(id):
+			c.unopened.Add(id)
+			c.e.errorHandler(errors.Wrapf(
+				err,
+				"failed to open the file of segment %d, so a later pass tries it again",
+				id,
+			))
+		}
+		return nil, nil
+	}
+	c.unopened.Remove(id)
+	return file, func() {
+		h.Release()
+		hs.give(h)
+	}
+}
+
+// skip keeps segment id out of the rewrites until the next open, and sends err to the
+// error handler.
+func (c *compactor) skip(id uint64, err error) {
+	c.failed.Add(id)
+	failure := "a read"
+	if errors.Is(err, place.ErrCorrupt) {
+		failure = "a block check"
+	}
+	c.e.errorHandler(errors.Wrapf(
+		err,
+		"segment %d failed %s, so it is not rewritten until the next open",
+		id,
+		failure,
+	))
 }
 
 // remove removes the file of segment id of key, which a failed rewrite made.
@@ -270,18 +316,8 @@ func (c *compactor) copyLive(
 	ctx context.Context,
 	cand state.Candidate,
 	id uint64,
+	file io.ReaderAt,
 ) (*log.Replace, bool, error) {
-	hs := c.e.readHandles(cand.Key, cand.Segment.ID)
-	h := hs.take(c.e.budget, c.e.fs)
-	defer hs.give(h)
-	file, err := h.Hold()
-	if errors.Is(err, place.ErrCorrupt) {
-		return nil, false, errors.Mark(err, errSourceFailed)
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	defer h.Release()
 	c.job = rewrite{
 		old:  cand.Segment,
 		src:  c.e.committed(cand.Key, cand.Segment),

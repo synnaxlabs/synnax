@@ -376,25 +376,39 @@ var _ = Describe("Compaction on the pointer log", func() {
 			fs = faulty
 		})
 
-		It("Should end the pass and rewrite the segment once the open succeeds",
-			func(ctx SpecContext) {
-				old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
-				closeDB(ctx)
-				dir := strconv.FormatUint(uint64(data), 10)
-				faulty.SetOptions(WithFailOpen(dir + "/" + old))
-				open(ctx)
-				deleteRange(ctx, data, 0, 2<<13)
-				Eventually(reported).Should(ContainElement(MatchError(ErrFault)))
-				Expect(reported()).ToNot(ContainElement(MatchError(ContainSubstring(
-					"so it is not rewritten until the next open",
-				))))
-				Expect(files(data)).To(HaveKey(old))
-				faulty.SetOptions()
-				done := replaced(data, old)
-				deleteRange(ctx, data, 2<<13, 2<<13+10)
-				Eventually(done).Should(BeTrue())
-				Expect(values(ctx)).To(Equal(append(count(blocks)[2<<13+10:], -1)))
-			})
+		It("Should report the segment once, rewrite the later candidates, and "+
+			"rewrite the segment once its file opens", func(ctx SpecContext) {
+			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+			strs := []string{
+				strings.Repeat("a", 200<<10),
+				strings.Repeat("b", 200<<10),
+				"c",
+			}
+			write(ctx, text, telem.NewSeries(strs), 2<<22)
+			write(ctx, text, telem.NewSeries([]string{"z"}), 3<<22)
+			oldText := slices.Sorted(maps.Keys(files(text)))[0]
+			closeDB(ctx)
+			dir := strconv.FormatUint(uint64(data), 10)
+			faulty.SetOptions(WithFailOpen(dir + "/" + old))
+			open(ctx)
+			textDone := replaced(text, oldText)
+			deleteRange(ctx, data, 0, 2<<13)
+			deleteRange(ctx, text, 2<<22, 2<<22+2)
+			Eventually(textDone).Should(BeTrue())
+			Eventually(reported).Should(ConsistOf(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring("so a later pass tries it again")),
+			)))
+			deleteRange(ctx, data, 2<<13, 2<<13+10)
+			Consistently(reported).Should(HaveLen(1))
+			Expect(files(data)).To(HaveKey(old))
+			faulty.SetOptions()
+			done := replaced(data, old)
+			deleteRange(ctx, data, 2<<13+10, 2<<13+20)
+			Eventually(done).Should(BeTrue())
+			Expect(values(ctx)).To(Equal(append(count(blocks)[2<<13+20:], -1)))
+			Expect(reported()).To(HaveLen(1))
+		})
 	})
 
 	Describe("Rate", func() {
