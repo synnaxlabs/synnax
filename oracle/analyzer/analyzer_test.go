@@ -25,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 func findField(fields []resolution.Field, name string) resolution.Field {
@@ -94,8 +95,10 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag).To(HaveNoDiagnostics())
-			Expect(diag.String()).To(ContainSubstring("unresolved type: filter.Key"))
+			Expect(diag.Flat()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				HaveField("Message", "unresolved type: filter.Key"),
+			)))
 			entry := MustBeOk(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
@@ -113,8 +116,10 @@ var _ = Describe("Analyzer", func() {
 				}
 			`
 			_, diag := Analyze(source, "test", loader)
-			Expect(diag).To(HaveNoDiagnostics())
-			Expect(diag.String()).To(ContainSubstring("unresolved type: color.Color"))
+			Expect(diag.Flat()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				HaveField("Message", "unresolved type: color.Color"),
+			)))
 		})
 	})
 
@@ -159,8 +164,10 @@ var _ = Describe("Analyzer", func() {
 	Describe("Version references", func() {
 		It("Should warn on a version the table does not seed", func() {
 			_, diag := Analyze("Key = v0.Key\n", "test", loader)
-			Expect(diag).To(HaveNoDiagnostics())
-			Expect(diag.String()).To(ContainSubstring("unresolved type: v0.Key"))
+			Expect(diag.Flat()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				HaveField("Message", "unresolved type: v0.Key"),
+			)))
 		})
 
 		It("Should reject a name a seeded version does not hold", func() {
