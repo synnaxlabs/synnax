@@ -2416,6 +2416,21 @@ protected:
             return out;
         };
     }
+
+    /// @brief opens the spool again with the rest of cfg. Once the test sets the
+    /// returned count to 0, the spool counts its syncs from 0 and fails the sync at
+    /// failing.
+    std::shared_ptr<std::atomic<int>>
+    reopen_failing_sync(const int failing, spool::Config cfg = {}) {
+        auto syncs = std::make_shared<std::atomic<int>>(-1);
+        cfg.on_sync = [syncs, failing](const x::errors::Error &err) {
+            if (syncs->load() >= 0 && (*syncs)++ == failing)
+                return x::errors::Error("test.disk", "disk failed");
+            return err;
+        };
+        this->reopen(std::move(cfg));
+        return syncs;
+    }
 };
 
 /// @brief it should store its queue in the spool when it stops during a backoff.
@@ -4252,18 +4267,7 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceItSendsTheRefusedFrames) {
 /// status, and send the frames of the segment to the Core.
 TEST_F(ForwarderSpoolTest, ShowsASpillSyncThatFailsAtClose) {
     // The spill fits in one segment, so its first sync is the one at its close.
-    auto syncs = std::make_shared<std::atomic<int>>(-1);
-    this->spool = nullptr;
-    this->spool = ASSERT_NIL_P(
-        spool::Spool::open({
-            .dir = this->dir,
-            .on_sync = [syncs](const x::errors::Error &err) {
-                if (syncs->load() >= 0 && (*syncs)++ == 0)
-                    return x::errors::Error("test.disk", "disk failed");
-                return err;
-            },
-        })
-    );
+    const auto syncs = this->reopen_failing_sync(0);
     const auto server = std::make_shared<GatedFactory>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
@@ -4297,18 +4301,7 @@ TEST_F(ForwarderSpoolTest, ShowsASpillSyncThatFailsAtClose) {
 /// the status does not hide the loss.
 TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithAFailedSpillClose) {
     // The spill fits in one segment, so its first sync is the one at its close.
-    auto syncs = std::make_shared<std::atomic<int>>(-1);
-    this->spool = nullptr;
-    this->spool = ASSERT_NIL_P(
-        spool::Spool::open({
-            .dir = this->dir,
-            .on_sync = [syncs](const x::errors::Error &err) {
-                if (syncs->load() >= 0 && (*syncs)++ == 0)
-                    return x::errors::Error("test.disk", "disk failed");
-                return err;
-            },
-        })
-    );
+    const auto syncs = this->reopen_failing_sync(0);
     const auto server = std::make_shared<GatedFactory>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
@@ -4342,18 +4335,7 @@ TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithAFailedSpillClose) {
 /// a later outage segment closes.
 TEST_F(ForwarderSpoolTest, KeepsAFailedSpillCloseAfterAnOutageSegment) {
     // The spill fits in one segment, so its first sync is the one at its close.
-    auto syncs = std::make_shared<std::atomic<int>>(-1);
-    this->spool = nullptr;
-    this->spool = ASSERT_NIL_P(
-        spool::Spool::open({
-            .dir = this->dir,
-            .on_sync = [syncs](const x::errors::Error &err) {
-                if (syncs->load() >= 0 && (*syncs)++ == 0)
-                    return x::errors::Error("test.disk", "disk failed");
-                return err;
-            },
-        })
-    );
+    const auto syncs = this->reopen_failing_sync(0);
     const auto server = std::make_shared<GatedFactory>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
@@ -4390,19 +4372,7 @@ TEST_F(ForwarderSpoolTest, KeepsAFailedSpillCloseAfterAnOutageSegment) {
 TEST_F(ForwarderSpoolTest, SendsASpillFrameWhoseSyncFailsInItsWrite) {
     // With one byte segments, each spill frame starts a segment and syncs in its
     // write. From 0 on, it counts the syncs and fails the first.
-    auto syncs = std::make_shared<std::atomic<int>>(-1);
-    this->spool = nullptr;
-    this->spool = ASSERT_NIL_P(
-        spool::Spool::open({
-            .dir = this->dir,
-            .segment_bytes = 1,
-            .on_sync = [syncs](const x::errors::Error &err) {
-                if (syncs->load() >= 0 && (*syncs)++ == 0)
-                    return x::errors::Error("test.disk", "disk failed");
-                return err;
-            },
-        })
-    );
+    const auto syncs = this->reopen_failing_sync(0, {.segment_bytes = 1});
     const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
         server,
@@ -4441,19 +4411,7 @@ TEST_F(ForwarderSpoolTest, SendsASpillFrameOnceWhoseSyncFailsAfterIt) {
     // With one byte segments, each spill segment syncs after its header and after its
     // frame. From 0 on, it counts the syncs and fails the second, the one after the
     // first spilled frame.
-    auto syncs = std::make_shared<std::atomic<int>>(-1);
-    this->spool = nullptr;
-    this->spool = ASSERT_NIL_P(
-        spool::Spool::open({
-            .dir = this->dir,
-            .segment_bytes = 1,
-            .on_sync = [syncs](const x::errors::Error &err) {
-                if (syncs->load() >= 0 && (*syncs)++ == 1)
-                    return x::errors::Error("test.disk", "disk failed");
-                return err;
-            },
-        })
-    );
+    const auto syncs = this->reopen_failing_sync(1, {.segment_bytes = 1});
     const auto server = std::make_shared<GatedFactory>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(

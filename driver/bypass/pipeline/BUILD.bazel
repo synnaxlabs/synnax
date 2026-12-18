@@ -43,6 +43,7 @@ cc_binary(
         ":pipeline",
         "//driver/bypass",
         "//driver/control",
+        "//driver/pipeline/testutil",
         "@google_benchmark//:benchmark_main",
     ],
 )
@@ -67,6 +68,7 @@ cc_binary(
         ":pipeline",
         "//driver/bypass",
         "//driver/control",
+        "//driver/pipeline/testutil",
         "@google_benchmark//:benchmark_main",
     ],
 )

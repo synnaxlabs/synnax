@@ -422,6 +422,25 @@ public:
     }
 };
 
+/// @brief opens writers that discard each frame.
+class NullWriterFactory final : public pipeline::WriterFactory {
+    class NullWriter final : public pipeline::Writer {
+    public:
+        x::errors::Error write(const x::telem::Frame &) override {
+            return x::errors::NIL;
+        }
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<NullWriter>(), x::errors::NIL};
+    }
+};
+
 /// @brief Returns the sample rate the captured frames' own index timestamps imply,
 /// the way the integration suite derives a running task's rate. Returns 0 when fewer
 /// than two samples were written.
