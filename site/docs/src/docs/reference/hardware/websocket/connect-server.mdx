@@ -232,7 +232,16 @@ a size with a unit, such as `512 KiB`.
 
 ## Find and delete servers
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+  <Fragment slot="console">
+
+In the [devices toolbar](/reference/hardware/devices#devices-toolbar), each server shows
+under the Driver that connects to it. Hover over its status dot to see its status.
+
+To delete servers, select them, right-click one, and select **Delete**. Then click
+**Delete** to confirm.
+
+  </Fragment>
   <Fragment slot="python">
 
 ```python

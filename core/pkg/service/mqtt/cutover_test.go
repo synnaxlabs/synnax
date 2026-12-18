@@ -531,7 +531,10 @@ var _ = Describe("DeviceMigration", func() {
 						},
 					}},
 					{Variant: mqtt.SparkplugWriteTarget{
-						Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+						Group: "g", EdgeNode: "n", Tag: "w",
+						Command: mqtt.WriteCommand{
+							Variant: mqtt.ChannelWriteCommand{Channel: cmd.Key()},
+						},
 					}},
 				},
 			}
@@ -543,8 +546,19 @@ var _ = Describe("DeviceMigration", func() {
 				Group:    "g",
 				EdgeNode: "n",
 				Tags: []mqtt.EdgeTag{
-					{Name: "valve", CommandChannel: virtual.Key()},
-					{Name: "off", CommandChannel: virtual.Key(), Disabled: true},
+					{
+						Name: "valve",
+						Command: mqtt.EdgeCommand{
+							Variant: mqtt.ChannelEdgeCommand{Channel: virtual.Key()},
+						},
+					},
+					{
+						Name: "off",
+						Command: mqtt.EdgeCommand{
+							Variant: mqtt.ChannelEdgeCommand{Channel: virtual.Key()},
+						},
+						Disabled: true,
+					},
 				},
 			}
 			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &e)).
@@ -645,7 +659,10 @@ var _ = Describe("DeviceMigration", func() {
 		}
 		sparkplugTarget := func(ch channel.Channel) mqtt.WriteTarget {
 			return mqtt.WriteTarget{Variant: mqtt.SparkplugWriteTarget{
-				Group: "g", EdgeNode: "n", Tag: "w", Channel: ch.Key(),
+				Group: "g", EdgeNode: "n", Tag: "w",
+				Command: mqtt.WriteCommand{
+					Variant: mqtt.ChannelWriteCommand{Channel: ch.Key()},
+				},
 			}}
 		}
 
@@ -663,8 +680,24 @@ var _ = Describe("DeviceMigration", func() {
 			ctx SpecContext,
 		) {
 			other := createVirtual(ctx, telem.Float64T)
-			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: virtual.Key()})
-			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: other.Key()})
+			storeEdge(
+				ctx,
+				mqtt.EdgeTag{
+					Name: "valve",
+					Command: mqtt.EdgeCommand{
+						Variant: mqtt.ChannelEdgeCommand{Channel: virtual.Key()},
+					},
+				},
+			)
+			storeEdge(
+				ctx,
+				mqtt.EdgeTag{
+					Name: "valve",
+					Command: mqtt.EdgeCommand{
+						Variant: mqtt.ChannelEdgeCommand{Channel: other.Key()},
+					},
+				},
+			)
 			run(ctx)
 			Expect(MustSucceed(retrieve(ctx, dev)).EdgeCommands).To(HaveLen(1))
 		})

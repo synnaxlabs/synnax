@@ -36,7 +36,7 @@ import {
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
 export interface ChannelIconProps {
-  /** The form path of the channel, which is 0 until deploying creates it. */
+  /** The form path of the channel, which is 0 or absent until deploying creates it. */
   channel: deep.Target<channel.Key>;
   /** Deploying the task skips the channel. */
   skipped: boolean;
@@ -53,7 +53,8 @@ export const ChannelIcon = ({
   replaced = false,
   stored = 0,
 }: ChannelIconProps): ReactElement | null => {
-  const own = Form.useFieldValue(channel);
+  // A path through a union variant that the form does not hold has no channel.
+  const own = Form.useFieldValue(channel, { optional: true });
   const key = primitive.isNonZero(own) ? own : stored;
   const result = Channel.useResultName(primitive.isNonZero(key) ? { key } : null);
   if (replaced || !primitive.isNonZero(key))

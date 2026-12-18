@@ -30,7 +30,7 @@ var _ = Describe("Open after a crash", func() {
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			m := &createImager{disk: disk}
-			db := openDBOnFS(ctx, createImageFS{FS: disk, m: m})
+			db := openDBOnFS(ctx, stepFS{FS: disk, m: m})
 			stop := GoRun(ctx, db.Run)
 			// Fixed keys keep each image the same from run to run.
 			keys := []cesium.ChannelKey{1, 2}

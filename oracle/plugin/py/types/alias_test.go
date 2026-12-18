@@ -125,6 +125,11 @@ var _ = Describe("Python aliases", func() {
 				ident Ident = 0
 			}
 		`, "ident: Ident = UUID(int=0)\n"),
+		Entry("a zero element of an array default of a distinct type over a uuid", `
+			Panel struct {
+				idents Ident[] = [0]
+			}
+		`, "default_factory=lambda: [UUID(int=0)]"),
 		Entry("a distinct type over an alias", `
 			Panel struct {
 				created Moment

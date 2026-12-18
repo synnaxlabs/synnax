@@ -137,17 +137,17 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         header
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};
-    std::vector<synnax::channel::Channel> channels;
-    channels.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        channels.push_back(ch);
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::WriteTask>(
                 task,
                 ctx,
                 common::write_retry_config(task.name),
-                std::make_unique<Sink>(std::move(acquire), std::move(sender), channels)
+                std::make_unique<Sink>(
+                    std::move(acquire),
+                    std::move(sender),
+                    resources.channels_of(commands)
+                )
             ),
             .auto_start = cfg.auto_start,
         },

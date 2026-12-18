@@ -9,6 +9,16 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-log-controls__new-lines {
-    font-variant-numeric: tabular-nums;
+.console-log-controls__hold {
+    position: relative;
+    display: flex;
+}
+
+.console-log-controls__unseen {
+    position: absolute;
+    top: -0.5rem;
+    right: -0.5rem;
+    font-size: 1.5rem;
+    z-index: 1;
+    pointer-events: none;
 }

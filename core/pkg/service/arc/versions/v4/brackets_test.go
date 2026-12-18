@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -266,7 +267,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			root := symboltestutil.NewRoot(nil, channels...)
 			parsed := MustSucceed(text.Parse(text.Text{Raw: got}))
 			ir, diags := text.Analyze(ctx, parsed, root)
-			Expect(diags.Ok()).To(BeTrue(), diags.String())
+			Expect(diags).To(HaveNoDiagnostics())
 			MustSucceed(compiler.Compile(ctx, ir))
 		})
 
@@ -406,7 +407,7 @@ func analyzeAndCompile(ctx SpecContext, src string) ir.IR {
 	)
 	parsed := MustSucceed(text.Parse(text.Text{Raw: src}))
 	program, diags := text.Analyze(ctx, parsed, root)
-	Expect(diags.Ok()).To(BeTrue(), diags.String())
+	Expect(diags).To(HaveNoDiagnostics())
 	MustSucceed(compiler.Compile(ctx, program))
 	return program
 }

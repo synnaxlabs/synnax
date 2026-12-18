@@ -107,6 +107,7 @@ type Service struct {
 	cfg      ServiceConfig
 	table    *gorp.Table[Key, *Password]
 	indexes  indexes
+	folded   *gorp.LookupIndex[Key, *Password, string]
 	current  pbkdf2Hasher
 	accepted []verifier
 	// pads are the dummy hashes that a failed login checks, so that it costs about the
@@ -134,12 +135,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{
 		cfg:     cfg,
 		indexes: newIndexes(),
-		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
+		folded: gorp.NewLookupIndex[Key, *Password, string](
+			"folded_username",
+			func(p *Password) string { return foldUsername(p.Username) },
+		),
+		slots: make(chan struct{}, cfg.MaxConcurrentHashes),
 	}
 	s.current, s.accepted, s.pads = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
-		Indexes:         s.indexes.all(),
+		Indexes:         append(s.indexes.all(), s.folded),
 		References:      s.indexes.references(),
 		Migrations:      versions.NewMigrations(cfg.Cipher),
 		Instrumentation: cfg.Instrumentation,
@@ -162,15 +167,16 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx}
 }
 
-// Authenticate implements [auth.Authenticator]. An unknown username and a wrong
-// password both return [auth.ErrInvalidCredentials]. A hash made by an algorithm the
-// service does not accept also fails with it, and names the algorithm. A password
-// whose hash is not current, or has weaker parameters than a current hash, is stored
-// again with the current algorithm. When too many checks run at once and none ends
-// within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that
-// the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate returns
-// an error that is not [auth.ErrInvalidCredentials], so a caller does not take it for a
-// wrong password.
+// Authenticate implements [auth.Authenticator]. It checks the password that Find
+// returns for the proof's username. An unknown username and a wrong password both
+// return [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
+// accept also fails with it, and names the algorithm. A password whose hash is not
+// current, or has weaker parameters than a current hash, is stored again with the
+// current algorithm. When too many checks run at once and none ends within the
+// configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that the cipher
+// cannot decrypt is corrupt, as a malformed hash is: Authenticate returns an error that
+// is not [auth.ErrInvalidCredentials], so a caller does not take it for a wrong
+// password.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -211,11 +217,9 @@ func (s *Service) verify(
 		return Password{}, nil, nil, err
 	}
 	var p Password
-	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.NewRetrieve().
-			Where(MatchUsernames(creds.Username)).
-			Entry(&p).
-			Exec(ctx, snap)
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		p, err = s.Find(ctx, snap, creds.Username)
+		return err
 	})
 	found := err == nil
 	if err != nil && !errors.Is(err, query.ErrNotFound) {
@@ -256,6 +260,39 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	case <-timer.C:
 		return nil, auth.ErrBusy
 	}
+}
+
+// Find returns the password whose username equals username, or else the one password
+// whose username differs from it only in case. It returns an error wrapping
+// query.ErrNotFound when no password matches, or when several match only in case.
+func (s *Service) Find(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	username string,
+) (Password, error) {
+	var p Password
+	err := s.NewRetrieve().Where(MatchUsernames(username)).Entry(&p).Exec(ctx, snap)
+	if !errors.Is(err, query.ErrNotFound) {
+		return p, err
+	}
+	var matches []Password
+	if key := foldUsername(username); key != "" {
+		if err = s.NewRetrieve().
+			Where(s.matchFolded(key)).
+			Entries(&matches).
+			Exec(ctx, snap); err != nil {
+			return Password{}, err
+		}
+	}
+	if len(matches) != 1 {
+		return Password{}, errors.Wrapf(query.ErrNotFound, "username %s", username)
+	}
+	return matches[0], nil
+}
+
+// matchFolded matches the passwords whose usernames fold to key.
+func (s *Service) matchFolded(key string) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Password] { return s.folded.Filter(key) }
 }
 
 // check verifies creds against hash. When the check fails, it also checks the pads, so
@@ -410,4 +447,32 @@ func (s *Service) rehash(
 		Hash:  func(p *Password) *[]byte { return &p.Hash },
 		Gone:  auth.ErrInvalidCredentials,
 	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, s.current.hash(plaintext)))
+}
+
+// Unapproved returns the user name of each stored password whose hash FIPS mode
+// refuses: every hash that is not PBKDF2. It skips each password that it cannot
+// decrypt, and returns their errors joined.
+func (s *Service) Unapproved(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]string, error) {
+	var stored []Password
+	if err := s.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var (
+		names []string
+		errs  []error
+	)
+	for _, p := range stored {
+		hash, err := s.open(p)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !owaspPBKDF2SHA512.made(hash) && !owaspPBKDF2SHA256.made(hash) {
+			names = append(names, p.Username)
+		}
+	}
+	return names, errors.Join(errs...)
 }

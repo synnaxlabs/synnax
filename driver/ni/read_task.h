@@ -400,6 +400,7 @@ private:
         auto prev_read_err = this->curr_read_err;
         this->curr_read_err = translate_error(hw_res.error);
         res.error = this->curr_read_err;
+        if (res.error) fr.clear();
 
         if (this->curr_read_err.matches(daqmx::REQUIRES_RESTART)) {
             // Rebuild on the read after the breaker wait, so the hardware does not

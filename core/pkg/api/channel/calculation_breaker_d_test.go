@@ -232,7 +232,7 @@ var _ = Describe("Old API breaker d", func() {
 			c := calculationOf(ctx, ch.Key)
 			apply(ctx, ch.Key, setOperations(calculation.Operation{
 				Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: telem.Second},
+					Window: calculation.Window{Duration: new(telem.Second)},
 				},
 			}))
 			Expect(actionsOn(ch.Key, "breaker-d")).To(BeEmpty())

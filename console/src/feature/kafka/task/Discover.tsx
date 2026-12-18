@@ -22,6 +22,7 @@ import {
   compare,
   id,
   json,
+  map,
   payload,
   search,
   TimeSpan,
@@ -712,7 +713,7 @@ const TopicValues = ({
       const field = fields.get(key);
       if (field == null) throw new Error(`No field has the key ${key}`);
       const [shape, pointer] = field;
-      next.set(shape, new Set([...(next.get(shape) ?? []), pointer]));
+      map.getOrInsert(next, shape, () => new Set()).add(pointer);
     }
     onChange(next);
   };

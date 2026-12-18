@@ -58,7 +58,7 @@
 .pluto-mosaic__mask {
     position: absolute;
     pointer-events: none;
-    background: var(--pluto-gray-l7-30);
+    background: var(--haul-over-background);
     z-index: 7;
     transition: 0.1s ease-in-out;
 

@@ -28,6 +28,8 @@
 #include "client/cpp/channel/types.gen.h"
 #include "x/cpp/telem/frame.h"
 
+#include "driver/bypass/clocks.h"
+
 namespace driver::bypass {
 /// @brief maximum number of frames buffered per subscription before the oldest frames
 /// are dropped to make room for new ones.
@@ -207,9 +209,10 @@ private:
 /// fulfilling the role that Cesium plays on the server path, and the clock of each
 /// series' channel, the role of the Core's writer. Channels must be registered via
 /// register_channels before publishing. Registration locks; the publish hot path uses
-/// only atomic fetch_add. When externally-aligned frames (e.g. from Cesium) are
-/// observed, callers must invoke advance_alignments to keep the counters ahead of
-/// externally-assigned values.
+/// only atomic fetch_add. A bus with clocks keeps the clock of each registered channel
+/// on the disk, so restore_clocks can give it while the Core is unreachable. When
+/// externally-aligned frames (e.g. from Cesium) are observed, callers must invoke
+/// advance_alignments to keep the counters ahead of externally-assigned values.
 class Bus {
     mutable std::shared_mutex mu;
     std::vector<std::weak_ptr<Subscription>> subscribers;
@@ -222,17 +225,42 @@ class Bus {
 
     mutable std::shared_mutex stamps_mu;
     std::unordered_map<synnax::channel::Key, std::unique_ptr<Stamp>> stamps;
+    std::shared_ptr<Clocks> clocks;
 
 public:
+    /// @param clocks keeps the clocks of the channels across restarts. Null keeps
+    /// them only in memory.
+    explicit Bus(std::shared_ptr<Clocks> clocks = nullptr): clocks(std::move(clocks)) {}
+
     /// @brief registers channels before their frames publish: an alignment counter for
     /// each, and the clock that the bus gives each of its series, which is the index of
     /// the channel, or zero for a channel with no index.
     void register_channels(const std::vector<synnax::channel::Channel> &channels) {
+        {
+            std::unique_lock lock(this->stamps_mu);
+            for (const auto &ch: channels) {
+                auto &stamp = this->stamps[ch.key];
+                if (stamp == nullptr) stamp = std::make_unique<Stamp>();
+                stamp->clock = clock_of(ch);
+            }
+        }
+        if (this->clocks == nullptr) return;
+        if (const auto err = this->clocks->set(channels))
+            LOG(WARNING) << "[bus] failed to save the clocks of " << channels.size()
+                         << " channels: " << err;
+    }
+
+    /// @brief gives each of keys the clock that the clocks of the bus kept for it.
+    /// A key with no kept clock keeps the clock it has.
+    void restore_clocks(const std::vector<synnax::channel::Key> &keys) {
+        if (this->clocks == nullptr) return;
+        const auto known = this->clocks->get(keys);
+        if (known.empty()) return;
         std::unique_lock lock(this->stamps_mu);
-        for (const auto &ch: channels) {
-            auto &stamp = this->stamps[ch.key];
+        for (const auto &[key, clock]: known) {
+            auto &stamp = this->stamps[key];
             if (stamp == nullptr) stamp = std::make_unique<Stamp>();
-            stamp->clock = ch.is_index ? ch.key : ch.index;
+            stamp->clock = clock;
         }
     }
 

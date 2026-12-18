@@ -11,6 +11,7 @@ package versions
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -433,13 +434,8 @@ func keptDomainExpressions(
 	keep func(string, resolution.Expression) bool,
 	r *renderer,
 ) []string {
-	names := make([]string, 0, len(domains))
-	for name := range domains {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	var lines []string
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(domains)) {
 		dom := domains[name]
 		if len(dom.Expressions) == 0 {
 			if keep == nil || keep(name, resolution.Expression{}) {

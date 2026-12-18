@@ -19,7 +19,7 @@ import pytest
 from scripts_common import FakeGH, write_stubs
 
 from agent import pr_board
-from agent.pr_board import Cache, RateLimited, Transient
+from agent.pr_board import Cache, RateLimited, Transient, Unreachable
 
 # A fetch of PRs 10746, 10731, 4335, and 10758 recorded from GitHub: the first page of
 # each PR, the second page of each rollup, then a second read of mergeable. The
@@ -113,6 +113,29 @@ class TestFetch:
     def test_it_leaves_out_a_number_that_names_no_pull_request(self) -> None:
         gh = FakeGitHub([{"repository": {"p1": None}}])
         assert pr_board.fetch([1], gh, sleep=no_sleep) == {}
+
+    def test_a_rollup_gone_on_a_later_page_raises(self) -> None:
+        # A push between the reads leaves the new head with no rollup.
+        pages = recorded()
+        pages[1]["repository"]["p10746_contexts"]["commits"]["nodes"][0]["commit"][
+            "statusCheckRollup"
+        ] = None
+        with pytest.raises(RuntimeError, match="#10746 lost its contexts"):
+            pr_board.fetch(
+                [10746, 10731, 4335, 10758], FakeGitHub(pages), sleep=no_sleep
+            )
+
+    def test_a_board_gives_error_rows_for_a_rollup_gone_on_a_later_page(
+        self, tmp_path: Path
+    ) -> None:
+        pages = recorded()
+        pages[1]["repository"]["p10746_contexts"]["commits"]["nodes"] = []
+        rows = pr_board.board(
+            [10746, 10731], query=FakeGitHub(pages), cache=Cache(tmp_path)
+        )
+        assert [r["error"] for r in rows] == [
+            "could not read: #10746 lost its contexts while paging"
+        ] * 2
 
     def test_it_batches_pull_requests_into_one_query_per_batch(self) -> None:
         numbers = list(range(1, 2 * pr_board.BATCH + 1))
@@ -405,6 +428,28 @@ class TestBoard:
             "error": "could not read: API rate limit exceeded",
         }
 
+    def test_a_failed_cache_write_keeps_the_row_and_is_logged(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        class Full(Cache):
+            def put(self, summary: dict[str, Any]) -> None:
+                raise OSError(28, "No space left on device")
+
+        rows = pr_board.board(
+            [10746, 10731, 4335, 10758],
+            query=FakeGitHub(recorded()),
+            cache=Full(tmp_path),
+            sleep=no_sleep,
+        )
+        assert [r["number"] for r in rows if "error" not in r] == [
+            4335,
+            10731,
+            10746,
+            10758,
+        ]
+        err = capsys.readouterr().err
+        assert "could not cache #4335: [Errno 28] No space left on device" in err
+
     def test_more_prs_than_one_batch_keep_every_row(self, tmp_path: Path) -> None:
         template = recorded()[0]["repository"]["p10758"]
         _rollup(template)["pageInfo"]["hasNextPage"] = False
@@ -509,6 +554,36 @@ class TestBackoff:
         assert len(rows) == len(numbers)
         assert waits == [1.0]
 
+    def test_one_retry_covers_a_short_network_failure(self) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def waking(q: str) -> dict[str, Any]:
+            calls.append(q)
+            if len(calls) == 1:
+                raise Unreachable("connection reset by peer")
+            return {"ok": True}
+
+        run = pr_board.with_backoff(waking, sleep=waits.append, delays=(1.0, 2.0))
+        assert run("q") == {"ok": True}
+        assert waits == [1.0]
+
+    def test_a_network_outage_fails_after_one_retry_and_then_at_once(self) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def down(q: str) -> dict[str, Any]:
+            calls.append(q)
+            raise Unreachable("connection reset by peer")
+
+        run = pr_board.with_backoff(down, sleep=waits.append, delays=(1.0, 2.0))
+        with pytest.raises(Unreachable):
+            run("batch 1")
+        with pytest.raises(Unreachable):
+            run("batch 2")
+        assert calls == ["batch 1"] * 2
+        assert waits == [1.0]
+
     def test_a_server_error_fails_only_its_own_call(self) -> None:
         calls: list[str] = []
 
@@ -598,6 +673,15 @@ class TestGhQuery:
     def test_a_server_error_is_transient(self, gh: FakeGH) -> None:
         gh.fail("api graphql", "gh: HTTP 504")
         with pytest.raises(Transient):
+            pr_board.gh_query("{}")
+
+    def test_a_reset_connection_is_unreachable(self, gh: FakeGH) -> None:
+        gh.fail(
+            "api graphql",
+            'Post "https://api.github.com/graphql": read tcp 10.0.0.1:5->1.2.3.4:443: '
+            "read: connection reset by peer",
+        )
+        with pytest.raises(Unreachable):
             pr_board.gh_query("{}")
 
     def test_a_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:
