@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/lsp"
+	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
 
@@ -200,14 +201,12 @@ var _ = Describe("Document", func() {
 
 	Describe("GetLine", func() {
 		It("Should return the requested line", func() {
-			line, ok := lsp.GetLine("first\nsecond\nthird", 1)
-			Expect(ok).To(BeTrue())
+			line := MustBeOK(lsp.GetLine("first\nsecond\nthird", 1))
 			Expect(line).To(Equal("second"))
 		})
 
 		It("Should normalize Windows-style endings", func() {
-			line, ok := lsp.GetLine("a\r\nb\r\nc", 1)
-			Expect(ok).To(BeTrue())
+			line := MustBeOK(lsp.GetLine("a\r\nb\r\nc", 1))
 			Expect(line).To(Equal("b"))
 		})
 
