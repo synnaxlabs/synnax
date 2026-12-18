@@ -25,7 +25,7 @@ const group = (key: string, name: string, Icon: Icon.FC, symbols: string[]): Gro
 
 /**
  * GROUPS are the groups of the ISO set, as the board lists them: by group, and by
- * label in each group. Each is keyed as its twin in the full set, after PREFIX.
+ * label in each group.
  */
 export const GROUPS: Group[] = [
   group("vessels", "Vessels", Icon.Tank, [
