@@ -9,6 +9,8 @@
 
 """EtherCAT read tasks at high sample rates on the Dewesoft bus of the HITL station."""
 
+from datetime import UTC
+
 import numpy as np
 
 import synnax as sy
@@ -48,9 +50,9 @@ class _Read(TestCase):
                 )
         super().teardown()
 
-    def read(self) -> tuple[list[sy.task.Status], int]:
-        """Returns the statuses of the task while it runs, and the number of samples
-        that it misses."""
+    def read(self) -> tuple[list[sy.task.Status], int, str]:
+        """Returns the statuses of the task while it runs, the number of samples that
+        it misses, and a report of the gaps between samples."""
         assert self.tsk is not None
         with StatusWatch(self.client, [self.tsk.key]) as watch:
             with self.tsk.run(timeout=START_TIMEOUT):
@@ -64,24 +66,62 @@ class _Read(TestCase):
             self.fail(f"Expected task {self.tsk.name} to read data")
         period = int(self.SAMPLE_RATE.period)
         expected = round(int(times[-1] - times[0]) / period) + 1
-        gaps = np.diff(times)
-        late = gaps[gaps > period * 1.5]
-        self.log(
-            f"Read {len(times)} of {expected} samples. {len(late)} gaps were longer "
-            f"than 1.5 periods, and the longest was {sy.TimeSpan(int(gaps.max()))}"
-        )
-        return watch.seen, expected - len(times)
+        missing = expected - len(times)
+        gaps = Gaps(times, period)
+        report = f"Read {len(times)} of {expected} samples. {gaps}"
+        self.log(report)
+        self.metrics["missing_samples"] = missing
+        self.metrics["longest_gap_ms"] = int(gaps.diffs.max()) / 1e6
+        self.metrics["gaps_over_2_periods"] = gaps.over_two
+        return watch.seen, missing, report
 
     def run(self) -> None:
-        statuses, missing = self.read()
+        statuses, missing, report = self.read()
         for status in statuses:
             if status.variant in ("warning", "error"):
                 self.fail(f"Expected no warning, but got {status_text(status)}")
         if missing >= self.MAX_MISSING:
             self.fail(
                 f"Expected fewer than {self.MAX_MISSING} missing samples, but missed "
-                f"{missing}"
+                f"{missing}. {report}"
             )
+
+
+MAX_LISTED_GAPS = 40
+"""The most gaps that a report lists one by one."""
+
+
+class Gaps:
+    """The gaps between the sample times of a read."""
+
+    def __init__(self, times: np.ndarray, period: int) -> None:
+        self.times = times
+        self.diffs = np.diff(times)
+        self.missed = np.rint(self.diffs / period).astype(np.int64) - 1
+        self.over_two = int(np.sum(self.missed > 1))
+        """The number of gaps over 2 periods, which miss 2 or more samples."""
+
+    def _at(self, i: int) -> str:
+        utc = sy.Timestamp(int(self.times[i])).datetime(UTC)
+        return utc.strftime("%H:%M:%S.%f")[:-3]
+
+    def __str__(self) -> str:
+        """Returns the longest gap and when it happened, the number of gaps over 2
+        periods, and the UTC time and missed samples of each gap that misses one."""
+        longest = int(self.diffs.argmax())
+        late = np.flatnonzero(self.missed > 0)
+        listed = ", ".join(
+            f"{self._at(i)} ({self.missed[i]})" for i in late[:MAX_LISTED_GAPS]
+        )
+        if len(late) > MAX_LISTED_GAPS:
+            listed += ", ..."
+        since = sy.TimeSpan(int(self.times[longest] - self.times[0]))
+        return (
+            f"The longest gap was {sy.TimeSpan(int(self.diffs[longest]))}, from "
+            f"{self._at(longest)} UTC, {since} after the first sample. {len(late)} "
+            f"gaps missed samples, and {self.over_two} of them were over 2 periods. "
+            f"The gaps (UTC, missed samples): {listed or 'none'}."
+        )
 
 
 class EtherCATSamplesAt1kHz(_Read):
