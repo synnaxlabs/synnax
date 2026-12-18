@@ -15,11 +15,16 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/pipeline/base.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline {
 /// @brief an object that writes data to a controller or other resource.

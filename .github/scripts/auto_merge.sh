@@ -125,14 +125,22 @@ dequeue() {
 
 # Turns auto-merge on. GitHub refuses it to an App without the workflows permission
 # when the pull request changes a workflow, and this App has none. A pull request that
-# joins a stack after the stack read is left unchanged, as a stacked one is.
+# joins a stack after the stack read is left unchanged, as a stacked one is. So is one
+# whose base changed after the read to a branch that is not main or a release branch.
 enable() {
-    local out
+    local out now
     out=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1) && return 0
     echo "$out" >&2
     if grep -q 'not supported for stacked pull requests' <<< "$out"; then
         echo "::notice::unchanged: the pull request is in a stack"
         exit 0
+    fi
+    if grep -q 'Protected branch rules not configured' <<< "$out"; then
+        now=$("$API" "repos/$REPO/pulls/$PR" --jq .base.ref)
+        if [ "$now" != main ] && [[ $now != release/* ]]; then
+            echo "::notice::unchanged: the base changed to $now"
+            exit 0
+        fi
     fi
     # shellcheck disable=SC2016 # The backticks are literal.
     if grep -q 'without `workflows` permission' <<< "$out"; then

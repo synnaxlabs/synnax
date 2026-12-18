@@ -27,7 +27,7 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/connection:versions",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
         "//x/cpp/binary",
@@ -107,6 +107,7 @@ cc_test(
         "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/api/channel:channel_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",

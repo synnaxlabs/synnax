@@ -22,7 +22,7 @@ cc_library(
     deps = [
         "//client/cpp/auth:subject",
         "//client/cpp/resource",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:auth_grpc",
         "//freighter/cpp/grpc",
         "//x/cpp/json",
         "//x/cpp/telem",

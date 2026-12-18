@@ -29,7 +29,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/modbus/server:server_grpc",
         "//core/pkg/service/modbus/server:server_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:modbus_server_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

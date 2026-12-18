@@ -29,7 +29,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/labjack/device:device_grpc",
         "//core/pkg/service/labjack/device:device_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:labjack_device_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

@@ -28,7 +28,7 @@ cc_library(
         "//client/cpp/resource",
         "//core/pkg/api/icd:icd_grpc",
         "//core/pkg/service/icd:icd_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:icd_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",
