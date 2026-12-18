@@ -60,10 +60,15 @@ type RunBufGenerateResult struct {
 // format step actually wrote. When non-empty, and no other input or output changed
 // since the previous successful run, the run is scoped via `--path` so protoc only
 // runs over the slice that changed.
+//
+// After a run, formatters rewrite the outputs as FormatBufOutputs does. The output
+// stamp covers the formatted bytes, so a failed format leaves it stale and forces a
+// full run next time.
 func RunBufGenerate(
 	ctx context.Context,
 	repoRoot string,
 	changedProtos []string,
+	formatters *format.Registry,
 	cache *format.Cache,
 ) (RunBufGenerateResult, error) {
 	inStamp, err := bufInputStamp(ctx, repoRoot)
@@ -96,8 +101,9 @@ func RunBufGenerate(
 		)
 	}
 	cache.PutStamp(bufGenerateStampKey, inStamp)
-	// Recompute the output stamp post-run; the values we read above
-	// reflect the pre-run on-disk state.
+	if _, err := FormatBufOutputs(ctx, repoRoot, formatters, 0); err != nil {
+		return RunBufGenerateResult{}, err
+	}
 	postOut, err := bufOutputStamp(ctx, repoRoot)
 	if err != nil {
 		return RunBufGenerateResult{}, errors.Wrap(
