@@ -101,6 +101,7 @@ cc_binary(
     srcs = ["replay_bench.cpp"],
     deps = [
         ":connection",
+        "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark",

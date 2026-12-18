@@ -10,6 +10,8 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/resource/proto.gen.h"
 
+#include "core/pkg/service/resource/pb/resource.pb.h"
+
 namespace synnax::resource {
 std::string ID::string() const {
     return this->type + ":" + this->key;

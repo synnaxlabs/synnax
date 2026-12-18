@@ -24,7 +24,10 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+namespace grpc::connectivity {
+class CheckRequest;
+class CheckResponse;
+}
 
 namespace synnax::connection {
 enum class Status { DISCONNECTED, CONNECTING, CONNECTED, FAILED };

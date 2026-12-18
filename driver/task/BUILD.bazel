@@ -58,6 +58,7 @@ cc_test(
         "//client/cpp/status",
         "//client/cpp/tcp/server",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/outbox/testutil",
         "//driver/task",
         "//freighter/cpp:freighter",
