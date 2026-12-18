@@ -1494,13 +1494,15 @@ func (w *logWriter) holdsClock() bool {
 }
 
 // movable returns the keys of w that a handoff of keys to to moves, and whether that is
-// the whole clock: every key that w claims when w holds the clock and to writes it.
-// Otherwise it is each of keys that w claims and that to writes and does not claim.
-// With no keys, it is each such key of to.
+// the whole clock: every key that w claims when w holds the clock and keys hold it, or
+// when there are no keys and to writes the clock. Otherwise it is each of keys that w
+// claims and that to writes and does not claim. With no keys, it is each such key of
+// to.
 func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) {
 	var moved []*logKey
 	_, writes := to.byKey[w.clock]
-	if w.holdsClock() && (writes || slices.Contains(keys, w.clock)) {
+	asked := slices.Contains(keys, w.clock) || (len(keys) == 0 && writes)
+	if w.holdsClock() && asked {
 		for lk := range w.claimed() {
 			if lk.unclaimed == nil {
 				moved = append(moved, lk)
