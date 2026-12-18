@@ -1004,6 +1004,8 @@ var _ = Describe("Convert", func() {
 		bar = &types.Unit{Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"}
 		pk  = &types.Unit{Dimensions: types.DimTemperature, Scale: 1e-12, Name: "pK"}
 		k   = &types.Unit{Dimensions: types.DimTemperature, Scale: 1, Name: "K"}
+		m   = &types.Unit{Dimensions: types.DimLength, Scale: 1, Name: "m"}
+		inc = &types.Unit{Dimensions: types.DimLength, Scale: 0.0254, Name: "in"}
 	)
 	in := func(t types.Type, unit *types.Unit) types.Type {
 		t.Unit = unit
@@ -1167,6 +1169,10 @@ var _ = Describe("Convert", func() {
 			in(types.I32(), s), int32(5), true),
 		Entry("a float that a factor leaves off a whole value", 15e9, ns,
 			in(types.I64(), s), telem.TimeSpan(15), false),
+		Entry("an integer through a factor with no whole inverse", int64(1000000001),
+			inc, in(types.I64(), m), int64(25400000), true),
+		Entry("a whole value through a factor with no whole inverse", int64(1000000000),
+			inc, in(types.I64(), m), int64(25400000), false),
 	)
 
 	It("Should reject a product above i64", func() {
