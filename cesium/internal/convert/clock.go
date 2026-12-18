@@ -609,9 +609,12 @@ type splitter struct {
 	c       *clock
 	// pieces holds the pieces by old file number.
 	pieces map[uint16][]state.Pointer
-	// last is the last stamp that a piece took, when some piece took one.
-	last telem.TimeStamp
-	some bool
+	// last is the last stamp that a piece took, when some piece took one. taken is
+	// the position after that piece in index pointer takenK.
+	last   telem.TimeStamp
+	some   bool
+	takenK int
+	taken  uint32
 	// prev is the last pointer that split took. next is the start of the pointer after
 	// the one that split takes, or zero with none or a torn one.
 	prev placed
@@ -655,8 +658,9 @@ type count struct {
 // after the start of d, and every stamp it takes is before the end of d. A sample whose
 // stamp repeats an earlier stamp goes. A piece starts and ends at a good stamp, and
 // keeps the samples of the lost stamps inside it for the check pass. It takes no stamp
-// at or below the last one that an earlier piece took, since two torn pointers can
-// share time.
+// at or below the last one that an earlier piece took, and no position that an earlier
+// piece took: two torn pointers can share time, and a search of stamps that do not
+// rise can find a taken position.
 func (s *splitter) split(d pointer) error {
 	from, off, err := s.place(d)
 	if err != nil {
@@ -673,7 +677,7 @@ func (s *splitter) split(d pointer) error {
 			continue
 		}
 		if pos < c.count(k) {
-			if s.retaken(d.file, off, end, first) {
+			if s.retaken(d.file, off, end, first, k, pos) {
 				return nil
 			}
 			p := piece{k: k, pos: pos, first: first, d: d}
@@ -683,7 +687,7 @@ func (s *splitter) split(d pointer) error {
 			if p.n > 0 {
 				s.pieces[d.file] = append(s.pieces[d.file], p.pointer(c.nums[k], off))
 				off, pos = off+p.length, pos+p.n
-				s.last, s.some = p.last, true
+				s.last, s.some, s.takenK, s.taken = p.last, true, k, pos
 			}
 		}
 		if pos < c.count(k) || c.uncounted[k] {
@@ -950,10 +954,17 @@ func (p piece) pointer(num, off uint32) state.Pointer {
 	}
 }
 
-// retaken reports whether stamp first is at or below the last stamp that a piece took,
-// and then warns of the cut of bytes off to end of old data file file.
-func (s *splitter) retaken(file uint16, off, end uint32, first telem.TimeStamp) bool {
-	if !s.some || first > s.last {
+// retaken reports whether stamp first, at position pos of index pointer k, is at or
+// below the last stamp that a piece took, or at a position that a piece took, and then
+// warns of the cut of bytes off to end of old data file file.
+func (s *splitter) retaken(
+	file uint16,
+	off, end uint32,
+	first telem.TimeStamp,
+	k int,
+	pos uint32,
+) bool {
+	if !s.some || first > s.last && (k > s.takenK || k == s.takenK && pos >= s.taken) {
 		return false
 	}
 	s.h.w.warn(
