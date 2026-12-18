@@ -25,12 +25,14 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter/http"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/console"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
@@ -437,6 +439,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// The reporter writes through the service and storage layers, so it stops before
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
+	// The open of the service layer raised the clock counter above each stored key, so
+	// no key that the lease gives names stored data.
+	b.clockLease.Bind(b.distribution.Channel)
+	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
@@ -461,6 +467,7 @@ type boot struct {
 	security     security.Provider
 	ca           *cert.Loader
 	faults       *fault.Reporter
+	clockLease   *channel.ClockLease
 	storage      *storage.Layer
 	distribution *distribution.Layer
 	service      *service.Layer
@@ -587,6 +594,12 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
 	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
+	b.clockLease, err = channel.NewClockLease(channel.ClockLeaseConfig{
+		ErrorHandler: b.faults.Handle,
+	})
+	if err != nil {
+		return err
+	}
 	b.storage, err = storage.OpenLayer(ctx, storage.LayerConfig{
 		Instrumentation:      b.cfg.Child("storage"),
 		InMemory:             b.cfg.memBacked,
@@ -594,6 +607,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		Version:              b.cfg.Version,
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ErrorHandler:         b.faults.Handle,
+		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+			keys, err := b.clockLease.Take(ctx, n)
+			return keys.Uint32(), err
+		},
 	})
 	if err != nil {
 		return err

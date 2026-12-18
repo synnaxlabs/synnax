@@ -39,7 +39,8 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.channels[key]
-		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key)
+		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) ||
+			db.hiddenClock(key)
 	})
 	if len(keys) == 0 {
 		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
@@ -245,6 +246,17 @@ func (db *DB) removeDropped(
 	return db.engine.dropDir(key)
 }
 
+// restartError returns the error that refuses the stored writes of db while its
+// recovery entry is pending, which is ErrDBClosed after Close. It returns nil when none
+// is.
+func (db *DB) restartError() error {
+	err := db.engine.restartError()
+	if err != nil && db.closed.Load() {
+		return ErrDBClosed
+	}
+	return err
+}
+
 // deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout. It
 // claims tr in every key at once, builds the cuts of each key with data in tr, and logs
 // their Tombstones in one entry, the data keys first, so the delete is all or nothing.
@@ -266,6 +278,9 @@ func (db *DB) deleteTimeRangeLog(
 			tr.Start,
 			tr.End,
 		)
+	}
+	if err := db.restartError(); err != nil {
+		return nil, err
 	}
 	select {
 	case <-db.engine.ready:
