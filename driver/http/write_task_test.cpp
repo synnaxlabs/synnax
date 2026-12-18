@@ -1036,7 +1036,7 @@ TEST(HTTPWriteTask, NaNSkipsOnlyItsEndpoint) {
         "Dropped a command for POST " + server.base_url() +
             "/api/control: message Command: field value: NaN is not a JSON number."
     );
-    EXPECT_EQ(sink->take_refused(), (std::set<synnax::channel::Key>{1, 2}));
+    EXPECT_EQ(sink->take_refused(), (std::set<synnax::channel::Key>{1}));
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].path, "/api/other");
@@ -2466,7 +2466,7 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
 /// @brief returns the payloads that w sends for fr.
 std::vector<std::string> sent(driver::icd::Writer &w, const x::telem::Frame &fr) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });

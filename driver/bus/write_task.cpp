@@ -62,10 +62,8 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     const auto t = guard.transport();
     auto [warning, err] = this->sender.write(t, frame);
     if (!t.second && transport::closes(err)) guard.fail(err);
-    // The warning names no channel, so it counts for each one of the write.
-    if (!warning.empty())
-        for (const auto &[channel, _]: frame)
-            this->refuse(channel);
+    for (const auto channel: this->sender.refused())
+        this->refuse(channel);
     this->warn(std::move(warning));
     return err;
 }

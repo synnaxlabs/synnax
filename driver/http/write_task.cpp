@@ -288,6 +288,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 "Dropped a command for " + base.describe() + ": " +
                 result.refused.data() + "."
             );
+        for (const auto channel: result.refused_channels)
+            this->refuse(channel);
         if (result.error) {
             if (first_error_type.empty()) first_error_type = result.error.type();
             error_msgs.push_back(base.describe() + ": " + result.error.data());
@@ -385,11 +387,6 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     }
     this->cv.notify_all();
 
-    // The text names the endpoint and not the channel, so it counts for each channel of
-    // the write.
-    if (!refused.empty())
-        for (const auto &[channel, _]: frame)
-            this->refuse(channel);
     if (!refused.empty())
         this->warn({
             .message = "Skipped invalid command",

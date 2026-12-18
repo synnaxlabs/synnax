@@ -87,4 +87,46 @@ TEST(Sink, RefusesACommandOutOfRange) {
     EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{2});
     ASSERT_NIL(sink.stop());
 }
+
+/// @brief it should name only the channel of a refused command when the same write
+/// takes the command of another target.
+TEST(Sink, RefusesOnlyTheChannelOfTheRefusedCommand) {
+    auto pressure = testutil::channel(3, x::telem::FLOAT64_T, 0);
+    pressure.name = "pressure_cmd";
+    std::vector<synnax::bus::WriteTarget> targets;
+    std::vector<synnax::icd::ICD> icds;
+    for (const synnax::channel::Key key: {2, 3}) {
+        auto field = testutil::text_field("setpoint");
+        field.max = 10;
+        const auto ic = testutil::text_icd(field);
+        auto target = testutil::write_target(ic, field, key);
+        target.period = x::telem::SECOND;
+        targets.push_back(target);
+        icds.push_back(ic);
+    }
+    auto sender = ASSERT_NIL_P(
+        Sender::create(targets, icds, {{2, valve()}, {3, pressure}}, {}, false)
+    );
+    const auto conn = std::make_shared<transport::Connection>(
+        transport::Connection::Config{
+            .open = []
+            -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
+                return {nullptr, transport::UNREACHABLE_ERROR};
+            },
+        }
+    );
+    Sink sink(
+        [conn] { return std::pair{conn, x::errors::NIL}; },
+        std::move(sender),
+        {valve(), pressure}
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(sink.start("", cancel));
+    x::telem::Frame fr(2);
+    fr.emplace(2, x::telem::Series(50.0));
+    fr.emplace(3, x::telem::Series(5.0));
+    ASSERT_NIL(sink.write(fr));
+    EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{2});
+    ASSERT_NIL(sink.stop());
+}
 }
