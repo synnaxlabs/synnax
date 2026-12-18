@@ -53,23 +53,23 @@ func flagged() {
 
 func notFlagged() {
 	m := map[string]int{}
-	_, inMap := m["a"]
-	Expect(inMap).To(BeTrue())
+	_, inMapOK := m["a"]
+	Expect(inMapOK).To(BeTrue())
 
 	var a any
-	_, isInt := a.(int)
-	Expect(isInt).To(BeTrue())
+	_, isIntOK := a.(int)
+	Expect(isIntOK).To(BeTrue())
 
 	v, ok := get()
 	Expect(ok).To(BeTrue())
 	_ = v
 	_ = ok
 
-	_, _, ok3 := getTwo()
-	Expect(ok3).To(BeTrue())
+	_, _, twoOK := getTwo()
+	Expect(twoOK).To(BeTrue())
 
-	_, skipped := xtestutil.MustSucceed2(write())
-	Expect(skipped).To(BeTrue())
+	_, skippedOK := xtestutil.MustSucceed2(write())
+	Expect(skippedOK).To(BeTrue())
 
 	_, changed := get()
 	Expect(changed).To(BeTrue())

@@ -210,7 +210,7 @@ var _ = Describe("Analyzer", func() {
 		Expect(texts).To(ContainElement("r = MustSucceed(returnsValErr())"))
 	})
 
-	It("Should replace an asserted ok value with MustBeOK", func() {
+	It("Should replace an asserted ok value with MustBeOK, but not changed", func() {
 		analysistest.RunWithSuggestedFixes(
 			GinkgoT(), analysistest.TestData(), must.Analyzer, "okalias",
 		)
@@ -223,10 +223,6 @@ var _ = Describe("Analyzer", func() {
 			must.Analyzer,
 			"github.com/synnaxlabs/x/testutil",
 		)
-	})
-
-	It("Should flag a bool named found but skip a bool named changed", func() {
-		analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, "okalias")
 	})
 
 	It("Should add a dot import for MustBeOK when testutil is missing", func() {
