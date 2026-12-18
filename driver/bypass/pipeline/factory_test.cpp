@@ -122,6 +122,46 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     EXPECT_EQ(reader->header.task, task);
 }
 
+/// @brief it should open a streamer that reads the frames of the bus when the context
+/// has a bus.
+TEST(CreateStreamerFactory, OpensStreamerThroughBus) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name("bypass_factory_virtual"),
+        .data_type = x::telem::FLOAT32_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(ch));
+    const auto bus = std::make_shared<Bus>();
+    const auto ctx = std::make_shared<task::SynnaxContext>(
+        client,
+        std::make_shared<task::StatusCache>(client->statuses),
+        std::make_shared<task::DeviceStatusCache>(client, 0),
+        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
+            nullptr,
+            x::errors::NIL
+        },
+        bus,
+        std::make_shared<control::States>(),
+        7
+    );
+    const auto factory = create_streamer_factory(
+        ctx,
+        x::control::Subject{.key = "factory_test", .name = "factory_test"}
+    );
+    auto streamer = ASSERT_NIL_P(
+        factory->open_streamer({.channels = {ch.key}}, nullptr)
+    );
+    x::telem::Frame fr;
+    fr.emplace(ch.key, x::telem::Series(1.0f));
+    bus->publish(fr);
+    const auto read = ASSERT_NIL_P(streamer->read());
+    ASSERT_EQ(read.size(), 1);
+    EXPECT_EQ(read.channels->at(0), ch.key);
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
 /// @brief opens Core writers through another factory, whose writes wait until the spec
 /// allows them. lose fails the write that waits, and later writes and opens, as an
 /// unreachable Core does.
