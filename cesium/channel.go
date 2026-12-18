@@ -393,6 +393,12 @@ func (db *DB) validateNewChannel(
 			"cannot create the channel because Open skipped a directory with its key",
 		))
 	}
+	if db.engine != nil && db.hiddenClock(ch.Key) {
+		return channel.Wrap(ch.Key, errors.Wrap(
+			validate.ErrValidation,
+			"cannot create the channel because its key is a clock that holds stamps",
+		))
+	}
 	if ch.Virtual {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
@@ -425,14 +431,17 @@ type StoredKey struct {
 	Size telem.Size
 	// Deleted is true when a delete of the channel has not yet removed its files.
 	Deleted bool
+	// Clock is true for a clock that has no channel: a key that an open picked for a
+	// group with no index, which holds the stamps of other channels.
+	Clock bool
 }
 
 // Keys returns each key that the DB holds channel files for, in key order: each
 // channel, each deleted channel whose files have not gone, each directory that an older
-// Core wrote for a virtual channel, and each channel directory that Open skipped. It
-// leaves out a directory that holds only the files of an undone pointer log layout. On
-// the pointer log layout, a deleted key leaves the list once Run takes it out of the
-// state, while a read may still hold its segment files.
+// Core wrote for a virtual channel, each channel directory that Open skipped, and each
+// clock that has no channel. It leaves out a directory that holds only the files of an
+// undone pointer log layout. On the pointer log layout, a deleted key leaves the list
+// once Run takes it out of the state, while a read may still hold its segment files.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -450,6 +459,15 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		}
 		for key := range db.mu.deleting {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
+		}
+		for key := range db.engine.state.Keys() {
+			if db.hiddenClock(key) {
+				keys = append(keys, StoredKey{
+					Key:   key,
+					Size:  storedSize(db.engine.state.Channel(key)),
+					Clock: true,
+				})
+			}
 		}
 	} else {
 		for key, u := range db.mu.dbs.unary {
