@@ -348,7 +348,11 @@ a Mac can configure an NI task, and the task runs on the Windows or Linux comput
 the Driver. The platform limits of each integration apply to the computer that runs the
 task. See [Where the Driver runs](/reference/hardware#where-the-driver-runs).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The page of each integration gives the Console steps for its tasks.",
+  }}
+>
   <Fragment slot="python">
 
 ```python

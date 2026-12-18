@@ -10,6 +10,7 @@
 import {
   type channel,
   DataType,
+  DisconnectedError,
   lineplot,
   query,
   type ranger,
@@ -17,11 +18,11 @@ import {
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import {
   box,
   color,
   type location,
-  primitive,
   resolveWindow,
   TimeRange,
   TimeSpan,
@@ -63,6 +64,7 @@ import {
   useTitle,
   useUndo,
   useXAxis,
+  useXAxisChannel,
   useXAxisKeys,
   useYAxis,
   useYAxisKeys,
@@ -87,7 +89,6 @@ const AXIS_LOCATIONS: Record<lineplot.AxisKey, location.Outer> = {
   y3: "left",
   y4: "right",
   x1: "bottom",
-  x2: "top",
 };
 
 const LOCATION_ICONS: Record<location.Outer, Icon.ReactElement> = {
@@ -197,8 +198,8 @@ const orRange =
     canDrop(state) || Ranger.canDropHaulItem(state);
 
 /** @returns whether an x axis draws each range from its zero. */
-export const isRelative = ({ type, timeMode }: lineplot.Axis): boolean =>
-  type === "time" && timeMode === "relative";
+export const isRelative = ({ kind }: lineplot.XAxis): boolean =>
+  kind.type === "time" && kind.mode === "relative";
 
 /** A range that a line plot shows. */
 export interface RangeSpec {
@@ -265,19 +266,21 @@ const LOADING_MIN_SPAN = Number(TimeSpan.minutes(1).valueOf());
 
 const createTelemetry = (
   window: Window,
-  xChannel: channel.Key,
+  xChannel: channel.Key | undefined,
   yChannel: channel.Key,
   aggregation: lineplot.Aggregation,
 ) => {
-  const hasX = primitive.isNonZero(xChannel);
   const props = {
     window,
-    xChannel,
+    xChannel: xChannel ?? 0,
     aggregation,
   };
   const y = { ...props, channel: yChannel };
   return {
-    x: hasX ? telem.channelData({ ...props, channel: xChannel }) : telem.timeOf(y),
+    x:
+      xChannel != null
+        ? telem.channelData({ ...props, channel: xChannel })
+        : telem.timeOf(y),
     y: telem.channelData(y),
   };
 };
@@ -294,6 +297,7 @@ const Line = ({
   visible = true,
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
+  const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
   const { hover, hiddenRanges, hiddenTraces } = use(HoverContext);
   if (!relative) {
     const hovered = hover?.line === line.key;
@@ -303,6 +307,7 @@ const Line = ({
           <Trace
             key={i}
             line={line}
+            xChannel={xChannel}
             window={range.window}
             aetherKey={i === 0 ? line.key : `${line.key}/${i}`}
             group={line.key}
@@ -334,6 +339,7 @@ const Line = ({
           <Trace
             key={key}
             line={line}
+            xChannel={xChannel}
             window={range.window}
             aetherKey={key}
             legend
@@ -354,6 +360,7 @@ const Line = ({
 
 interface TraceProps {
   line: DerivedLine;
+  xChannel: channel.Key | undefined;
   window: Window;
   aetherKey: string;
   legend: boolean;
@@ -370,6 +377,7 @@ interface TraceProps {
 
 const Trace = ({
   line,
+  xChannel,
   window,
   aetherKey,
   legend,
@@ -385,7 +393,7 @@ const Trace = ({
 }: TraceProps): ReactElement => {
   const { key, aggregation, detail, ...rest } = line;
   // JSX takes the rest object, so the compiler counts reads from it as changing later.
-  const { xChannel, yChannel, strokeWidth } = line;
+  const { yChannel, strokeWidth } = line;
   const telemetry = createTelemetry(window, xChannel, yChannel, aggregation);
   return (
     <BaseLine
@@ -636,9 +644,12 @@ const XAxis = ({
   rangeProviderProps,
 }: XAxisProps): ReactElement => {
   const edit = useEdit(key, editable);
+  const client = Synnax.use();
+  const handleError = Status.useErrorHandler();
   const channelDrop = useChannelDrop();
   const canDrop = orRange(channelDrop.canDrop);
   const plotRanges = useRanges({ key });
+  const axis = useXAxis({ key, axisKey });
   const dropProps = Haul.useDropTarget({
     type: "lineplot_x_axis",
     canDrop,
@@ -646,16 +657,27 @@ const XAxis = ({
       // An X axis has one channel, so only the first dropped channel applies.
       const channels = channelDrop.filter(items).slice(0, 1);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
-      const setChannel = channels.map(({ key }) =>
-        lineplot.setXChannel({ axisKey, channel: key }),
-      );
-      return edit([...setChannel, ...addRanges(ranges)])
-        ? [...channels, ...ranges]
-        : [];
+      if (channels.length === 0)
+        return edit(addRanges(ranges)) ? [...channels, ...ranges] : [];
+      if (!editable) return [];
+      // The kind of the axis follows the data type of the channel, so a channel that
+      // is not in the cache is fetched before the dispatch.
+      const setX = (ch: { key: channel.Key; dataType: DataType }) =>
+        edit([
+          lineplot.setXChannel(lineplot.xChannelPayload(ch, axis.kind)),
+          ...addRanges(ranges),
+        ]);
+      const cached = client?.channels.watch(channels[0].key).getCached();
+      if (query.isLive(cached)) setX(cached);
+      else
+        handleError(async () => {
+          if (client == null) throw new DisconnectedError();
+          setX(await client.channels.retrieve(channels[0].key));
+        }, "Failed to set the x channel");
+      return [...channels, ...ranges];
     },
   });
-  const axis = useXAxis({ key, axisKey });
-  const { key: _, timeMode: __, ...axisConfig } = axis;
+  const { key: _, kind: __, ...axisConfig } = axis;
   const relative = isRelative(axis);
   const yAxes = useYAxisKeys({ key });
   const handleLabelChange = (label: string) =>
@@ -664,7 +686,7 @@ const XAxis = ({
     <BaseXAxis
       {...axisConfig}
       {...dropProps}
-      type={relative ? "relative" : axisConfig.type}
+      type={relative ? "relative" : axis.kind.type === "time" ? "time" : "linear"}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
       showGrid={axisKey === "x1"}

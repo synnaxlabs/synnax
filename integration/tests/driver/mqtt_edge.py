@@ -69,7 +69,7 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
                     name="setpoint",
                     channel=setpoint,
                     tag_type="double",
-                    command_channel=setpoint_cmd,
+                    command=mqtt.ChannelEdgeCommand(channel=setpoint_cmd),
                 ),
             ],
         )
@@ -78,7 +78,12 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
         return [
             k
             for t in task.config.tags
-            for k in (t.channel, t.command_channel)
+            for k in (
+                t.channel,
+                t.command.channel
+                if isinstance(t.command, mqtt.ChannelEdgeCommand)
+                else 0,
+            )
             if k != 0
         ]
 
