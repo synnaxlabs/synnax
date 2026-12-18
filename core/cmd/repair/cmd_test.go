@@ -15,7 +15,6 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -50,10 +49,10 @@ func runRepairIn(in io.Reader, dir string, args ...string) (string, error) {
 // that answers yes but is not a terminal, so the command takes no answer from it.
 func runRepair(dir string, args ...string) (string, error) {
 	GinkgoHelper()
-	name := filepath.Join(GinkgoT().TempDir(), "answers")
-	Expect(os.WriteFile(name, []byte("y\n"), 0o600)).To(Succeed())
-	f := MustSucceed(os.Open(name))
+	f := MustSucceed(os.CreateTemp(GinkgoT().TempDir(), "answers"))
 	defer func() { Expect(f.Close()).To(Succeed()) }()
+	MustSucceed(f.WriteString("y\n"))
+	MustSucceed(f.Seek(0, io.SeekStart))
 	return runRepairIn(f, dir, args...)
 }
 
