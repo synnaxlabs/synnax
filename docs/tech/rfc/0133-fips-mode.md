@@ -17,7 +17,7 @@ modules that NIST validated under FIPS 140-3. Every customer gets the same progr
 The Core uses the Go Cryptographic Module v1.26.0 (certificate 5581). The Driver moves
 from BoringSSL and Mbed TLS to OpenSSL, and uses the OpenSSL FIPS provider 3.5.9
 (certificate 5586) or the module of Red Hat Enterprise Linux 9 (certificate 5573). The
-desktop Console uses the AWS-LC FIPS module through aws-lc-rs.
+desktop Console uses the same OpenSSL FIPS provider 3.5.9.
 
 ## 1 Motivation
 
@@ -123,15 +123,16 @@ CNSA 2.0 (golang/go#79406).
 ### 2.4 Passwords
 
 Both modes store PBKDF2 with HMAC-SHA-512, 220,000 iterations, a 16-byte salt, and a
-64-byte output. That count is OWASP's minimum now; the code has the earlier 210,000. A
-password converts at the user's next login, as today.
+64-byte output. That count is OWASP's minimum now; the code uses 220,000, and a hash
+with the earlier 210,000 converts too. A password converts at the user's next login, as
+today.
 
 Argon2id resists graphics cards better, so each stored hash is also encrypted with
 AES-256-GCM, as NIST SP 800-63B-4 recommends. Argon2id inside PBKDF2 would run an
 algorithm that is not approved on a real password.
 
 - **Key**: A random data key of its own, stored encrypted under the secrets key, as
-  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:138`). The
+  `openCipher` does for secrets (`core/pkg/service/secret/encryption.go:152`). The
   password's key is the associated data.
 - **Limit**: The secrets key is in the data folder by default, so a copy of the whole
   folder has only PBKDF2. The docs tell customers to move it with `--secrets-key-file`.
@@ -177,7 +178,7 @@ OpenSSL. Linux and Windows are not proven yet.
 
 OpenSSL refuses a certificate whose name holds invalid UTF-8, so the Driver reports that
 cause. FIPS mode needs its own group list, because OpenSSL rejects a whole list that
-holds X25519 (`freighter/cpp/grpc/grpc.h:45`).
+holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 
 | Computer                           | Module in FIPS mode                      |
 | ---------------------------------- | ---------------------------------------- |
@@ -214,9 +215,21 @@ reaches a Core through the webview's TLS unless the Core uses `cnsa2`
 (`console/src/session/core/params.ts:33`). On Windows that TLS is Chromium's BoringSSL,
 which does not run in FIPS mode.
 
-- **Module**: Every Console build turns on the `fips` feature of aws-lc-rs, so both
-  modes use the AWS-LC FIPS module. It includes ML-KEM-1024, so `cnsa2` still works. The
-  build pins the newest module version that has a NIST certificate.
+- **Module**: Every Console build uses the OpenSSL FIPS provider 3.5.9 of phase 17 in
+  both modes and drops aws-lc-rs. TLS goes through `rustls-openssl`. The SHA-512 and
+  ML-DSA-87 check of update statements (`console/src-tauri/src/release/statement.rs`)
+  moves to the `openssl` crate, since the module has both. NIST tested the module on
+  Windows, macOS, Ubuntu, and Debian. On other Linux, Red Hat included, the Console logs
+  the same line as the Driver. The AWS-LC FIPS module (certificates 5595 and 5596) was
+  tested only on Amazon Linux 2023. The provider has ML-KEM-1024, so `cnsa2` still
+  works. The Console bundles the module and the setup tool, and runs the setup into its
+  app data folder when the checksum does not match. The proxy starts before the
+  single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
+  can run the setup at once: as in the embedded Driver, file names hold a hash of the
+  module, and each file is written under a temporary name and renamed. Like the Driver,
+  the Console links its own OpenSSL 3.5 statically (the `vendored` feature of
+  `openssl-sys`), loads the provider from its app data folder, and ignores system
+  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
@@ -256,7 +269,8 @@ cryptography of the user's browser, Python, or Node, which we do not choose.
   validated module", because NIST does not let a product call itself validated.
 
 No assessor has seen this design. The second start in §2.1, the overlay in §2.3, the
-setup that the Core runs in §2.7, and the Console's proxy in §2.8 need that review.
+setup that the Core runs in §2.7, and the Console's proxy and setup in §2.8 need that
+review.
 
 ### 2.10 Warnings
 
@@ -310,7 +324,7 @@ OpenSSL to it, phase 16 removes BoringSSL, and phase 17 adds the FIPS module.
 | 24    | Document FIPS mode                                | `site/docs/src/docs/reference/enterprise`                                                                                                                                                                                                                                                    | 22, 23        |
 | 25    | Refuse X25519 alone, ChaCha20, and short RSA keys | `core/pkg/security`, `freighter/cpp/grpc`                                                                                                                                                                                                                                                    | 7, 10         |
 | 26    | Refuse old hashes and license keys in both modes  | `core/pkg/service/auth/password`, `core/pkg/service/license`                                                                                                                                                                                                                                 | 3, 5          |
-| 27    | Build the Console with the AWS-LC FIPS module     | `console/src-tauri/Cargo.toml`, `.github/workflows/build.tauri.yaml`                                                                                                                                                                                                                         | -             |
+| 27    | Build the Console with the OpenSSL FIPS module    | `console/src-tauri/Cargo.toml`, `console/src-tauri/build.rs`, `console/src-tauri/src/tls_proxy.rs`, `console/src-tauri/src/release`, `console/src-tauri/tauri.conf.json`, `.github/workflows/build.synnax.yaml`, `.github/workflows/build.tauri.yaml`, `.github/workflows/ci.yaml`           | 17            |
 | 28    | Move the Console's WebCrypto uses to Rust         | `console/src-tauri/src`, `console/src/platform/core`                                                                                                                                                                                                                                         | 27            |
 | 29    | Remove the Console's other unvalidated crypto     | `console/src-tauri/src/keychain.rs`, `console/src-tauri/src/release.rs`, `console/src-tauri/Cargo.toml`                                                                                                                                                                                      | 8, 27         |
 | 30    | Send all Console traffic through the TLS proxy    | `console/src-tauri/src/tls_proxy.rs`, `console/src/session/core`, `console/src/platform/core`, `console/src/platform/shell`, `console/src/feature/auth`, `console/src/app/analytics`                                                                                                         | 22, 28, 29    |

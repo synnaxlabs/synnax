@@ -62,7 +62,7 @@ func decodeConsole(ctx context.Context, env imex.Envelope) (v7.Schematic, error)
 	if env.Version == legacy.LastVersion {
 		// The v0.56 Console export: the typed schematic it retrieved from the Core,
 		// written back out in camelCase under the Console's own version stamp.
-		if err = imex.RequireFields(
+		if err := imex.RequireFields(
 			body,
 			"a schematic",
 			"nodes",
@@ -78,7 +78,7 @@ func decodeConsole(ctx context.Context, env imex.Envelope) (v7.Schematic, error)
 	}
 	// Console states embed the document inline: ride the storage lift, which dispatches
 	// on the version stamped inside the body.
-	if err = imex.RequireFields(body, "a schematic", "nodes", "props"); err != nil {
+	if err := imex.RequireFields(body, "a schematic", "nodes", "props"); err != nil {
 		return v7.Schematic{}, err
 	}
 	return v7.MigrateSchematic(ctx, v0.Schematic{Name: env.Name, Data: body})
@@ -106,7 +106,7 @@ func positiveScale[C any](cfg C) (C, error) {
 		return zero, err
 	}
 	var fields map[string]any
-	if err = json.Unmarshal(b, &fields); err != nil {
+	if err := json.Unmarshal(b, &fields); err != nil {
 		return zero, err
 	}
 	scale, ok := fields["scale"].(float64)
@@ -118,7 +118,7 @@ func positiveScale[C any](cfg C) (C, error) {
 		return zero, err
 	}
 	var out C
-	if err = json.Unmarshal(b, &out); err != nil {
+	if err := json.Unmarshal(b, &out); err != nil {
 		return zero, err
 	}
 	return out, nil

@@ -446,7 +446,7 @@ func (f *Factory) configureStreamTask(
 		return nil, err
 	}
 	if cfg.AutoStart && cmdKey == driver.NoCommand {
-		if err = st.Start(ctx, cmdKey); err != nil {
+		if err := st.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}
@@ -603,22 +603,13 @@ func (t *scanTask) Stop(ctx context.Context) error {
 	})
 }
 
-func validateScanConfig(cfg *ScanConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	v := validate.New()
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
-	return v.Error()
-}
-
 // configureScan returns the scan task of t, and whether the factory starts it.
 func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	var cfg ScanConfig
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if err := validateScanConfig(&cfg); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[

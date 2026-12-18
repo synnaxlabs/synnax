@@ -42,6 +42,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// errFactoryStopped is the error of an edge task that starts after Run returns or after
+// Close.
+var errFactoryStopped = errors.New("the MQTT factory has stopped")
+
 // FactoryConfig is the configuration for the MQTT task factory.
 type FactoryConfig struct {
 	// DB holds the records that the factory reads, and stores task statuses.
@@ -262,10 +266,13 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 }
 
 // Run runs the connections of the tasks to their brokers, and points each one at the
-// new settings of its broker after an edit, until ctx ends or Close is called. A task
-// that starts before Run waits for it to connect, and an edit before Run applies when
-// Run starts. Run waits for every connection to stop before it returns. A second Run,
-// or a Run after Close, returns an error.
+// new settings of its broker after an edit, until ctx ends or Close is called. Run also
+// runs the edge sessions and the writes of historical values. A task that starts before
+// Run waits for it to connect, and an edit before Run applies when Run starts. When ctx
+// ends, edge sessions disconnect and historical values not yet written are dropped, so
+// the caller must stop its tasks before ctx ends. Run waits for every connection,
+// session, and write to stop before it returns. A second Run, or a Run after Close,
+// returns an error.
 func (f *Factory) Run(ctx context.Context) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -422,7 +429,7 @@ func (f *Factory) ConfigureTask(
 	// A successful configure writes no status: the start that follows it answers the
 	// command, and a "configured" status would answer it first with running false.
 	if autoStart && cmdKey == driver.NoCommand {
-		if err = configured.Start(ctx, cmdKey); err != nil {
+		if err := configured.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}
@@ -478,7 +485,7 @@ func (f *Factory) configureRead(
 		ins:        f.cfg.Child(t.Key.String()),
 	}
 	var w writers
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
@@ -633,7 +640,10 @@ func (f *Factory) configureWrite(
 		enabled,
 		func(v WriteTargetVariant, _ int) (channel.Key, bool) {
 			target, ok := v.(SparkplugWriteTarget)
-			return target.Channel, ok
+			if !ok {
+				return 0, false
+			}
+			return commandChannel(target)
 		},
 	)
 	sink := &writeSink{
@@ -641,7 +651,7 @@ func (f *Factory) configureWrite(
 		broker:    b.Key,
 		byChannel: make(map[channel.Key][]int),
 	}
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil, nil)
 		if err != nil {
 			return err
@@ -670,8 +680,9 @@ func (f *Factory) configureWrite(
 // enabledTargets returns the enabled targets and their command channels.
 func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, error) {
 	var (
-		enabled []WriteTargetVariant
-		keys    channel.Keys
+		enabled   []WriteTargetVariant
+		keys      channel.Keys
+		noCommand int
 	)
 	for i, tg := range targets {
 		switch target := tg.Variant.(type) {
@@ -686,7 +697,24 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			if target.Disabled {
 				continue
 			}
-			keys = append(keys, target.Channel)
+			switch c := target.Command.Variant.(type) {
+			case nil, NoneWriteCommand:
+				noCommand++
+				continue
+			case ChannelWriteCommand:
+				keys = append(keys, c.Channel)
+			case CreateWriteCommand:
+				return nil, nil, validate.PathedError(
+					validate.Errorf(
+						"target %s: command channel %s does not exist. Create it, "+
+							"then set its key",
+						target.Tag, c.Name,
+					),
+					"targets", strconv.Itoa(i), "command", "name",
+				)
+			default:
+				panic(errors.Newf("mqtt: unknown write command variant %T", c))
+			}
 		case nil:
 			return nil, nil, validate.PathedError(
 				validate.Errorf("the target is null"), "targets", strconv.Itoa(i),
@@ -695,6 +723,15 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
 		}
 		enabled = append(enabled, tg.Variant)
+	}
+	if len(enabled) == 0 && noCommand > 0 {
+		return nil, nil, validate.PathedError(
+			validate.Errorf(
+				"no enabled target of the task has a command channel. Give a "+
+					"target a command channel, or configure the task from the Console",
+			),
+			"targets",
+		)
 	}
 	if len(enabled) == 0 {
 		return nil, nil, validate.PathedError(
@@ -717,18 +754,19 @@ func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) er
 			}
 			s.add(built, built.payloads.Channels()...)
 		case SparkplugWriteTarget:
-			ch, ok := channels[target.Channel]
+			key, _ := commandChannel(target)
+			ch, ok := channels[key]
 			if !ok {
 				return errors.Wrapf(
 					validate.ErrValidation,
-					"target %s: channel %d does not exist", target.Tag, target.Channel,
+					"target %s: channel %d does not exist", target.Tag, key,
 				)
 			}
 			built, err := newCommandTarget(target, ch)
 			if err != nil {
 				return err
 			}
-			s.add(built, target.Channel)
+			s.add(built, key)
 		default:
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
 		}
@@ -749,7 +787,7 @@ func (f *Factory) configureEdge(
 		return nil, cfg.AutoStart, err
 	}
 	node := sparkplug.NodeID{Group: cfg.Group, EdgeNode: cfg.EdgeNode}
-	if err = node.Validate(); err != nil {
+	if err := node.Validate(); err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	keys, err := enabledTagKeys(cfg.Tags)
@@ -765,6 +803,7 @@ func (f *Factory) configureEdge(
 		broker:            b.Key,
 		brokers:           f.brokers,
 		newClient:         f.cfg.NewClient,
+		loops:             f.pool.loops,
 		operationTimeout:  f.cfg.OperationTimeout,
 		reconnectInterval: f.cfg.ReconnectInterval,
 		command:           sparkplug.CommandTopic(node, "").String(),
@@ -806,8 +845,8 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 			continue
 		}
 		keys = append(keys, tg.Channel)
-		if tg.CommandChannel != 0 {
-			keys = append(keys, tg.CommandChannel)
+		if c, ok := tg.Command.Variant.(ChannelEdgeCommand); ok {
+			keys = append(keys, c.Channel)
 		}
 	}
 	if len(keys) == 0 {
@@ -849,7 +888,7 @@ func (n *edgeNode) addTags(
 						"tag %s and tag %s write to the same command channel %d",
 						other, et.name, et.command.channel,
 					),
-					"tags", strconv.Itoa(i), "command_channel",
+					"tags", strconv.Itoa(i), "command", "channel",
 				)
 			}
 			commanded[et.command.channel] = et.name

@@ -130,7 +130,7 @@ func (p *Provider) end() {
 func (p *Provider) run(ctx context.Context) (err error) {
 	commitsCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	if err = p.begin(stop); err != nil {
+	if err := p.begin(stop); err != nil {
 		return err
 	}
 	defer p.end()

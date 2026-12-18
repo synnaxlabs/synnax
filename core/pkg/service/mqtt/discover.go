@@ -527,7 +527,7 @@ func (s *scanner) listen(
 	}
 	start := time.Now()
 	token := client.SubscribeMultiple(subs, nil)
-	if err = waitSubscribe(ctx, token, s.operationTimeout); err != nil {
+	if err := waitSubscribe(ctx, token, s.operationTimeout); err != nil {
 		return 0, err
 	}
 	subscribed := time.Now()

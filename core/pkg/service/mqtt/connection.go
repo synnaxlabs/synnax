@@ -172,7 +172,7 @@ func (c *connection) configure(cfg clientConfig) {
 		// The old client must leave first: a broker allows one session per client ID.
 		old.stop()
 	}
-	lp := newLoop(c, cfg)
+	lp := newLoop(func(ctx context.Context, settle func()) { c.run(ctx, cfg, settle) })
 	c.mu.Lock()
 	c.mu.loop = lp
 	c.mu.Unlock()
@@ -197,16 +197,15 @@ func (cfg clientConfig) equal(other clientConfig) bool {
 		cfg.hostID == other.hostID
 }
 
-// run runs lp on ctx, the context of Factory.Run, until ctx ends or lp stops. A client
-// that is still connected then publishes the offline STATE before it leaves.
-func (c *connection) run(ctx context.Context, lp *loop) {
-	defer lp.end()
-	client, disconnect := c.connect(lp.connectContext(ctx), lp.cfg, lp.settle)
+// run keeps a client connected with cfg until ctx ends. A client that is still
+// connected then publishes the offline STATE before it leaves.
+func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
+	client, disconnect := c.connect(ctx, cfg, settle)
 	if client == nil {
 		return
 	}
 	defer disconnect()
-	c.publishOffline(client, lp.cfg.hostID)
+	c.publishOffline(client, cfg.hostID)
 }
 
 // connect keeps one client connected to the broker of cfg until ctx is cancelled, and
@@ -1259,7 +1258,7 @@ func open(
 			if err != nil {
 				return nil, err
 			}
-			if err = nc.set(conn); err != nil {
+			if err := nc.set(conn); err != nil {
 				return nil, err
 			}
 			return conn, nil

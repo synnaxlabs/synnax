@@ -104,6 +104,7 @@ export class JSONCodec implements Codec {
 // An empty cell decodes to null so that every column keeps one entry per row.
 const parseCSVField = (field: string | undefined): unknown => {
   if (field == null || field.length === 0) return null;
+  field = csv.removeFormulaGuard(field);
   const num = Number(field);
   return isNaN(num) || field.trim().length === 0 ? field : num;
 };
@@ -140,7 +141,7 @@ export class CSVCodec implements Codec {
     const [headers = [], ...rows] = csv.parseBlock(data, ",");
     const result: Record<string, unknown[]> = {};
     headers.forEach((header, i) => {
-      result[header] = rows.map((row) => parseCSVField(row[i]));
+      result[csv.removeFormulaGuard(header)] = rows.map((row) => parseCSVField(row[i]));
     });
     return schema != null
       ? zod.parse(schema, result, { label: opts?.label ?? "CSV data" })

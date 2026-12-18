@@ -243,7 +243,9 @@ class ScanConfig(KeyedConfig):
         disabled: Is true when scanning is paused.
     """
 
-    rate: telem.Rate = Field(default=telem.Rate(0.200000), gt=0, allow_inf_nan=False)
+    rate: telem.Rate = Field(
+        default=telem.Rate(0.200000), gt=0, le=1000000000, allow_inf_nan=False
+    )
     disabled: bool = False
 
     @_override
@@ -343,8 +345,12 @@ class ReadConfig(PersistConfig):
         stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
     """
 
-    sample_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
-    stream_rate: telem.Rate = Field(default=telem.Rate(5), ge=0, allow_inf_nan=False)
+    sample_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
+    stream_rate: telem.Rate = Field(
+        default=telem.Rate(5), ge=0, le=1000000000, allow_inf_nan=False
+    )
 
     @_override
     def __hash__(self) -> int:

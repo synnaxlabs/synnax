@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -84,6 +85,7 @@ var _ = Describe("ServiceConfig", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -174,6 +176,7 @@ var _ = Describe("Service", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -317,6 +320,23 @@ var _ = Describe("Service", func() {
 					To(MatchError(auth.ErrInvalidToken))
 				Expect(storedHash(ctx)).To(Equal(legacy))
 			})
+			It(
+				"Should reject the token of a session that ends before its new hash",
+				func(
+					ctx SpecContext,
+				) {
+					// Authenticate reads the time after its read and before the new
+					// hash.
+					onNow = func() {
+						onNow = nil
+						Expect(endSessions(ctx, session.Key)).To(Succeed())
+					}
+					Expect(svc.Authenticate(ctx, token)).Error().
+						To(MatchError(auth.ErrInvalidToken))
+					Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+						Exists(ctx, db)).To(BeFalse())
+				},
+			)
 		})
 		It("Should end a session whose method is turned off", func(ctx SpecContext) {
 			other := DeferClose(gorp.Wrap(memkv.New()))
@@ -331,6 +351,7 @@ var _ = Describe("Service", func() {
 			u := user.User{Key: uuid.New(), Name: "subject"}
 			Expect(otherUsers.NewCreate().Entry(&u).Exec(ctx, other)).To(Succeed())
 			otherPw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     secrettestutil.NewCipher(),
 				DB:         other,
 				WeakHashes: new(true),
 			}))
@@ -443,8 +464,8 @@ var _ = Describe("Service", func() {
 					return keyProof(keyToken)
 				}),
 				Entry("when the API key rotates", func(context.Context) auth.Proof {
+					// in the clock tick that created the key
 					race = func(ctx context.Context) {
-						clock.Advance(time.Minute)
 						inTx(ctx, func(tx gorp.Tx) error {
 							_, _, err := keys.NewWriter(tx).Rotate(ctx, key, keyToken)
 							return err

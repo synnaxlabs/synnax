@@ -632,7 +632,7 @@ func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
 		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
 		w.Virtual == nil && w.Calculated == nil && len(w.Groups) == 0 &&
-		len(w.Within) == 0 && w.Grouped == nil
+		len(w.Within) == 0 && w.Grouped == nil && w.Used == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact
@@ -905,9 +905,7 @@ func EnforceData(
 	})
 }
 
-// DispatchRequest carries an action sequence to apply to a single channel. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single channel.
 type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch.

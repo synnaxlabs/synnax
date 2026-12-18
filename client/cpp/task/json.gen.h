@@ -186,8 +186,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     );
     if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() <= 0)
         parser.field_err("sample_rate", "must be greater than 0");
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() > 1000000000)
+        parser.field_err("sample_rate", "must be less than or equal to 1e+09");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
         parser.field_err("stream_rate", "must be greater than or equal to 0");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
+        parser.field_err("stream_rate", "must be less than or equal to 1e+09");
     return result;
 }
 
@@ -207,6 +211,8 @@ inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
     result.disabled = parser.field<bool>("disabled", false);
     if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
         parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
+        parser.field_err("rate", "must be less than or equal to 1e+09");
     return result;
 }
 

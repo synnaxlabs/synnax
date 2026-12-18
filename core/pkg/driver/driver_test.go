@@ -535,7 +535,7 @@ var _ = Describe("Open", func() {
 				ParentDirname:   dir,
 				TrustAnchorsPEM: anchors,
 			})
-			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("secure", true))
+			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("insecure", false))
 			anchorFile := filepath.Join(dir, "driver", "trust-anchors.pem")
 			Expect(
 				fs.ReadFile(os.DirFS(dir), "driver/trust-anchors.pem"),
@@ -558,6 +558,7 @@ var _ = Describe("Open", func() {
 				"SYNNAX_DRIVER_USERNAME",
 				"SYNNAX_DRIVER_PASSWORD",
 				"SYNNAX_DRIVER_API_KEY",
+				"SYNNAX_DRIVER_INSECURE",
 				"SYNNAX_DRIVER_SECURE",
 				"SYNNAX_DRIVER_CA_CERT",
 			}
@@ -944,7 +945,7 @@ var _ = Describe("Open", func() {
 				ParentDirname:   dir,
 				TrustAnchorsPEM: []byte("-----BEGIN CERTIFICATE-----\nanchors\n"),
 			})
-			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("secure", false))
+			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("insecure", true))
 			Expect(filepath.Join(dir, "driver", "trust-anchors.pem")).
 				ToNot(BeAnExistingFile())
 			Expect(os.ReadFile(filepath.Clean(envFile))).

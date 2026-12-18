@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <condition_variable>
 #include <filesystem>
 #include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -19,7 +24,10 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/bypass/pipeline/factory.h"
+#include "driver/bypass/pipeline/forwarder.h"
 #include "driver/control/state.h"
+#include "driver/pipeline/acquisition.h"
+#include "driver/spool/spool.h"
 #include "driver/task/status_cache.h"
 
 namespace driver::bypass::pipeline {
@@ -110,6 +118,288 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     EXPECT_EQ(reader->header.rack, rack);
     EXPECT_EQ(reader->header.version, "0.0.0-test");
     EXPECT_EQ(reader->header.task, task);
+}
+
+/// @brief opens Core writers through another factory, whose writes wait until the spec
+/// allows them. lose fails the write that waits, and later writes and opens, as an
+/// unreachable Core does.
+class GatedCore final : public ::driver::pipeline::WriterFactory {
+    std::shared_ptr<::driver::pipeline::WriterFactory> core;
+    std::mutex mu;
+    std::condition_variable cv;
+    size_t credits = 0;
+    bool lost = false;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        GatedCore &gate;
+        std::unique_ptr<::driver::pipeline::Writer> core;
+
+    public:
+        Writer(GatedCore &gate, std::unique_ptr<::driver::pipeline::Writer> core):
+            gate(gate), core(std::move(core)) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            {
+                std::unique_lock lock(this->gate.mu);
+                ++this->gate.started;
+                this->gate.cv.wait(lock, [this] {
+                    return this->gate.credits > 0 || this->gate.lost;
+                });
+                if (this->gate.lost) return freighter::UNREACHABLE;
+                this->gate.credits--;
+            }
+            return this->core->write(fr);
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            return this->core->commit();
+        }
+
+        x::errors::Error close() override { return this->core->close(); }
+    };
+
+public:
+    /// @brief the writes that began, including one that waits.
+    std::atomic<size_t> started = 0;
+    /// @brief the opens that failed once the Core was lost.
+    std::atomic<size_t> failed_opens = 0;
+
+    explicit GatedCore(std::shared_ptr<::driver::pipeline::WriterFactory> core):
+        core(std::move(core)) {}
+
+    void allow(const size_t frames) {
+        {
+            std::lock_guard lock(this->mu);
+            this->credits += frames;
+        }
+        this->cv.notify_all();
+    }
+
+    void lose() {
+        {
+            std::lock_guard lock(this->mu);
+            this->lost = true;
+        }
+        this->cv.notify_all();
+    }
+
+    void restore() {
+        std::lock_guard lock(this->mu);
+        this->lost = false;
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        {
+            std::lock_guard lock(this->mu);
+            if (this->lost) {
+                ++this->failed_opens;
+                return {nullptr, freighter::UNREACHABLE};
+            }
+        }
+        auto [writer, err] = this->core->open_writer(config, canceler);
+        if (err) return {nullptr, err};
+        return {std::make_unique<Writer>(*this, std::move(writer)), x::errors::NIL};
+    }
+};
+
+/// @returns the values of data that the Core stores in bounds, in time order.
+std::vector<float> stored_values(
+    synnax::Synnax &client,
+    const synnax::channel::Channel &data,
+    const x::telem::TimeRange &bounds
+) {
+    std::vector<float> values;
+    auto iter = ASSERT_NIL_P(
+        client.telem.open_iterator({.channels = {data.key}, .bounds = bounds})
+    );
+    auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
+    while (ok) {
+        ok = ASSERT_NIL_P(iter.next());
+        for (size_t i = 0; i < iter.value.size(); i++) {
+            // The iterator also reads the index of data.
+            if (iter.value.channels->at(i) != data.key) continue;
+            const auto &series = iter.value.series->at(i);
+            for (size_t j = 0; j < series.size(); j++)
+                values.push_back(series.at<float>(static_cast<int>(j)));
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return values;
+}
+
+/// @brief it should store the frames of a spill at the front of the queue when the
+/// spool refused all of them, so the spill holds them in memory and no segment gives
+/// their time. The live writer that sends them opens with no start. The spill takes
+/// frames until its thread meets the refusal, so it holds more than its first frame.
+TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [index, data] = create_indexed_pair(*client);
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {index.key, data.key},
+        .indexes = {index.key, index.key},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    constexpr size_t frame_size = FRAME_OVERHEAD + 2 * SERIES_OVERHEAD +
+                                  sizeof(std::int64_t) + sizeof(float);
+    const auto budget = std::make_shared<Budget>(4 * frame_size);
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    auto written = std::make_shared<std::atomic<int>>(0);
+    auto writing = std::make_shared<std::atomic<bool>>(true);
+    // More frames than one second of them, so the spec reads past the first second.
+    constexpr int spilled = 2000;
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
+    const auto at = [&](const int i) {
+        x::telem::Frame fr;
+        fr.emplace(index.key, x::telem::Series(base + x::telem::MILLISECOND * i));
+        fr.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        return fr;
+    };
+    Forwarder forwarder(
+        gate,
+        {.channels = {index.key, data.key},
+         .subject = {.key = "refused_spill", .name = "refused_spill"}},
+        {.budget = budget,
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [calls, header, written, writing] {
+                 // The first call is the claim at the open, before the spill.
+                 const auto call = (*calls)++;
+                 if (call == 0)
+                     return std::pair<spool::Header, x::errors::Error>{
+                         header,
+                         x::errors::NIL
+                     };
+                 // The second call is the first frame of the spill. The writes go on
+                 // into the spill until the refusal.
+                 if (call == 1)
+                     while (*written < spilled && *writing)
+                         std::this_thread::yield();
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             }}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    // Frames 0 to 3 fill the queue, frame 4 starts the spill that the spool refuses,
+    // the frames up to the refusal go to the spill, and a write after it waits for the
+    // Core.
+    std::atomic<bool> stop = false;
+    std::thread writes([&] {
+        x::defer::defer ended([&writing] { *writing = false; });
+        while (!stop) {
+            ASSERT_NIL(forwarder.write(at(written->load())));
+            ++*written;
+        }
+    });
+    ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
+    stop = true;
+    forwarder.interrupt();
+    writes.join();
+    gate->allow(4);
+    ASSERT_EVENTUALLY_EQ(gate->started.load(), 5);
+    gate->lose();
+    // A retry does nothing until the forwarder sees the loss.
+    ASSERT_EVENTUALLY_TRUE(forwarder.retry() && gate->failed_opens.load() >= 1);
+    gate->restore();
+    gate->allow(1'000'000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_GE(written->load(), spilled);
+    std::vector<float> want(static_cast<size_t>(written->load()));
+    for (size_t i = 0; i < want.size(); i++)
+        want[i] = static_cast<float>(i);
+    const x::telem::TimeRange bounds{
+        base,
+        base + x::telem::MILLISECOND * static_cast<int64_t>(want.size())
+    };
+    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should store every live frame that it sent after a frame that the Core
+/// holds, though the Core reports the overlap only at the next commit.
+TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [index, data] = create_indexed_pair(*client);
+    const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
+    const auto at = [&](const int i) {
+        x::telem::Frame fr;
+        fr.emplace(index.key, x::telem::Series(base + x::telem::MILLISECOND * i));
+        fr.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        return fr;
+    };
+    {
+        auto writer = ASSERT_NIL_P(client->telem.open_writer(
+            absolute_writer_config({index.key, data.key}, base)
+        ));
+        ASSERT_NIL(writer.write(at(0)));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    }
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {index.key, data.key},
+        .indexes = {index.key, index.key},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        gate,
+        {.channels = {index.key, data.key},
+         .subject = {.key = "held_live", .name = "held_live"}},
+        {.commit_frames = 10,
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [header] {
+                 return std::pair<spool::Header, x::errors::Error>{
+                     header,
+                     x::errors::NIL
+                 };
+             }}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    // The frames wait in the queue, so the forwarder sends them together.
+    constexpr int frames = 50;
+    for (int i = 0; i < frames; i++)
+        ASSERT_NIL(forwarder.write(at(i)));
+    gate->allow(1'000'000);
+    std::vector<float> want(frames);
+    for (size_t i = 0; i < want.size(); i++)
+        want[i] = static_cast<float>(i);
+    const x::telem::TimeRange bounds{base, base + x::telem::SECOND};
+    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should read the range of the stored data that holds a time, from the time

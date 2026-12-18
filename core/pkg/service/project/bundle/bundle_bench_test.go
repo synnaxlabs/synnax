@@ -98,7 +98,8 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 			if parent != nil {
 				g.Parent = new(parent.ResourceID())
 			}
-			return g, groups.Create(ctx, &g)
+			err := groups.Create(ctx, &g)
+			return g, err
 		}
 		for a := range 10 {
 			top, err := create(fmt.Sprintf("area_%d", a), nil)

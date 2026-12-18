@@ -591,11 +591,17 @@ class Schematic(ConsolePage):
         target_x, target_y = self.find_symbol_handle(target_symbol, target_handle)
         self.page.mouse.click((source_x + target_x) / 2, (source_y + target_y) / 2)
 
+    def _open_edge_style(self) -> None:
+        self.layout.show_visualization_toolbar()
+        self._open_toolbar_tab("Properties")
+        self.open_selection_tab("style")
+
     def get_edge_variant(self) -> str:
         """Get the variant of the currently selected edge from the properties panel.
 
         An edge must be selected first (see select_edge).
         """
+        self._open_edge_style()
         return self.layout.get_dropdown_value("Type")
 
     def set_edge_variant(self, variant: str) -> None:
@@ -605,8 +611,7 @@ class Schematic(ConsolePage):
 
         :param variant: The display name of the edge variant (e.g. "Electric signal").
         """
-        self.layout.show_visualization_toolbar()
-        self.page.get_by_text("Properties", exact=True).first.click()
+        self._open_edge_style()
         self.layout.click_btn("Type")
         self.layout.select_from_dropdown(variant, exact=True)
 

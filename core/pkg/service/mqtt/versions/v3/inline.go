@@ -94,7 +94,7 @@ func ResolveReadConfig(
 	if err != nil {
 		return icd.ICD{}, false, err
 	}
-	if err = icd.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
+	if err := icd.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
 		return icd.ICD{}, false, err
 	}
 	cfg.Inline = nil

@@ -198,7 +198,7 @@ export const startConfigZ: StartConfigZ = startConfigZSchema;
 export interface StartConfig extends z.infer<typeof startConfigZ> {}
 
 const scanConfigZSchema = keyedConfigZ.extend({
-  rate: z.number().gt(0).default(0.2),
+  rate: z.number().gt(0).max(1000000000).default(0.2),
   disabled: z.boolean().default(false),
 });
 type ScanConfigZSchema = typeof scanConfigZSchema;
@@ -360,8 +360,8 @@ export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 const readConfigZSchema = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).default(10),
-  streamRate: z.number().min(0).default(5),
+  sampleRate: z.number().gt(0).max(1000000000).default(10),
+  streamRate: z.number().min(0).max(1000000000).default(5),
 });
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}

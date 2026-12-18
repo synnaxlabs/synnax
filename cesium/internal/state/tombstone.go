@@ -236,6 +236,7 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	ch.split()
 	ch.respan()
 	for _, s := range slices.Clone(ch.segs) {
+		c.testCandidate(s)
 		c.bury(s)
 	}
 	if gone {
@@ -580,7 +581,8 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 	before := make(map[uint32]*log.Tombstone, len(ts))
 	for _, t := range ts {
 		ch := s.core.channels[t.Key]
-		if !slices.Contains(d.claimed, ch) || s.core.intents.Contains(t.Key) {
+		if ch == nil || !slices.Contains(ch.claims, d.c) ||
+			s.core.intents.Contains(t.Key) {
 			return channel.Wrap(t.Key, channel.ErrNotFound)
 		}
 		if err := s.core.checkTombstone(t, before); err != nil {

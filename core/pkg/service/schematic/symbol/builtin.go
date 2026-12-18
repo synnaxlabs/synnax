@@ -33,7 +33,8 @@ func static(name string) Builtin {
 	return Builtin{Name: name, States: []State{}, Commands: []Command{}}
 }
 
-func active(enum enumeration.Key) State {
+// BuiltinActive returns the on/off state shared by symbols and lines.
+func BuiltinActive(enum enumeration.Key) State {
 	return enumerated(BaseState{Key: activeState, Name: "State"}, enum)
 }
 
@@ -62,18 +63,27 @@ func command(key, name string, value float64) Command {
 // indicator returns a built-in that shows the entries of enum and takes no command,
 // such as a light or a switch that reports its contact.
 func indicator(name string, enum enumeration.Key) Builtin {
-	return Builtin{Name: name, States: []State{active(enum)}, Commands: []Command{}}
+	return Builtin{
+		Name:     name,
+		States:   []State{BuiltinActive(enum)},
+		Commands: []Command{},
+	}
+}
+
+// BuiltinNumber returns a number state with the default bounds for a symbol or line.
+func BuiltinNumber(key, name string) State {
+	return State{Variant: NumberState{
+		BaseState: BaseState{Key: key, Name: name},
+		Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+	}}
 }
 
 // reading returns a built-in whose number state holds the value that it measures, such
 // as a pressure transmitter.
 func reading(name string) Builtin {
 	return Builtin{
-		Name: name,
-		States: []State{{Variant: NumberState{
-			BaseState: BaseState{Key: valueState, Name: "Value"},
-			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
-		}}},
+		Name:     name,
+		States:   []State{BuiltinNumber(valueState, "Value")},
 		Commands: []Command{},
 	}
 }
@@ -82,7 +92,7 @@ func reading(name string) Builtin {
 func toggle(name string, f family) Builtin {
 	return Builtin{
 		Name:   name,
-		States: []State{active(f.enumeration)},
+		States: []State{BuiltinActive(f.enumeration)},
 		Commands: []Command{
 			command(deactivate, f.deactivate, 0),
 			command(activate, f.activate, 1),
@@ -281,6 +291,16 @@ func Builtins() []Builtin {
 	for _, name := range slices.Concat(isoStatic, Outlines()) {
 		out = append(out, static(name))
 	}
+	for _, name := range []string{
+		"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
+		"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
+		"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
+		"turbo_compressor",
+	} {
+		b := toggle(name, pump)
+		b.States = append(b.States, BuiltinNumber("rate", "Rate"))
+		out = append(out, b)
+	}
 	for _, group := range []struct {
 		family
 		names []string
@@ -294,10 +314,7 @@ func Builtins() []Builtin {
 			"normally_open_solenoid_valve", "iso_normally_open_solenoid_valve",
 		}},
 		{pump, append([]string{
-			"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
-			"screw_pump", "vacuum_pump", "compressor", "centrifugal_compressor",
-			"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
-			"turbo_compressor", "agitator", "cross_beam_agitator",
+			"agitator", "cross_beam_agitator",
 			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
 			"propeller_agitator", "rotary_mixer", "anchor_agitator",
 			"sawtooth_disperser", "two_impeller_agitator", "side_entry_agitator",

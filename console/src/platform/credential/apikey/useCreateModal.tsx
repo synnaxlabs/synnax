@@ -27,6 +27,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential } from "@synnaxlabs/pluto";
+import type { StringTimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Code } from "@/platform/code";
@@ -79,8 +80,8 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [picked, setExpiry] = useState<Expiry.Expiry | null>(null);
   const expiry =
     picked != null && allowed.includes(picked) ? picked : Expiry.preselect(max);
-  const [pickedCustom, setCustom] = useState<number | null>(null);
-  const custom = pickedCustom ?? Number(Expiry.preselectCustom(opened, max).valueOf());
+  const [pickedCustom, setCustom] = useState<StringTimeStamp | null>(null);
+  const custom = pickedCustom ?? String(Expiry.preselectCustom(opened, max).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
   const { update, variant } = Credential.APIKey.useCreate({

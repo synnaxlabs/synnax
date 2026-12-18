@@ -23,11 +23,13 @@ import {
   strings,
   timer,
   TimeSpan,
+  uuid,
+  zod,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { DisconnectedError } from "@/errors";
+import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -582,6 +584,61 @@ export class Client extends query.Retriever<
         ),
     });
     drop();
+  }
+
+  /**
+   * Saves the task to the cluster. Creates the task when no task has its key, and
+   * otherwise sets its name, config, and, when given, its rack. The Driver gets the
+   * config on the next start command. A task whose config names devices goes on their
+   * rack.
+   * @returns the saved task.
+   * @throws {ValidationError} if the config names a device that does not exist, if the
+   * devices are on different racks, or if the config does not fit the task's type.
+   */
+  async configure(task: New): Promise<Task>;
+  async configure<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
+
+  async configure<S extends Schemas>(task: New<S>, schemas?: S): Promise<Task<S>> {
+    let stored = await this.retrieveStored(task.key);
+    if (stored == null)
+      try {
+        return schemas == null
+          ? ((await this.create(task as New)) as Task<S>)
+          : await this.create(task, schemas);
+      } catch (e) {
+        // A concurrent configure of the same new key can win the create.
+        if (!ValidationError.matches(e)) throw errors.fromUnknown(e);
+        stored = await this.retrieveStored(task.key);
+        if (stored == null) throw errors.fromUnknown(e);
+      }
+    const { name, rack } = task;
+    const config =
+      schemas == null ? task.config : zod.parse(schemas.config, task.config);
+    const actions: Action[] = [
+      set({ path: ["name"], value: name }),
+      set({ path: ["config"], value: config }),
+    ];
+    if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
+    // A send skips the encode of a dispatch, so the actions go in the stored form.
+    const { payload } = stored;
+    await this.dispatcher.send(
+      stored.key,
+      actions.map((a) => encode(payload, a)),
+    );
+    return schemas == null
+      ? ((await this.retrieve(stored.key)) as Task<S>)
+      : await this.retrieve({ key: stored.key, schemas });
+  }
+
+  /** @returns the stored task with the key, or null when there is none. */
+  private async retrieveStored(key: Key | undefined): Promise<Task | null> {
+    if (key == null || key === uuid.ZERO) return null;
+    try {
+      return await this.retrieve(key);
+    } catch (e) {
+      if (NotFoundError.matches(e)) return null;
+      throw errors.fromUnknown(e);
+    }
   }
 
   async rename(key: Key, name: string): Promise<void> {

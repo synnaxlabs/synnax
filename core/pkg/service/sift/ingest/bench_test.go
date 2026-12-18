@@ -215,7 +215,7 @@ func BenchmarkUpload(b *testing.B) {
 // BenchmarkStream measures the time from the write of one live sample until Sift
 // receives it.
 func BenchmarkStream(b *testing.B) {
-	for _, channels := range []int{1, 10} {
+	for _, channels := range []int{1, 10, 1_000} {
 		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {
 			env := openBenchEnv(b)
 			defer env.close(b)

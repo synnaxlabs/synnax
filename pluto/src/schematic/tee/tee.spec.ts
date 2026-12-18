@@ -106,6 +106,75 @@ describe("tee", () => {
   });
 
   describe("nearest", () => {
+    const elbow = {
+      lines: [{ key: "p", points: L, tubular: true, width: 10 }],
+      pipes: [pipe()],
+      source: { position: at(100, -100), orientation: "bottom" },
+      cursor: at(100, 0),
+      reach: 1,
+      margin: 14,
+    } satisfies tee.NearestParams;
+
+    it.each([at(100, 0), at(97.5, 2.5), at(95, -1), at(89, 4)])(
+      "should find the open elbow at $x,$y even at high zoom",
+      (cursor) => {
+        expect(tee.nearest({ ...elbow, cursor })).toMatchObject({
+          at: L[1],
+          part: 0,
+          elbow: "top",
+        });
+      },
+    );
+
+    it("should require room, a free side and a square bend on a tube", () => {
+      for (const source of [
+        { position: at(0, 0), orientation: "right" },
+        { position: at(100, -8), orientation: "bottom" },
+        { position: at(100, 80), orientation: "bottom" },
+      ] as const)
+        expect(tee.nearest({ ...elbow, source })).toBeNull();
+      for (const points of [
+        [at(95, 0), ...L.slice(1)],
+        [at(0, 4), ...L.slice(1)],
+      ])
+        expect(
+          tee.nearest({ ...elbow, lines: [{ ...elbow.lines[0], points }] }),
+        ).toBeNull();
+      expect(tee.nearest({ ...elbow, source: undefined })).toBeNull();
+      expect(
+        tee.nearest({ ...elbow, lines: [{ ...elbow.lines[0], tubular: false }] }),
+      ).toBeNull();
+      expect(tee.nearest({ ...elbow, cursor: at(107, -6) })).toBeNull();
+    });
+
+    it("should favor a closer straight pipe at a crossing in either order", () => {
+      const other = { key: "q", points: [at(0, -3), at(200, -3)] };
+      const lines = [other, ...elbow.lines];
+      const pipes = [pipe(), { ...pipe(), key: "q" }];
+      for (const order of [lines, lines.toReversed()])
+        expect(
+          tee.nearest({ ...elbow, lines: order, pipes, cursor: at(100, -3) }),
+        ).toMatchObject({ pipe: { key: "q" }, at: at(100, -3) });
+    });
+
+    it("should keep the remaining bends and label copies on both sides of the elbow", () => {
+      const atBend = tee.tee(
+        tap({
+          points: [at(0, 40), ...L, at(150, 100)],
+          pipe: labeled(pipe(L), [0.1, 0.9]),
+          at: L[1],
+          part: 1,
+          elbow: "top",
+        }),
+        "top",
+      );
+      const halves = atBend.actions.flatMap((a) =>
+        a.type === "add_edge" ? [a.addEdge.edge.config] : [],
+      );
+      expect(halves.map((h) => h.bends)).toEqual([[L[0]], [L[2]]]);
+      expect(halves.map((h) => h.label.positions.length)).toEqual([1, 1]);
+    });
+
     const near = { key: "q", points: [at(0, 4), at(100, 4)] };
 
     it("should find the tap on the nearest line", () => {
@@ -167,6 +236,20 @@ describe("tee", () => {
         at(50, -30),
         at(50, 0),
       ]);
+    });
+
+    it("should let the router place a small step at an elbow", () => {
+      const elbow = (offset: number) =>
+        tee.approach({
+          tap: tap({ at: L[1], elbow: "top" }),
+          from: at(100 + offset, -60),
+          heading: at(0, 1),
+          leaving: true,
+          stub: 14,
+          pull: 8,
+        })?.path;
+      expect(elbow(11)).toEqual([L[1]]);
+      expect(elbow(12)).toEqual([at(112, -30), at(100, -30), L[1]]);
     });
 
     it("should leave a handle a stub out before it turns back", () => {
@@ -376,6 +459,49 @@ describe("tee", () => {
       ]);
     });
 
+    const flowing = (e: schematic.Edge, key = 9, state = "rate"): schematic.Edge => ({
+      ...e,
+      config: {
+        ...e.config,
+        states: [
+          schematic.stateBindingZ.parse({
+            key: state,
+            source: { type: "channel", key },
+          }),
+        ],
+      },
+    });
+
+    it("joins a continuous bound line without losing or reversing its rate", () => {
+      const a = flowing(head);
+      const pipes = [flowing(rest), a, branch];
+      expect(tee.vanishes(pipes, "j", "r")).toBe(true);
+      expect(tee.heal(current(pipes), [remove]).at(-1)).toEqual(
+        schematic.addEdge({ edge: { ...a, target: rest.target } }),
+      );
+    });
+
+    it.each([
+      ["another channel", flowing(rest, 10)],
+      ["no channel", rest],
+      [
+        "a reversed rate",
+        flowing({ ...rest, source: rest.target, target: rest.source }),
+      ],
+      [
+        "a different timeout",
+        flowing({ ...rest, config: { ...rest.config, stalenessTimeout: 7e9 } }),
+      ],
+      [
+        "a different glow",
+        flowing({ ...rest, config: { ...rest.config, glow: "off" } }),
+      ],
+    ] as const)("retains the junction when the next pipe has %s", (_, other) => {
+      const pipes = [flowing(head), other, branch];
+      expect(tee.vanishes(pipes, "j", "r")).toBe(false);
+      expect(tee.heal(current(pipes), [remove])).toEqual([remove]);
+    });
+
     it("should run a joined drawn pipe through the center of the junction", () => {
       const drawn = { ...rest, config: { ...rest.config, bends: [at(160, 0)] } };
       const flipped = edge("p", { node: "j", param: "1" }, { node: "a", param: "2" }, [
@@ -556,6 +682,23 @@ describe("tee", () => {
         const wire = { ...out, config: Edge.REGISTRY.electric.defaultConfig() };
         expect(tee.heal(doc([into, wire]), [removeV])).toEqual([removeV]);
       });
+
+      it.each(["rate", "active"])(
+        "should preserve the reading and direction of %s",
+        (state) => {
+          const a = flowing(into, 9, state);
+          const b = flowing(out, 9, state);
+          expect(tee.heal(doc([a, b]), [removeV])).toEqual([
+            removeV,
+            schematic.addEdge({ edge: { ...a, target: b.target } }),
+          ]);
+          const reversed = { ...b, source: b.target, target: b.source };
+          expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
+          expect(tee.heal(doc([a, flowing(out, 10, state)]), [removeV])).toEqual([
+            removeV,
+          ]);
+        },
+      );
 
       it("should leave out of the join a pipe that the batch removes", () => {
         const actions = [removeV, schematic.removeEdge({ key: "q" })];

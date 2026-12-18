@@ -205,10 +205,10 @@ class Client:
         return sole("group", req, res.groups) if single else res.groups
 
     def rename(self, key: Key, name: str) -> Empty:
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        return self._client.send(
-            "/group/dispatch", _DispatchReq(key=key, actions=[action]), Empty
+        self.dispatch(
+            key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         )
+        return Empty()
 
     def dispatch(
         self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
@@ -224,8 +224,12 @@ class Client:
         req = _DispatchReq(key=key, actions=normalize(actions))
         self._client.send("/group/dispatch", req, Empty)
 
-    def delete(self, keys: list[Key]) -> Empty:
-        return self._client.send("/group/delete", _DeleteReq(keys=keys), Empty)
+    def delete(self, keys: Key | list[Key]) -> None:
+        """Deletes groups.
+
+        :param keys: The key of the group to delete, or a list of keys.
+        """
+        self._client.send("/group/delete", _DeleteReq(keys=normalize(keys)), Empty)
 
     def set_parent(self, keys: list[Key], parent: CrudeID | None = None) -> Empty:
         """Moves groups under a parent, or to the top level when the parent is None.

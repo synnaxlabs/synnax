@@ -45,7 +45,7 @@ function Get-DriverService {
 
 Write-Host "Starting an insecure Core on localhost:$port..."
 $coreLog = "$work\core.log"
-$coreArgs = "/c `"`"$core`" start -mi --listen localhost:$port -d `"$work\data`" > `"$coreLog`" 2>&1`""
+$coreArgs = "/c `"`"$core`" start -mi --password synnax-test-password --listen localhost:$port -d `"$work\data`" > `"$coreLog`" 2>&1`""
 $coreProc = Start-Process -FilePath "cmd.exe" -ArgumentList $coreArgs -WindowStyle Hidden -PassThru
 
 try {
@@ -77,7 +77,7 @@ try {
     if (-not (Test-Path $installed)) { Fail "install did not copy the binary to $installed" }
 
     Write-Host "Logging in..."
-    $answers = "localhost`r`n$port`r`nn`r`nsynnax`r`nseldon`r`n"
+    $answers = "localhost`r`n$port`r`ny`r`nsynnax`r`nsynnax-test-password`r`n"
     Set-Content -Path "$work\login-answers.txt" -Value $answers -Encoding ASCII -NoNewline
     $r = Invoke-Driver $installed "login < `"$work\login-answers.txt`""
     if ($r.Code -ne 0) { Write-Host $r.Out; Fail "login failed" }

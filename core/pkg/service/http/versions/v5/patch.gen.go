@@ -282,6 +282,8 @@ func (we *WriteEndpoint) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&we.Method, c.Next(), func(def *WriteEndpoint) {
 			we.Method = def.Method
 		})
+	case "idempotent":
+		return patch.Value(&we.Idempotent, c.Next())
 	case "path":
 		return patch.Value(&we.Path, c.Next())
 	case "headers":
@@ -312,6 +314,7 @@ func (we *WriteEndpoint) PatchKey() string { return we.Key }
 func (we *WriteEndpoint) HashContent(h *content.Hash) {
 	h.Bool(we.Disabled)
 	h.String(string(we.Method))
+	h.Bool(we.Idempotent)
 	h.String(we.Path)
 	h.Len(len(we.Headers))
 	for i0 := range we.Headers {

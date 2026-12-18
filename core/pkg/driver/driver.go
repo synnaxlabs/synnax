@@ -67,6 +67,7 @@ var connectionEnv = []string{
 	"SYNNAX_DRIVER_USERNAME",
 	"SYNNAX_DRIVER_PASSWORD",
 	"SYNNAX_DRIVER_API_KEY",
+	"SYNNAX_DRIVER_INSECURE",
 	"SYNNAX_DRIVER_SECURE",
 	"SYNNAX_DRIVER_CA_CERT",
 }
@@ -181,9 +182,9 @@ type Config struct {
 func (c Config) format(integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
-			"host":   c.Address.Host(),
-			"port":   c.Address.Port(),
-			"secure": !*c.Insecure,
+			"host":     c.Address.Host(),
+			"port":     c.Address.Port(),
+			"insecure": *c.Insecure,
 		},
 		"retry": map[string]any{
 			"base_interval": 1,

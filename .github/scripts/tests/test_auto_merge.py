@@ -157,6 +157,7 @@ class TestAutoMerge:
             pull(["review/bot", "review/human"]),
             pull(["review/bot"], draft=True),
             pull(["review/bot"], base="feature"),
+            pull(["review/bot", "agent/needs-human"]),
             pull([]),
         ],
     )
@@ -194,6 +195,18 @@ class TestAutoMerge:
         assert decision == "disabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
 
+    def test_turns_off_its_own_auto_merge_when_the_agents_stop(self, run: Run) -> None:
+        """Should leave the merge of a pull request that waits for a person to that
+        person."""
+        labels = ["review/bot", "agent/needs-human"]
+        decision, calls = run(pull(labels, enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_keeps_a_person_auto_merge_when_the_agents_stop(self, run: Run) -> None:
+        labels = ["review/bot", "agent/needs-human"]
+        assert run(pull(labels, enabled_by="emilbon99")) == ("unchanged", [])
+
     def test_keeps_a_person_auto_merge(self, run: Run) -> None:
         """Should keep auto-merge that the author turned on for a review/human pull
         request."""
@@ -227,6 +240,28 @@ class TestAutoMerge:
         )
         assert out.returncode != 0
         assert out.stdout == ""
+
+    def test_names_the_missing_workflows_permission(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should fail with an error that names the workflows permission when GitHub
+        refuses auto-merge on a pull request that changes a workflow."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.fail(
+            "pr merge",
+            "GraphQL: Pull request refusing to allow a GitHub App to create or update "
+            "workflow `.github/workflows/ci.yaml` without `workflows` permission "
+            "(enablePullRequestAutoMerge)",
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0
+        assert out.stdout.startswith(
+            "::error::The synnax-claude-code App has no workflows permission"
+        )
+        assert "without `workflows` permission" in out.stderr
 
     def test_retries_an_empty_read(
         self, gh: FakeGH, env: dict[str, str], run: Run

@@ -941,7 +941,7 @@ var _ = Describe("Service", func() {
 				}
 				var out msgpack.EncodedJSON
 				Expect(reconDB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					if err = tx.Set(ctx, key, []byte("low")); err != nil {
+					if err := tx.Set(ctx, key, []byte("low")); err != nil {
 						return err
 					}
 					out, err = MustSucceed(reconciling.Decode(
@@ -1012,8 +1012,10 @@ var _ = Describe("Service", func() {
 		var (
 			decoding  *config.Service[arctask.Config, *arctask.Config]
 			reconcile func(context.Context, gorp.Tx, *arctask.Config) error
+			upgrade   func(*arctask.Config)
 		)
 		BeforeEach(func(ctx SpecContext) {
+			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 				Fail("ran the reconcile hook in Decode")
 				return nil
@@ -1030,6 +1032,7 @@ var _ = Describe("Service", func() {
 					SetEntryKey:   (*arctask.Config).SetKey,
 					PatchEntry:    (*arctask.Config).Patch,
 					HashEntry:     (*arctask.Config).HashContent,
+					UpgradeEntry:  func(c *arctask.Config) { upgrade(c) },
 					ReconcileEntry: func(
 						ctx context.Context,
 						tx gorp.Tx,
@@ -1063,6 +1066,28 @@ var _ = Describe("Service", func() {
 			out := MustSucceed(decoded.Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).To(HaveKeyWithValue("performance", "high"))
+		})
+
+		It("Should upgrade an entry from an older version only", func(
+			ctx SpecContext,
+		) {
+			upgrade = func(c *arctask.Config) { c.Performance = arctask.PerformanceHigh }
+			reconcile = infallible(func(*arctask.Config) {})
+			arcKey := uuid.New().String()
+			By("Upgrading an entry from an older version")
+			older := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{
+				"module": arcKey,
+			}))
+			Expect(MustSucceed(older.Normalize(ctx, db))).
+				To(HaveKeyWithValue("performance", "high"))
+			By("Keeping an entry at the latest version as it is")
+			latest := MustSucceed(decoding.Decode(
+				ctx,
+				arcversions.Latest,
+				msgpack.EncodedJSON{"arc_key": arcKey},
+			))
+			Expect(MustSucceed(latest.Normalize(ctx, db))).
+				ToNot(HaveKeyWithValue("performance", "high"))
 		})
 
 		It("Should decode the record's fields with the given options", func(
