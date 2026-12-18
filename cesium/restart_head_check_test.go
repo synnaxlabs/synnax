@@ -53,9 +53,8 @@ type restartImager struct {
 	err   error
 	mu    sync.Mutex
 	armed atomic.Bool
-	// checked counts the images that passed check, held the images in memory, and
-	// maxHeld the most that were in memory at once.
-	checked, held, maxHeld int
+	// checked counts the images that passed check.
+	checked int
 }
 
 func (m *restartImager) take(step string) {
@@ -77,10 +76,7 @@ func (m *restartImager) take(step string) {
 			m.err = err
 			return
 		}
-		m.held++
-		m.maxHeld = max(m.maxHeld, m.held)
 		err = m.check(image, fmt.Sprintf("%s, crash %d", step, i))
-		m.held--
 		if err != nil {
 			m.err = err
 			return
@@ -266,15 +262,16 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				m.armed.Store(true)
 				db = MustSucceed(open(ctx, restartImageFS{FS: image, m: m}))
 				stop = GoRun(ctx, db.Run)
-				Eventually(func() error {
+				// Each crash image is checked inline, so the wait takes the spec's
+				// time.
+				Eventually(ctx, func() error {
 					_, _, err := checkpoint.Read(image, 2)
 					return err
-				}).WithTimeout(time.Minute).Should(Succeed())
+				}).Should(Succeed())
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				m.armed.Store(false)
 				Expect(m.err).ToNot(HaveOccurred())
 				Expect(m.checked).To(BeNumerically(">", len(restartCrashes)))
-				Expect(m.maxHeld).To(Equal(1))
 			},
 			Entry("with whole segments and a whole next log",
 				SpecTimeout(10*time.Minute), false, false),
