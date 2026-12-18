@@ -115,7 +115,8 @@ private:
 
     /// @brief curl callback before each request is sent. Ends the transfer on a
     /// redirect to another origin, as curl sends custom headers, such as an API key,
-    /// to any redirect target.
+    /// to any redirect target. Also ends a request that is not idempotent on a 301,
+    /// unless an earlier 302 or 303 turned it into a GET.
     static int prereq_callback(void *data, char *, char *, int, int);
 
     /// @brief creates a curl easy handle from a Request and ActiveTransfer.
