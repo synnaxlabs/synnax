@@ -278,7 +278,10 @@ func (s *Service) sampledFrom(
 		return false, err
 	}
 	sampled := it.SeekFirst(ctx)
-	return sampled, errors.Combine(it.Error(), it.Close())
+	if err := errors.Combine(it.Error(), it.Close()); err != nil {
+		return false, err
+	}
+	return sampled, nil
 }
 
 // checkTimeOf checks the time_of source of cfg and the channels that take its time.

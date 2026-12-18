@@ -239,7 +239,7 @@ func (st *indexStamper) stamp(fr cesium.Frame) (cesium.Frame, error) {
 	for _, g := range st.groups {
 		n, err := st.check(fr, g)
 		if err != nil {
-			return fr, err
+			return cesium.Frame{}, err
 		}
 		toAdd += n
 	}
