@@ -659,7 +659,7 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 			return pointer{}, err
 		}
 		if err = h.warnBoth(f.key, p.file); err != nil {
-			return p, err
+			return pointer{}, err
 		}
 		f.sizes[p.file] = size
 	}

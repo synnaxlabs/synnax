@@ -271,6 +271,77 @@ var _ = Describe("Conversion on the pointer log", func() {
 			closeDB()
 		})
 
+	It("Should delete a time range and a channel of a converted root whose old data "+
+		"files only an old compaction's N.domain_temp holds, and remove those files",
+		func(ctx SpecContext) {
+			root := oldRootOf("two-writers")
+			keys := keysOf(root)
+			stamps := telem.Series{
+				DataType: telem.TimestampT,
+				Data:     heldBy(ctx, root)[keys[0]],
+			}
+			tr := telem.TimeRange{
+				Start: stamps.ValueAt[telem.TimeStamp](3),
+				End:   stamps.ValueAt[telem.TimeStamp](-3),
+			}
+			mem := xfs.NewMem()
+			Expect(oldlayout.Write(mem, root...)).To(Succeed())
+			old := openDBOnFS(ctx, mem)
+			Expect(old.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+			want := bytesOf(ctx, old, keys)
+			Expect(old.Close(ctx)).To(Succeed())
+
+			disk := xfs.NewMem()
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			var (
+				data  []cesium.ChannelKey
+				temps []string
+			)
+			for _, k := range root {
+				if k.Channel.Virtual {
+					continue
+				}
+				dir := strconv.Itoa(int(k.Channel.Key))
+				for _, info := range MustSucceed(disk.List(dir)) {
+					name := path.Join(dir, info.Name())
+					n, ok := strings.CutSuffix(info.Name(), ".domain")
+					if _, err := strconv.Atoi(n); !ok || err != nil {
+						continue
+					}
+					Expect(disk.Rename(name, name+"_temp")).To(Succeed())
+					if !k.Channel.IsIndex {
+						temps = append(temps, name+"_temp")
+					}
+				}
+				if !k.Channel.IsIndex {
+					data = append(data, k.Channel.Key)
+				}
+			}
+			Expect(temps).ToNot(BeEmpty())
+			Expect(len(data)).To(BeNumerically(">", 1))
+
+			db, closeDB := openConverted(ctx, disk)
+			Expect(db.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+			closeDB()
+			db, closeDB = openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+
+			last := data[len(data)-1]
+			Expect(db.Delete([]cesium.ChannelKey{last})).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, data[:len(data)-1], telem.TimeRangeMax)).
+				To(Succeed())
+			Eventually(func(g Gomega) {
+				for _, name := range temps {
+					g.Expect(disk.Exists(name)).To(BeFalse(), name)
+					g.Expect(disk.Exists(strings.TrimSuffix(name, "_temp"))).
+						To(BeFalse(), name)
+				}
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+			Expect(bytesOf(ctx, db, data[:len(data)-1])).To(HaveEach(BeEmpty()))
+			closeDB()
+		})
+
 	It("Should convert the channels of a root with no samples", func(ctx SpecContext) {
 		root := oldRootOf("no-samples")
 		disk := xfs.NewMem()
