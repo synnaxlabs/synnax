@@ -439,7 +439,7 @@ var _ = Describe("Preloads", func() {
 				commit(1, 2, 0, 40, 40, slot(id, 16)),
 			)).Error().To(Succeed())
 			Expect(loads).To(HaveExactElements(
-				needs(20, 5, 6),
+				state.Needs{Keys: []uint32{5, 6}, First: 20, Last: 20},
 				state.Needs{Keys: []uint32{5, 6}, First: 20, Last: 40},
 			))
 		},
