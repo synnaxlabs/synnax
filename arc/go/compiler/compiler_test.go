@@ -3938,6 +3938,10 @@ var _ = Describe("Compiler", func() {
 				"i8 ms", "u16 s", "-100ms", int64(0)),
 			Entry("a 32-bit signed integer to a 64-bit unsigned integer",
 				"i32 ms", "u64 s", "-2000ms", int64(-2)),
+			Entry("a 16-bit signed integer to a 16-bit unsigned integer",
+				"i16 torr", "u16 Pa", "250torr", int64(33330)),
+			Entry("a 32-bit signed integer to a 32-bit unsigned integer",
+				"i32 torr", "u32 Pa", "20000000torr", int64(2666447368)),
 		)
 	})
 
