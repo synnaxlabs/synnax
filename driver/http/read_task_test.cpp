@@ -27,6 +27,7 @@
 #include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -37,6 +38,7 @@
 #include "driver/http/read_task.h"
 #include "driver/http/testutil/server.h"
 #include "driver/http/testutil/testutil.h"
+#include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::http {
 using ::synnax::http::ReadEndpoint;
@@ -2444,6 +2446,42 @@ TEST(HTTPReadTask, StatusChannelRecoversAfterFailure) {
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 200);
+}
+
+/// @brief it should write the status code of a 500 to the Core through the read task
+/// pipeline when every request of a poll fails.
+TEST(HTTPReadTask, ReadTaskWritesStatusOfFailedPoll) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/a", "overheated", 500)}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_float_endpoint(client, "/a");
+    const auto [status, idx] = create_indexed_channel(client, x::telem::INT32_T);
+    ep.endpoint.status_channel = status.key;
+    auto [source, _] = make_source(client, create_config({ep}), server.base_url());
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto breaker_cfg = x::breaker::default_config("read");
+    breaker_cfg.base_interval = x::telem::MILLISECOND;
+    common::ReadTask read_task(
+        task,
+        std::make_shared<task::MockContext>(nullptr),
+        breaker_cfg,
+        std::move(source),
+        factory
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(read_task.start("start", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
+    read_task.stop("stop", true);
+    const auto fr = factory->writes->at(0);
+    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 500);
+    EXPECT_GT(fr.at<std::int64_t>(idx.key, 0), 0);
 }
 
 /// @brief it should name the other endpoint, not this one, when two endpoints with the

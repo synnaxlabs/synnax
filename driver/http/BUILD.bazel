@@ -114,6 +114,8 @@ cc_test(
         "//driver/errors",
         "//driver/http/errors",
         "//driver/http/testutil",
+        "//driver/pipeline/testutil",
+        "//x/cpp/breaker",
         "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
