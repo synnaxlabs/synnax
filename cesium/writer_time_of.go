@@ -56,7 +56,7 @@ func (db *DB) timeOfClock(
 		return 0, err
 	}
 	if found {
-		return ChannelKey(r.Segment.Clock), nil
+		return r.Segment.Clock, nil
 	}
 	if !spans {
 		clock, err := db.engine.state.HolderClock(source, start)

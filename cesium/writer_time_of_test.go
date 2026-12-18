@@ -166,7 +166,7 @@ var _ = Describe("Writers timed by a source", func() {
 			s := written.Get(key).Series
 			Expect(s).To(HaveLen(1))
 			Expect(s[0].Alignment).To(Equal(source.Alignment.AddSamples(1)))
-			Expect(s[0].Clock).To(Equal(uint32(idx)))
+			Expect(s[0].Clock).To(Equal(idx))
 		}
 		written, _ = MustSucceed2(w.Write(ctx, values(keys, 3), nil))
 		Expect(written.Get(a).Series[0].Alignment).
@@ -208,7 +208,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(streamed).To(HaveLen(len(clocks)))
 		for i, s := range streamed {
 			Expect(s.Alignment).To(Equal(sources[i].Alignment))
-			Expect(s.Clock).To(Equal(uint32(clocks[i])))
+			Expect(s.Clock).To(Equal(clocks[i]))
 		}
 		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{idx}))
 		last := sources[len(sources)-1].TimeRange.End

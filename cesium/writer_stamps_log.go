@@ -241,7 +241,7 @@ func (p *placer) advance() error {
 	case ok:
 		p.cur, p.from = refOf(r), r.Pointer.First
 		if !p.onClock(r) || !holds(r.Pointer, p.next) {
-			p.clock, p.next = ChannelKey(r.Segment.Clock), r.Pointer.Alignment
+			p.clock, p.next = r.Segment.Clock, r.Pointer.Alignment
 		}
 	case p.stored:
 		p.ahead = true
@@ -346,7 +346,7 @@ func (p *placer) walked() ChannelKey {
 
 // onClock reports whether the segment of r is on the clock of the next sample.
 func (p *placer) onClock(r state.Range) bool {
-	return ChannelKey(r.Segment.Clock) == p.clock
+	return r.Segment.Clock == p.clock
 }
 
 // noSample returns the error of a start that is not a stamp of the clock, or not a
@@ -358,15 +358,13 @@ func (p *placer) noSample() error {
 	return index.NewDiscontinuousStampError(p.start)
 }
 
-// checkSource stops the samples of a source that the DB deleted, and returns the
-// error of the placer.
-func (p *placer) checkSource() error {
+// checkSource stops the samples of a source that the DB deleted.
+func (p *placer) checkSource() {
 	if p.deleted != nil && !p.stopped {
 		if err := p.deleted(); err != nil {
 			p.stop(err)
 		}
 	}
-	return p.err
 }
 
 // maxLocates bounds the tries of locate that a commit or a new segment of the writer
@@ -386,7 +384,7 @@ func (p *placer) visible(ctx context.Context) (placed, spans bool, err error) {
 		if err != nil || !found {
 			return false, spans, err
 		}
-		p.clock = ChannelKey(r.Segment.Clock)
+		p.clock = r.Segment.Clock
 		p.cur, p.started, p.from = refOf(r), true, r.Pointer.First
 		p.next = r.Pointer.Alignment.AddSamples(uint32(k))
 		return true, false, nil
@@ -508,7 +506,7 @@ func (e *engine) sourceSample(
 		if r.Pointer.First > at {
 			return state.Range{}, 0, false, spans, nil
 		}
-		k, stamp, err := e.searchDataStamps(ChannelKey(r.Segment.Clock), r.Pointer, at)
+		k, stamp, err := e.searchDataStamps(r.Segment.Clock, r.Pointer, at)
 		if err != nil {
 			return state.Range{}, 0, false, false, err
 		}
@@ -633,7 +631,7 @@ func (w *logWriter) writeData(
 		s := whole[i]
 		s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
 		if w.stamps.source != 0 {
-			s.Clock = uint32(clock)
+			s.Clock = clock
 		}
 		if j == 0 {
 			fr.SetRawSeriesAt(i, s)
@@ -728,11 +726,14 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 			return false, err
 		}
 		hold = !anchored
-		if w.stamps.source != 0 && (w.stamps.misplaced || (ended && hold)) {
-			w.stamps.stop(w.stamps.noSample())
-		}
-		if err = w.stamps.checkSource(); err != nil {
-			return false, err
+		if w.stamps.source != 0 {
+			if w.stamps.misplaced || (ended && hold) {
+				w.stamps.stop(w.stamps.noSample())
+			}
+			w.stamps.checkSource()
+			if w.stamps.err != nil {
+				return false, w.stamps.err
+			}
 		}
 	}
 	read := w.read[:0]
