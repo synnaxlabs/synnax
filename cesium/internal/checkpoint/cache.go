@@ -428,6 +428,48 @@ func (c *Cache) Range(
 	return out, nil
 }
 
+// Clocks returns the clocks that the records of ch in its parts can name, in rising
+// order. It reads no records of a part that is not packed, and gives every clock that
+// the data segments of that part name. It returns the errors of Range.
+func (c *Cache) Clocks(ch *state.Channel) ([]uint32, error) {
+	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	if err != nil {
+		return nil, err
+	}
+	var out []uint32
+	add := func(clock uint32) {
+		if i, ok := slices.BinarySearch(out, clock); !ok {
+			out = slices.Insert(out, i, clock)
+		}
+	}
+	for _, hp := range ch.Parts[lo:hi] {
+		p, ok := c.named(hp.ID)
+		if !ok {
+			return nil, errUnnamed(hp.ID)
+		}
+		if p.packed {
+			packed, _, err := c.packed(p, false)
+			if err != nil {
+				return nil, err
+			}
+			for _, seg := range packed.records(ch.Key).segs {
+				add(seg.Clock)
+			}
+			continue
+		}
+		l, _, err := c.layout(p, false)
+		if err != nil {
+			return nil, partError(p.part, err)
+		}
+		if _, ok := slices.BinarySearch(l.keys, ch.Key); ok {
+			for _, clock := range l.clocks {
+				add(clock)
+			}
+		}
+	}
+	return out, nil
+}
+
 // Reaching appends to the Segments of p the live records of ch, a Channel with a part
 // range, whose pointers reach the stamps from first to last, in rising order of
 // identity. Only a search for Neighbors reads records outside the range. With
@@ -447,7 +489,7 @@ func (c *Cache) Reaching(
 	var (
 		n      = len(p.Segments)
 		segs   = p.Segments
-		s      = search{stamps: stamps{first: first, last: last}, pre: p}
+		s      = search{first: first, last: last, pre: p}
 		marked = latestKills(ch.Kills)
 		ok     bool
 	)

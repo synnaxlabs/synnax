@@ -972,11 +972,9 @@ var _ = Describe("Frozen part keep", func() {
 	})
 
 	It("Should read every sample of a frozen key after two switches drop the part "+
-		"that its load read", func(ctx SpecContext) {
-		// The load that froze key 2 read the records of part 1, so the switch that
-		// drops the part removes it.
-		Eventually(func() (bool, error) { return mem.Exists(partFile) }).
-			Should(BeFalse())
+		"that its load names, and remove the part at Close", func(ctx SpecContext) {
+		// Key 2 froze with the load that names part 1, so the part stays until Close.
+		Expect(mem.Exists(partFile)).To(BeTrue())
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		var got []telem.Series
 		for iter.Next(ctx, cesium.AutoSpan) {
@@ -988,11 +986,14 @@ var _ = Describe("Frozen part keep", func() {
 			MatchSeriesDataV(10*telem.SecondTS),
 		))
 		Expect(iter.Close()).To(Succeed())
+		Eventually(func() (bool, error) { return mem.Exists(partFile) }).
+			Should(BeFalse())
 		Expect(faults).ToNot(Receive())
 	})
 
 	It("Should read a key without the parts that a switch dropped before the read",
 		func(ctx SpecContext) {
+			Expect(iter.Close()).To(Succeed())
 			Eventually(func() (bool, error) { return mem.Exists(partFile) }).
 				Should(BeFalse())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
@@ -1001,7 +1002,6 @@ var _ = Describe("Frozen part keep", func() {
 				MatchSeriesDataV(5*telem.SecondTS),
 				MatchSeriesDataV(6*telem.SecondTS),
 			))
-			Expect(iter.Close()).To(Succeed())
 		})
 
 	Context("when the removal of the part fails", func() {
@@ -1009,6 +1009,7 @@ var _ = Describe("Frozen part keep", func() {
 
 		It("Should report the failure, and remove the part at the next Open",
 			func(ctx SpecContext) {
+				Expect(iter.Close()).To(Succeed())
 				Eventually(faults).Should(Receive(SatisfyAll(
 					MatchError(ErrFault),
 					MatchError(ContainSubstring(
@@ -1017,7 +1018,6 @@ var _ = Describe("Frozen part keep", func() {
 					beMarked(cesium.ErrCleanFailed),
 				)))
 				Expect(mem.Exists(partFile)).To(BeTrue())
-				Expect(iter.Close()).To(Succeed())
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				again := DeferCloseContext(

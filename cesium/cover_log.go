@@ -131,8 +131,7 @@ func (e *engine) free() freed {
 	var f freed
 	waiting := e.cover.dead[:0]
 	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered && e.cover.held[d.Segment] == 0 &&
-			e.cover.unread(d.Count) {
+		if d.Sequence < e.cover.covered && e.cover.unread(d.Count) {
 			f.dead = append(f.dead, d)
 			e.cover.unlinking[d.Key]++
 		} else {
@@ -182,12 +181,8 @@ type cover struct {
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
 	advanced chan struct{}
-	// reads holds the publish counts that reads registered, in rising order, held
-	// counts the reads that froze each segment, and frozen those that froze each key. A
-	// frozen key holds no part: the load that froze it read the records of its parts.
-	reads  []readCount
-	held   map[uint64]int
-	frozen map[ChannelKey]int
+	// reads holds the publish counts that reads registered, in rising order.
+	reads []readCount
 	// unlinking counts the unlinks of each key that have not ended: its segments that
 	// free took, and the removal of its directory. unlinked is closed and replaced each
 	// time an unlink ends.
@@ -231,8 +226,6 @@ type oldFile struct {
 func newCover() cover {
 	return cover{
 		advanced:  make(chan struct{}),
-		held:      map[uint64]int{},
-		frozen:    map[ChannelKey]int{},
 		unlinking: map[ChannelKey]int{},
 		unlinked:  make(chan struct{}),
 		dropped:   map[ChannelKey]droppedKey{},
@@ -247,7 +240,7 @@ func newCover() cover {
 // as an unlink of key. The caller holds the lock.
 func (c *cover) takeDir(key ChannelKey) bool {
 	d, dropped := c.dropped[key]
-	if !dropped || d.taken || !c.unread(d.count) || c.frozen[key] > 0 ||
+	if !dropped || d.taken || !c.unread(d.count) ||
 		c.unlinking[key] > 0 ||
 		slices.ContainsFunc(c.dead, func(d state.Dead) bool { return d.Key == key }) {
 		return false
@@ -275,34 +268,6 @@ func (c *cover) waitAll() {
 		}
 		<-unlinked
 	}
-}
-
-// hold keeps the files of the segments of ch, a Channel that a read froze, and the
-// directory of its key until unhold.
-func (e *engine) hold(ch *state.Channel) {
-	e.cover.Lock()
-	defer e.cover.Unlock()
-	e.cover.frozen[ch.Key]++
-	for seg := range ch.All() {
-		e.cover.held[seg.ID]++
-	}
-}
-
-// unhold drops a hold of ch, and unlinks on the executor each file that free takes
-// after it.
-func (e *engine) unhold(ch *state.Channel) {
-	e.cover.Lock()
-	if e.cover.frozen[ch.Key]--; e.cover.frozen[ch.Key] == 0 {
-		delete(e.cover.frozen, ch.Key)
-	}
-	for seg := range ch.All() {
-		if e.cover.held[seg.ID]--; e.cover.held[seg.ID] == 0 {
-			delete(e.cover.held, seg.ID)
-		}
-	}
-	free := e.free()
-	e.cover.Unlock()
-	e.unlinkLater(free)
 }
 
 // unlinkLater unlinks what free took on the executor, then removes each directory that

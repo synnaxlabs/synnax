@@ -1051,6 +1051,56 @@ var _ = Describe("Part cache", func() {
 					Error().
 					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
 			})
+
+			// clocks returns what Clocks returns for key in the parts of the head of
+			// generation 2.
+			clocks := func(key uint32) ([]uint32, error) {
+				mu.Lock()
+				parts := heads[2]
+				mu.Unlock()
+				return c.Cache().Clocks(
+					&state.Channel{Key: key, Parts: parts, Oldest: 1, Newest: 1},
+				)
+			}
+
+			It("Should give each clock that the records of a key in parts can name",
+				func() {
+					switchTo(2, stored(data(4, 5, 10), data(5, 5, 20)))
+					if budget.name == "packed" {
+						Expect(clocks(6)).To(Equal([]uint32{5}))
+						Expect(clocks(7)).To(Equal([]uint32{9}))
+						return
+					}
+					// A part that is not packed names its clocks for all its keys.
+					Expect(clocks(6)).To(Equal([]uint32{5, 9}))
+					Expect(clocks(7)).To(Equal([]uint32{5, 9}))
+				})
+
+			It("Should give no clocks of a key that no record of the parts holds",
+				func() {
+					switchTo(2, stored(data(4, 5, 10)))
+					Expect(clocks(11)).To(BeEmpty())
+				})
+
+			It("Should fail on a part that is missing", func() {
+				switchTo(2, stored(data(4, 5, 10)))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				Expect(clocks(6)).Error().To(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring("part 1 is missing")),
+				))
+			})
+
+			It("Should refuse parts that the head does not name", func() {
+				switchTo(2, stored(data(4, 5, 10)))
+				Expect(c.Cache().Clocks(&state.Channel{
+					Key: 6, Parts: []state.Part{{ID: 9}}, Oldest: 9, Newest: 9,
+				})).Error().
+					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
+				Expect(c.Cache().Clocks(&state.Channel{Key: 6, Oldest: 1, Newest: 1})).
+					Error().
+					To(MatchError(ContainSubstring("which its head does not name")))
+			})
 		})
 	}
 
