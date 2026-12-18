@@ -170,6 +170,24 @@ var _ = Describe("Purge", func() {
 			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(data)))
 		})
 
+	It("Should leave a clock with no channel out of the list, and refuse to purge it",
+		func(ctx SpecContext) {
+			clock := distchannel.NewKey(7, 9)
+			node, _ = openNodeWithClock(ctx, clock)
+			Expect(keptKeys(ctx)).To(BeEmpty())
+			stored := MustSucceed(node.Storage.TS.Keys())
+			Expect(channel.Purge(
+				ctx,
+				node.DB,
+				node.Storage.TS,
+				[]channel.Key{clock},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("is a clock that holds the stamps")),
+			))
+			Expect(node.Storage.TS.Keys()).To(Equal(stored))
+		})
+
 	DescribeTable("Should refuse a purge and remove nothing", func(
 		ctx SpecContext,
 		keys func() []channel.Key,

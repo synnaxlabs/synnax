@@ -148,6 +148,9 @@ single_version_override(
         # OpenSSL gives ML-KEM groups no NID, so gRPC leaves out the name of the group
         # it agreed on. Take the name from OpenSSL.
         "//patches:grpc-openssl-group-name.patch",
+        # Windows sends the SYN again after a refusal, so a connect to a closed port
+        # takes about 2 s. Keep one resend, timed from a 250 ms RTT estimate.
+        "//patches:grpc-windows-refused-connect.patch",
     ],
 )
 
