@@ -150,6 +150,44 @@ var _ = Describe("FramerCodec", func() {
 			Expect(msg.Payload.Config.ArrivalTimed).To(BeTrue())
 		})
 
+		It("Should decode a write whose time is under the clock of a time group "+
+			"after the open", func(ctx SpecContext) {
+			keys := channel.Keys{1, 2}
+			types := []telem.DataType{telem.Int64T, telem.Int64T}
+			enc := framer.NewCodec(ctx, codec.NewStatic(keys, types))
+			dec := framer.NewCodec(ctx, codec.NewStatic(keys, types))
+			roundTrip := func(req framer.WriterRequest) framer.WriterRequest {
+				GinkgoHelper()
+				encoded := MustSucceed(enc.Encode(
+					http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req},
+				))
+				var msg http.WSMessage[framer.WriterRequest]
+				Expect(dec.Decode(encoded, &msg)).To(Succeed())
+				return msg.Payload
+			}
+			roundTrip(framer.WriterRequest{
+				Command: apiframer.WriterCommandOpen,
+				Config: apiframer.WriterConfig{
+					Keys:       keys,
+					TimeGroups: []channel.Keys{keys},
+				},
+			})
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Clock = 9
+			a, b := telem.NewSeriesV[int64](1, 2), telem.NewSeriesV[int64](3, 4)
+			a.Clock, b.Clock = 9, 9
+			write := roundTrip(framer.WriterRequest{
+				Command: apiframer.WriterCommandWrite,
+				Frame: frame.NewMulti(
+					channel.Keys{9, 1, 2},
+					[]telem.Series{stamps, a, b},
+				),
+			})
+			Expect(write.Frame.Get(9).Series).To(HaveLen(1))
+			Expect(write.Frame.Get(9).Series[0].Data).To(Equal(stamps.Data))
+			Expect(write.Frame.Get(1).Series[0].Clock).To(Equal(uint32(9)))
+		})
+
 		It("Should decode the time fields of a writer config from msgpack", func() {
 			b := MustSucceed(msgpack.Codec.Encode(map[string]any{
 				"keys":          []uint32{3, 4, 5},
