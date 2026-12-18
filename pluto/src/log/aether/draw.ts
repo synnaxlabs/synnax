@@ -11,6 +11,7 @@ import type { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, xy } from "@synnaxlabs/x";
 
 import {
+  columnsOf,
   CONTENT_PADDING,
   type Lines,
   type Row,
@@ -73,6 +74,7 @@ export interface Paint extends Palette {
   font: string;
   textColor: color.Color;
   selectionColor: color.Color;
+  matchColor: color.Color;
   // Downward nudge aligning the selection band with glyph ink (see inkOffsetY).
   selectionOffsetY: number;
 }
@@ -102,6 +104,64 @@ export const drawSelection = (
       { width: box.width(region), height: (end - start + 1) * lh },
     ),
     fill: selectionColor,
+  });
+};
+
+// Returns the column of the character at index in the row's value. A negative number
+// draws its sign one column left of the value.
+const columnOf = (row: Row, index: number): number => {
+  const sign = row.first && row.value[0] === "-" ? -1 : 0;
+  const columns = row.wide ? columnsOf(row.value, 0, index) : index;
+  return row.prefix.length + sign + columns;
+};
+
+/** The matches of a search in a line's name and value, as start and end indices. */
+export interface Matches {
+  text: string;
+  spans: Array<[number, number]>;
+}
+
+/**
+ * Draws a box behind each match in the rows. A row's text ends with its whole value,
+ * after the name column when the row draws one.
+ */
+export const drawMatches = (
+  canvas: draw2d.Canvas,
+  { region, lineHeight: lh, charWidth }: Lines,
+  { matchColor, selectionOffsetY }: Paint,
+  rows: Row[],
+  matchesOf: (row: Row) => Matches,
+): void => {
+  const x = box.left(region) + CONTENT_PADDING;
+  rows.forEach((row, i) => {
+    if (row.day === true) return;
+    const { text, spans } = matchesOf(row);
+    const name = text.length - row.whole.length;
+    const end = row.start + row.value.length;
+    const y = box.top(region) + i * lh + CONTENT_PADDING + selectionOffsetY;
+    const fill = (a: number, b: number): void =>
+      canvas.box({
+        region: box.construct(
+          { x: x + a * charWidth, y },
+          { width: (b - a) * charWidth, height: lh },
+        ),
+        fill: matchColor,
+      });
+    for (const [from, to] of spans) {
+      // An empty match has nothing to draw.
+      if (from === to) continue;
+      // The name column ends the prefix of the first row.
+      if (row.first && from < name) {
+        const at = row.prefix.length - name;
+        fill(at + from, at + Math.min(to, name));
+      }
+      const [start, stop] = [
+        Math.max(from - name, row.start),
+        Math.min(to - name, end),
+      ];
+      if (start < stop)
+        fill(columnOf(row, start - row.start), columnOf(row, stop - row.start));
+    }
   });
 };
 

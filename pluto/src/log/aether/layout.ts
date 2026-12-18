@@ -73,13 +73,18 @@ export interface Formatted {
 }
 
 /**
- * One line of pixels on screen. A wrapped entry has one row per piece of its value. A
- * day row shows its text in prefix, above entry.
+ * One line of pixels on screen. A wrapped entry has one row per piece of its value,
+ * which starts at start in whole, the entry's value. A day row shows its text in
+ * prefix, above entry.
  */
 export interface Row {
   entry: number;
   prefix: string;
   value: string;
+  whole: string;
+  start: number;
+  // Whether whole holds a character two columns wide.
+  wide: boolean;
   channelKey: string;
   first: boolean;
   day?: boolean;
@@ -131,6 +136,14 @@ const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
 const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\ud800-\udbff]/;
 
 const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+/** @returns the columns that the characters of value from start to end take. */
+export const columnsOf = (value: string, start: number, end: number): number => {
+  let columns = 0;
+  for (let i = start; i < end; i++)
+    if (!isLowSurrogate(value.charCodeAt(i))) columns += WIDE.test(value[i]) ? 2 : 1;
+  return columns;
+};
 
 // Returns where each row of a value with wide characters starts. A row never splits a
 // surrogate pair.
@@ -242,15 +255,16 @@ const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
 
 const rowOf = (layout: EntryLayout, row: number): Row => {
   const { entry, prefix, value, channelKey, indent, columns, lead, starts } = layout;
-  const start = (row - lead) * columns;
-  const text =
-    starts != null
-      ? value.slice(starts[row - lead], starts[row - lead + 1])
-      : value.slice(start, start + columns);
+  const at = (row - lead) * columns;
+  const start = starts != null ? starts[row - lead] : at;
+  const end = starts != null ? starts[row - lead + 1] : at + columns;
   return {
     entry,
     prefix: row === 0 ? prefix : indent,
-    value: row < lead ? "" : text,
+    value: row < lead ? "" : value.slice(start, end),
+    whole: value,
+    start: row < lead ? 0 : start,
+    wide: starts != null,
     channelKey,
     first: row === 0,
   };
@@ -267,6 +281,9 @@ const dayRow = (lines: Lines, entry: number): Row => ({
   entry,
   prefix: dayText(lines.entries[entry], lines.timeZone),
   value: "",
+  whole: "",
+  start: 0,
+  wide: false,
   channelKey: "",
   first: false,
   day: true,
