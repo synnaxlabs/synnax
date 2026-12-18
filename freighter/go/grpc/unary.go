@@ -14,39 +14,11 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
 )
 
-var (
-	_ freighter.UnaryClient[any, any] = (*UnaryClient[any, any, any, any])(nil)
-	_ freighter.UnaryServer[any, any] = (*UnaryServer[any, any, any, any])(nil)
-)
-
-// UnaryClient wraps a unary gRPC client to provide a Freighter compatible interface.
-// The unary gRPC service being internal must meet two requirements:
-//
-//  1. It contains only a single RPC method.
-//  2. That RPC method must be named Exec for UnaryClient to properly implement the
-//     interface.
-type UnaryClient[RQ, RQT, RS, RST freighter.Payload] struct {
-	// RequestTranslator translates the given Go request into a gRPC payload. See
-	// Translator for more information.
-	RequestTranslator Translator[RQ, RQT]
-	// ResponseTranslator translates the given gRPC response into a Go type. See
-	// Translator for more information.
-	ResponseTranslator Translator[RS, RST]
-	// Pool is the pool of gRPC connections the transport will use to make requests.
-	Pool *Pool
-	// ServiceDesc names the gRPC service that requests target.
-	ServiceDesc *grpc.ServiceDesc
-	// Exec is a function that executes the gRPC request.
-	Exec func(context.Context, grpc.ClientConnInterface, RQT) (RST, error)
-	// Errors decodes the errors that the server returns.
-	Errors *errors.Codec
-	freighter.MiddlewareCollector
-}
+var _ freighter.UnaryServer[any, any] = (*UnaryServer[any, any, any, any])(nil)
 
 type UnaryServer[RQ, RQT, RS, RST freighter.Payload] struct {
 	// RequestTranslator translates the given gRPC request into a Go type. See
@@ -68,10 +40,6 @@ type UnaryServer[RQ, RQT, RS, RST freighter.Payload] struct {
 	Internal bool
 }
 
-func (*UnaryClient[RQ, RQT, RS, RST]) Report() alamos.Report {
-	return report()
-}
-
 func (*UnaryServer[RQ, RQT, RS, RST]) Report() alamos.Report {
 	return report()
 }
@@ -79,51 +47,6 @@ func (*UnaryServer[RQ, RQT, RS, RST]) Report() alamos.Report {
 // BindTo implements the BindableTransport interface.
 func (u *UnaryServer[RQ, RQT, RS, RST]) BindTo(reg grpc.ServiceRegistrar) {
 	reg.RegisterService(u.ServiceDesc, u)
-}
-
-// Send implements freighter.UnaryClient.
-func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
-	ctx context.Context,
-	target address.Address,
-	req RQ,
-) (res RS, err error) {
-	_, err = u.MiddlewareCollector.Exec(
-		freighter.Context{
-			Context:  ctx,
-			Target:   address.Newf("%s.%s", target, u.ServiceDesc.ServiceName),
-			Role:     freighter.RoleClient,
-			Protocol: protocol,
-			Params:   make(freighter.Params),
-			Variant:  freighter.VariantUnary,
-		},
-		freighter.FinalizerFunc(
-			func(iCtx freighter.Context) (oCtx freighter.Context, err error) {
-				iCtx = attachContext(iCtx)
-				conn, err := u.Pool.Acquire(target)
-				if err != nil {
-					return oCtx, err
-				}
-				tReq, err := u.RequestTranslator.Forward(iCtx, req)
-				if err != nil {
-					return oCtx, err
-				}
-				tRes, err := u.Exec(iCtx, conn.ClientConn, tReq)
-				oCtx = freighter.Context{
-					Context:  iCtx.Context,
-					Protocol: iCtx.Protocol,
-					Target:   address.Address(u.ServiceDesc.ServiceName),
-					Params:   make(freighter.Params),
-					Role:     iCtx.Role,
-				}
-				if err != nil {
-					return oCtx, translateGRPCError(u.Errors, err)
-				}
-				res, err = u.ResponseTranslator.Backward(iCtx, tRes)
-				return oCtx, err
-			},
-		),
-	)
-	return res, err
 }
 
 // Exec implements the gRPC service interface.

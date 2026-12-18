@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "hitl_load_guard.sh"
 
@@ -42,18 +41,17 @@ class Harness:
         self.loadavg = path / "loadavg"
         self.set_load("0.50")
         self.pause_file = self.dir / "hitl.pause"
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "HELD": str(self.held),
-            "PGREP_OUT": "",
-            "HITL_GUARD_DIR": str(self.dir),
-            "HITL_GUARD_LOADAVG": str(self.loadavg),
-            "HITL_GUARD_TIMEOUT": "1",
-            "HITL_GUARD_INTERVAL": "0.1",
+        self.env = stub_env(
+            bin_dir,
+            HELD=str(self.held),
+            PGREP_OUT="",
+            HITL_GUARD_DIR=str(self.dir),
+            HITL_GUARD_LOADAVG=str(self.loadavg),
+            HITL_GUARD_TIMEOUT="1",
+            HITL_GUARD_INTERVAL="0.1",
             # Longer than a test, so no timer removes a pause while one runs.
-            "HITL_GUARD_EXPIRY": "60",
-        }
+            HITL_GUARD_EXPIRY="60",
+        )
 
     def set_load(self, load: str) -> None:
         self.loadavg.write_text(f"{load} 1.00 1.00 1/100 1234\n")

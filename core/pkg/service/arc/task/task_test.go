@@ -75,6 +75,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -3999,6 +4000,200 @@ var _ = Describe("Task", func() {
 					Expect(ts).To(BeNumerically(">=", wallStart))
 				}
 			})
+
+		Describe("Input stamps from several channels into one", func() {
+			const flows = "SRC_1 -> OUT\nSRC_2 -> OUT\nSRC_3 -> OUT"
+			// forward starts program, which writes SRC_1, SRC_2, and so on to OUT. Then
+			// it writes 1, 2, and so on to these channels at stamps, one after the
+			// other. It waits for the output of each of the first passed writes.
+			forward := func(
+				ctx SpecContext,
+				program string,
+				passed int,
+				stamps ...telem.TimeStamp,
+			) (t driver.Task, svcTask task.Task, idx, out channel.Channel) {
+				GinkgoHelper()
+				idx, out = createIndexed(ctx, "forward_out")
+				responses, closeStreamer := openTestStreamer(
+					ctx, channel.Keys{out.Key()}, len(stamps),
+				)
+				DeferCleanup(closeStreamer)
+				names := make([]string, 0, 2+2*len(stamps))
+				names = append(names, "OUT", out.Name)
+				writers := make([]*framer.Writer, len(stamps))
+				keys := make([]channel.Keys, len(stamps))
+				for i, stamp := range stamps {
+					srcIdx, src := createIndexed(ctx, "forward_src")
+					names = append(names, fmt.Sprintf("SRC_%d", i+1), src.Name)
+					keys[i] = channel.Keys{srcIdx.Key(), src.Key()}
+					writers[i] = MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           keys[i],
+						Start:          stamp,
+						ControlSubject: testSubject,
+					}))
+				}
+				svcTask = task.Task{
+					Key:    uuid.New(),
+					Name:   "test-forward",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				raw := strings.NewReplacer(names...).Replace(program)
+				t = MustSucceed(newTextFactory(ctx, arc.Text{Raw: raw}).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				for i, stamp := range stamps {
+					Expect(writers[i].Write(frame.NewMulti(keys[i], []telem.Series{
+						telem.NewSeriesV(stamp),
+						telem.NewSeriesV(uint8(i + 1)),
+					}))).To(BeTrue())
+					if i < passed {
+						Eventually(responses).Should(Receive())
+					}
+				}
+				return t, svcTask, idx, out
+			}
+
+			It(
+				"Should store each repeat 1ns after the one before",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					t, _, idx, out := forward(ctx, flows, 3, stamp, stamp, stamp)
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, idx, out)
+					Expect(values).To(Equal([]uint8{1, 2, 3}))
+					Expect(
+						stamps,
+					).To(Equal([]telem.TimeStamp{stamp, stamp + 1, stamp + 2}))
+				},
+			)
+
+			It(
+				"Should store a stamp below the time of a function's write after it",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					t, _, idx, out := forward(
+						ctx,
+						"func f() {x u8} {\n\tOUT = x\n}\nSRC_1 -> f()\nSRC_2 -> OUT",
+						2, stamp, stamp-telem.SecondTS,
+					)
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, idx, out)
+					Expect(values).To(Equal([]uint8{1, 2}))
+					Expect(stamps).To(HaveLen(2))
+					Expect(stamps[0]).To(BeNumerically(">=", stamp))
+					Expect(stamps[1]).To(Equal(stamps[0] + 1))
+				},
+			)
+
+			It(
+				"Should store a late stamp after two that the clock gave in one cycle",
+				func(ctx SpecContext) {
+					first := createVirtualCh(ctx, "forward_first", telem.Uint8T)
+					second := createVirtualCh(ctx, "forward_second", telem.Uint8T)
+					srcIdx, src := createIndexed(ctx, "forward_late")
+					t, _, idx, out := forward(
+						ctx,
+						first.Name+" -> OUT\n"+second.Name+" -> OUT\n"+
+							src.Name+" -> OUT",
+						0,
+					)
+					responses, closeStreamer := openTestStreamer(
+						ctx, channel.Keys{out.Key()}, 2,
+					)
+					DeferCleanup(closeStreamer)
+					commandKeys := channel.Keys{first.Key(), second.Key()}
+					commands := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           commandKeys,
+						Start:          telem.Now(),
+						ControlSubject: testSubject,
+					}))
+					Expect(commands.Write(frame.NewMulti(commandKeys, []telem.Series{
+						telem.NewSeriesV[uint8](1),
+						telem.NewSeriesV[uint8](1),
+					}))).To(BeTrue())
+					Eventually(responses).Should(Receive())
+					late := telem.Now() - telem.SecondTS
+					srcKeys := channel.Keys{srcIdx.Key(), src.Key()}
+					sensor := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           srcKeys,
+						Start:          late,
+						ControlSubject: testSubject,
+					}))
+					Expect(sensor.Write(frame.NewMulti(srcKeys, []telem.Series{
+						telem.NewSeriesV(late),
+						telem.NewSeriesV[uint8](3),
+					}))).To(BeTrue())
+					Eventually(responses).Should(Receive())
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, idx, out)
+					Expect(values).To(Equal([]uint8{1, 1, 3}))
+					Expect(stamps).To(HaveLen(3))
+					Expect(stamps[0]).To(BeNumerically(">", late))
+					Expect(stamps[1:]).To(Equal([]telem.TimeStamp{
+						stamps[0] + 1, stamps[0] + 2,
+					}))
+				},
+			)
+
+			It(
+				"Should keep its clock when a device ahead of it repeats a time",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					ahead := stamp + 5*telem.SecondTS
+					otherIdx, other := createIndexed(ctx, "forward_other")
+					responses, closeStreamer := openTestStreamer(
+						ctx, channel.Keys{other.Key()}, 1,
+					)
+					DeferCleanup(closeStreamer)
+					t, _, idx, out := forward(
+						ctx,
+						"func f() {x u8} {\n\t"+other.Name+" = x\n}\n"+
+							"SRC_1 -> OUT\nSRC_2 -> OUT\nSRC_3 -> f()",
+						2, ahead, ahead, stamp,
+					)
+					Eventually(responses).Should(Receive())
+					Expect(t.Stop(ctx)).To(Succeed())
+					_, stamps := readStored(ctx, idx, out)
+					Expect(stamps).To(Equal([]telem.TimeStamp{ahead, ahead + 1}))
+					values, stamps := readStored(ctx, otherIdx, other)
+					Expect(values).To(Equal([]uint8{3}))
+					Expect(stamps).To(HaveLen(1))
+					Expect(stamps[0]).To(BeNumerically(">=", stamp))
+					Expect(stamps[0]).To(BeNumerically("<", ahead))
+				},
+			)
+
+			It(
+				"Should stop on a stamp that falls below the last one",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					t, svcTask, idx, out := forward(
+						ctx,
+						flows,
+						2,
+						stamp,
+						stamp,
+						stamp-1,
+					)
+					Eventually(func(g Gomega) {
+						var stat task.Status
+						g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+							Where(status.MatchOwners[task.StatusDetails](
+								svcTask.ResourceID(),
+							)).
+							Entry(&stat).Exec(ctx, db)).To(Succeed())
+						g.Expect(stat.Details.Running).To(BeFalse())
+						g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+					}).Should(Succeed())
+					Expect(t.Stop(ctx)).To(MatchError(validate.ErrValidation))
+					values, stamps := readStored(ctx, idx, out)
+					Expect(values).To(Equal([]uint8{1, 2}))
+					Expect(stamps).To(Equal([]telem.TimeStamp{stamp, stamp + 1}))
+				},
+			)
+		})
 
 		It("Should resume the clock above stamps forwarded into an index",
 			func(ctx SpecContext) {

@@ -306,6 +306,8 @@ std::vector<Request> build_requests(
         if (!body.empty()) req_cfg.request_content_type = "application/json";
         auto req = device::build_request(conn, req_cfg);
         req.body = body;
+        // Every poll sends the same request.
+        req.idempotent = true;
         requests.push_back(std::move(req));
     }
     return requests;

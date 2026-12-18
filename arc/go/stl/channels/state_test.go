@@ -435,6 +435,13 @@ var _ = Describe("ProgramState", func() {
 			Expect(highest).To(Equal(flushNow + 2))
 		})
 
+		It("Should stamp a first body write at a now below zero", func() {
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, -100)
+			Expect(fr.Get(2).Series[0]).
+				To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](-100)))
+		})
+
 		It("Should start every member of a group at the same stamp", func() {
 			grouped := channels.NewProgramState([]channels.Digest{
 				{Key: 1, DataType: telem.Float32T, Index: 2},
@@ -691,6 +698,292 @@ var _ = Describe("ProgramState", func() {
 				flushNow,
 				flushNow+1,
 			)))
+		})
+	})
+
+	Describe("Supplied stamps that repeat or fall", func() {
+		const stamp = 10 * telem.SecondTS
+
+		flush := func(s *channels.ProgramState) (telem.Series, telem.TimeStamp) {
+			GinkgoHelper()
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(2).Series).To(HaveLen(1))
+			return fr.Get(2).Series[0], highest
+		}
+		supply := func(s *channels.ProgramState, key uint32, stamp telem.TimeStamp) {
+			GinkgoHelper()
+			writeChannel(
+				s,
+				key,
+				telem.NewSeriesV[float32](1),
+				telem.NewSeriesV(stamp),
+			)
+		}
+		// cycle writes one sample to channel 1 with a supplied stamp, then flushes.
+		cycle := func(
+			s *channels.ProgramState,
+			supplied telem.TimeStamp,
+		) (telem.Series, telem.TimeStamp) {
+			GinkgoHelper()
+			supply(s, 1, supplied)
+			return flush(s)
+		}
+
+		It("Should move each repeat in a later cycle 1ns after the one before", func() {
+			index, highest := cycle(s, stamp)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp)))
+			Expect(highest).To(BeZero())
+			for i := range telem.TimeStamp(2) {
+				index, highest = cycle(s, stamp)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + i + 1)))
+				Expect(highest).To(BeZero())
+			}
+		})
+
+		It("Should keep a stamp that falls below the last one", func() {
+			cycle(s, stamp)
+			cycle(s, stamp)
+			index, highest := cycle(s, stamp-1)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp - 1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should move a new stamp that the moved ones reached", func() {
+			cycle(s, stamp)
+			cycle(s, stamp)
+			index, highest := cycle(s, stamp+1)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + 2)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should keep a stamp that passes the last one", func() {
+			cycle(s, stamp)
+			index, highest := cycle(s, stamp+1)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + 1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should move only the samples that repeat", func() {
+			cycle(s, stamp)
+			writeChannel(
+				s,
+				1,
+				telem.NewSeriesV[float32](1, 2, 3),
+				telem.NewSeriesV(stamp, stamp, stamp+10),
+			)
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(1).Series[0]).To(
+				MatchSeries(telem.NewSeriesV[float32](1, 2, 3)),
+			)
+			Expect(fr.Get(2).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(stamp+1, stamp+2, stamp+10)),
+			)
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should stamp a body write after a stamp it moved", func() {
+			cycle(s, flushNow)
+			cycle(s, flushNow)
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(2).Series[0]).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
+			Expect(highest).To(Equal(flushNow + 2))
+		})
+
+		It("Should move a stamp below the time of an earlier body write", func() {
+			cycle(s, stamp)
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			flush(s)
+			index, highest := cycle(s, stamp)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 1)))
+			Expect(highest).To(BeZero())
+			index, _ = cycle(s, flushNow-5)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
+			index, _ = cycle(s, flushNow+10)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 10)))
+		})
+
+		It("Should keep a stamp below one supplied before a body write", func() {
+			cycle(s, stamp)
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			flush(s)
+			index, highest := cycle(s, stamp-1)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp - 1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should move a stamp below the body writes of a mixed cycle", func() {
+			writeValue(s, 1, telem.NewSeriesV[float32](1, 2))
+			supply(s, 1, stamp)
+			index, highest := flush(s)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(stamp, flushNow, flushNow+1)))
+			Expect(highest).To(Equal(flushNow + 1))
+			index, _ = cycle(s, stamp)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
+		})
+
+		It("Should keep a first stamp of zero", func() {
+			index, highest := cycle(s, 0)
+			Expect(index).To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](0)))
+			Expect(highest).To(BeZero())
+			index, _ = cycle(s, 0)
+			Expect(index).To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](1)))
+		})
+
+		It("Should keep a first stamp of zero beside a body write", func() {
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			index, _ := cycle(s, 0)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(0, flushNow)))
+		})
+
+		It("Should keep a fall below a supplied stamp of zero", func() {
+			cycle(s, -10)
+			index, _ := cycle(s, 0)
+			Expect(index).To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](0)))
+			index, highest := cycle(s, -5)
+			Expect(index).To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](-5)))
+			Expect(highest).To(BeZero())
+		})
+
+		It(
+			"Should move a first supplied stamp below a body write to 1ns after it",
+			func() {
+				writeValue(s, 1, telem.NewSeriesV[float32](1))
+				index, _ := flush(s)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow)))
+				index, highest := cycle(s, -5)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 1)))
+				Expect(highest).To(BeZero())
+			},
+		)
+
+		It("Should not count a stamp that Arc made at zero as supplied", func() {
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, 0)
+			Expect(fr.Get(2).Series[0]).
+				To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](0)))
+			supply(s, 1, -5)
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, 0)
+			Expect(fr.Get(2).Series[0]).
+				To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should not return a repeat of a device whose clock is ahead", func() {
+			const ahead = flushNow + 5*telem.SecondTS
+			cycle(s, ahead)
+			index, highest := cycle(s, ahead)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should not count a stamp at now as supplied", func() {
+			cycle(s, flushNow)
+			index, highest := cycle(s, flushNow-5)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 1)))
+			Expect(highest).To(BeZero())
+		})
+
+		It("Should move a stamp at now past those of a clock that is ahead", func() {
+			const ahead = flushNow + 5*telem.SecondTS
+			cycle(s, ahead)
+			index, highest := cycle(s, flushNow)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 1)))
+			Expect(highest).To(Equal(ahead + 1))
+		})
+
+		It("Should move a repeat past a body write that followed a clock that is ahead",
+			func() {
+				const ahead = flushNow + 5*telem.SecondTS
+				cycle(s, ahead)
+				writeValue(s, 1, telem.NewSeriesV[float32](1))
+				index, highest := flush(s)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 1)))
+				Expect(highest).To(Equal(ahead + 1))
+				index, highest = cycle(s, ahead)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(ahead + 2)))
+				Expect(highest).To(BeZero())
+			},
+		)
+
+		It("Should move a stamp below one that the clock of a cycle reserved", func() {
+			s.SetReserved(flushNow + 2)
+			index, highest := cycle(s, flushNow+2)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
+			Expect(highest).To(BeZero())
+			s.SetReserved(0)
+			index, highest = cycle(s, stamp)
+			Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 3)))
+			Expect(highest).To(BeZero())
+		})
+
+		It(
+			"Should keep a stamp below one after the last that a cycle reserved",
+			func() {
+				s.SetReserved(flushNow + 2)
+				cycle(s, flushNow+3)
+				index, highest := cycle(s, stamp)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(stamp)))
+				Expect(highest).To(BeZero())
+			},
+		)
+
+		Context("On an index that two channels share", func() {
+			var grouped *channels.ProgramState
+			BeforeEach(func() {
+				grouped = channels.NewProgramState([]channels.Digest{
+					{Key: 1, DataType: telem.Float32T, Index: 2},
+					{Key: 3, DataType: telem.Float32T, Index: 2},
+				})
+			})
+
+			It("Should move a repeat from the other channel", func() {
+				cycle(grouped, stamp)
+				supply(grouped, 3, stamp)
+				index, highest := flush(grouped)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(stamp + 1)))
+				Expect(highest).To(BeZero())
+			})
+
+			It("Should move a stamp below an earlier body write", func() {
+				writeValue(grouped, 1, telem.NewSeriesV[float32](1, 2))
+				writeValue(grouped, 3, telem.NewSeriesV[float32](3, 4))
+				index, highest := flush(grouped)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow, flushNow+1)))
+				Expect(highest).To(Equal(flushNow + 1))
+				index, _ = cycle(grouped, stamp)
+				Expect(index).To(MatchSeries(telem.NewSeriesV(flushNow + 2)))
+			})
+
+			It("Should keep a fall below a supplied stamp of zero in a group", func() {
+				cycle(grouped, -10)
+				supply(grouped, 1, 0)
+				writeValue(grouped, 3, telem.NewSeriesV[float32](9))
+				index, _ := flush(grouped)
+				Expect(index).To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](0)))
+				index, highest := cycle(grouped, -5)
+				Expect(index).To(MatchSeries(telem.NewSeriesV[telem.TimeStamp](-5)))
+				Expect(highest).To(BeZero())
+			})
+
+			It("Should move repeats in one cycle and across cycles", func() {
+				for i := range telem.TimeStamp(2) {
+					writeValue(grouped, 3, telem.NewSeriesV[float32](3, 4))
+					writeChannel(
+						grouped,
+						1,
+						telem.NewSeriesV[float32](1, 2),
+						telem.NewSeriesV(stamp, stamp),
+					)
+					fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
+					Expect(fr.Get(1).Series[0]).
+						To(MatchSeries(telem.NewSeriesV[float32](1, 2)))
+					Expect(fr.Get(3).Series[0]).
+						To(MatchSeries(telem.NewSeriesV[float32](3, 4)))
+					Expect(fr.Get(2).Series[0]).
+						To(MatchSeries(telem.NewSeriesV(stamp+2*i, stamp+2*i+1)))
+				}
+			})
 		})
 	})
 

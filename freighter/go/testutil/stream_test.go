@@ -246,17 +246,3 @@ var _ = Describe("Context cancellation", func() {
 		Eventually(closed).Should(BeClosed())
 	})
 })
-
-var _ = Describe("Address", func() {
-	It("Should return the address the network assigned to the server", func() {
-		net := testutil.NewNetwork[testutil.Request, testutil.Response]()
-		Expect(net.StreamServer("localhost:1234").Address()).
-			To(Equal(address.Address("localhost:1234")))
-		Expect(net.StreamServer("").Address()).ToNot(BeEmpty())
-	})
-
-	It("Should be empty for a server that is not on a network", func() {
-		server, _ := testutil.NewStreamPair[testutil.Request, testutil.Response]()
-		Expect(server.Address()).To(BeEmpty())
-	})
-})

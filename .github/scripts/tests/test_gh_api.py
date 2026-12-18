@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH, write_stubs
+from scripts_common import FakeGH, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "gh_api.sh"
 EMPTY = "unexpected end of JSON input"
@@ -25,11 +24,7 @@ def gh(tmp_path: Path) -> FakeGH:
 
 
 def run(gh: FakeGH, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GH_API_RETRY_DELAY": "0",
-    }
+    env = stub_env(gh.bin_dir, GH_API_RETRY_DELAY="0")
     return subprocess.run([str(SCRIPT), *args], env=env, capture_output=True, text=True)
 
 
@@ -88,7 +83,7 @@ class TestGhAPI:
         body = '{"message":"API rate limit exceeded for installation"}'
         gh = f"#!/bin/sh\necho '{body}'\necho 'gh: limit' >&2\nexit 1\n"
         write_stubs(tmp_path, {"gh": gh})
-        env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+        env = stub_env(tmp_path)
         result = subprocess.run(
             [str(SCRIPT), "repos/a/b/pulls/7"], env=env, capture_output=True, text=True
         )
@@ -145,13 +140,12 @@ class TestCount:
     @staticmethod
     def fake(tmp_path: Path, script: str) -> dict[str, str]:
         bin_dir = write_stubs(tmp_path / "bin", {"gh": f"#!/bin/sh\n{script}\n"})
-        return {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "GITHUB_ACTIONS": "true",
-            "RUNNER_TEMP": str(tmp_path),
-            "GH_API_RETRY_DELAY": "0",
-        }
+        return stub_env(
+            bin_dir,
+            GITHUB_ACTIONS="true",
+            RUNNER_TEMP=str(tmp_path),
+            GH_API_RETRY_DELAY="0",
+        )
 
     @staticmethod
     def page(left: int, body: str) -> str:

@@ -14,8 +14,10 @@ import {
   type RenderResult,
   waitFor,
   type waitForOptions,
+  within,
 } from "@testing-library/react";
 import {
+  type FC,
   type PropsWithChildren,
   type ReactElement,
   Suspense,
@@ -101,4 +103,30 @@ export const renderLazy = async (
     throw new Error("The lazy component did not load", { cause: loadError });
   }, LOAD_WAIT);
   return result;
+};
+
+/**
+ * Renders a component that calls useEnsure with params and no other hook, and resolves
+ * once it loads. This primes the Flux cache through the production retrieve path. A
+ * suspending hook followed by other hooks trips a React 19 concurrent-replay error.
+ */
+export const renderEnsured = async <P,>(
+  Wrapper: FC<PropsWithChildren>,
+  useEnsure: (params: P) => unknown,
+  params: P,
+): Promise<void> => {
+  const Bootstrap = (): ReactElement => {
+    useEnsure(params);
+    return <div data-testid="loaded" />;
+  };
+  let utils!: RenderResult;
+  await act(async () => {
+    utils = render(
+      <Suspense fallback={null}>
+        <Bootstrap />
+      </Suspense>,
+      { wrapper: Wrapper },
+    );
+  });
+  await within(utils.container).findByTestId("loaded");
 };

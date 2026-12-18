@@ -96,7 +96,7 @@ func newPrinter() *printer {
 func (p *printer) print(tokens []antlr.Token) string {
 	visibleTokens, comments := p.separateTokens(tokens)
 	visibleTokens = dropEmptyImports(visibleTokens)
-	visibleTokens = reorderAuthorityEntries(visibleTokens)
+	visibleTokens = reorderAuthorityEntries(visibleTokens, comments)
 	p.allComments = comments
 	commentAttacher := newCommentAttacher(comments)
 
@@ -299,7 +299,7 @@ func (p *printer) emitToken(
 			// The parameters of a declaration stay on the line of its name.
 		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
 			p.writeNewline()
-			if !hasLeadingComments {
+			if !hasLeadingComments && tokType != parser.ArcLexerRPAREN {
 				lineDiff := tokLine - p.prevLine
 				blankLines := min(lineDiff-1, maxBlankLines)
 				for range blankLines {
@@ -1411,50 +1411,74 @@ type authorityEntry struct {
 //	    valve 100
 //	    vent 150
 //	)
-func reorderAuthorityEntries(tokens []antlr.Token) []antlr.Token {
+//
+// A block that holds comments keeps its order, as comments attach to entries by line.
+func reorderAuthorityEntries(tokens, comments []antlr.Token) []antlr.Token {
 	result := make([]antlr.Token, 0, len(tokens))
-	i := 0
-	for i < len(tokens) {
-		tok := tokens[i]
-		if tok.GetTokenType() == parser.ArcLexerAUTHORITY &&
-			i+1 < len(tokens) &&
-			tokens[i+1].GetTokenType() == parser.ArcLexerLPAREN {
-			result = append(result, tokens[i], tokens[i+1])
-			i += 2
-			var (
-				entries []authorityEntry
-				entry   authorityEntry
-			)
-			for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-				entry.tokens = append(entry.tokens, tokens[i])
-				if tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
-					entry.isDefault = len(entry.tokens) == 1
-					entries = append(entries, entry)
-					entry = authorityEntry{}
-				}
-				i++
-			}
-			if len(entry.tokens) > 0 {
-				entries = append(entries, entry)
-			}
-			for _, e := range entries {
-				if e.isDefault {
-					result = append(result, e.tokens...)
-				}
-			}
-			for _, e := range entries {
-				if !e.isDefault {
-					result = append(result, e.tokens...)
-				}
-			}
-			if i < len(tokens) {
-				result = append(result, tokens[i])
-				i++
-			}
-		} else {
-			result = append(result, tok)
-			i++
+	for i := 0; i < len(tokens); i++ {
+		result = append(result, tokens[i])
+		if tokens[i].GetTokenType() != parser.ArcLexerAUTHORITY ||
+			i+1 >= len(tokens) ||
+			tokens[i+1].GetTokenType() != parser.ArcLexerLPAREN {
+			continue
 		}
+		end := i + 2
+		for end < len(tokens) && tokens[end].GetTokenType() != parser.ArcLexerRPAREN {
+			end++
+		}
+		result = append(result, tokens[i+1])
+		block := tokens[i+2 : end]
+		if !hasCommentAfter(comments, tokens[i+1], tokens[end:]) {
+			block = defaultEntriesFirst(block)
+		}
+		result = append(result, block...)
+		// The next pass appends the closing paren.
+		i = end - 1
 	}
 	return result
+}
+
+// defaultEntriesFirst returns the tokens of the entries of an authority block with the
+// default entries first.
+func defaultEntriesFirst(block []antlr.Token) []antlr.Token {
+	var (
+		entries []authorityEntry
+		entry   authorityEntry
+	)
+	for _, tok := range block {
+		entry.tokens = append(entry.tokens, tok)
+		if tok.GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
+			entry.isDefault = len(entry.tokens) == 1
+			entries = append(entries, entry)
+			entry = authorityEntry{}
+		}
+	}
+	if len(entry.tokens) > 0 {
+		entries = append(entries, entry)
+	}
+	ordered := make([]antlr.Token, 0, len(block))
+	for _, e := range entries {
+		if e.isDefault {
+			ordered = append(ordered, e.tokens...)
+		}
+	}
+	for _, e := range entries {
+		if !e.isDefault {
+			ordered = append(ordered, e.tokens...)
+		}
+	}
+	return ordered
+}
+
+// hasCommentAfter reports whether a comment starts after open and before the first of
+// rest, or anywhere after open when rest is empty.
+func hasCommentAfter(
+	comments []antlr.Token,
+	open antlr.Token,
+	rest []antlr.Token,
+) bool {
+	return slices.ContainsFunc(comments, func(c antlr.Token) bool {
+		return c.GetStart() > open.GetStop() &&
+			(len(rest) == 0 || c.GetStart() < rest[0].GetStart())
+	})
 }

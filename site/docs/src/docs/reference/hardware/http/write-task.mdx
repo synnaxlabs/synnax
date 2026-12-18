@@ -253,6 +253,14 @@ such as "toggle", "pulse", or "start".
 The task always sends a command again when it did not reach the device, such as when the
 connection is refused, or when the device answers 408, 425, 429, or 503.
 
+### Redirects
+
+The task follows a redirect only to the same scheme, host, and port. On a 307 or 308, it
+sends the same method and body to the new path. On a 303, it sends a `GET` with no body.
+An idempotent endpoint also keeps its method and body on a 301 or 302. For an endpoint
+that is not idempotent, a 302 becomes a `GET` with no body, as in a browser, and a 301
+stops the task with an error that names the new path. Set the endpoint path to it.
+
 <Divider.Divider x />
 
 ## Troubleshooting

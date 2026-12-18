@@ -317,9 +317,12 @@ class ChannelValue<V>
     [this.subscription, this.key] = [subscription, key];
     // Listeners heard of the failure, and a channel with no samples never notifies.
     if (failed) this.observer.notify();
-    this.unwatch = client.channels.watch(key).onChange((r) => {
+    const live = client.channels.watch(key);
+    this.unwatch = live.onChange((r) => {
       if (query.Deleted.matches(r)) this.delete();
     });
+    // The Core can delete the channel between its retrieval and the watch.
+    if (query.Deleted.matches(live.getCached())) return this.delete();
     subscription.onChange(() => {
       const snapshot = subscription.value(key);
       if (this.failures.observe(snapshot.status)) return this.delete();
@@ -788,7 +791,7 @@ export class ChannelData
         if (generation !== this.generation) return;
         const deleted = this.failures.report(e, "Failed to read channel data");
         // Retries never hold loading, so a failure wakes observers of the status.
-        if (this.loading) {
+        if (this.loading || deleted) {
           this.loading = false;
           this.observer.notify();
         }

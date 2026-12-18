@@ -451,6 +451,7 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
+	b.warnRefusals(runCtx)
 	router, err := b.openAPI()
 	if err != nil || runCtx.Err() != nil {
 		return err
@@ -697,6 +698,35 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	case <-b.lifetimes.Failed():
 	}
 	return nil
+}
+
+// warnRefusals logs what the next release refuses. With FIPS mode from --fips or the
+// operating system, that includes what FIPS mode refuses. It logs each error, so the
+// Core starts in every case.
+func (b *boot) warnRefusals(ctx context.Context) {
+	fips := security.ResolveFIPSMode(
+		b.cfg.Instrumentation,
+		b.cfg.fips,
+		security.SystemFIPS,
+	)
+	refusals, err := b.service.Refusals(ctx, b.distribution.DB, fips)
+	for _, r := range refusals {
+		msg := "the next release will refuse this " + r.Kind
+		if fips {
+			msg += " in FIPS mode"
+		}
+		b.cfg.L.Warn(
+			msg,
+			zap.String("name", r.Name),
+			zap.String("reason", r.Reason),
+		)
+	}
+	if err != nil {
+		b.cfg.L.Error(
+			"failed to check what the next release will refuse",
+			zap.Error(err),
+		)
+	}
 }
 
 // commitUpdate commits the update of the data, if this start made one. No client

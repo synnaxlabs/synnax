@@ -953,8 +953,8 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels), requested)
 	}
+	stored := channel.ToStorage(allocated)
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		stored := channel.ToStorage(allocated)
 		if err := w.svc.cfg.TS.CreateChannel(ctx, stored...); err != nil {
 			return err
 		}
@@ -970,6 +970,7 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
 		w.svc.mu.Unlock()
+		w.svc.dropRolledBack(stored)
 	})
 	return nil
 }

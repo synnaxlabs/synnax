@@ -65,6 +65,10 @@ type Location struct {
 type RangeReader interface {
 	// ReadAt reads len(p) bytes at off of the range.
 	ReadAt(p []byte, off int64) (int, error)
+	// Search returns where stamp falls in a range of rising index stamps: the first
+	// position that holds stamp as both lower and upper, or the positions before and
+	// after it.
+	Search(stamp telem.TimeStamp) (lower, upper int64, err error)
 	// Size returns the bytes of the range.
 	Size() telem.Size
 	// Close closes the reader.
