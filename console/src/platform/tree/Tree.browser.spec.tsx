@@ -950,6 +950,34 @@ describe("Tree.Tree", () => {
     ).not.toContain(moved.key);
   });
 
+  it("should highlight only a row that accepts the dragged resource", async () => {
+    const container = await client.groups.create({
+      scope: "channel",
+      name: uniqueName("container"),
+    });
+    const parent = group.resourceID(container.key);
+    const create = async (name: string) =>
+      await client.groups.create({ parent, name: uniqueName(name) });
+    const dragged = await create("dragged");
+    const accepting = await create("accepting");
+    const refusing = await create("refusing");
+    await renderTree(parent, {
+      group: createGroupItem({
+        canDrop: ({ destination }) => destination.id.key === accepting.key,
+      }),
+    });
+    await screen.findByText(refusing.name);
+    const dragOver = (name: string): boolean => {
+      const row = getTreeRow(name);
+      fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+      return row.hasAttribute("data-drag-over");
+    };
+    fireEvent.dragStart(getTreeRow(dragged.name), { dataTransfer: new DataTransfer() });
+    expect(dragOver(accepting.name)).toBe(true);
+    expect(dragOver(refusing.name)).toBe(false);
+    expect(dragOver(dragged.name)).toBe(false);
+  });
+
   describe("copying", () => {
     const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
 

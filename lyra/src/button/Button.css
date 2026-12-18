@@ -476,13 +476,23 @@
         }
     }
 
-    /* A button paints the drop highlight as its own fill and border. */
+    /* A button paints the drop highlight as its own fill and border. A bordered button
+       paints its border over a fixed border color, and any other draws a ring. */
     &[data-droppable] {
         /* stylelint-disable declaration-no-important -- a drop target keeps its drop
            colors while hovered or pressed */
         --pluto-btn-bg: var(--pluto-drop-region-background) !important;
         --pluto-btn-border-color: var(--pluto-drop-region-border-color) !important;
         /* stylelint-enable declaration-no-important */
+
+        &.lyra--bordered {
+            border-color: var(--pluto-btn-border-color);
+        }
+
+        &:not(.lyra--bordered) {
+            box-shadow: inset 0 0 0 var(--pluto-border-width)
+                var(--pluto-btn-border-color);
+        }
     }
 
     /* We use the flex selector that is always present in order to increase specificity
