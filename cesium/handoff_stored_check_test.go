@@ -75,7 +75,7 @@ var _ = It(
 		Expect(next.Close(ctx)).To(Succeed())
 		write(w, 13)
 		Expect(w.Close(ctx)).To(Succeed())
-		var got []int64
+		got := make([]int64, 0, 6)
 		for _, s := range MustSucceed(
 			db.Read(ctx, telem.TimeRangeMax, data),
 		).Get(data).Series {

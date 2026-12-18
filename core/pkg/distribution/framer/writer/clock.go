@@ -39,9 +39,8 @@ import (
 //
 // Lock order: the entries in rising order of clock, then a Cesium writer, then a claim,
 // then a gate region. The SyncClock of a group takes no entry lock, so a Cesium call
-// can
-// sync under mu. A write waits for the writes that lost control to it, and for the open
-// of a member, only while it holds none of these locks.
+// can sync under mu. A write waits for the writes that lost control to it, and for the
+// open of a member, only while it holds none of these locks.
 type clockEntry struct {
 	mu    sync.RWMutex
 	clock cesium.ChannelKey
@@ -54,8 +53,7 @@ type clockEntry struct {
 	holder atomic.Pointer[clockMember]
 	// moves counts the handoffs of the whole clock that took records of a member that
 	// no sync of the member covered. synced is the count of moves that the last sync of
-	// the
-	// holder's writer covered.
+	// the holder's writer covered.
 	moves, synced atomic.Uint64
 	// own holds the writers of the clock that sessions that only persist own, on the
 	// pointer log. Their sessions use them under mu held to read.
@@ -652,15 +650,6 @@ func (c *clockWriter) EndDomain(
 // lockEntries locks the entries of ws, which clockWriters returns in rising order of
 // clock, and returns the function that unlocks them.
 func lockEntries(ws []*clockWriter) func() {
-	return lockEach(ws, (*sync.RWMutex).Lock, (*sync.RWMutex).Unlock)
-}
-
-// readLockEntries locks the entries of ws to read, as lockEntries does.
-func readLockEntries(ws []*clockWriter) func() {
-	return lockEach(ws, (*sync.RWMutex).RLock, (*sync.RWMutex).RUnlock)
-}
-
-func lockEach(ws []*clockWriter, lock, unlock func(*sync.RWMutex)) func() {
 	entries := make([]*clockEntry, 0, len(ws))
 	for _, c := range ws {
 		if c.entry != nil {
@@ -668,11 +657,11 @@ func lockEach(ws []*clockWriter, lock, unlock func(*sync.RWMutex)) func() {
 		}
 	}
 	for _, e := range entries {
-		lock(&e.mu)
+		e.mu.Lock()
 	}
 	return func() {
 		for _, e := range entries {
-			unlock(&e.mu)
+			e.mu.Unlock()
 		}
 	}
 }

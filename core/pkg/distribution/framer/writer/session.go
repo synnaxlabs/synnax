@@ -43,6 +43,8 @@ type session struct {
 	kept bool
 	// route maps each key of a handle, and the clock of each handle, to the handle.
 	route map[cesium.ChannelKey]*clockWriter
+	// skipLacked reports from lackedAtRead, bound once so a write does not allocate it.
+	skipLacked func(cesium.ChannelKey) bool
 	// clocks splits each written frame by handle. It is nil with one handle.
 	clocks *clocks
 	ts     *cesium.DB
@@ -99,7 +101,7 @@ func (s *Service) newSession(
 			route[key] = c
 		}
 	}
-	return &session{
+	ses := &session{
 		ws:              ws,
 		w:               shared,
 		route:           route,
@@ -123,6 +125,8 @@ func (s *Service) newSession(
 		group:           cfg.ControlSubject.Group,
 		sync:            *cfg.Sync,
 	}
+	ses.skipLacked = ses.lackedAtRead
+	return ses
 }
 
 // Flow implements confluence.Flow.
