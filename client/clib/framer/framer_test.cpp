@@ -1052,18 +1052,19 @@ TEST(ClibWriter, testArrivalTimedRefusesAWriteWithTime) {
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
-    const auto options = new_untimed_writer_options(0, {data.key});
+    const auto options = new_test_writer_options(0, {data.key});
     ASSERT_EQ(synnax_writer_options_set_arrival_timed(options.get(), 1, nullptr), OK);
     SynnaxWriter *writer = nullptr;
     ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
         << err.message;
 
-    EXPECT_EQ(
+    ASSERT_EQ(
         write_sample(writer, data.key, x::telem::Timestamp::now().nanoseconds(), &err),
-        SYNNAX_CODE_ERROR
-    );
+        OK
+    ) << err.message;
+    EXPECT_EQ(synnax_writer_commit(writer, nullptr, &err), SYNNAX_CODE_ERROR);
     EXPECT_STREQ(err.type, "sy.validation");
-    EXPECT_NE(std::strstr(err.message, "declares no time_groups"), nullptr)
+    EXPECT_NE(std::strstr(err.message, "takes its time on arrival"), nullptr)
         << err.message;
 
     synnax_writer_close(writer, &err);

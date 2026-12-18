@@ -123,10 +123,9 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
 
 /// @brief adds a time group: channels that take one time, the time of the index
 /// channel of the channels. Each call adds one group at the next position, from 0, and
-/// a write names a group by that position. Groups linked through shared index channels
-/// share a clock, so their times in one write must be equal. A writer opened with the
-/// same options has the same groups. The setter copies channels. NULL with a nonzero
-/// count is a validation error.
+/// a write names a group by that position. A writer opened with the same options has
+/// the same groups. The setter copies channels. NULL with a nonzero count is a
+/// validation error.
 SYNNAX_EXPORT int32_t synnax_writer_options_add_time_group(
     SynnaxWriterOptions *options,
     const uint32_t *channels,
