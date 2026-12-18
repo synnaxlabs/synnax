@@ -52,6 +52,9 @@ type recovery struct {
 	pos   log.Position
 	// clean is true when the last valid frame is a clean mark.
 	clean bool
+	// preparing is true while the file of the next log can be cut short, and switched
+	// once the next log is live, so that a retry of restart goes on from there.
+	preparing, switched bool
 	// last is the last valid frame of the newest log and its offset, which recovery
 	// writes again. It is empty when that log holds no frame.
 	last    []byte
@@ -808,61 +811,80 @@ func (r *recovery) writeHeaders(f xfs.File) error {
 	return err
 }
 
-// restart writes and syncs a frame that holds one Restart at the block boundary after
-// the last valid frame, unless that frame is a clean mark, and returns its sequence and
-// records. A Restart that would pass three quarters of the log goes in the next log
-// when its file is whole, or when the Restart does not fit in the live log, and
-// switched is then true.
-func (r *recovery) restart() (
-	sequence uint64,
-	records []log.Record,
-	switched bool,
-	err error,
-) {
-	if r.fresh || r.clean {
-		return 0, nil, false, nil
-	}
-	var e log.Entry
-	e.Add(&log.Restart{})
-	frame := log.Frame{
-		Count:    1,
-		Sequence: r.pos.Sequence,
-		PrevCRC:  r.pos.PrevCRC,
-		Entries:  e.Bytes(),
-	}
-	start := (r.pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
-	if end := start + int64(frame.Size()); end > r.size/4*3 {
-		whole, err := r.nextWhole()
-		if err != nil {
-			return 0, nil, false, err
+var errRestartSize = errors.New("restart frame does not fit")
+
+func (r *recovery) frameStart() int64 {
+	return (r.pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
+}
+
+// A plain mark after a clean stop keeps the sequence and the live log. Otherwise the
+// first frame holds all cuts and Restart, even after a retry in a new log.
+func (r *recovery) restart(records []log.Record) error {
+	frame := log.Frame{Sequence: r.pos.Sequence, PrevCRC: r.pos.PrevCRC}
+	start := r.frameStart()
+	if len(records) > 0 {
+		var e log.Entry
+		for _, rec := range records {
+			e.Add(rec)
 		}
-		// The writer keeps the last two blocks of a log for marks, so a Restart always
-		// fits in it when no whole next log stands.
-		if whole {
-			if frame.PrevCRC, err = r.next(); err != nil {
-				return 0, nil, false, err
-			}
-			start, switched = log.FramesStart, true
+		frame.Count, frame.Entries = 1, e.Bytes()
+		var err error
+		if start, err = r.fitRestart(&frame, start); err != nil {
+			return err
 		}
 	}
 	b := frame.Append(nil, r.db, r.gen, uint64(start))
 	f, err := r.fs.Open(log.Name(r.gen), os.O_RDWR)
 	if err != nil {
-		return 0, nil, false, err
+		return err
 	}
-	if _, err = f.WriteAt(b, start); err == nil {
-		err = f.Sync()
+	if _, err = f.WriteAt(b, start); err != nil {
+		return errors.Join(err, f.Close())
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return 0, nil, false, err
+	if err = errors.Join(f.Sync(), f.Close()); err != nil {
+		return errors.Join(log.ErrSyncFailed, err)
 	}
-	sequence = r.pos.Sequence
 	r.pos = log.Position{
 		End:      start + int64(len(b)),
-		Sequence: sequence + 1,
+		Sequence: frame.Sequence + uint64(frame.Count),
 		PrevCRC:  frame.CRC,
 	}
-	return sequence, []log.Record{&log.Restart{}}, switched, nil
+	return nil
+}
+
+func (r *recovery) fitRestart(frame *log.Frame, start int64) (int64, error) {
+	size := int64(frame.Size())
+	limit := min(int64(log.MaxFrame), max(r.size-start, r.logSize-log.FramesStart))
+	if size > limit {
+		return 0, errors.Wrapf(
+			errRestartSize,
+			"Restart needs %d bytes, limit %d",
+			size,
+			limit,
+		)
+	}
+	if r.switched || start+size <= r.size/4*3 || log.FramesStart+size > r.logSize {
+		return start, nil
+	}
+	whole, err := r.nextWhole()
+	if err != nil {
+		return 0, err
+	}
+	if start+size > r.size && (!whole || r.preparing) {
+		r.preparing = true
+		if err = log.Prepare(r.fs, r.gen+1, r.logSize); err != nil {
+			return 0, err
+		}
+		r.preparing, whole = false, true
+	}
+	if whole {
+		if frame.PrevCRC, err = r.next(); err != nil {
+			return 0, err
+		}
+		r.switched, start = true, log.FramesStart
+		r.pos.End, r.pos.PrevCRC = start, frame.PrevCRC
+	}
+	return start, nil
 }
 
 // nextWhole reports whether the file of the next log exists at its full size.
@@ -900,7 +922,9 @@ func (r *recovery) next() (uint32, error) {
 		return 0, err
 	}
 	if err = log.WriteHeader(f, h); err == nil {
-		err = f.Sync()
+		if err = f.Sync(); err != nil {
+			err = errors.Join(log.ErrSyncFailed, err)
+		}
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return 0, err

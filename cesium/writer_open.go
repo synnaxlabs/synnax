@@ -197,8 +197,10 @@ func (c WriterConfig) unaryConfig() unary.WriterConfig {
 }
 
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
-// ErrDBClosed if db is closed. When a group needs a new clock, it returns the error of
-// the function of WithClockKeys, or an error when db has none.
+// ErrDBClosed if db is closed. On the pointer log layout, it refuses a writer that
+// stores data while the recovery entry of Open is pending, and returns the cause. When
+// a group needs a new clock, it returns the error of the function of WithClockKeys, or
+// an error when db has none.
 func (db *DB) OpenWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,

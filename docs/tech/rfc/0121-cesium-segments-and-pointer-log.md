@@ -913,18 +913,35 @@ to a writer, and the Core and its other writers go on.
    frame of that log, as a switch does for each later log. A new root, the first open
    after a conversion (§9), and a first start that a crash stopped before those headers
    all take this path.
-9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
-   segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
+9. Unless log 1 never started (step 4), where no segment is open, write one frame at the
+   next 4 KiB boundary and sync it before any segment file changes or any writer opens.
+   After a clean mark with room for one more frame, it is a plain mark, so a clean mark
+   is the last valid frame only when nothing wrote after it. Otherwise it is one entry
+   with the Tombstones of the tail check and then a Restart. The check reads, for each
+   segment that the last stop left open, the disk block that holds its durable end: the
+   tail against `tail_crc`, and the last full block against its trailer when the disk
+   block starts in it. A write past the durable end writes that disk block again, so a
+   crash can tear durable bytes in it; after a clean mark no write passed a durable end.
+   Only a file that is shorter than its durable length proves a loss. The cut then
+   starts at the end of the last full 64 KiB block that the file holds, and open logs a
+   Tombstone per pointer from the first sample past it, over the same alignments for
+   every key that the clock times, the clock last. A failed checksum in a file of full
+   length cuts nothing, since it does not prove which bytes are bad. A read error cuts
+   nothing on any segment of that clock. A lost trailer leaves its block readable
+   unchecked. The error handler (§7) gets an error that lists each cut, each failed
+   check, and each lost trailer.
+
    When the log is past three quarters and the file of the next log exists at its full
-   size, write its header first and put the Restart there; when it is missing, open
-   makes it first, and when it cannot, the Restart goes in the live log's room. When
-   neither holds it, open marks the open segments unappendable in memory, and every
-   commit entry is refused until the next log is ready, whose first frame then holds the
-   Restart. Until then a close writes no clean mark, so the next start writes the
-   Restart. When the clean mark leaves no room for a plain mark, open writes a Restart
-   in its place and checks as after an unclean stop. No Reserve is written at open: the
-   log reserves a block when a writer first needs a value, 16 values at first and 1,024
-   after that.
+   size, open writes its header first and puts the entry there. When that file is
+   missing, the entry goes in the live log's room, and open makes the file only when the
+   entry does not fit there. When the write fails, as on a full disk, Open still
+   succeeds and serves reads. Every stored write and delete returns the cause, and a
+   close writes no mark. Run tries the same entry again before anything else enters the
+   log. It does not try again after a failed sync, which fails the log until the next
+   start, or when the entry passes the 16 MiB frame limit. No Reserve is written at
+   open: the log reserves a block when a writer first needs a value, 16 values at first
+   and 1,024 after that.
+
 10. Open. The orphan pass runs once, on the listing taken at open. It removes every
     `.seg` and `.chk` file in that listing that neither the state nor a live record of a
     part names, at any identity, and no old file (§5.1). It reads each record of the
@@ -933,20 +950,8 @@ to a writer, and the Core and its other writers go on.
     a key that a part it cannot read can hold. A writer that would create a name from
     the listing waits for the pass. In the root it keeps what the switch keeps: the live
     head, the older head, each log from the older generation on, each part that either
-    head names, the next log, and every `.damaged` and `.undone` file. After it reads a
-    clean mark, open writes and syncs a plain mark before the pass cuts a segment or any
-    writer opens, so a clean mark is the last valid frame only when nothing wrote after
-    it. The pass then cuts version 1 and version 2 segments to their lengths, and no
-    other. Then, unless the last valid frame is a clean mark, open checks, through the
-    sync pool (§8.0), every byte of the disk block that holds the durable end of each
-    segment that the last stop left open: the tail against `tail_crc`, and the last full
-    block against its trailer when the disk block starts in it. A write past the durable
-    end writes that disk block again, so a crash can tear durable bytes in it; after a
-    clean mark no write passed a durable end. On a failure, open logs a Tombstone per
-    pointer from the first sample in the bad range, over the same stamp range for every
-    key that the clock times, then a Seal. A lost trailer leaves the earlier samples of
-    its block readable unchecked. The error handler (§7) gets an error that lists each
-    cut and each lost trailer.
+    head names, the next log, and every `.damaged` and `.undone` file. The pass then
+    cuts version 1 and version 2 segments to their lengths, and no other.
 11. When the sealed records of the head pass the part size (8 MiB), or the head is older
     than the live log, open asks the log for one switch (§5.3) and does not wait for it,
     so a switch that cannot run does not keep the database closed. It asks only while
@@ -1182,35 +1187,37 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   step does, so a live session after a quiet week seals at open and a backfill session
   goes on; the switch keeps its own test for unheld segments. A spec makes 1,000
   `client.write` calls of old, contiguous chunks and finds one segment per key. It first
-  checks the tail through the same helper as the open check (§5.5 step 10), and for a
+  checks the tail through the same helper as the open check (§5.5 step 9), and for a
   variable type rebuilds the sample cursor from the file. A tail that fails its check
-  takes the failure path of the open check (§5.5 step 10): a Tombstone per pointer from
-  the first sample in the bad range, over the same stamp range on every key that the
-  clock times, then a Seal, and an error to the error handler (§7). The key then starts
-  a new segment. At a handoff the gainer takes the loser's running CRC and sample cursor
-  from memory instead and checks nothing, so a handoff does no file I/O on the frame
-  path. Two writers on one key at once have two open segments. A background step makes
-  and opens one spare file for each held segment past three quarters of a §5.1 limit, by
-  its pointers, its sample bytes, or the span of its stamps, as a pause move makes its
-  files at three quarters of P, and a roll at that limit, or a takeover at it, takes it
-  for the next segment. A spare belongs to its segment, not to a session: a close keeps
-  the spare of each segment that stays open, and the next takeover inherits it. A
-  segment that §5.4 step 4 seals keeps its spare for its key's next segment, and the
-  writer's close removes such a spare that no segment took. Else only a seal, the roll
-  or takeover that takes it, or the orphan pass removes a spare, so each segment makes
-  at most one spare. A spare's handle closes with its holder's `Close` and opens again
-  when its roll takes it, as the writer's own handle, outside the budget. A spare takes
-  its identity when the step makes it, since a file name is its identity and no file is
-  renamed. A segment that its holder no longer writes, such as a left segment of a pause
-  move or a kept segment of a cross-clock loser, gets no spare. So a call of a
-  `client.write` loop makes and removes no file. A roll with no spare, such as a burst
-  that crosses the last quarter before the step runs, makes its file in the write. A
-  writer makes at open the files of its new clocks and of each key new to a clock. For a
-  key that another writer holds, the open takes over the key's newest open segment on
-  the writer's clock that no writer holds, with the checks of a takeover, and makes a
-  file only when there is none. So handoffs onto a clock continue one open segment per
-  key until a §5.1 limit, and a move back to the loser continues the segment that it
-  kept. The orphan pass (§5.5 step 10) removes a spare that a crash leaves.
+  takes the path of the open check (§5.5 step 9): a short file gets the same Tombstones
+  on every key that the clock times, a failed checksum alone cuts nothing, then a Seal,
+  and an error to the error handler (§7). A cut that reaches the stamps of samples that
+  the taking writer committed refuses the takeover with a validation error instead,
+  since the cut would drop those samples. The key then starts a new segment. At a
+  handoff the gainer takes the loser's running CRC and sample cursor from memory instead
+  and checks nothing, so a handoff does no file I/O on the frame path. Two writers on
+  one key at once have two open segments. A background step makes and opens one spare
+  file for each held segment past three quarters of a §5.1 limit, by its pointers, its
+  sample bytes, or the span of its stamps, as a pause move makes its files at three
+  quarters of P, and a roll at that limit, or a takeover at it, takes it for the next
+  segment. A spare belongs to its segment, not to a session: a close keeps the spare of
+  each segment that stays open, and the next takeover inherits it. A segment that §5.4
+  step 4 seals keeps its spare for its key's next segment, and the writer's close
+  removes such a spare that no segment took. Else only a seal, the roll or takeover that
+  takes it, or the orphan pass removes a spare, so each segment makes at most one spare.
+  A spare's handle closes with its holder's `Close` and opens again when its roll takes
+  it, as the writer's own handle, outside the budget. A spare takes its identity when
+  the step makes it, since a file name is its identity and no file is renamed. A segment
+  that its holder no longer writes, such as a left segment of a pause move or a kept
+  segment of a cross-clock loser, gets no spare. So a call of a `client.write` loop
+  makes and removes no file. A roll with no spare, such as a burst that crosses the last
+  quarter before the step runs, makes its file in the write. A writer makes at open the
+  files of its new clocks and of each key new to a clock. For a key that another writer
+  holds, the open takes over the key's newest open segment on the writer's clock that no
+  writer holds, with the checks of a takeover, and makes a file only when there is none.
+  So handoffs onto a clock continue one open segment per key until a §5.1 limit, and a
+  move back to the loser continues the segment that it kept. The orphan pass (§5.5
+  step 10) removes a spare that a crash leaves.
 - **At open**: Cesium refuses a writer whose start lies in stored data of one of its
   keys, a `Bounded` claim that starts inside another claim, and a group whose key of
   stored stamps times itself, naming that key, so no data takes a self-timed key as its
@@ -1297,7 +1304,7 @@ Core never repairs past it. Cesium does not panic.
 | Fault                                                                                         | What the engine sees                                                                                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 Crash                                                                                       | A torn or absent last frame, and segment bytes past committed lengths                                             | Cuts the tail (§5.5) and seals the open segments. Every acked entry is before the cut                                                                                                                                                                                                                                                                                                                                                                                         |
-| 2 Partial survival of unsynced blocks and names                                               | Any mix past a committed length or in a file that no record names, and a torn disk block that holds a durable end | The same cut, then the check of each durable end's disk block (§5.5 step 10). A named segment and its directory entry were synced before its entry was written                                                                                                                                                                                                                                                                                                                |
+| 2 Partial survival of unsynced blocks and names                                               | Any mix past a committed length or in a file that no record names, and a torn disk block that holds a durable end | The same cut, then the check of each durable end's disk block (§5.5 step 9). A named segment and its directory entry were synced before its entry was written                                                                                                                                                                                                                                                                                                                 |
 | 3 Torn write                                                                                  | A frame with a missing sector fails its `crc`. No durable byte is written twice with other bytes                  | Cuts the frame as a torn tail. Handles a head with a zero header sector by §5.5 step 2                                                                                                                                                                                                                                                                                                                                                                                        |
 | 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it, unless it is an old file (§5.1). A log that a head names and that is missing is damage of that head, which the Core repairs at start. A missing part is as a bad part (row 5c). A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                               |
 | 5a One-time read fault                                                                        | The second read passes                                                                                            | No loss and no refusal                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
