@@ -186,27 +186,9 @@ func (w *idxWriter) write(
 			}
 			alignmentSet = true
 		}
-		if idx.written {
-			uWriter.SetDomainStart(idx.timeRange.Start)
-		}
-		written, keySkipped, err := uWriter.WriteAtUnless(
-			ctx,
-			series,
-			alignment,
-			idx.stamps,
-			skip,
+		series, keySkipped, err := w.writeDataSeries(
+			ctx, uWriter, series, alignment, position, idx, skip,
 		)
-		if errors.Is(err, unary.ErrMisaligned) {
-			written, keySkipped, err = w.writeAfterGap(
-				ctx,
-				uWriter,
-				series,
-				alignment,
-				position,
-				idx.stamps,
-				skip,
-			)
-		}
 		if err != nil {
 			return fr, err
 		}
@@ -221,26 +203,67 @@ func (w *idxWriter) write(
 			skipped = true
 			continue
 		}
-		// A dropped write lands when it joined a domain that holds samples, as the
-		// commits of the writer still commit that domain.
-		if _, n := uWriter.WrittenTo(); !uWriter.Dropped() || n > 0 {
-			w.landed(key)
-			landed = true
-			uWriter.uncommitted = true
-		}
-		series.Alignment = written
-		if idx.written {
-			series.TimeRange = idx.timeRange
-		}
+		landed = w.landSeries(key, uWriter) || landed
 		fr.SetRawSeriesAt(i, series)
 	}
-	switch {
-	case skipped && !landed:
-		w.holdBack()
-	case skipped:
-		w.hold(*excluded)
+	if skipped {
+		w.holdSkipped(landed, *excluded)
 	}
 	return fr, nil
+}
+
+// writeDataSeries writes series of a data channel, stamped with a, after the index
+// write idx. When the domain of uWriter is at another position, it writes series after
+// the gap. It returns series with the alignment of its first sample written and the
+// time range of idx, and true when skip holds a channel.
+func (w *idxWriter) writeDataSeries(
+	ctx context.Context,
+	uWriter *unaryWriterState,
+	series telem.Series,
+	a telem.Alignment,
+	position int64,
+	idx indexWrite,
+	skip func(ChannelKey) bool,
+) (telem.Series, bool, error) {
+	if idx.written {
+		uWriter.SetDomainStart(idx.timeRange.Start)
+	}
+	written, skipped, err := uWriter.WriteAtUnless(ctx, series, a, idx.stamps, skip)
+	if errors.Is(err, unary.ErrMisaligned) {
+		written, skipped, err = w.writeAfterGap(
+			ctx, uWriter, series, a, position, idx.stamps, skip,
+		)
+	}
+	if err != nil {
+		return telem.Series{}, false, err
+	}
+	series.Alignment = written
+	if idx.written {
+		series.TimeRange = idx.timeRange
+	}
+	return series, skipped, nil
+}
+
+// holdSkipped holds back the write when it landed in no channel, and else holds each
+// data channel of excluded that it skipped.
+func (w *idxWriter) holdSkipped(landed bool, excluded []ChannelKey) {
+	if landed {
+		w.hold(excluded)
+		return
+	}
+	w.holdBack()
+}
+
+// landSeries marks key as landed when the last write of uWriter lands, and reports
+// whether it did. A dropped write lands when it joined a domain that holds samples, as
+// the commits of the writer still commit that domain.
+func (w *idxWriter) landSeries(key ChannelKey, uWriter *unaryWriterState) bool {
+	if _, n := uWriter.WrittenTo(); uWriter.Dropped() && n == 0 {
+		return false
+	}
+	w.landed(key)
+	uWriter.uncommitted = true
+	return true
 }
 
 // writeAfterGap writes series, stamped with a, after another holder of the claim of
@@ -574,32 +597,12 @@ func (w *idxWriter) Commit(
 		skipped                 set.Set[ChannelKey]
 	)
 	if w.writingToIdx {
-		// The data commits run under the index claim's lock, so no holder writes the
-		// index between the two. A stored index is left before skip is asked, so its
-		// data commits while skip holds it.
-		var left bool
-		left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
+		skipped, indexSkipped, committed, err = w.commitThroughIndex(
 			ctx,
 			end.Lower,
-			&w.group,
 			skip,
-			func() (err error) {
-				skipped, committed, err = w.commitData(ctx, end.Lower, skip, heldBack)
-				return err
-			},
+			heldBack,
 		)
-		committed = committed || (!left && !indexSkipped)
-		if err == nil && !indexSkipped {
-			var undecidedCommitted bool
-			skipped, undecidedCommitted, err = w.commitUndecided(
-				ctx,
-				end.Lower,
-				skip,
-				heldBack,
-				skipped,
-			)
-			committed = committed || undecidedCommitted
-		}
 	} else {
 		skipped, committed, err = w.commitData(ctx, end.Lower, skip, heldBack)
 	}
@@ -623,6 +626,44 @@ func (w *idxWriter) Commit(
 	}
 	w.lastCommitEnd = end.Lower
 	return end.Lower, false, nil
+}
+
+// commitThroughIndex commits the index of the group at end and, under the lock of its
+// claim, the data channels. It returns the channels that skip held, true when skip held
+// the index, and true when the commit stored samples.
+func (w *idxWriter) commitThroughIndex(
+	ctx context.Context,
+	end telem.TimeStamp,
+	skip func(ChannelKey) bool,
+	heldBack bool,
+) (skipped set.Set[ChannelKey], indexSkipped, committed bool, err error) {
+	// The data commits run under the index claim's lock, so no holder writes the index
+	// between the two. A stored index is left before skip is asked, so its data commits
+	// while skip holds it.
+	var left bool
+	left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
+		ctx,
+		end,
+		&w.group,
+		skip,
+		func() (err error) {
+			skipped, committed, err = w.commitData(ctx, end, skip, heldBack)
+			return err
+		},
+	)
+	committed = committed || (!left && !indexSkipped)
+	if err == nil && !indexSkipped {
+		var undecidedCommitted bool
+		skipped, undecidedCommitted, err = w.commitUndecided(
+			ctx,
+			end,
+			skip,
+			heldBack,
+			skipped,
+		)
+		committed = committed || undecidedCommitted
+	}
+	return skipped, indexSkipped, committed, err
 }
 
 // commitHanded stores, in each data channel of the group, the samples that closed
@@ -901,11 +942,7 @@ func (w *idxWriter) commitData(
 		}
 		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, g, chSkip)
 		if cErr == nil && !keySkipped {
-			chW.uncommitted = false
-			delete(w.promised, key)
-			if !w.writingToIdx {
-				chW.askedRef, chW.askedTo = chW.WrittenTo()
-			}
+			w.committedChannel(key, chW)
 		}
 		if keySkipped {
 			if skipped == nil {
@@ -947,6 +984,16 @@ func (w *idxWriter) commitData(
 		commit(key, w.internal[key], 0, &w.group)
 	}
 	return skipped, committed, err
+}
+
+// committedChannel notes that the data channel key, written by chW, committed without
+// a skip.
+func (w *idxWriter) committedChannel(key ChannelKey, chW *unaryWriterState) {
+	chW.uncommitted = false
+	delete(w.promised, key)
+	if !w.writingToIdx {
+		chW.askedRef, chW.askedTo = chW.WrittenTo()
+	}
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
