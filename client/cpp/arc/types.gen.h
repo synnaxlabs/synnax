@@ -323,9 +323,6 @@ struct AutomationArc : public Base {
     std::optional<::arc::program::Program> program;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
-    /// @brief calculations are the calculated channels that the program reads, nested
-    /// ones included. Dependencies come before the channels that read them.
-    std::vector<Calculation> calculations;
 
     static AutomationArc parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, ClassVar, override
 
 from pydantic import BaseModel, ConfigDict
@@ -44,16 +45,27 @@ class TimeRange(BaseModel):
 
     def __init__(
         self,
-        start: CrudeTimestamp | TimeRange,
+        start: CrudeTimestamp | CrudeTimeRange,
         end: CrudeTimestamp | None = None,
         *args: Any,
         **kwargs: Any,
     ):
+        """:param start: The start Timestamp, or a whole CrudeTimeRange: a TimeRange, a
+            (start, end) tuple, or a mapping with start and end keys.
+        :param end: The end Timestamp. Defaults to start when start is a Timestamp.
+        """
+        s: CrudeTimestamp
+        e: CrudeTimestamp
         if isinstance(start, TimeRange):
-            end = start.end
-            start = start.start
-        end = start if end is None else end
-        super().__init__(start=Timestamp(start), end=Timestamp(end))
+            s, e = start.start, start.end
+        elif isinstance(start, tuple):
+            s, e = start
+        elif isinstance(start, Mapping):
+            s, e = start["start"], start["end"]
+        else:
+            s = start
+            e = start if end is None else end
+        super().__init__(start=Timestamp(s), end=Timestamp(e))
 
     @property
     def span(self) -> TimeSpan:
@@ -69,7 +81,7 @@ class TimeRange(BaseModel):
         """
         return self.swap() if not self.valid else self
 
-    def clamp(self, bound: TimeRange) -> TimeRange:
+    def clamp(self, bound: CrudeTimeRange) -> TimeRange:
         """Clamps a copy of the TimeRange and returns it, restricting its start and end
         to within the given bound TimeRange. The clamping is performed in a manner such
         that bound.contains(clamped) is guaranteed to return True.
@@ -77,6 +89,7 @@ class TimeRange(BaseModel):
         :param bound: The TimeRange to clamp by.
         :returns: The clamped TimeRange.
         """
+        bound = TimeRange(bound)
         start, end = self.start, self.end
         if bound.start.after(self.start):
             start = bound.start
@@ -88,7 +101,7 @@ class TimeRange(BaseModel):
             start = bound.end
         return TimeRange(start, end)
 
-    def contains(self, value: TimeRange | CrudeTimestamp) -> bool:
+    def contains(self, value: CrudeTimeRange | CrudeTimestamp) -> bool:
         """Checks if the TimeRange contains the given TimeRange or Timestamp. If
         value is a TimeRange, it is considered contained if value's start is after or
         equal to the TimeRange start and value's end is before or equal to the TimeRange
@@ -99,19 +112,20 @@ class TimeRange(BaseModel):
 
         :param value: The TimeRange or Timestamp to check.
         """
-        if isinstance(value, TimeRange):
-            return value.start.after_eq(self.start) and value.end.before_eq(self.end)
+        if isinstance(value, (TimeRange, tuple, Mapping)):
+            tr = TimeRange(value)
+            return tr.start.after_eq(self.start) and tr.end.before_eq(self.end)
         pv = Timestamp(value)
         return pv.after_eq(self.start) and pv.before(self.end)
 
     @deprecate_positional("delta")
-    def overlaps_with(self, tr: TimeRange, *, delta: CrudeTimeSpan = 0) -> bool:
+    def overlaps_with(self, tr: CrudeTimeRange, *, delta: CrudeTimeSpan = 0) -> bool:
         """:returns: True if the time ranges share at least delta of time. Ranges that
         only touch at a boundary do not overlap.
         :param tr: The time range to compare against.
         :param delta: The minimum shared span. Defaults to zero.
         """
-        other = tr.make_valid()
+        other = TimeRange(tr).make_valid()
         rng = self.make_valid()
         if rng == other:
             return rng.span >= TimeSpan(delta)
@@ -140,6 +154,11 @@ class TimeRange(BaseModel):
         end.
         """
         return self.span >= TimeSpan.ZERO
+
+    @property
+    def is_open_ended(self) -> bool:
+        """:returns: True if the TimeRange end is Timestamp.MAX."""
+        return self.end.is_max
 
     @override
     def __str__(self) -> str:
@@ -170,3 +189,9 @@ class TimeRange(BaseModel):
 TimeRange.MAX = TimeRange(Timestamp.MIN, Timestamp.MAX)
 TimeRange.MIN = TimeRange(Timestamp.MAX, Timestamp.MIN)
 TimeRange.ZERO = TimeRange(0, 0)
+
+
+type CrudeTimeRange = (
+    TimeRange | tuple[CrudeTimestamp, CrudeTimestamp] | Mapping[str, CrudeTimestamp]
+)
+"""A TimeRange, a (start, end) tuple, or a mapping with start and end keys."""

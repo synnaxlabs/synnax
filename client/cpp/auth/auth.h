@@ -53,6 +53,9 @@ inline const x::errors::Error ERR_EXPIRED_TOKEN = ERR.sub("expired_token");
 inline const x::errors::Error ERR_SESSION_ENDED = ERR.sub("session_ended");
 inline const x::errors::Error ERR_INVALID_CREDENTIALS = ERR.sub("invalid-credentials");
 inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
+/// @brief the Core runs too many password checks at once to check another. The
+/// credentials are not rejected, so the caller can try again later.
+inline const x::errors::Error ERR_BUSY = ERR.sub("busy");
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
 /// @brief the most times a request logs in again after a token error.

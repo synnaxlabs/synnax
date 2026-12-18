@@ -16,6 +16,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { dimensions, location } from "@synnaxlabs/x";
 import {
@@ -45,6 +46,7 @@ import { createPortal } from "react-dom";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import type { Custom } from "@/schematic/node/common/custom";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
 type DraggableElement = ReactElement<{
@@ -94,6 +96,27 @@ const keyOf = (child: ReactElement): string => String(child.key);
 const sameProps = (a: ReactElement, b: ReactElement): boolean =>
   a.type === b.type && a.props === b.props;
 
+type ResizeValue =
+  dimensions.Dimensions | { label: string; value: number; unit?: "%" | "px" };
+
+export const resizeLabel = (value: ResizeValue): string => {
+  if ("width" in value)
+    return `${Math.round(value.width)} × ${Math.round(value.height)} px`;
+  return `${value.label} · ${Math.round(value.value)}${value.unit === "%" ? "%" : " px"}`;
+};
+
+export const Readout = ({
+  anchor,
+  label,
+}: {
+  anchor: HTMLElement;
+  label: string;
+}): ReactElement => (
+  <LyraTooltip.Frame anchor={anchor}>
+    <Tooltip.ReadoutText label={label} />
+  </LyraTooltip.Frame>
+);
+
 export interface GridProps extends PropsWithChildren<{}> {
   editable: boolean;
   nodeKey: string;
@@ -104,6 +127,8 @@ export interface GridProps extends PropsWithChildren<{}> {
   // Returns the box the node takes, when it is not the one the resize gives it, so a
   // resize from the top or the left keeps the far edge of that box in place.
   onResize?: (dimensions: dimensions.Dimensions) => dimensions.Dimensions | void;
+  /** The size shown in the inspector, which can differ from the handle bounds. */
+  resizeValue?: ResizeValue;
   // Locks every resize handle (edges included) to aspect ratio, so vertical
   // edges also drive width. Use for single-dimension symbols (circle, polygon).
   keepAspectRatio?: boolean;
@@ -128,10 +153,18 @@ export interface GridProps extends PropsWithChildren<{}> {
 export const useScaleResize = (
   config: { scale?: number },
   onConfigChange: (config: { scale?: number }) => void,
-): Pick<GridProps, "keepAspectRatio" | "onResizeStart" | "onResize"> => {
+): Pick<
+  GridProps,
+  "keepAspectRatio" | "onResizeStart" | "onResize" | "resizeValue"
+> => {
   const start = useRef({ width: 1, scale: 1 });
   return {
     keepAspectRatio: true,
+    resizeValue: {
+      label: "Scale",
+      value: Math.round((config.scale ?? 1) * 100),
+      unit: "%",
+    },
     onResizeStart: ({ width }) => {
       start.current = { width, scale: config.scale ?? 1 };
     },
@@ -148,12 +181,14 @@ const MIN_INLINE_SIZE = 40;
 export const useInlineResize = (
   inlineSize: number,
   onChange: (inlineSize: number) => void,
-): Pick<GridProps, "resizeHandles" | "onResizeStart" | "onResize"> => {
+  drawnWidth = inlineSize,
+): Pick<GridProps, "resizeHandles" | "onResizeStart" | "onResize" | "resizeValue"> => {
   const start = useRef({ width: 0, inlineSize });
   return {
     resizeHandles: INLINE_RESIZE_HANDLES,
+    resizeValue: { label: "Width", value: inlineSize },
     onResizeStart: ({ width }) => {
-      start.current = { width, inlineSize };
+      start.current = { width, inlineSize: drawnWidth };
     },
     onResize: ({ width }) =>
       onChange(
@@ -167,11 +202,6 @@ export const useInlineResize = (
 
 const HAUL_TYPE = "schematic_grid";
 export const DRAG_HANDLE_CLASS = CSS.B("drag-handle");
-
-const roundDimensions = (width: number, height: number): dimensions.Dimensions => ({
-  width: Math.round(width),
-  height: Math.round(height),
-});
 
 const RESIZE_CONTROLS: {
   position: ControlLinePosition | ControlPosition;
@@ -232,9 +262,6 @@ const EditableSlot = ({ loc, nodeKey, items, style }: SlotProps) => {
       preview: <Haul.Copy of={event.currentTarget} />,
       anchor: "grab",
     });
-    // The onDragEnd handler will not fire if the element is dragged into a
-    // different grid slot before being released; this listener cleans up.
-    document.addEventListener("mousemove", onDragEnd, { once: true });
   };
   const filtered = items.filter((i) => i.location === loc);
   return (
@@ -289,7 +316,12 @@ interface Framed extends Custom.Placement {
 
 interface ResizeControlsProps extends Pick<
   GridProps,
-  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight" | "nodeKey"
+  | "keepAspectRatio"
+  | "resizeHandles"
+  | "onResizeStart"
+  | "minHeight"
+  | "nodeKey"
+  | "resizeValue"
 > {
   placement?: Framed;
   onResize: NonNullable<GridProps["onResize"]>;
@@ -357,14 +389,23 @@ const resizeBody = (
 const ResizeControls = ({
   keepAspectRatio = false,
   resizeHandles,
+  resizeValue,
   onResizeStart,
   onResize,
   minHeight,
   nodeKey,
   placement,
 }: ResizeControlsProps): ReactElement => {
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [active, setActive] = useState<{ cursor: string; anchor: HTMLElement } | null>(
+    null,
+  );
   const drag = Cursor.useDragReport();
+  // React Flow measures the node with its border. The symbol stores the inside size.
+  const border = useRef({ width: 0, height: 0 });
+  const inside = (width: number, height: number): dimensions.Dimensions => ({
+    width: Math.round(width - border.current.width),
+    height: Math.round(height - border.current.height),
+  });
   const { setResizePosition } = Diagram.useContext();
   const start = useRef<{
     x: number;
@@ -392,15 +433,23 @@ const ResizeControls = ({
           keepAspectRatio={placement == null && (keepAspectRatio || corner === true)}
           minHeight={placement == null ? minHeight : -Infinity}
           minWidth={placement == null ? undefined : -Infinity}
-          onResizeStart={(_, { x, y, width, height }) => {
-            setCursor(shown);
+          onResizeStart={({ sourceEvent }, { x, y, width, height }) => {
+            const anchor = sourceEvent.target;
+            if (anchor instanceof HTMLElement) setActive({ cursor: shown, anchor });
             drag.onStart();
             start.current =
               placement == null ? null : { x, y, width, height, placement };
-            onResizeStart?.(placement?.frame ?? roundDimensions(width, height));
+            if (placement == null) {
+              const node = Diagram.selectNode(nodeKey);
+              border.current = {
+                width: node.offsetWidth - node.clientWidth,
+                height: node.offsetHeight - node.clientHeight,
+              };
+            }
+            onResizeStart?.(placement?.frame ?? inside(width, height));
           }}
           onResizeEnd={() => {
-            setCursor(null);
+            setActive(null);
             drag.onEnd();
             if (start.current == null) setResizePosition(nodeKey, null);
             start.current = null;
@@ -422,8 +471,12 @@ const ResizeControls = ({
               });
               return;
             }
-            const given = roundDimensions(width, height);
-            const taken = onResize(given) ?? given;
+            const given = inside(width, height);
+            const size = {
+              width: Math.max(10, given.width),
+              height: Math.max(minHeight ?? 10, given.height),
+            };
+            const taken = onResize(size) ?? size;
             // React Flow places a node resized from its top or left by its own box.
             const shift = {
               x: position.includes("left") ? given.width - taken.width : 0,
@@ -438,9 +491,12 @@ const ResizeControls = ({
           }}
         />
       ))}
-      {cursor != null &&
+      {active != null && resizeValue != null && (
+        <Readout anchor={active.anchor} label={resizeLabel(resizeValue)} />
+      )}
+      {active != null &&
         createPortal(
-          <div className={RESIZE_OVERLAY_CLASS} style={{ cursor }} />,
+          <div className={RESIZE_OVERLAY_CLASS} style={{ cursor: active.cursor }} />,
           document.body,
         )}
     </>
@@ -457,6 +513,7 @@ export const Grid: FC<GridProps> = ({
   onResizeStart,
   keepAspectRatio = false,
   resizeHandles,
+  resizeValue,
   minHeight,
   nodeKey,
   orientation = "left",
@@ -509,6 +566,7 @@ export const Grid: FC<GridProps> = ({
     <ResizeControls
       keepAspectRatio={keepAspectRatio}
       resizeHandles={resizeHandles}
+      resizeValue={resizeValue}
       onResizeStart={onResizeStart}
       onResize={onResize}
       minHeight={minHeight}

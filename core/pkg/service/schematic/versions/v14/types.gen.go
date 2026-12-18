@@ -97,8 +97,32 @@ func (e Edge) Validate() error {
 // Segment is a single orthogonal run in an edge's connector path.
 type Segment = v13.Segment
 
+// Glow sets when a line lights up.
+type Glow string
+
+const (
+	// GlowOff keeps the line unlit.
+	GlowOff Glow = "off"
+	// GlowFlowing lights the line while the medium flows.
+	GlowFlowing Glow = "flowing"
+	// GlowChanging lights the line when its state changes.
+	GlowChanging Glow = "changing"
+)
+
+// IsValid reports whether g is one of the defined Glow
+// values.
+func (g Glow) IsValid() bool {
+	switch g {
+	case GlowOff, GlowFlowing, GlowChanging:
+		return true
+	default:
+		return false
+	}
+}
+
 // SegmentedEdgeConfig is the configuration shared by every segmented edge variant.
 type SegmentedEdgeConfig struct {
+	StalenessConfig
 	// StrokeColor is the stroke color of the edge, a named color or a fixed color.
 	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// Segments is a path dragged before bends existed, as orthogonal runs from the
@@ -112,20 +136,28 @@ type SegmentedEdgeConfig struct {
 	Bends []spatial.XY `json:"bends" msgpack:"bends"`
 	// Label is the text written along the edge.
 	Label EdgeLabel `json:"label" msgpack:"label"`
+	// States binds the states of the line to channels.
+	States []StateBinding `json:"states" msgpack:"states"`
+	// Glow sets when the line lights up.
+	Glow Glow `json:"glow" msgpack:"glow"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SegmentedEdgeConfig) SetDefaults() {
+	s.StalenessConfig.SetDefaults()
 	s.Label.SetDefaults()
 	s.StrokeWidth = 2
+	s.Glow = GlowChanging
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SegmentedEdgeConfig) Validate() error {
 	v := validate.New()
+	v.Ternaryf("glow", !s.Glow.IsValid(), "invalid glow: %v", s.Glow)
 	v.GreaterThanEq("stroke_width", s.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", s.StrokeWidth, 20)
+	v.Exec(s.StalenessConfig.Validate)
 	if s.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(s.StrokeColor.Validate(), "stroke_color") })
 	}
@@ -133,6 +165,9 @@ func (s SegmentedEdgeConfig) Validate() error {
 		v.Exec(func() error { return validate.PathedError(s.Segments[i].Validate(), "segments", strconv.Itoa(i)) })
 	}
 	v.Exec(func() error { return validate.PathedError(s.Label.Validate(), "label") })
+	for i := range s.States {
+		v.Exec(func() error { return validate.PathedError(s.States[i].Validate(), "states", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -226,6 +261,10 @@ const (
 	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
 	// tubes that join a remote seal or thermal bulb to its instrument.
 	CapillaryEdgeConfigType EdgeConfigType = "capillary"
+	// VacuumEdgeConfigType is the configuration for vacuum lines.
+	VacuumEdgeConfigType EdgeConfigType = "vacuum"
+	// PowerEdgeConfigType is the configuration for power lines.
+	PowerEdgeConfigType EdgeConfigType = "power"
 )
 
 // EdgeConfigVariant is implemented by every EdgeConfig variant.
@@ -415,6 +454,46 @@ func (c CapillaryEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// VacuumEdgeConfig is the configuration for vacuum lines.
+type VacuumEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (VacuumEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (va *VacuumEdgeConfig) SetDefaults() {
+	va.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (va VacuumEdgeConfig) Validate() error {
+	v := validate.New()
+	v.Exec(va.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
+// PowerEdgeConfig is the configuration for power lines.
+type PowerEdgeConfig struct {
+	SegmentedEdgeConfig
+}
+
+func (PowerEdgeConfig) isEdgeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (p *PowerEdgeConfig) SetDefaults() {
+	p.SegmentedEdgeConfig.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PowerEdgeConfig) Validate() error {
+	v := validate.New()
+	v.Exec(p.SegmentedEdgeConfig.Validate)
+	return v.Error()
+}
+
 // EdgeConfig is the configuration of one edge. The variant selects the visual style of
 // the connection.
 type EdgeConfig struct {
@@ -471,6 +550,16 @@ func (u EdgeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type EdgeConfigType `json:"variant"`
 			CapillaryEdgeConfig
 		}{Type: CapillaryEdgeConfigType, CapillaryEdgeConfig: v})
+	case VacuumEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			VacuumEdgeConfig
+		}{Type: VacuumEdgeConfigType, VacuumEdgeConfig: v})
+	case PowerEdgeConfig:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeConfigType `json:"variant"`
+			PowerEdgeConfig
+		}{Type: PowerEdgeConfigType, PowerEdgeConfig: v})
 	default:
 		return errors.Newf("EdgeConfig: unknown variant %T", v)
 	}
@@ -586,6 +675,26 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CapillaryEdgeConfig
+	case VacuumEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			VacuumEdgeConfig
+		}
+		v.VacuumEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.VacuumEdgeConfig
+	case PowerEdgeConfigType:
+		var v struct {
+			Type EdgeConfigType `json:"variant"`
+			PowerEdgeConfig
+		}
+		v.PowerEdgeConfig.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.PowerEdgeConfig
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -619,6 +728,10 @@ func (u EdgeConfig) Validate() error {
 	case HoseEdgeConfig:
 		v.Exec(variant.Validate)
 	case CapillaryEdgeConfig:
+		v.Exec(variant.Validate)
+	case VacuumEdgeConfig:
+		v.Exec(variant.Validate)
+	case PowerEdgeConfig:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -806,10 +919,10 @@ func (f FormatConfig) Validate() error {
 	return v.Error()
 }
 
-// StateBinding is how one node reads one state of its symbol.
+// StateBinding is how a node or line reads one state.
 type StateBinding struct {
 	FormatConfig
-	// Key is the key of the state of the symbol that the binding sets.
+	// Key is the key of the state that the binding sets.
 	Key string `json:"key" msgpack:"key"`
 	// Source is where the state reads its value, or nowhere.
 	Source *Source `json:"source,omitzero" msgpack:"source,omitempty"`
@@ -1916,6 +2029,20 @@ type SymbolNodeConfig struct {
 	ImpellerSpacing *float64 `json:"impeller_spacing,omitzero" msgpack:"impeller_spacing,omitempty"`
 	// ProbeDepth is the probe insertion depth in pixels at unit scale.
 	ProbeDepth *float64 `json:"probe_depth,omitzero" msgpack:"probe_depth,omitempty"`
+	// ImpellerHeight is the blade height in pixels at unit scale.
+	ImpellerHeight *float64 `json:"impeller_height,omitzero" msgpack:"impeller_height,omitempty"`
+	// StackHeight is the stack height above its inlet in pixels at unit scale.
+	StackHeight *float64 `json:"stack_height,omitzero" msgpack:"stack_height,omitempty"`
+	// PortSpacing is the distance between the two pressure ports in pixels at unit
+	// scale.
+	PortSpacing *float64 `json:"port_spacing,omitzero" msgpack:"port_spacing,omitempty"`
+	// MountingHeight is the height from the mount to the sensor head in pixels at unit
+	// scale.
+	MountingHeight *float64 `json:"mounting_height,omitzero" msgpack:"mounting_height,omitempty"`
+	// CoilDepth is the depth of the coil winding in pixels at unit scale.
+	CoilDepth *float64 `json:"coil_depth,omitzero" msgpack:"coil_depth,omitempty"`
+	// CoilSpan is the width of the coil winding in pixels at unit scale.
+	CoilSpan *float64 `json:"coil_span,omitzero" msgpack:"coil_span,omitempty"`
 	// Turns is the number of turns of an immersion coil.
 	Turns *uint8 `json:"turns,omitzero" msgpack:"turns,omitempty"`
 	// TubeSize is the pipe size of an immersion coil.
@@ -1974,6 +2101,30 @@ func (s SymbolNodeConfig) Validate() error {
 	if s.ProbeDepth != nil {
 		v.GreaterThanEq("probe_depth", *s.ProbeDepth, 0.1)
 		v.LessThanEq("probe_depth", *s.ProbeDepth, 10000)
+	}
+	if s.ImpellerHeight != nil {
+		v.GreaterThanEq("impeller_height", *s.ImpellerHeight, 0.1)
+		v.LessThanEq("impeller_height", *s.ImpellerHeight, 10000)
+	}
+	if s.StackHeight != nil {
+		v.GreaterThanEq("stack_height", *s.StackHeight, 0.1)
+		v.LessThanEq("stack_height", *s.StackHeight, 10000)
+	}
+	if s.PortSpacing != nil {
+		v.GreaterThanEq("port_spacing", *s.PortSpacing, 0.1)
+		v.LessThanEq("port_spacing", *s.PortSpacing, 10000)
+	}
+	if s.MountingHeight != nil {
+		v.GreaterThanEq("mounting_height", *s.MountingHeight, 0.1)
+		v.LessThanEq("mounting_height", *s.MountingHeight, 10000)
+	}
+	if s.CoilDepth != nil {
+		v.GreaterThanEq("coil_depth", *s.CoilDepth, 0.1)
+		v.LessThanEq("coil_depth", *s.CoilDepth, 10000)
+	}
+	if s.CoilSpan != nil {
+		v.GreaterThanEq("coil_span", *s.CoilSpan, 0.1)
+		v.LessThanEq("coil_span", *s.CoilSpan, 10000)
 	}
 	if s.Turns != nil {
 		v.GreaterThanEq("turns", *s.Turns, 1)

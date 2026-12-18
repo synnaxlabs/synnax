@@ -105,7 +105,7 @@ const userAgent = (os: OS, chromeVersion: string): string =>
   `Chrome/${chromeVersion} Safari/537.36`;
 
 /** Credentials of the user every capture connects as: the capture core's defaults. */
-export const CREDENTIALS = { username: "synnax", password: "seldon" };
+export const CREDENTIALS = { username: "synnax", password: "synnax-test-password" };
 
 /** Mirrors DEV_PORT_KEY in console/src/platform/core/detectConnection.ts. */
 const DEV_PORT_KEY = "synnax-dev-connection-port";

@@ -2,7 +2,6 @@
 title: "Control authority"
 description:
   "Learn how Synnax decides which writer controls a channel, and how to set it."
-clients: ["console", "python", "typescript", "arc"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -239,7 +238,7 @@ import control
 
 authority 100
 
-sequence main {
+sequence main() {
     stage pressurize {
         1 -> press_vlv_cmd
         0 -> vent_vlv_cmd
@@ -258,7 +257,7 @@ sequence main {
     }
 }
 
-start_cmd == 1 => main
+start_cmd == 1 => main()
 ```
 
 A schematic that shows these channels now lists the automation in its control legend. An
@@ -282,7 +281,11 @@ channel then loses every write to it, because the automation keeps the index (se
 On a schematic, the [control chips](/reference/control/manual#control-chips) and the
 control legend show which writer controls each channel. In code:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "On a schematic, the control chips and the control legend show this.",
+  }}
+>
 
   <Fragment slot="python">
 

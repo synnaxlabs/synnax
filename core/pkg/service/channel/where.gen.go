@@ -147,6 +147,17 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.Grouped; l != nil {
 		fs = append(fs, MatchGrouped(*l))
 	}
+	if l := w.Calculated; l != nil {
+		fs = append(fs, MatchCalculated(*l))
+	}
+	if l := w.Used; l != nil {
+		if l.Eq == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "used")
+		}
+		if l.Eq != nil {
+			fs = append(fs, MatchUsed(*l.Eq))
+		}
+	}
 	return And(fs...), nil
 }
 

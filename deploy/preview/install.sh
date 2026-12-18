@@ -10,14 +10,28 @@
 # included in the file licenses/APL.txt.
 
 # Installs this checkout's preview script and the applied settings on the running
-# preview host through SSM, then smoke-tests the script there. Run it after terraform
-# apply. The previews keep running, and the host keeps its address.
+# preview host through SSM, then smoke-tests the script there. Run it after a plain
+# terraform apply, which needs no variables. The previews keep running, and the host
+# keeps its address.
 
 set -euo pipefail
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 instance=$(terraform -chdir="$dir" output -raw instance_id)
-env=$(terraform -chdir="$dir" output -raw host_env | base64 | tr -d '\n')
+settings=$(terraform -chdir="$dir" output -raw host_env)
+
+# The output comes from the state, which only an apply updates. Settings from before the
+# apply that added one would stop every command of this checkout's script.
+missing=()
+while read -r name; do
+    grep -q "^$name=." <<< "$settings" || missing+=("$name")
+done < <(grep -o 'PREVIEW_[A-Z_]*:?}' "$dir/preview.sh" | cut -d: -f1)
+if ((${#missing[@]})); then
+    echo "The applied host_env lacks ${missing[*]}. Run terraform apply first." >&2
+    exit 1
+fi
+
+env=$(base64 <<< "$settings" | tr -d '\n')
 script=$(base64 < "$dir/preview.sh" | tr -d '\n')
 
 # The new script replaces the old one only after it parses. upgrade brings Caddy and the

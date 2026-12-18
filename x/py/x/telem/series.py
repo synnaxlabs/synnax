@@ -47,7 +47,7 @@ from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
 from x.telem.data_type import CrudeDataType, DataType
 from x.telem.size import Size
-from x.telem.time_range import TimeRange
+from x.telem.time_range import CrudeTimeRange, TimeRange
 from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
@@ -320,7 +320,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         data: CrudeSeries | MultiSeries,
         *,
         data_type: CrudeDataType | None = None,
-        time_range: TimeRange | None = None,
+        time_range: CrudeTimeRange | None = None,
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
         clock: int | None = None,
@@ -399,7 +399,11 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_ = data
         self.data_type = data_type
         self.data = data_
-        self.time_range = time_range
+        self.time_range = (
+            time_range
+            if time_range is None or isinstance(time_range, TimeRange)
+            else TimeRange(time_range)
+        )
         self.alignment = Alignment(0) if align is None else align
         self.alignment_multiple = (
             1 if alignment_multiple is None else alignment_multiple
@@ -567,14 +571,16 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             upper=int(self.alignment) + len(self) * self.alignment_multiple,
         )
 
-    def astype(self, data_type: DataType) -> Series:
+    def astype(self, data_type: CrudeDataType) -> Series:
         """Converts the Series to data_type. Numeric and timestamp types convert to
         each other. They and STRING convert to JSON, where each sample is a JSON number,
         boolean, or string.
 
         :raises TypeError: When the Series cannot convert to data_type.
-        :raises ValueError: When a sample converted to JSON is NaN or infinity.
+        :raises ValueError: When data_type names no data type, or when a sample
+            converted to JSON is NaN or infinity.
         """
+        data_type = DataType(data_type)
         data: list[Any] | np.ndarray
         if self.data_type.has_np and data_type.has_np:
             data = self.__array__().astype(data_type.np)

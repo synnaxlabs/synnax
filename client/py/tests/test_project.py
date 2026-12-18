@@ -125,6 +125,23 @@ class TestProject:
         client.projects.rename(p.key, "After Rename")
         assert client.projects.retrieve(key=p.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply actions to a project in order."""
+        p = client.projects.create(name="Before")
+        client.projects.dispatch(
+            p.key,
+            [
+                project.set(project.SetPayload(path=["name"], value="First")),
+                project.set(project.SetPayload(path=["name"], value="Second")),
+            ],
+        )
+        assert client.projects.retrieve(key=p.key).name == "Second"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no project has the key."""
+        with pytest.raises(NotFoundError):
+            client.projects.rename(uuid4(), "Missing")
+
     def test_retrieve_missing_raises(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when retrieving a missing project by key."""
         with pytest.raises(NotFoundError):

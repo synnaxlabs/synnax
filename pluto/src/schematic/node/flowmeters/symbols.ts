@@ -12,7 +12,7 @@ import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 import { type KindName, sized } from "@/schematic/node/flowmeters/drawing";
 
 /** Meter is the kind a flowmeter draws, and the width of the box it keeps. */
@@ -44,8 +44,7 @@ const METERS = {
   flowmeter_venturi: ["venturi", 71],
 } as const satisfies Record<string, Meter>;
 
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
+const { px } = Sketch;
 
 /** SIZED maps the name of each flowmeter to how it draws for the width of its pipe. */
 export const SIZED: Record<string, Custom.Sized> = record.map(

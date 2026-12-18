@@ -467,6 +467,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange(handler);
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.rename(u.key, "Abigail Adams");
       await expect
         .poll(() => {
@@ -497,6 +498,7 @@ describe("cached reads", () => {
     const r = await createEmptyRole(client);
     const u = await createUser();
     await client.users.retrieve(u.key);
+    await waitForStreamLive(client.connection);
     await remote.users.setRole(u.key, r.key);
     await expect
       .poll(() => expectLive(client.users.watch(u.key).getCached()).role)
@@ -509,6 +511,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange((res) => results.push(res));
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.delete(u.key);
       await expect
         .poll(() => query.Deleted.matches(client.users.watch(u.key).getCached()))

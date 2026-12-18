@@ -240,6 +240,7 @@ class TestRequeueReport:
         code = subprocess.run(
             ["bash", "-e", "-c", step["run"]],
             env={**harness.env, "RUN": "7", "GITHUB_OUTPUT": str(output)},
+            cwd=GITHUB.parent,
         ).returncode
         # The last value of an output counts.
         state = output.read_text().splitlines()[-1]
