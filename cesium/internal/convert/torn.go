@@ -219,14 +219,21 @@ func (s *splitter) shiftedBound(d pointer, from spot) (pointer, error) {
 		return d, nil
 	}
 	n, how, err := s.compare(d, from)
-	if err != nil || n == 0 || how == equal {
-		return d, err
+	if err != nil {
+		return pointer{}, err
+	}
+	if n == 0 || how == equal {
+		return d, nil
 	}
 	// A write that goes on in a new file inside a group of equal stamps puts its first
 	// samples on that stamp, below the start, so the count proves nothing there.
 	if d.start != from.first {
-		if repeated, err := s.repeated(d.start - 1); err != nil || repeated {
-			return d, err
+		repeated, err := s.repeated(d.start - 1)
+		if err != nil {
+			return pointer{}, err
+		}
+		if repeated {
+			return d, nil
 		}
 	}
 	p := d
@@ -236,8 +243,11 @@ func (s *splitter) shiftedBound(d pointer, from spot) (pointer, error) {
 	} else {
 		p.end, ok, err = s.laterEnd(d, from, n)
 	}
-	if err != nil || !ok {
-		return d, err
+	if err != nil {
+		return pointer{}, err
+	}
+	if !ok {
+		return d, nil
 	}
 	return p, nil
 }
@@ -268,7 +278,10 @@ func (s *splitter) repeated(t telem.TimeStamp) (bool, error) {
 		return false, nil
 	}
 	next, err := s.stampAt(k, pos)
-	return next == t, err
+	if err != nil {
+		return false, err
+	}
+	return next == t, nil
 }
 
 // laterStart returns the second stamp of d, which starts at from and has n samples and
@@ -342,19 +355,22 @@ func (s *splitter) stampAfter(from spot, i uint32) (telem.TimeStamp, error) {
 func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
 	if d.start == 0 {
 		if ok, err = s.reaches(d.end); err != nil || !ok {
-			return d, false, err
+			return pointer{}, false, err
 		}
 	}
 	from, n, ok, err := s.matches(d)
 	if err != nil {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	if ok && !d.startTorn() && !d.sizeTorn() {
 		if _, gap := s.c.gap(d.timeRange()); gap {
 			return d, false, nil
 		}
 		joins, err := s.joinsTwo(d, from, n)
-		return d, !joins, err
+		if err != nil {
+			return pointer{}, false, err
+		}
+		return d, !joins, nil
 	}
 	if ok {
 		if _, holed := s.c.hole(from.k, d.end); !holed {
@@ -381,11 +397,11 @@ func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
 	// Samples that no record holds right before d show a place from another write.
 	_, off, _ := s.previous(d)
 	if unused, _, err := s.span(d.file, off, d.offset, 1); err != nil || unused > 0 {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	// The end can come from another write too, so the stamps can lie before it.
 	if misplaced, err := s.misplaced(d, 0); err != nil || misplaced {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	return s.ahead(d, d.offset+d.size)
 }
@@ -507,12 +523,12 @@ func (s *splitter) tornStart(d pointer) (_ pointer, ok bool, err error) {
 	}
 	ends, err := s.endsAt(d.end)
 	if err != nil {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	if !ends && d.start < d.end {
 		from, err := s.start(d.start)
 		if err != nil {
-			return d, false, err
+			return pointer{}, false, err
 		}
 		if from.k < len(s.c.ptrs) && from.first == d.start {
 			return s.ahead(d, d.offset+d.size)
@@ -523,8 +539,11 @@ func (s *splitter) tornStart(d pointer) (_ pointer, ok bool, err error) {
 		return d, false, nil
 	}
 	p, ok, err := s.after(d, 0, d.offset)
-	if err != nil || ok && p.start >= low && off == d.offset {
-		return p, ok, err
+	if err != nil {
+		return pointer{}, false, err
+	}
+	if ok && p.start >= low && off == d.offset {
+		return p, true, nil
 	}
 	// Only an end that no overlap moved tells which stamps the part after it takes.
 	if !ends {
@@ -539,7 +558,7 @@ func (s *splitter) tornStart(d pointer) (_ pointer, ok bool, err error) {
 func (s *splitter) tornSize(d pointer) (pointer, bool, error) {
 	size, err := s.h.size(s.key, d.file)
 	if err != nil || size <= int64(d.offset) {
-		return d, false, err
+		return pointer{}, false, err
 	}
 	return s.ahead(d, uint32(size))
 }
@@ -741,5 +760,8 @@ func (s *splitter) unusedStamps(t telem.TimeStamp, n uint32) (bool, error) {
 		return false, nil
 	}
 	last, err := s.stampAt(k, pos)
-	return i == len(s.held) || last < s.held[i].Start, err
+	if err != nil {
+		return false, err
+	}
+	return i == len(s.held) || last < s.held[i].Start, nil
 }
