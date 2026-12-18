@@ -129,8 +129,6 @@ export const endpointsResponseZ = z.object({ endpoints: z.array(endpointZ) });
 
 export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
 
-export const BROWSE_COMMAND_TYPE = "browse";
-
 export const BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables";
 
 export const READ_NODE_COMMAND_TYPE = "read_node";

@@ -134,7 +134,7 @@ describe("Read with typed servers", () => {
       field: "",
     };
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [folder] },
     });
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
