@@ -3060,6 +3060,9 @@ TEST(MathFilterTest, RefusesCutoffsThatAreNotValid) {
          {hz_param("low", -1), hz_param("high", 2)},
          "band_pass low must be positive and finite"},
         {"band_pass",
+         {hz_param("low", 1), hz_param("high", 0)},
+         "band_pass high must be positive and finite"},
+        {"band_pass",
          {hz_param("low", 3), hz_param("high", 2)},
          "band_pass high must be above low"},
     };
