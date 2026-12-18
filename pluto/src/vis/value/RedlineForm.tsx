@@ -160,13 +160,15 @@ const FloorItem = ({
 
 interface TransitionFieldProps {
   path: deep.Path<color.Scale>;
+  /** Whether the transition differs across the values, so no option is selected. */
+  mixed: boolean;
 }
 
-const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
+const TransitionField = ({ path, mixed }: TransitionFieldProps): ReactElement => (
   <Form.Field path={path.smooth} label="Transition" padHelpText={false}>
     {({ value, onChange }) => (
       <Select.Buttons
-        value={value ? "smooth" : "steps"}
+        value={mixed ? undefined : value ? "smooth" : "steps"}
         onChange={(v: string) => onChange(v === "smooth")}
       >
         <Select.Item itemKey="steps">Steps</Select.Item>
@@ -183,6 +185,8 @@ export interface RedlineSectionsProps {
   background?: color.Color;
   /** Whether the fill differs across the values that the form edits. */
   backgroundMixed?: boolean;
+  /** Whether the transition differs across the values that the form edits. */
+  smoothMixed?: boolean;
   /** The titles of the band and option sections. */
   titles?: { bands: string; options: string };
   /** Shown in the header of the band section. */
@@ -200,6 +204,7 @@ export const RedlineSections = ({
   path,
   background,
   backgroundMixed = false,
+  smoothMixed = false,
   titles = DEFAULT_TITLES,
   actions,
 }: RedlineSectionsProps): ReactElement => {
@@ -293,7 +298,7 @@ export const RedlineSections = ({
         </Flex.Box>
       </Form.Section>
       <Form.Section title={titles.options}>
-        <TransitionField path={path} />
+        <TransitionField path={path} mixed={smoothMixed} />
       </Form.Section>
     </>
   );

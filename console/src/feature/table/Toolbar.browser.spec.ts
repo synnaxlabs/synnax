@@ -467,6 +467,52 @@ describe("table/Toolbar", () => {
     ]);
   });
 
+  it("shows equal bands that the cells store in a different order", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: {
+            variant: "value",
+            redline: { bands: [createBand("x1", 10), createBand("x2", 20)] },
+          },
+          b: {
+            variant: "value",
+            redline: { bands: [createBand("y2", 20), createBand("y1", 10)] },
+          },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Redline");
+    expect(bandInputs(result.container).map((i) => i.value)).toEqual(["10", "20"]);
+    expect(screen.queryByText("Mixed")).toBeNull();
+  });
+
+  it("sets Steps on every cell when the transitions differ", async () => {
+    const { key } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", redline: { smooth: true } },
+          b: { variant: "value", redline: { smooth: false } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    fireEvent.click(await screen.findByText("Steps"));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const smooth = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "value" ? c.redline.smooth : undefined;
+      });
+      expect(smooth).toEqual([false, false]);
+    });
+  });
+
   it("keeps the bands of each cell when an option changes", async () => {
     const { key } = await renderTable(TabToolbar, {
       table: {

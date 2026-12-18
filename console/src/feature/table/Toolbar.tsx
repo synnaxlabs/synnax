@@ -309,9 +309,12 @@ const SYNC = { notifyOnChange: false, markTouched: false };
 
 const BANDS_PATH = String(redlinePath.redline.bands);
 
-// A band's key only names its list row, so redlines with the same bands are equal.
+// A band's key and its place in the stored list do not change what it paints, so
+// redlines with the same bands are equal.
 const bandsOf = ({ bands }: color.Scale) =>
-  bands.map((b) => ({ threshold: b.threshold, color: b.color, flashing: b.flashing }));
+  bands
+    .map((b) => ({ threshold: b.threshold, color: b.color, flashing: b.flashing }))
+    .toSorted((a, b) => a.threshold - b.threshold);
 
 interface RedlineSectionsProps {
   selection: MultiEdit.Selection<Table.Cell.Config>;
@@ -323,9 +326,10 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
   const resolve = Color.useResolve();
   const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
   const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
+  const smooth = MultiEdit.common(redlines.map((r) => r.smooth));
   const redline: color.Scale = {
     bands: mixed ? [] : redlines[0].bands,
-    smooth: MultiEdit.common(redlines.map((r) => r.smooth)) ?? false,
+    smooth: smooth ?? false,
   };
   const units = MultiEdit.common(selection.values("units")) ?? "";
   const fills = selection.values("fillColor");
@@ -354,6 +358,7 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
         path={redlinePath.redline}
         background={resolve(fill)}
         backgroundMixed={fill == null && fills.some((f) => f != null)}
+        smoothMixed={smooth == null}
         titles={{ bands: "Redline", options: "Redline options" }}
         actions={
           mixed && (
