@@ -132,7 +132,8 @@ TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadLate) {
     constexpr auto period = x::telem::MILLISECOND * 40;
     constexpr auto first_read = x::telem::MILLISECOND * 100;
     constexpr auto latency = x::telem::MILLISECOND;
-    auto now_v = x::telem::TimeSpan(0);
+    constexpr auto origin = x::telem::SECOND * 5;
+    auto now_v = origin;
     auto cfg = HardwareTimedSampleClockConfig::create_simple(
         x::telem::HERTZ * 1000,
         x::telem::HERTZ * 25
@@ -141,14 +142,14 @@ TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadLate) {
     auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
     clock.reset();
-    now_v = first_read;
+    now_v = origin + first_read;
     for (int f = 0; f < 100; f++) {
         const auto start = clock.wait(b);
         // A read returns once the hardware has the last sample of the frame, or at
         // once while it holds samples from before the first read.
-        now_v = std::max(now_v, period * (f + 1)) + latency;
+        now_v = std::max(now_v, origin + period * (f + 1)) + latency;
         const auto end = clock.end();
-        const auto want = x::telem::Timestamp(period * f);
+        const auto want = x::telem::Timestamp(origin + period * f);
         ASSERT_LE(std::abs((start - want).nanoseconds()), (latency * 2).nanoseconds())
             << "frame " << f << " starts at " << start << ", not " << want;
         ASSERT_GT(end, start);
