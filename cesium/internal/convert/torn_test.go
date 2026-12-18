@@ -1546,4 +1546,23 @@ var _ = Describe("Torn records", func() {
 		Entry("torn after 18 bytes", 18),
 		Entry("torn after 20 bytes", 20),
 	)
+
+	DescribeTable(
+		"Should end a fixed-type data record that an old delete stored with one "+
+			"sample more than stamps at the next stamp, when a sector edge cuts it "+
+			"between its times and its size",
+		func(tear int) {
+			r, n := tornRoot{
+				index:  whole,
+				data:   []record{{10, 11, 0, 1}, {30, 50, 2, 3}},
+				stamps: every(10, 80),
+				values: every(10, 80),
+			}.torn(2, 1, tear)
+			want := upTo(0, n+1)
+			Expect(r.convert()).To(Equal(append(want, upTo(n+2, n+5)...)))
+		},
+		Entry("torn after 10 bytes", 10),
+		Entry("torn after 14 bytes", 14),
+		Entry("torn after 20 bytes", 20),
+	)
 })
