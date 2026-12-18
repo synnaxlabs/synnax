@@ -30,6 +30,7 @@
 
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/can/session.h"
 #include "driver/can/tasks.h"
 #include "driver/can/testutil.h"
@@ -106,7 +107,7 @@ struct Fixture {
         return std::make_unique<Source>(
             [sessions,
              f]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
-                auto [session, err] = sessions->acquire(props());
+                auto [session, err] = sessions->acquire(props(), testutil::NO_REPORT);
                 if (err) return {nullptr, err};
                 return {session->subscribe({f}), x::errors::NIL};
             },
@@ -238,12 +239,14 @@ TEST_F(SourceTest, WarnsOfFramesThatFullQueueDropped) {
 /// @brief it should return the error of the port, and return it again while the port
 /// waits to reopen.
 TEST_F(SourceTest, ReturnsErrorOfPort) {
-    this->backend->push({.err = bus_off(props())});
+    this->backend->push(
+        {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
+    );
     x::telem::Frame fr(2);
     ASSERT_OCCURRED_AS(this->read(fr).error, transport::UNREACHABLE_ERROR);
     const auto err = this->read(fr).error;
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    ASSERT_EQ(err.data(), bus_off(props()).data());
+    ASSERT_EQ(err.data(), "can0 went down.");
 }
 
 /// @brief it should keep the frames that arrive before the error of the port, and
@@ -251,7 +254,7 @@ TEST_F(SourceTest, ReturnsErrorOfPort) {
 TEST_F(SourceTest, KeepsFramesBeforeErrorOfPort) {
     this->backend->push(
         {.frames = {testutil::data_frame(0x123, {7}, RECEIVED)},
-         .err = bus_off(props())}
+         .err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
     );
     x::telem::Frame fr(2);
     ASSERT_NIL(this->read(fr).error);
@@ -320,17 +323,17 @@ TEST(ReadTask, ShowsDownInterfaceInStatus) {
     const auto st = down_status();
     ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(st.description.starts_with(
-        "can0 is down. Bring it up with: ip link set can0 up type can bitrate "
-        "500000 Next retry 1/∞ in"
+        "can0 is down. To bring it up, run 'ip link set can0 up type can bitrate "
+        "500000' as root. Next retry 1/∞ in"
     ));
     tsk.stop("stop", true);
 }
 
 /// @brief it should show an interface that goes bus-off as a task status that names
-/// the interface and the command that restarts it.
+/// the interface and what to check.
 TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     const auto backend = std::make_shared<testutil::Backend>();
-    backend->push({.err = bus_off(props())});
+    backend->push({.health = Health{.state = ErrorState::BUS_OFF}});
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -352,8 +355,8 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     ASSERT_EVENTUALLY_TRUE(
         description().starts_with(
             "can0 is bus-off after too many errors on the bus. Check the wiring, the "
-            "termination, and the bitrate, then restart it with: ip link set can0 type "
-            "can restart"
+            "termination, and the bitrate, and that another node acknowledges frames. "
+            "The Driver restarts it until it stays on the bus."
         )
     );
     tsk.stop("stop", true);
@@ -364,14 +367,19 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
 TEST(WriteOpener, HoldsSessionWhileTransportReopens) {
     const auto backend = std::make_shared<testutil::Backend>();
     const auto all = sessions(backend);
-    const auto open = write_opener(ASSERT_NIL_P(all->acquire(props())));
+    const auto open = write_opener(
+        ASSERT_NIL_P(all->acquire(props(), testutil::NO_REPORT))
+    );
     auto t = ASSERT_NIL_P(open());
     t.reset();
     ASSERT_EQ(backend->closes(), 0U);
     auto other = props();
     other.key = x::uuid::create();
     other.name = "brakes";
-    ASSERT_OCCURRED_AS_P(all->acquire(other), transport::CONFIG_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        all->acquire(other, testutil::NO_REPORT),
+        transport::CONFIG_ERROR
+    );
     t = ASSERT_NIL_P(open());
     ASSERT_NIL(t->write(
         testutil::frame(0x123, {1}),
@@ -385,7 +393,9 @@ TEST(WriteOpener, HoldsSessionWhileTransportReopens) {
 /// @brief it should refuse bytes that are not one frame, and send nothing.
 TEST(WriteOpener, RefusesBytesThatAreNotFrame) {
     const auto backend = std::make_shared<testutil::Backend>();
-    const auto open = write_opener(ASSERT_NIL_P(sessions(backend)->acquire(props())));
+    const auto open = write_opener(
+        ASSERT_NIL_P(sessions(backend)->acquire(props(), testutil::NO_REPORT))
+    );
     const auto t = ASSERT_NIL_P(open());
     const std::vector<std::uint8_t> bytes{1, 2, 3};
     ASSERT_OCCURRED_AS(

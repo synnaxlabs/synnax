@@ -17,6 +17,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
@@ -61,18 +62,18 @@ void assert_check(
 }
 }
 
-/// @brief it should pass an interface that is up with the settings of the device.
+/// @brief it should pass an interface that is up with the settings of the bus.
 TEST(Link, PassesInterfaceThatMatchesDevice) {
     ASSERT_NIL(check(link(), props()));
 }
 
 /// @brief it should name the interface and what to check when it does not exist.
-TEST(Link, RefusesMissingInterfaceAsUnreachable) {
+TEST(Link, RefusesMissingInterface) {
     assert_check(
         std::nullopt,
         props(),
-        transport::UNREACHABLE_ERROR,
-        "there is no network interface named can0. Check that the CAN adapter is "
+        MISSING_ERROR,
+        "There is no network interface named can0. Check that the CAN adapter is "
         "plugged in and its kernel driver is loaded."
     );
 }
@@ -85,7 +86,7 @@ TEST(Link, RefusesInterfaceThatIsNotCAN) {
 }
 
 /// @brief it should give the command that brings a down interface up with the
-/// settings of the device.
+/// settings of the bus.
 TEST(Link, RefusesDownInterfaceAsUnreachable) {
     auto l = link();
     l.up = false;
@@ -98,8 +99,8 @@ TEST(Link, RefusesDownInterfaceAsUnreachable) {
         l,
         p,
         transport::UNREACHABLE_ERROR,
-        "can0 is down. Bring it up with: ip link set can0 up type can bitrate 500000 "
-        "dbitrate 4000000 fd on listen-only on"
+        "can0 is down. To bring it up, run 'ip link set can0 up type can bitrate "
+        "500000 dbitrate 4000000 fd on listen-only on' as root."
     );
 }
 
@@ -111,23 +112,27 @@ TEST(Link, RefusesDownVirtualInterfaceAsUnreachable) {
         l,
         props(),
         transport::UNREACHABLE_ERROR,
-        "can0 is down. Bring it up with: ip link set can0 up"
+        "can0 is down. To bring it up, run 'ip link set can0 up' as root."
     );
 }
 
-/// @brief it should tell how to restart an interface that is bus-off.
-TEST(Link, RefusesBusOffInterfaceAsUnreachable) {
+/// @brief it should pass an interface that is bus-off, which the Driver restarts.
+TEST(Link, PassesBusOffInterface) {
     auto l = link();
-    l.bus_off = true;
-    assert_check(
-        l,
-        props(),
-        transport::UNREACHABLE_ERROR,
-        "can0 is bus-off after too many errors on the bus. Check the wiring, the "
-        "termination, and the bitrate, then restart it with: ip link set can0 type "
-        "can restart"
+    l.state = ErrorState::BUS_OFF;
+    ASSERT_NIL(check(l, props()));
+}
+
+/// @brief it should give the command that restarts an interface when the Driver has no
+/// privilege to do it.
+TEST(Link, GivesCommandWhenRestartIsRefused) {
+    const auto err = restart_refused(props());
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The Driver cannot restart it without the CAP_NET_ADMIN capability. To "
+        "restart it, run 'ip link set can0 down && ip link set can0 up' as root."
     );
-    ASSERT_EQ(bus_off(props()).data(), check(l, props()).data());
 }
 
 /// @brief it should refuse a CAN FD device on an interface that does not run CAN FD.
@@ -138,9 +143,9 @@ TEST(Link, RefusesFDDeviceOnClassicInterface) {
         link(),
         p,
         transport::CONFIG_ERROR,
-        "can0 does not run CAN FD, but the device uses CAN FD. Turn off CAN FD on the "
-        "device, or run: ip link set can0 down && ip link set can0 up type can "
-        "bitrate 500000 dbitrate 2000000 fd on"
+        "can0 does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
+        "bus, or run 'ip link set can0 down && ip link set can0 up type can bitrate "
+        "500000 dbitrate 2000000 fd on' as root."
     );
 }
 
@@ -153,8 +158,8 @@ TEST(Link, RefusesFDDeviceOnClassicVirtualInterface) {
         vcan(),
         p,
         transport::CONFIG_ERROR,
-        "can0 does not run CAN FD, but the device uses CAN FD. Turn off CAN FD on the "
-        "device, or run: ip link set can0 down && ip link set can0 mtu 72 up"
+        "can0 does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
+        "bus, or run 'ip link set can0 down && ip link set can0 mtu 72 up' as root."
     );
 }
 
@@ -174,9 +179,9 @@ TEST(Link, RefusesOtherBitrate) {
         l,
         props(),
         transport::CONFIG_ERROR,
-        "can0 runs at 250000 bit/s, but the device sets 500000 bit/s. Change the "
-        "bitrate of the device, or run: ip link set can0 down && ip link set can0 up "
-        "type can bitrate 500000"
+        "can0 runs at 250000 bit/s, but the bus sets 500000 bit/s. Change the bitrate "
+        "of the bus, or run 'ip link set can0 down && ip link set can0 up type can "
+        "bitrate 500000' as root."
     );
 }
 
@@ -192,10 +197,9 @@ TEST(Link, RefusesOtherDataBitrate) {
         l,
         p,
         transport::CONFIG_ERROR,
-        "can0 runs its CAN FD data phase at 1000000 bit/s, but the device sets "
-        "2000000 bit/s. Change the data bitrate of the device, or run: ip link set "
-        "can0 down && ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd "
-        "on"
+        "can0 runs its CAN FD data phase at 1000000 bit/s, but the bus sets 2000000 "
+        "bit/s. Change the data bitrate of the bus, or run 'ip link set can0 down && "
+        "ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd on' as root."
     );
 }
 
@@ -224,9 +228,9 @@ TEST(Link, RefusesBitratePastTheKernelError) {
         l,
         props(),
         transport::CONFIG_ERROR,
-        "can0 runs at 474500 bit/s, but the device sets 500000 bit/s. Change the "
-        "bitrate of the device, or run: ip link set can0 down && ip link set can0 up "
-        "type can bitrate 500000"
+        "can0 runs at 474500 bit/s, but the bus sets 500000 bit/s. Change the bitrate "
+        "of the bus, or run 'ip link set can0 down && ip link set can0 up type can "
+        "bitrate 500000' as root."
     );
 }
 
@@ -242,10 +246,9 @@ TEST(Link, RefusesDataBitratePastTheKernelError) {
         l,
         p,
         transport::CONFIG_ERROR,
-        "can0 runs its CAN FD data phase at 2102000 bit/s, but the device sets "
-        "2000000 bit/s. Change the data bitrate of the device, or run: ip link set "
-        "can0 down && ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd "
-        "on"
+        "can0 runs its CAN FD data phase at 2102000 bit/s, but the bus sets 2000000 "
+        "bit/s. Change the data bitrate of the bus, or run 'ip link set can0 down && "
+        "ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd on' as root."
     );
 }
 
@@ -258,9 +261,9 @@ TEST(Link, RefusesListenOnlyDeviceOnInterfaceThatAcknowledges) {
         link(),
         p,
         transport::CONFIG_ERROR,
-        "can0 is not in listen-only mode, so it acknowledges frames, but the device is "
-        "listen-only. Turn off listen-only on the device, or run: ip link set can0 "
-        "down && ip link set can0 up type can bitrate 500000 listen-only on"
+        "can0 is not in listen-only mode, so it acknowledges frames, but the bus is "
+        "listen-only. Turn off listen-only on the bus, or run 'ip link set can0 down "
+        "&& ip link set can0 up type can bitrate 500000 listen-only on' as root."
     );
 }
 
@@ -273,8 +276,8 @@ TEST(Link, RefusesDeviceOnListenOnlyInterface) {
         props(),
         transport::CONFIG_ERROR,
         "can0 is in listen-only mode, so it cannot send or acknowledge frames. Make "
-        "the device listen-only, or run: ip link set can0 down && ip link set can0 up "
-        "type can bitrate 500000 listen-only off"
+        "the bus listen-only, or run 'ip link set can0 down && ip link set can0 up "
+        "type can bitrate 500000 listen-only off' as root."
     );
 }
 

@@ -34,13 +34,20 @@
 namespace synnax::can::bus {
 
 struct FD;
-struct StatusDetails;
 struct Where;
 struct Cursor;
+struct StatusDetails;
 struct Order;
 struct RetrieveRequest;
 struct Bus;
 struct RetrieveResponse;
+
+constexpr const char *STATE_ERROR_ACTIVE = "error_active";
+constexpr const char *STATE_ERROR_WARNING = "error_warning";
+constexpr const char *STATE_ERROR_PASSIVE = "error_passive";
+constexpr const char *STATE_BUS_OFF = "bus_off";
+constexpr const char *STATE_ADAPTER_MISSING = "adapter_missing";
+constexpr const char *STATE_CLOSED = "closed";
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
@@ -62,25 +69,6 @@ struct FD {
     to_proto() const;
     static std::pair<FD, x::errors::Error>
     from_proto(const ::service::can_bus::pb::FD &pb);
-};
-
-/// @brief StatusDetails identifies the bus and rack that a status pertains to.
-struct StatusDetails {
-    /// @brief rack is the key of the rack the bus belongs to.
-    ::synnax::rack::Key rack = 0;
-    /// @brief bus is the key of the bus.
-    Key bus;
-    /// @brief connected is true when a task on the bus holds its adapter open.
-    bool connected = false;
-
-    static StatusDetails parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::can_bus::pb::StatusDetails;
-    [[nodiscard]] std::pair<::service::can_bus::pb::StatusDetails, x::errors::Error>
-    to_proto() const;
-    static std::pair<StatusDetails, x::errors::Error>
-    from_proto(const ::service::can_bus::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects CAN buses.
@@ -178,6 +166,46 @@ Adapter parse_adapter(x::json::Parser parser);
 to_proto(const Adapter &value);
 std::pair<Adapter, x::errors::Error>
 adapter_from_proto(const ::service::can_bus::pb::Adapter &pb);
+
+/// @brief StatusDetails identifies the bus and rack of a status, and holds the health
+/// of the bus.
+struct StatusDetails {
+    /// @brief rack is the key of the rack the bus belongs to.
+    ::synnax::rack::Key rack = 0;
+    /// @brief bus is the key of the bus.
+    Key bus;
+    /// @brief connected is true when a task on the bus holds its adapter open, and
+    /// false while the controller is bus-off.
+    bool connected = false;
+    /// @brief state is the state of the bus.
+    std::string state = STATE_CLOSED;
+    /// @brief tx_errors is the transmit error counter of the controller. It is unset
+    /// while the adapter is closed, and when the adapter does not report it.
+    std::optional<std::uint16_t> tx_errors;
+    /// @brief rx_errors is the receive error counter of the controller. It is unset
+    /// while the adapter is closed, and when the adapter does not report it.
+    std::optional<std::uint16_t> rx_errors;
+    /// @brief error_frames is the number of error frames on the bus since the first
+    /// task on the bus started. Each protocol error, such as a bad checksum or a frame
+    /// that no node acknowledged, puts one error frame on the bus. A change of the
+    /// state of the controller is not an error frame.
+    std::uint64_t error_frames = 0;
+    /// @brief dropped is the number of frames that the host lost since the first task
+    /// on the bus started.
+    std::uint64_t dropped = 0;
+    /// @brief overruns is the number of frames that the adapter lost since the first
+    /// task on the bus started. An adapter that reports a loss with no count adds 1.
+    std::uint64_t overruns = 0;
+
+    static StatusDetails parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::StatusDetails;
+    [[nodiscard]] std::pair<::service::can_bus::pb::StatusDetails, x::errors::Error>
+    to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::StatusDetails &pb);
+};
 
 /// @brief Order is a sort of buses.
 struct Order {

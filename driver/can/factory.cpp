@@ -15,7 +15,9 @@
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
+#include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
@@ -23,8 +25,10 @@
 #include "driver/can/frame.h"
 #include "driver/can/port.h"
 #include "driver/can/session.h"
+#include "driver/can/status.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
+#include "driver/task/task.h"
 #include "driver/transport/connection.h"
 
 namespace driver::can {
@@ -53,6 +57,16 @@ retrieve(const synnax::Synnax &client, const std::string &key) {
 }
 }
 
+Report report_status(std::shared_ptr<task::Context> ctx) {
+    return [ctx = std::move(ctx)](const synnax::can::bus::Status &status) {
+        ctx->set_device_status(
+            synnax::status::Status<x::json::json>::parse(
+                x::json::Parser(status.to_json())
+            )
+        );
+    };
+}
+
 std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) {
     auto sessions = std::make_shared<Sessions>(
         Session::Config{.backend = std::move(backend)}
@@ -65,9 +79,13 @@ std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) 
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "CAN",
-        .connect = [sessions](const Device &dev, const transport::Report &report)
-            -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
-            auto [session, err] = sessions->acquire(dev.props);
+        .connect =
+            [sessions](
+                const std::shared_ptr<task::Context> &ctx,
+                const Device &dev,
+                const transport::Report &report
+            ) -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
+            auto [session, err] = sessions->acquire(dev.props, report_status(ctx));
             if (err) return {nullptr, err};
             return {
                 std::make_shared<transport::Connection>(transport::Connection::Config{
@@ -79,6 +97,7 @@ std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) 
         },
         .retrieve = retrieve,
         .datagram = true,
+        // The session of the bus sets its status.
         .connectionless = true,
         .check_send =
             [](const Device &dev) {

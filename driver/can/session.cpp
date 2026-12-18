@@ -25,7 +25,9 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/can/session.h"
+#include "driver/can/status.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
@@ -81,12 +83,14 @@ std::pair<Drops, x::errors::Error> Subscription::read(
 Session::Session(
     Config cfg,
     synnax::can::bus::Bus bus,
-    std::unique_ptr<bus::Holders::Claim> claim
+    std::unique_ptr<bus::Holders::Claim> claim,
+    Report report
 ):
     cfg(std::move(cfg)),
     bus(std::move(bus)),
     claim(std::move(claim)),
-    backoff(this->cfg.min_backoff) {
+    backoff(this->cfg.min_backoff),
+    reporter(std::move(report), this->cfg.now) {
     this->loop = std::thread(&Session::run, this);
 }
 
@@ -98,6 +102,8 @@ Session::~Session() {
     this->cv.notify_all();
     if (this->loop.joinable()) this->loop.join();
     if (this->port != nullptr) this->port->close();
+    this->describe(closed_status(this->bus));
+    this->reporter.update(this->status);
 }
 
 std::unique_ptr<Subscription>
@@ -118,9 +124,11 @@ Session::subscribe(std::vector<Filter> filters, const std::size_t capacity) {
 
 x::errors::Error Session::send(const Frame &frame, const x::telem::TimeSpan timeout) {
     std::lock_guard lock(this->send_mu);
-    if (this->port != nullptr) return this->port->write(frame, timeout);
-    std::lock_guard state(this->mu);
-    return this->err;
+    {
+        std::lock_guard state(this->mu);
+        if (this->port == nullptr || this->err) return this->err;
+    }
+    return this->port->write(frame, timeout);
 }
 
 void Session::run() {
@@ -138,8 +146,14 @@ void Session::run() {
             this->fail(err);
             continue;
         }
+        if (const auto err = this->restart()) {
+            this->fail(err);
+            continue;
+        }
         const auto err = this->port->read(batch, RECEIVE_TIMEOUT);
+        this->align(batch);
         this->dispatch(batch);
+        this->observe(batch);
         if (err)
             this->fail(err);
         else
@@ -173,6 +187,9 @@ void Session::reopen() {
         this->failed(set_err);
         return;
     }
+    this->state.reset();
+    this->source.reset();
+    this->clock.reset();
     {
         std::lock_guard lock(this->send_mu);
         this->port = std::move(p);
@@ -204,6 +221,29 @@ x::errors::Error Session::apply() {
     return x::errors::NIL;
 }
 
+x::errors::Error Session::restart() {
+    const auto now = this->cfg.now();
+    if (this->state != ErrorState::BUS_OFF || now < this->next_restart)
+        return x::errors::NIL;
+    const auto err = this->port->restart();
+    if (err.matches(MISSING_ERROR)) return err;
+    this->last_restart = now;
+    this->restart_wait = std::min(this->restart_wait * 2, this->cfg.max_restart);
+    this->next_restart = now + this->restart_wait.chrono();
+    // A restart starts the clock of some adapters again.
+    if (!err) this->clock.reset();
+    if (err.data() == this->restart_err.data()) return x::errors::NIL;
+    this->restart_err = err;
+    this->refresh(ErrorState::BUS_OFF);
+    return x::errors::NIL;
+}
+
+void Session::align(Batch &batch) {
+    for (auto &f: batch.frames)
+        if (f.adapter_time.has_value())
+            f.time = this->clock.align(*f.adapter_time, f.time);
+}
+
 void Session::dispatch(const Batch &batch) {
     if (batch.frames.empty() && batch.dropped == 0) return;
     std::lock_guard lock(this->mu);
@@ -226,6 +266,61 @@ void Session::dispatch(const Batch &batch) {
     }
 }
 
+void Session::observe(const Batch &batch) {
+    auto source = this->source;
+    if (std::ranges::any_of(batch.frames, [](const Frame &f) {
+            return f.adapter_time.has_value();
+        }))
+        source = TimeSource::ADAPTER;
+    else if (!batch.frames.empty() && !source.has_value())
+        source = TimeSource::HOST;
+    const auto &health = batch.health;
+    if (this->state != health.state || this->source != source) {
+        const bool left = health.state == ErrorState::BUS_OFF &&
+                          this->state != ErrorState::BUS_OFF;
+        this->state = health.state;
+        this->source = source;
+        if (left) {
+            const auto now = this->cfg.now();
+            // A controller that leaves the bus soon after a restart did not recover.
+            if (!this->last_restart.has_value() ||
+                now - *this->last_restart >= this->cfg.max_restart.chrono())
+                this->restart_wait = this->cfg.min_restart;
+            this->next_restart = now + this->restart_wait.chrono();
+            this->restart_err = x::errors::NIL;
+        }
+        this->refresh(health.state);
+    }
+    auto &details = this->status.details;
+    details.tx_errors.reset();
+    details.rx_errors.reset();
+    if (const auto &errors = health.errors; errors.has_value()) {
+        details.tx_errors = errors->tx;
+        details.rx_errors = errors->rx;
+    }
+    details.error_frames += batch.error_frames;
+    details.dropped += batch.dropped;
+    details.overruns += batch.overruns;
+    this->reporter.update(this->status);
+}
+
+void Session::refresh(const ErrorState state) {
+    this->describe(open_status(this->bus, state, this->source, this->restart_err));
+    std::lock_guard lock(this->mu);
+    this->err = state == ErrorState::BUS_OFF ? bus_off(this->bus, this->restart_err)
+                                             : x::errors::NIL;
+    if (!this->err) return;
+    for (auto *sub: this->subs)
+        sub->cv.notify_all();
+}
+
+void Session::describe(synnax::can::bus::Status next) {
+    next.details.error_frames = this->status.details.error_frames;
+    next.details.dropped = this->status.details.dropped;
+    next.details.overruns = this->status.details.overruns;
+    this->status = std::move(next);
+}
+
 void Session::fail(const x::errors::Error &err) {
     // A send that finds no port must find err.
     std::lock_guard lock(this->send_mu);
@@ -246,6 +341,8 @@ void Session::failed(const x::errors::Error &err) {
             sub->cv.notify_all();
     }
     this->cv.notify_all();
+    this->describe(failed_status(this->bus, err));
+    this->reporter.update(this->status);
 }
 
 std::pair<std::vector<Filter>, std::uint64_t> Session::filters() const {
@@ -265,7 +362,7 @@ x::errors::Error Session::wait_ready() {
 Sessions::Sessions(Session::Config cfg): cfg(std::move(cfg)) {}
 
 std::pair<std::shared_ptr<Session>, x::errors::Error>
-Sessions::acquire(const synnax::can::bus::Bus &bus) {
+Sessions::acquire(const synnax::can::bus::Bus &bus, const Report &report) {
     const auto key = bus.key.to_string();
     auto wanted = settings(bus);
     std::shared_ptr<Session> session;
@@ -301,8 +398,22 @@ Sessions::acquire(const synnax::can::bus::Bus &bus) {
                             "interface of one of them."
                     ),
                 };
-            session = std::make_shared<Session>(this->cfg, bus, std::move(claim));
-            entry = {.session = session, .settings = std::move(wanted)};
+            session = std::make_shared<Session>(
+                this->cfg,
+                bus,
+                std::move(claim),
+                [reports = entry.reports,
+                 created = ++entry.reports->created,
+                 report](const synnax::can::bus::Status &status) {
+                    // A released session can report after the next one opens.
+                    std::lock_guard order(reports->mu);
+                    if (created < reports->latest) return;
+                    reports->latest = created;
+                    report(status);
+                }
+            );
+            entry.session = session;
+            entry.settings = std::move(wanted);
         }
     }
     if (const auto err = session->wait_ready().skip(transport::UNREACHABLE_ERROR))

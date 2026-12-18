@@ -101,10 +101,11 @@ std::unique_ptr<task::Factory> create_factory() {
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "TCP",
-        .connect =
-            [devices](const Device &dev, const transport::Report &report) {
-                return devices->acquire(dev, report);
-            },
+        .connect = [devices](
+                       const std::shared_ptr<task::Context> &,
+                       const Device &dev,
+                       const transport::Report &report
+                   ) { return devices->acquire(dev, report); },
         .retrieve = retrieve,
         .report_status = report_status,
     });
