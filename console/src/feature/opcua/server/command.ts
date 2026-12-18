@@ -9,7 +9,7 @@
 
 import { type opcua, TimeSpan } from "@synnaxlabs/client";
 
-import { type Secret } from "@/platform/secret";
+import type { Secret } from "@/platform/secret";
 
 /**
  * @returns the secrets and certificates that the Driver reads to connect: the password,
