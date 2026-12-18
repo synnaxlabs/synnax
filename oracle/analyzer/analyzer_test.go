@@ -3140,8 +3140,7 @@ Node union on variant {
 			Expect(ok).To(BeTrue())
 			Expect(form.Fields).To(HaveLen(2))
 
-			keyField, found := form.Field("key")
-			Expect(found).To(BeTrue())
+			keyField := MustBeOK(form.Field("key"))
 			Expect(keyField.Type.Name).To(Equal("uuid"))
 			Expect(resolution.IsPrimitive(keyField.Type.Name)).To(BeTrue())
 			Expect(keyField.Domains).To(HaveKey("key"))
@@ -3736,8 +3735,7 @@ Node union on variant {
 			userType := table.MustGet("user.User")
 			form, ok := userType.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			nameField, found := form.Field("name")
-			Expect(found).To(BeTrue())
+			nameField := MustBeOK(form.Field("name"))
 			Expect(nameField.Domains).To(HaveLen(2))
 			Expect(nameField.Domains).To(HaveKey("validate"))
 			Expect(nameField.Domains).To(HaveKey("query"))
@@ -4069,8 +4067,7 @@ Node union on variant {
 				Expect(pbDomain.Expressions).To(HaveLen(2))
 
 				// Both output and package expressions should be present
-				outputExpr, found := pbDomain.Expressions.Find("output")
-				Expect(found).To(BeTrue())
+				outputExpr := MustBeOK(pbDomain.Expressions.Find("output"))
 				Expect(
 					outputExpr.Values[0].StringValue,
 				).To(Equal("core/pkg/api/grpc/v1"))
@@ -5885,8 +5882,7 @@ Node union on variant {
 				Expect(form.TypeParams[0].Default.Name).To(Equal("string"))
 
 				// Verify 'name' field is NOT a type param
-				nameField, found := form.Field("name")
-				Expect(found).To(BeTrue())
+				nameField := MustBeOK(form.Field("name"))
 				Expect(nameField.Type.IsTypeParam()).To(BeFalse())
 				Expect(nameField.Type.Name).To(Equal("string"))
 

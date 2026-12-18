@@ -525,10 +525,9 @@ var _ = Describe("Filter definitions", func() {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			option, found := lo.Find(form.Fields, func(f resolution.Field) bool {
+			option := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
 				return f.Name == "strict"
-			})
-			Expect(found).To(BeTrue())
+			}))
 			Expect(option.Type.Name).To(Equal("bool"))
 			Expect(option.Default).ToNot(BeNil())
 			Expect(option.Default.Kind).To(Equal(resolution.ValueKindBool))
@@ -579,10 +578,9 @@ var _ = Describe("Filter definitions", func() {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			flag, found := lo.Find(form.Fields, func(f resolution.Field) bool {
+			flag := MustBeOK(lo.Find(form.Fields, func(f resolution.Field) bool {
 				return f.Name == "include_labels"
-			})
-			Expect(found).To(BeTrue())
+			}))
 			Expect(omit.IsField(flag, "cpp")).To(BeTrue())
 			Expect(omit.IsField(flag, "go")).To(BeFalse())
 		})

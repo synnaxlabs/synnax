@@ -190,8 +190,7 @@ Scale struct {
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
 		size := MustBeOK(again.Get("test.Size"))
-		_, marshal := size.Domains["go"].Expressions.Find("marshal")
-		Expect(marshal).To(BeTrue())
+		MustBeOK(size.Domains["go"].Expressions.Find("marshal"))
 		sample := MustBeOK(again.Get("test.Sample"))
 		doc := sample.Domains["doc"]
 		Expect(doc.Expressions[0].Values[0].StringValue).

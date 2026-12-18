@@ -61,15 +61,13 @@ var _ = Describe("Create and Output markers", func() {
 			table, diag := Analyze(source, "x", loader)
 			Expect(diag.Ok()).To(BeTrue())
 
-			newType, ok := table.Get("x.New")
-			Expect(ok).To(BeTrue())
+			newType := MustBeOK(table.Get("x.New"))
 
 			form, ok := newType.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))
 			Expect(form.Extends[0].Name).To(Equal("x.Thing"))
-			resolved, resolvedOK := form.Extends[0].Resolve(table)
-			Expect(resolvedOK).To(BeTrue())
+			resolved := MustBeOK(form.Extends[0].Resolve(table))
 			Expect(resolved.Name).To(Equal("Thing"))
 			Expect(form.OmittedFields).To(ContainElement("author"))
 			Expect(newType.Domains).To(HaveKey("ts"))
@@ -97,8 +95,7 @@ var _ = Describe("Create and Output markers", func() {
 		// proves the hand-written New was respected.
 		table, diag := Analyze(source, "x", loader)
 		Expect(diag.Ok()).To(BeTrue())
-		_, ok := table.Get("x.New")
-		Expect(ok).To(BeTrue())
+		MustBeOK(table.Get("x.New"))
 	})
 
 	It(
@@ -121,8 +118,7 @@ var _ = Describe("Create and Output markers", func() {
 			table, diag := Analyze(source, "x", loader)
 			Expect(diag.Ok()).To(BeTrue())
 
-			newTab, ok := table.Get("x.NewTab")
-			Expect(ok).To(BeTrue())
+			newTab := MustBeOK(table.Get("x.NewTab"))
 			form, ok := newTab.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))
@@ -255,8 +251,7 @@ var _ = Describe("Create and Output markers", func() {
 			// the second table.Add collides and fails analysis.
 			table, diag := Analyze(source, "x", loader)
 			Expect(diag.Ok()).To(BeTrue())
-			newType, ok := table.Get("x.New")
-			Expect(ok).To(BeTrue())
+			newType := MustBeOK(table.Get("x.New"))
 			form, ok := newType.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Extends).To(HaveLen(1))

@@ -104,8 +104,7 @@ var _ = Describe("Discover", func() {
 		chain := MustSucceed(versions.Discover(root))["schemas/synnax/channel"]
 		Expect(chain.Numbers).To(Equal([]int{0, 2}))
 		Expect(chain.Current()).To(Equal(2))
-		pred, ok := chain.Predecessor(2)
-		Expect(ok).To(BeTrue())
+		pred := MustBeOK(chain.Predecessor(2))
 		Expect(pred).To(Equal(0))
 	})
 
