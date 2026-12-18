@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -458,7 +459,7 @@ var _ = Describe("Name upgrade", func() {
 			key := stored[0].Key()
 			// The bare name keeps the channel through the lists of a compile that read
 			// it at the top.
-			Eventually(func(g Gomega) []channel.Key {
+			Eventually(ctx, func(g Gomega) []channel.Key {
 				var a svcarc.Arc
 				g.Expect(l.Arc.NewRetrieve().
 					Where(svcarc.MatchKeys(arcs[0])).
@@ -488,7 +489,7 @@ var _ = Describe("Name upgrade", func() {
 				Effect: impact.EffectKeep,
 				Notes:  []impact.Note{impact.NoteBareRebind},
 			}))
-		})
+		}, SpecTimeout(time.Minute))
 
 	It("Should fail on a staged rename of a resource that is not a channel or a folder",
 		func(ctx SpecContext) {

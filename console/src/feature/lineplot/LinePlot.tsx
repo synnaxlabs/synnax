@@ -459,9 +459,10 @@ const Internal = (): ReactElement => {
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const csvLines: CSV.DownloadLine[] = derived.map((d) => ({
-    channels: { x: xChannel ?? 0, y: d.yChannel },
-  }));
+  const csvLines = CSV.useLines(
+    xChannel ?? 0,
+    derived.map((d) => d.yChannel),
+  );
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();

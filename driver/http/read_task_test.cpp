@@ -139,6 +139,24 @@ Endpoint create_float_endpoint(
     );
 }
 
+/// @brief creates a GET endpoint at path whose message reads the float at /value, and
+/// stamps it with the Unix seconds at /time.
+Endpoint create_timed_endpoint(const synnax::Synnax &client, const std::string &path) {
+    auto time = field<synnax::icd::TimestampJSONField>("/time");
+    time.time_format = "unix_sec";
+    auto ep = create_endpoint(
+        client,
+        path,
+        {{field<synnax::icd::FloatJSONField>("/value"), x::telem::FLOAT64_T},
+         {time, x::telem::TIMESTAMP_T}}
+    );
+    auto &rm = ep.endpoint.messages[0];
+    rm.bindings[1].channel = ep.index.key;
+    rm.index = time.key;
+    ep.channels.pop_back();
+    return ep;
+}
+
 /// @brief returns the config of a task that reads endpoints at rate.
 ReadTaskConfig create_config(
     const std::vector<Endpoint> &endpoints,
@@ -158,6 +176,7 @@ struct Options {
     x::telem::TimeSpan timeout = x::telem::SECOND;
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
     std::map<std::string, std::string> auth_query_params;
+    x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY;
 };
 
 /// @brief builds the source of cfg against the server at base_url the way
@@ -185,7 +204,8 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
             std::move(cfg),
             processor,
             std::move(requests),
-            std::move(readers)
+            std::move(readers),
+            opts.stalled_warning_delay
         ),
         std::move(processor),
     };
@@ -638,6 +658,105 @@ TEST(HTTPReadTask, RepeatedReads) {
     breaker.stop();
 }
 
+/// @brief it should drop the samples of a poll whose index field repeats the Unix
+/// seconds of the last poll, and not warn before the index stalls.
+TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto ep = create_timed_endpoint(client, "/api/data");
+    auto [source, processor] = make_source(
+        client,
+        create_config({ep}, x::telem::Rate(2)),
+        server.base_url()
+    );
+    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    x::telem::Frame first;
+    const auto first_res = source->read(breaker, first);
+    ASSERT_NIL(first_res.error);
+    ASSERT_EQ(first.size(), 2);
+    EXPECT_EQ(first.at<std::int64_t>(ep.index.key, 0), 1700000000000000000LL);
+    EXPECT_EQ(first.at<double>(ep.channels[0].key, 0), 1.5);
+    x::telem::Frame fr;
+    const auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(fr.size(), 0);
+    EXPECT_TRUE(res.warning.empty());
+}
+
+/// @brief it should warn when the index field of an endpoint stops increasing for the
+/// stall delay.
+TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto ep = create_timed_endpoint(client, "/api/data");
+    auto [source, processor] = make_source(
+        client,
+        create_config({ep}),
+        server.base_url(),
+        {.stalled_warning_delay = x::telem::TimeSpan::ZERO()}
+    );
+    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    x::telem::Frame first;
+    ASSERT_TRUE(source->read(breaker, first).warning.empty());
+    x::telem::Frame fr;
+    const auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(fr.size(), 0);
+    EXPECT_EQ(res.warning.message, "Failed to read some data");
+    EXPECT_EQ(
+        res.warning.description,
+        "The timestamps of " + ep.index.name +
+            " have not increased for 0ns or more, so the Driver drops their samples. "
+            "Check that the device updates its clock (/api/data)"
+    );
+}
+
+/// @brief it should keep the last timestamp of an index field across a stop and a
+/// start, so it never writes a timestamp that the Core already holds.
+TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto ep = create_timed_endpoint(client, "/api/data");
+    auto [source, processor] = make_source(
+        client,
+        create_config({ep}),
+        server.base_url()
+    );
+    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    x::telem::Frame first;
+    ASSERT_NIL(source->read(breaker, first).error);
+    ASSERT_EQ(first.size(), 2);
+    ASSERT_NIL(source->stop());
+    ASSERT_NIL(source->start("", breaker));
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    EXPECT_EQ(fr.size(), 0);
+}
+
 /// @brief it should write each channel of each endpoint, index channels included,
 /// and tare only the channels of the bindings.
 TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
@@ -708,6 +827,42 @@ TEST(HTTPReadTask, AllEndpoints4xxBacksOff) {
         std::string::npos
     );
     EXPECT_NE(res.error.data().find("/b returned 403: forbidden"), std::string::npos);
+}
+
+/// @brief it should stop the task with a critical error when an endpoint gets a 501 or
+/// a 505, whether the other endpoint fails or succeeds, since the server does not
+/// support the request.
+TEST(HTTPReadTask, UnsupportedRequestStopsTask) {
+    for (const auto &[code, other]: std::vector<std::pair<int, int>>{
+             {501, 503},
+             {505, 503},
+             {501, 200},
+             {505, 200},
+         }) {
+        SCOPED_TRACE(std::to_string(code) + " " + std::to_string(other));
+        testutil::Server server(
+            testutil::ServerConfig{
+                .routes = {
+                    route("/a", "unsupported", code),
+                    route("/b", R"({"value": 1.0})", other),
+                },
+            }
+        );
+        ASSERT_NIL(server.start());
+        x::defer::defer stop_server([&server] { server.stop(); });
+        const auto client = new_test_client();
+        const auto [fr, res] = read_once(
+            client,
+            create_config(create_value_endpoints(client, {"/a", "/b"})),
+            server.base_url()
+        );
+        ASSERT_OCCURRED_AS(res.error, errors::UNSUPPORTED_ERROR);
+        EXPECT_TRUE(res.error.matches(errors::CRITICAL_ERROR));
+        EXPECT_NE(
+            res.error.data().find("/a returned " + std::to_string(code)),
+            std::string::npos
+        );
+    }
 }
 
 /// @brief a rejected request should be named without the API key in its query.

@@ -1357,69 +1357,156 @@ var _ = Describe("Task", func() {
 			},
 		)
 
-		DescribeTable("Should stop a program that writes more timestamps to an index "+
-			"than samples to its channel, and name the channel",
-			func(ctx SpecContext, program string) {
+		// startProgram starts an Arc task that runs program, with each name of names
+		// replaced by the name of its channel.
+		startProgram := func(
+			ctx SpecContext,
+			program string,
+			names map[string]channel.Channel,
+		) task.Task {
+			GinkgoHelper()
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-shared-index",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			var pairs []string
+			for _, name := range []string{
+				"SRC_TIME", "SRC", "OUT_TIME", "OUT_A", "OUT_B", "OUT",
+			} {
+				if ch, ok := names[name]; ok {
+					pairs = append(pairs, name, ch.Name)
+				}
+			}
+			prog := arc.Text{Raw: strings.NewReplacer(pairs...).Replace(program)}
+			t := MustSucceed(newTextFactory(ctx, prog).
+				ConfigureTask(ctx, svcTask, "cmd-1"))
+			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+				To(Succeed())
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
+			return svcTask
+		}
+		// writeSrc writes value to src at stamp.
+		writeSrc := func(
+			ctx SpecContext,
+			srcIdx, src channel.Channel,
+			stamp telem.TimeStamp,
+			value uint8,
+		) {
+			GinkgoHelper()
+			keys := []channel.Key{srcIdx.Key(), src.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          stamp,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesV(stamp),
+				telem.NewSeriesV(value),
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+
+		DescribeTable("Should store the samples that a function writes with the index",
+			func(
+				ctx SpecContext,
+				program string,
+				offset telem.TimeSpan,
+				values []uint8,
+				after []telem.TimeSpan,
+			) {
 				srcIdx, src := createIndexed(ctx, "flow_named_src")
 				outIdx, out := createIndexed(ctx, "flow_named_out")
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-flow-named-index",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				prog := arc.Text{Raw: strings.NewReplacer(
-					"SRC_TIME", srcIdx.Name,
-					"SRC", src.Name,
-					"OUT_TIME", outIdx.Name,
-					"OUT", out.Name,
-				).Replace(program)}
-				t := MustSucceed(newTextFactory(ctx, prog).
-					ConfigureTask(ctx, svcTask, "cmd-1"))
-				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
-					To(Succeed())
-				const refused = "frame must have the same length for all series"
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(t.Stop(ctx)).To(MatchError(ContainSubstring(refused)))
+				startProgram(ctx, program, map[string]channel.Channel{
+					"SRC_TIME": srcIdx, "SRC": src, "OUT_TIME": outIdx, "OUT": out,
 				})
-				// A time later than now makes the flush sort the index.
-				stamp := telem.Now().Add(telem.Hour)
-				keys := []channel.Key{srcIdx.Key(), src.Key()}
-				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           keys,
-					Start:          stamp,
-					ControlSubject: testSubject,
-				}))
-				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-					telem.NewSeriesV(stamp),
-					telem.NewSeriesV[uint8](1),
-				}))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
+				stamp := telem.Now().Add(offset)
+				writeSrc(ctx, srcIdx, src, stamp, 1)
+				stamps := make([]telem.TimeStamp, len(after))
+				for i, a := range after {
+					stamps[i] = stamp.Add(a)
+				}
 				Eventually(func(g Gomega) {
-					stat := retrieve(ctx, svcTask)
-					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
-					g.Expect(stat.Description).To(SatisfyAll(
-						Or(
-							HavePrefix(fmt.Sprintf("channel %q: ", outIdx.Name)),
-							HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
-						),
-						ContainSubstring(refused),
-					))
+					gotValues, gotStamps := readStored(ctx, outIdx, out)
+					g.Expect(gotValues).To(Equal(values))
+					g.Expect(gotStamps).To(Equal(stamps))
 				}).Should(Succeed())
-				values, stamps := readStored(ctx, outIdx, out)
-				Expect(values).To(BeEmpty())
-				Expect(stamps).To(BeEmpty())
+				Consistently(func() []uint8 {
+					v, _ := readStored(ctx, outIdx, out)
+					return v
+				}, 100*time.Millisecond).Should(Equal(values))
 			},
-			Entry("no flow write",
-				"func f() {x u8} {\n    OUT_TIME = SRC_TIME + 5\n    OUT = x\n}\n"+
-					"SRC -> f()\n"),
-			Entry("a flow write, function line first",
-				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
-					"SRC -> vent()\nSRC -> OUT\n"),
-			Entry("a flow write, flow line first",
-				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
-					"SRC -> OUT\nSRC -> vent()\n"),
+			func() []TableEntry {
+				entries := make([]TableEntry, 0, 6)
+				for _, clock := range []struct {
+					name   string
+					offset telem.TimeSpan
+				}{
+					{"ahead of the clock", telem.Hour},
+					{"behind the clock", -telem.Hour},
+				} {
+					entries = append(entries,
+						Entry("no flow write, "+clock.name,
+							"func f() {x u8} {\n    OUT_TIME = SRC_TIME + 5\n"+
+								"    OUT = x\n}\nSRC -> f()\n",
+							clock.offset,
+							[]uint8{1},
+							[]telem.TimeSpan{5},
+						),
+						Entry("a flow write, function line first, "+clock.name,
+							"func vent() {\n    OUT_TIME = SRC_TIME + 5\n"+
+								"    OUT = 2\n}\nSRC -> vent()\nSRC -> OUT\n",
+							clock.offset,
+							[]uint8{1, 2},
+							[]telem.TimeSpan{0, 5},
+						),
+						Entry("a flow write, flow line first, "+clock.name,
+							"func vent() {\n    OUT_TIME = SRC_TIME + 5\n"+
+								"    OUT = 2\n}\nSRC -> OUT\nSRC -> vent()\n",
+							clock.offset,
+							[]uint8{1, 2},
+							[]telem.TimeSpan{0, 5},
+						),
+					)
+				}
+				return entries
+			}(),
+		)
+
+		DescribeTable("Should store two flows into two channels on one index",
+			func(ctx SpecContext, program string, a, b uint8, sourceTime bool) {
+				srcIdx, src := createIndexed(ctx, "shared_src")
+				outIdx, outA := createIndexed(ctx, "shared_out_a")
+				outB := channel.Channel{
+					Name:       "shared_out_b_" + uuid.New().String()[:8],
+					LocalIndex: outIdx.LocalKey,
+					DataType:   telem.Uint8T,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &outB)
+				})).To(Succeed())
+				startProgram(ctx, program, map[string]channel.Channel{
+					"SRC": src, "OUT_A": outA, "OUT_B": outB,
+				})
+				stamp := telem.Now()
+				writeSrc(ctx, srcIdx, src, stamp, 1)
+				Eventually(func(g Gomega) {
+					values, stamps := readStored(ctx, outIdx, outA)
+					g.Expect(values).To(Equal([]uint8{a}))
+					g.Expect(stamps).To(HaveLen(1))
+					if sourceTime {
+						g.Expect(stamps[0]).To(Equal(stamp))
+					}
+					values, _ = readStored(ctx, outIdx, outB)
+					g.Expect(values).To(Equal([]uint8{b}))
+				}).Should(Succeed())
+			},
+			Entry("copies", "SRC -> OUT_A\nSRC -> OUT_B\n", uint8(1), uint8(1), true),
+			// An expression stamps its output with its own time, not the time of SRC.
+			Entry("expressions", "SRC * 2 -> OUT_A\nSRC * 3 -> OUT_B\n",
+				uint8(2), uint8(3), false),
 		)
 
 		It("Should name the channel of a storage error that an exit returns",

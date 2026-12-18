@@ -18,6 +18,8 @@
 #include "client/cpp/connection/checker.h"
 #include "x/cpp/telem/clock_skew.h"
 
+#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+
 namespace synnax::connection {
 const std::string TROUBLESHOOTING_URL =
     "https://docs.synnaxlabs.com/reference/client/troubleshooting";
