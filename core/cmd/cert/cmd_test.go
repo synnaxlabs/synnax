@@ -68,6 +68,26 @@ var _ = Describe("cert ca", func() {
 	})
 })
 
+var _ = Describe("Log file", func() {
+	DescribeTable("Should fail when it cannot create the folder of the log file",
+		func(args ...string) {
+			file := filepath.Join(GinkgoT().TempDir(), "logs")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			cmd := cmdcert.NewCmd()
+			cmd.SetOut(new(bytes.Buffer))
+			cmd.SetErr(new(bytes.Buffer))
+			cmd.SetArgs(append(
+				args,
+				"--certs-dir", GinkgoT().TempDir(),
+				"--log-file-path", filepath.Join(file, "synnax.log"),
+			))
+			Expect(cmd.Execute()).To(MatchError(os.ErrExist))
+		},
+		Entry("ca", "ca"),
+		Entry("node", "node", "localhost"),
+	)
+})
+
 var _ = Describe("Node", func() {
 	var run func(args ...string) error
 	BeforeEach(func() {

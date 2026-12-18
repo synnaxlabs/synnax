@@ -23,6 +23,6 @@ func (s *Service) Resources() *resource.TableProvider[Key, *View] {
 }
 
 // ResourceID returns the resource ID of the view with the given key.
-func ResourceID(keys Key) resource.ID {
-	return resource.ID{Type: resource.TypeView, Key: keys.String()}
+func ResourceID(key Key) resource.ID {
+	return resource.ID{Type: resource.TypeView, Key: key.String()}
 }

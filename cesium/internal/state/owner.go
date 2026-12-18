@@ -38,11 +38,18 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Version uint16
-	// Threshold is the dead share of a sealed segment of Version above which the
-	// segment is a candidate for a rewrite, at most 1. Zero names no candidate.
+	// Threshold is the share of the length of a sealed segment of Version that a
+	// rewrite must free for the segment to be a candidate of it, at most 1. Zero names
+	// no candidate.
 	//
 	// [OPTIONAL]
 	Threshold float32
+	// Block is the stream bytes of a block of a segment. A rewrite pads its output to
+	// whole blocks, and a candidate of encoding as progressions holds 2 blocks or more
+	// live. Zero pads nothing and names no candidate of encoding.
+	//
+	// [OPTIONAL]
+	Block uint32
 	// EntryLimit is the most bytes of a log entry. A segment is a candidate only when
 	// the entry of its Replace, with the Create of the new segment, fits in it.
 	//
@@ -196,6 +203,8 @@ type State struct {
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
 	deletes []*Delete
+	// rep is the Replace whose entry is in the log, or nil.
+	rep *replacing
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -480,6 +489,7 @@ func (r *durableRequest) run(s *State) {
 	}
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
+	s.endReplace(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}

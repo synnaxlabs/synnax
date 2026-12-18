@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/version"
 )
@@ -113,10 +112,6 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(home, "data"))
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(home, "logs", "synnax.log"),
-	)
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(home, "certs"))
 	return nil
 }
@@ -159,10 +154,10 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 		}
 		c.Printf("  Insecure:     %t\n", info.Insecure)
 	}
-	if !info.Installed || info.ProcessID > 0 || info.LogFile == "" {
+	if !info.Installed || info.ProcessID > 0 {
 		return
 	}
-	if lines, err := readRecentLogs(info.LogFile, 10); err == nil && len(lines) > 0 {
+	if lines, err := recentLogs(info.LogFile); err == nil && len(lines) > 0 {
 		c.Println()
 		c.Println("Recent warnings/errors:")
 		for _, line := range lines {

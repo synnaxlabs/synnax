@@ -15,7 +15,6 @@ import (
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -79,7 +78,8 @@ func (us *UnaryServer[RQ, RS]) exec(
 		),
 	)
 	if err != nil {
-		return types.Zero[RS](), oMD, err
+		var zero RS
+		return zero, oMD, err
 	}
 	return res, oMD, nil
 }

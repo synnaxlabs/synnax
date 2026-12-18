@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -95,7 +96,7 @@ var _ = Describe("MigrateArc", func() {
 			"func f(n i32) {} {\n    for i := range(i64(n), i64(100)) {}\n}",
 		))
 		diag := analyze(ctx, got)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should keep a stored program that does not parse", func(ctx SpecContext) {

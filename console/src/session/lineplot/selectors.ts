@@ -22,7 +22,6 @@ import {
   type SliceState,
   type State,
   type StoreState,
-  type ToolbarState,
   type ToolbarTab,
   ZERO_STATE,
 } from "@/session/lineplot/slice";
@@ -48,11 +47,8 @@ const selectState = ({ state, key }: KeyedSelectorParams): State =>
 
 export const useSelect = createSelector(selectState);
 
-const selectToolbar = (params: KeyedSelectorParams): ToolbarState =>
-  selectState(params).toolbar;
-
 const selectActiveToolbarTab = (params: KeyedSelectorParams): ToolbarTab =>
-  selectToolbar(params).activeTab;
+  selectState(params).toolbar.activeTab;
 
 export const useSelectActiveToolbarTab = createSelector(selectActiveToolbarTab);
 

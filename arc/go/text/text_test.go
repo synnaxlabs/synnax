@@ -59,6 +59,37 @@ func mustFailAnalyze(
 	return diagnostics
 }
 
+// analyzeWarnings parses and analyzes source like mustAnalyze, and returns its
+// warnings.
+func analyzeWarnings(
+	ctx context.Context,
+	source string,
+	extras ...symbol.Symbol,
+) []xdiagnostics.Diagnostic {
+	GinkgoHelper()
+	parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+	_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, extras...))
+	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	return testutil.Warnings(diagnostics)
+}
+
+// expectDeprecated analyzes source like mustAnalyze, and expects one deprecation
+// warning that names the replacement.
+func expectDeprecated(
+	ctx context.Context,
+	source string,
+	replacement string,
+	extras ...symbol.Symbol,
+) {
+	GinkgoHelper()
+	warnings := analyzeWarnings(ctx, source, extras...)
+	Expect(warnings).To(HaveLen(1))
+	Expect(warnings[0].Message).To(And(
+		ContainSubstring("deprecated"),
+		ContainSubstring(replacement),
+	))
+}
+
 // findNodeByKey finds a node by key and asserts it exists.
 func findNodeByKey(nodes ir.Nodes, key string) ir.Node {
 	node, found := nodes.Find(key)
@@ -4370,16 +4401,7 @@ var _ = Describe("Text", func() {
 
 				source() -> set_authority(value=200, channel=write_ch)
 				`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("control.set_authority"))
+					expectDeprecated(ctx, source, "control.set_authority", resolver...)
 				},
 			)
 
@@ -4402,10 +4424,7 @@ var _ = Describe("Text", func() {
 
 				source() -> control.set_authority(value=200, channel=write_ch)
 				`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4425,16 +4444,7 @@ var _ = Describe("Text", func() {
 					},
 				}
 				source := `sensor -> avg() -> output`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-				Expect(diags.Ok()).To(BeTrue())
-				Expect(testutil.Warnings(diags)).To(HaveLen(1))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("deprecated"))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("math.avg"))
+				expectDeprecated(ctx, source, "math.avg", resolver...)
 			})
 
 			It(
@@ -4456,10 +4466,7 @@ var _ = Describe("Text", func() {
 					}
 					source := `import math
 sensor -> math.avg() -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4481,10 +4488,7 @@ sensor -> math.avg() -> output`
 						},
 					}
 					source := `flag -> select() -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4556,16 +4560,7 @@ sensor -> math.avg() -> output`
 						},
 					}
 					source := `sensor -> stable_for(duration=1s) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("stable.for"))
+					expectDeprecated(ctx, source, "stable.for", resolver...)
 				},
 			)
 
@@ -4588,10 +4583,7 @@ sensor -> math.avg() -> output`
 					}
 					source := `import stable
 sensor -> stable.for(duration=1s) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4657,20 +4649,7 @@ sensor -> stable.for(duration=1s) -> output`
 						},
 					}
 					source := `sensor -> set_status(status_key="alarm", variant="error", message="Bad")`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, statusResolver...),
-					)
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("status.set"))
+					expectDeprecated(ctx, source, "status.set", statusResolver...)
 				},
 			)
 
@@ -4730,16 +4709,7 @@ sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 						},
 					}
 					source := `sensor -> derivative() -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("math.derivative"))
+					expectDeprecated(ctx, source, "math.derivative", resolver...)
 				},
 			)
 
@@ -4755,16 +4725,7 @@ sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 						},
 					}
 					source := `interval(period=100ms) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("time.interval"))
+					expectDeprecated(ctx, source, "time.interval", resolver...)
 				},
 			)
 
@@ -4781,10 +4742,7 @@ sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 					}
 					source := `import time
 time.interval(period=100ms) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4798,16 +4756,7 @@ time.interval(period=100ms) -> output`
 					},
 				}
 				source := `wait(duration=500ms) -> output`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-				Expect(diags.Ok()).To(BeTrue())
-				Expect(testutil.Warnings(diags)).To(HaveLen(1))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("deprecated"))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("time.wait"))
+				expectDeprecated(ctx, source, "time.wait", resolver...)
 			})
 
 			It(
@@ -4823,10 +4772,7 @@ time.interval(period=100ms) -> output`
 					}
 					source := `import time
 time.wait(duration=500ms) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 

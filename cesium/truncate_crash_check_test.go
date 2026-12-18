@@ -43,7 +43,7 @@ var _ = Describe("Check: a crash at any step of the truncation of channels to th
 		disk := crashBeforeIndexSave(ctx, idx, data...)
 		m := &createImager{disk: disk}
 		m.armed.Store(true)
-		db, errs := openCollecting(ctx, createImageFS{FS: disk, m: m})
+		db, errs := openCollecting(ctx, stepFS{FS: disk, m: m})
 		m.armed.Store(false)
 		Expect(errs()).To(BeEmpty())
 		Expect(db.Close(ctx)).To(Succeed())

@@ -19,15 +19,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
-const channelTable = string(resource.TypeChannel)
-
 // channelsReference returns the reference from a log to the channels of its entries. A
 // deleted channel keeps its entry. It is written by hand because a log holds one entry
 // per channel, so a retarget drops an entry whose new channel already has one.
 func channelsReference() *gorp.KeyReference[Key, *Log, channel.Key] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Log, channel.Key]{
 		Name:     "channels.channel",
-		Table:    channelTable,
+		Table:    string(resource.TypeChannel),
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
 		Tag:      channel.DirectionRead.Tag(),

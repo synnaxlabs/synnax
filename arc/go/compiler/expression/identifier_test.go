@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	aexpression "github.com/synnaxlabs/arc/analyzer/expression"
 	ccontext "github.com/synnaxlabs/arc/compiler/context"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -791,6 +793,7 @@ var _ = Describe("Identifier Compilation", func() {
 				ctx,
 				"now()",
 				nil,
+				codes.DeprecatedSymbol,
 			)
 			Expect(exprType).To(Equal(types.TimeStamp()))
 			Expect(bytecode).To(MatchOpcodes(
@@ -809,8 +812,8 @@ var _ = Describe("Identifier Compilation", func() {
 				}))
 				aexpression.Analyze(analyzerCtx)
 				Expect(
-					analyzerCtx.Diagnostics.Ok(),
-				).To(BeTrue(), analyzerCtx.Diagnostics.String())
+					analyzerCtx.Diagnostics,
+				).To(HaveNoDiagnostics())
 
 				compilerCtx := ccontext.NewRoot(
 					bCtx,

@@ -10,7 +10,7 @@
 import { query, schematic } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Diagram, Schematic, Synnax } from "@synnaxlabs/pluto";
-import { box, type direction, location, math, xy } from "@synnaxlabs/x";
+import { box, type direction, location, map, math, xy } from "@synnaxlabs/x";
 
 import { lineEndOf, spacingLayoutOf } from "@/feature/schematic/arrangeGeometry";
 import { Session } from "@/session";
@@ -296,7 +296,7 @@ const createOperations = ({
     doc.edges.forEach((e) =>
       [e.source.node, e.target.node].forEach((n) => {
         const root = Schematic.Group.rootOf(parentOf, n);
-        degree.set(root, (degree.get(root) ?? 0) + 1);
+        map.increment(degree, root);
       }),
     );
     const endOf = (end: schematic.Handle): Diagram.LineEnd | null => {

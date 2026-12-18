@@ -632,6 +632,43 @@ TEST(HTTPReadTask, POSTWithBody) {
     EXPECT_EQ(reqs[0].body, R"({"query": "latest"})");
 }
 
+/// @brief it should follow a 301 of a POST endpoint with its body and read the data,
+/// since a read sends the same request on every poll.
+TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/old",
+                    .status_code = 301,
+                    .redirect_to = "/api/query",
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/api/query",
+                    .status_code = 200,
+                    .response_body = R"({"result": 99.9})",
+                },
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_float_endpoint(client, "/api/old", "/result");
+    ep.endpoint.method = "POST";
+    ep.endpoint.body = R"({"query": "latest"})";
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 99.9, 0.001);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_EQ(reqs[1].path, "/api/query");
+    EXPECT_EQ(reqs[1].method, Method::POST);
+    EXPECT_EQ(reqs[1].body, R"({"query": "latest"})");
+}
+
 /// @brief it should successfully read 10 times in succession from the same endpoint.
 TEST(HTTPReadTask, RepeatedReads) {
     testutil::Server server(

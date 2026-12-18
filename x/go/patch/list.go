@@ -93,7 +93,11 @@ func setEntry[T any](dst *[]T, i int, key string, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	if keyOf(c.value) != key {
+	got, err := c.valueKey()
+	if err != nil {
+		return err
+	}
+	if got != key {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"%s: the entry must have the key %s",
@@ -313,6 +317,13 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 // encodes to, as the JSON form compares the string itself.
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	raw, ok := c.value.(string)
+	if !ok {
+		v, err := normalize(c.value)
+		if err != nil {
+			return keyedValue[T]{}, err
+		}
+		raw, ok = v.(string)
+	}
 	if !ok || raw == "" {
 		return keyedValue[T]{}, noKey(c.path)
 	}
