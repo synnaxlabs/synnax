@@ -17,3 +17,5 @@ func (d *Diagnostics) Empty() bool { return true }
 type Files struct{}
 
 func (f *Files) Ok() bool { return true }
+
+func Empty() bool { return true }

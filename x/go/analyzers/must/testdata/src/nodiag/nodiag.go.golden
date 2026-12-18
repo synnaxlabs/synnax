@@ -23,6 +23,7 @@ type Assertion struct{}
 
 func (Assertion) To(any, ...any)     {}
 func (Assertion) Should(any, ...any) {}
+func (Assertion) ToNot(any, ...any)  {}
 
 type Gomega struct{}
 
@@ -56,4 +57,11 @@ func notFlagged(d diagnostics.Diagnostics, r result) {
 	Expect(d.Empty()).Should(BeFalse())
 	var g Gomega
 	g.Expect(d.Ok()).To(BeTrue())
+	Expect(d.Ok()).ToNot(BeTrue())
+	Expect(isOK()).To(BeTrue())
+	Expect(diagnostics.Empty()).To(BeTrue())
+	var i interface{ Ok() bool }
+	Expect(i.Ok()).To(BeTrue())
 }
+
+func isOK() bool { return true }

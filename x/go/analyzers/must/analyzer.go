@@ -619,9 +619,6 @@ func matchExpectNoDiagnostics(
 
 // isDiagnosticsType reports whether HaveNoDiagnostics accepts a value of type t.
 func isDiagnosticsType(t types.Type) bool {
-	if t == nil {
-		return false
-	}
 	names := set.New("Diagnostics")
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = ptr.Elem()
