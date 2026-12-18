@@ -161,6 +161,11 @@ export const published: Linter.Config = {
   },
 };
 
+/** Rejects conditions that the types show are always true or always false. */
+export const strictConditions: Linter.Config = {
+  rules: { "@typescript-eslint/no-unnecessary-condition": "error" },
+};
+
 const gitignorePath = path.join(import.meta.dirname, "../../.gitignore");
 
 const reactPreset = pluginReact.configs["recommended-type-checked"];

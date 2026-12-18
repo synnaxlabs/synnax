@@ -160,7 +160,7 @@ const walk = (
       }
       const discriminator = def.discriminator as string;
       const value = narrow.isObject(values) ? values[discriminator] : undefined;
-      const option = getDiscriminatedOption(
+      const option: z.core.SomeType | undefined = getDiscriminatedOption(
         schema as z.ZodDiscriminatedUnion,
         value as never,
       );

@@ -146,7 +146,7 @@ export type Encoder = (error: Typed) => Payload | null;
 /** @returns true if the value is a {@link Typed} error. */
 export const isTyped = (error: unknown): error is Typed => {
   if (error == null || typeof error !== "object") return false;
-  const typedError = error as Typed;
+  const typedError = error as Partial<Typed>;
   if (typedError.discriminator !== ERROR_DISCRIMINATOR) return false;
   if (!("type" in typedError))
     throw new Error(
@@ -170,7 +170,8 @@ export const fromUnknown = (value: unknown): Error => {
   if (value instanceof Error) return value;
   let message: string;
   try {
-    message = JSON.stringify(value) ?? String(value);
+    const json: string | undefined = JSON.stringify(value);
+    message = json ?? String(value);
   } catch {
     message = String(value);
   }

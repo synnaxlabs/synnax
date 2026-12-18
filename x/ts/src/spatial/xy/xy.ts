@@ -107,7 +107,12 @@ interface Translate {
   (a: Crude, direction: location.XY, xy: Crude): XY;
 }
 
-export const translate: Translate = (a, b, v, ...cb): XY => {
+export const translate: Translate = (
+  a: Crude,
+  b: Crude | Direction | location.XY,
+  v?: number | Crude,
+  ...cb: Crude[]
+): XY => {
   if (typeof b === "string") {
     if (typeof v !== "number") throw new Error("The value must be a number.");
     if (b === "x") return translateX(a, v);

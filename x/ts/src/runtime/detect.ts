@@ -15,14 +15,13 @@ export type Runtime = "browser" | "node" | "webworker";
  * @returns The runtime environment.
  */
 export const detect = (): Runtime => {
-  if (
-    typeof process !== "undefined" &&
-    process.versions != null &&
-    process.versions.node != null
-  )
-    return "node";
+  const proc = globalThis.process as { versions?: Partial<NodeJS.ProcessVersions> };
+  if (typeof process !== "undefined" && proc.versions?.node != null) return "node";
 
-  if (typeof window === "undefined" || window.document === undefined)
+  if (
+    typeof window === "undefined" ||
+    (window as Partial<Window>).document === undefined
+  )
     return "webworker";
 
   return "browser";
