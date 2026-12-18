@@ -155,6 +155,27 @@ func Read(cfg Config) (*Plan, error) {
 	}
 }
 
+// Skips reports whether the old layout's Open skips the channel directory of key as
+// invalid, as Read does: for a meta.json that is missing, is invalid, or has no two
+// agreeing reads in three, and for a channel with storage whose index it skips. It
+// reports false for a virtual channel and for a channel that the old open ignores.
+func Skips(cfg Config, key uint32) (bool, error) {
+	r := &reader{Config: cfg}
+	d := dir{key: key}
+	if err := r.readMeta(&d); err != nil {
+		return false, err
+	}
+	if skipped := d.missing || d.unread || d.invalid != nil; skipped || !d.kept ||
+		d.ch.IsIndex {
+		return skipped, nil
+	}
+	idx := dir{key: d.ch.Index}
+	if err := r.readMeta(&idx); err != nil {
+		return false, err
+	}
+	return !idx.kept || !idx.ch.IsIndex, nil
+}
+
 // warnings holds the warnings of one pass of Read, which Read logs only for the pass
 // that it keeps, with the key and the name of the channel of each. It is safe for
 // concurrent use.
