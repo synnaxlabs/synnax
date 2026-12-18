@@ -29,6 +29,15 @@ func refuse(format string, args ...any) error {
 // core is the data of the state and the rules that change it. Only the owner uses it.
 type core struct {
 	versions set.Set[uint16]
+	// version, threshold, block, and pointers are the format version, the freed share,
+	// the block size, and the most pointers of the candidate test.
+	version   uint16
+	threshold float32
+	block     int64
+	pointers  int
+	// candidates holds the segments that pass the candidate test, with what a rewrite
+	// of each does.
+	candidates map[uint64]candidacy
 	// count counts the publishes of the owner for readers of more than one Channel.
 	count    *pubCount
 	channels map[uint32]*keyEntry
@@ -64,17 +73,22 @@ type core struct {
 	dropKills []Kill
 }
 
-func newCore(versions set.Set[uint16]) *core {
+func newCore(cfg Config) *core {
 	return &core{
-		versions:  versions,
-		count:     &pubCount{},
-		channels:  map[uint32]*keyEntry{},
-		segments:  map[uint64]*segEntry{},
-		clocks:    map[uint32]set.Set[*segEntry]{},
-		intents:   set.Set[uint32]{},
-		keys:      set.Set[uint32]{},
-		dropped:   map[uint32]uint64{},
-		stretches: map[uint32]Stretch{},
+		versions:   cfg.Versions,
+		version:    cfg.Version,
+		threshold:  cfg.Threshold,
+		block:      int64(cfg.Block),
+		pointers:   log.ReplacePointers(cfg.EntryLimit),
+		candidates: map[uint64]candidacy{},
+		count:      &pubCount{},
+		channels:   map[uint32]*keyEntry{},
+		segments:   map[uint64]*segEntry{},
+		clocks:     map[uint32]set.Set[*segEntry]{},
+		intents:    set.Set[uint32]{},
+		keys:       set.Set[uint32]{},
+		dropped:    map[uint32]uint64{},
+		stretches:  map[uint32]Stretch{},
 	}
 }
 
@@ -104,9 +118,11 @@ func (c *core) addSegment(s *segEntry) {
 	timed.Add(s)
 }
 
-// removeSegment takes s out of the segments of c and out of those of its clock.
+// removeSegment takes s out of the segments of c, out of those of its clock, and out of
+// the candidates.
 func (c *core) removeSegment(s *segEntry) {
 	delete(c.segments, s.vis.ID)
+	delete(c.candidates, s.vis.ID)
 	timed := c.clocks[s.vis.Clock]
 	if timed.Remove(s); len(timed) == 0 {
 		delete(c.clocks, s.vis.Clock)
@@ -148,6 +164,10 @@ func (c *core) record(r log.Record) error {
 		return c.intent(r)
 	case *log.Tombstone:
 		return c.tombstone(r)
+	case *log.Replace:
+		return c.replace(r)
+	case *log.Kept:
+		return c.keep(r)
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}
@@ -295,6 +315,7 @@ func (c *core) seal(r *log.Seal) error {
 	if s.vis.Sealed && s.vis.Length == s.dur.length {
 		s.dur.pointers, s.dur.span = s.vis.Pointers, s.visSpan
 	}
+	c.testCandidate(s)
 	c.bury(s)
 	return nil
 }
@@ -370,6 +391,7 @@ func (c *core) restart() {
 	for _, s := range c.segments {
 		if s.dur.created {
 			s.dur.sealed = true
+			c.testCandidate(s)
 			c.bury(s)
 		}
 	}

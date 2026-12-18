@@ -49,12 +49,16 @@ cc_library(
 cc_test(
     name = "task_test",
     srcs = ["manager_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/errors",
         "//client/cpp/status",
         "//client/cpp/tcp/server",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/outbox/testutil",
         "//driver/task",
         "//freighter/cpp:freighter",

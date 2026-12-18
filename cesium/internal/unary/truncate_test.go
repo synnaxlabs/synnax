@@ -68,13 +68,13 @@ var _ = Describe("TruncateToIndex", func() {
 				for i := range stamps {
 					stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
 				}
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					10*telem.SecondTS,
 					telem.NewSeriesV(stamps...),
 				)).To(Succeed())
-				Expect(unary.Write(ctx, db, 10*telem.SecondTS, data)).To(Succeed())
+				Expect(WriteUnary(ctx, db, 10*telem.SecondTS, data)).To(Succeed())
 				return db
 			}
 
@@ -375,13 +375,13 @@ var _ = Describe("TruncateToIndex", func() {
 						Instrumentation: PanicLogger(),
 					}))
 					dataDB.SetIndex(indexDB.Index())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						dataDB,
 						12*telem.SecondTS,
@@ -423,7 +423,7 @@ var _ = Describe("TruncateToIndex", func() {
 			})
 
 			It("Should keep the samples of an index channel", func(ctx SpecContext) {
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					10*telem.SecondTS,
@@ -470,13 +470,13 @@ var _ = Describe("TruncateToIndex", func() {
 				Instrumentation: PanicLogger(),
 			}))
 			dataDB.SetIndex(indexDB.Index())
-			Expect(unary.Write(
+			Expect(WriteUnary(
 				ctx,
 				indexDB,
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 			)).To(Succeed())
-			Expect(unary.Write(
+			Expect(WriteUnary(
 				ctx,
 				dataDB,
 				10*telem.SecondTS,

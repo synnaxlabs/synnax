@@ -26,9 +26,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^,:/]*$")
-
-var validatePattern1 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
@@ -430,10 +428,9 @@ func (d Device) Validate() error {
 		v.NotEmptyString("serial", *d.Serial)
 	}
 	v.NotEmptyString("resource_name", d.ResourceName)
-	v.Ternary("alias", !validatePattern0.MatchString(string(d.Alias)), "Alias must not contain a comma, a colon, or a slash")
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {
-		v.Ternary("identifier", !validatePattern1.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })

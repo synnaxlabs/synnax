@@ -420,7 +420,8 @@ func sameSegment(a, b Segment) bool {
 func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.File == b.File && a.DataType == b.DataType && a.Sealed == b.Sealed &&
-		a.Length == b.Length && a.TailCRC == b.TailCRC && a.Pointers.equal(b.Pointers)
+		a.Length == b.Length && a.TailCRC == b.TailCRC && a.Kept == b.Kept &&
+		a.Pointers.equal(b.Pointers)
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c

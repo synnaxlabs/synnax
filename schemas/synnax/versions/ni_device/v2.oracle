@@ -349,11 +349,10 @@ Device struct {
         """
     }
     alias          string = "" {
-        @doc value   """
+        @doc value """
             is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
             every scan, so it follows a rename.
         """
-        @go validate pattern "^[^,:/]*$" "Alias must not contain a comma, a colon, or a slash"
     }
     model          string                             {
         @doc value "is the product name of the device."

@@ -93,7 +93,11 @@ func setEntry[T any](dst *[]T, i int, key string, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	if keyOf(c.value) != key {
+	got, err := c.valueKey()
+	if err != nil {
+		return err
+	}
+	if got != key {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"%s: the entry must have the key %s",
@@ -232,15 +236,26 @@ func Values[T any](dst *[]T, c Cursor) error {
 		return err
 	}
 	if c.kind == kindRemove {
-		entries := make([]T, 0, len(keys)-1)
-		for j, k := range keys {
-			if k != key {
-				entries = append(entries, (*dst)[j])
-			}
-		}
-		*dst = entries
+		removeValue(dst, keys, key)
 		return nil
 	}
+	return replaceValue(dst, i, key, c)
+}
+
+// removeValue removes the entry with key from the list.
+func removeValue[T any](dst *[]T, keys []string, key string) {
+	entries := make([]T, 0, len(keys)-1)
+	for j, k := range keys {
+		if k != key {
+			entries = append(entries, (*dst)[j])
+		}
+	}
+	*dst = entries
+}
+
+// replaceValue sets entry i, which has key, to the action's value. The value must have
+// the same key.
+func replaceValue[T any](dst *[]T, i int, key string, c Cursor) error {
 	value, err := decodeValue[T](c)
 	if err != nil {
 		return err
@@ -302,6 +317,13 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 // encodes to, as the JSON form compares the string itself.
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	raw, ok := c.value.(string)
+	if !ok {
+		v, err := normalize(c.value)
+		if err != nil {
+			return keyedValue[T]{}, err
+		}
+		raw, ok = v.(string)
+	}
 	if !ok || raw == "" {
 		return keyedValue[T]{}, noKey(c.path)
 	}

@@ -1064,6 +1064,95 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 				)
 			})
 
+			Context("Uncommitted writes", func() {
+				BeforeEach(func() {
+					db = MustOpen(domain.Open(domain.Config{
+						FS:              fs,
+						FileSize:        4 * telem.Byte,
+						GCThreshold:     math.SmallestNonzeroFloat32,
+						Instrumentation: PanicLogger(),
+					}))
+				})
+
+				It("Should reclaim the bytes of a writer that never commits", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11, 12, 13}))
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(4)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(0)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should reclaim the bytes written after the last commit", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11, 12}))
+					Expect(
+						w.CommitPrefix(ctx, 12*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
+					MustSucceed(w.Write([]byte{13, 14, 15, 16}))
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(7)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(3)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(
+						i.TimeRange(),
+					).To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+					r := MustSucceed(i.OpenReader(ctx))
+					buf := make([]byte, 3)
+					MustSucceed(r.ReadAt(buf, 0))
+					Expect(buf).To(Equal([]byte{10, 11, 12}))
+					Expect(r.Close()).To(Succeed())
+					Expect(i.Next()).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should reclaim the bytes only once the file is full", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11}))
+					Expect(w.Close()).To(Succeed())
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(2)))
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(21*telem.SecondTS+1),
+						[]byte{20, 21},
+					)
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(4)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(2)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					r := MustSucceed(i.OpenReader(ctx))
+					buf := make([]byte, 2)
+					MustSucceed(r.ReadAt(buf, 0))
+					Expect(buf).To(Equal([]byte{20, 21}))
+					Expect(r.Close()).To(Succeed())
+					Expect(i.Next()).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+			})
+
 			Context("Regression", func() {
 				// GC must leave no reader on the old file, which would read incorrect
 				// data.

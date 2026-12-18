@@ -12,10 +12,11 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
-import { dropHighlight, renderThemed, treatment } from "@/styletest";
+import { computed, dropHighlight, renderThemed, resolve, treatment } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
@@ -276,6 +277,62 @@ describe("Haul.useDropTarget", () => {
     expect(dropHighlight(target)).toBe("strong");
     fireEvent.dragLeave(target, DRAG);
     expect(dropHighlight(target)).toBe("light");
+  });
+});
+
+describe("Haul.useDropTarget on a button", () => {
+  const CatSource = (): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+    return (
+      <button
+        data-testid="source"
+        onDragStart={(event) => startDrag({ event, items: ITEMS, preview: null })}
+      />
+    );
+  };
+
+  const Target = (props: Button.ButtonProps): ReactElement => {
+    const dropProps = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType("cat"),
+      onDrop: ({ items }) => items,
+    });
+    return <Button.Button {...props} {...dropProps} />;
+  };
+
+  const border = (el: Element): string => computed(el, "border-top-color");
+  const ring = (el: Element): string => computed(el, "box-shadow");
+
+  it("should paint the drop border once on a bordered button", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target variant="outlined" borderColor={5}>
+          Bordered
+        </Target>
+      </Haul.Provider>,
+    );
+    const target = screen.getByText("Bordered");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(border(target)).toBe(resolve("var(--haul-border-color)"));
+    expect(ring(target)).toBe("none");
+    fireEvent.dragEnter(target, DRAG);
+    expect(border(target)).toBe(resolve("var(--haul-over-border-color)"));
+    expect(ring(target)).toBe("none");
+  });
+
+  it("should draw the drop border as a ring on a borderless button", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target variant="text">Borderless</Target>
+      </Haul.Provider>,
+    );
+    const target = screen.getByText("Borderless");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(ring(target)).toContain(resolve("var(--haul-border-color)"));
+    fireEvent.dragEnter(target, DRAG);
+    expect(ring(target)).toContain(resolve("var(--haul-over-border-color)"));
   });
 });
 

@@ -277,8 +277,9 @@ def run(
                     aws.ec2[info["region"]].start_instances(InstanceIds=[iid])
                     started.add(iid)
                 except Exception as e:
-                    results[iid] = f"not started, {reason(e)}"
-                    if reason(e) == NO_CAPACITY:
+                    code = reason(e)
+                    results[iid] = f"not started, {code}"
+                    if code == NO_CAPACITY:
                         skipped.add(iid)
                         no_capacity.append(iid)
             elif late:

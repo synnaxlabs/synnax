@@ -41,15 +41,14 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 		// restores the metadata.
 		convertAndRestore := func(start telem.TimeStamp) {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
 			stop := StartRun(db.Run)
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 			for _, file := range []string{
 				"0000000000000001.head",
 				"0000000000000001.log",
@@ -128,9 +127,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 		// and commits samples from start seconds until the log writes head.
 		convert := func(start telem.TimeStamp, head string) {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			db := openDBOnFS(
 				ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(rand.NewPCG(1, 2)),
 			)
@@ -142,6 +139,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 				Clock:    metaIndexCh.Key,
 				Start:    start * telem.SecondTS,
 			}))
+			nextLog := awaitNextLog(fs, 1)
 			for i := 0; !MustSucceed(fs.Exists(head)); i++ {
 				Expect(i).To(BeNumerically("<", 1_000_000))
 				at := start + telem.TimeStamp(i*3)
@@ -150,10 +148,14 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				if switchedTo(fs, nextLog) {
+					nextLog = awaitNextLog(fs, nextLog)
+				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 		}
 		var undone func(dir string, into map[string][]byte)
 		undone = func(dir string, into map[string][]byte) {
