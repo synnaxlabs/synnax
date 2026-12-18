@@ -129,6 +129,24 @@ var _ = Describe("Filters", func() {
 			expectFiltered(s, 1, 1, 1)
 		})
 
+		It("Should not move back in time for an earlier stamp", func(ctx SpecContext) {
+			s := open(ctx, "low_pass", types.F64(), hz("cutoff", 1))
+			send(
+				ctx,
+				s,
+				telem.NewSeriesV(1.0, 5.0, 3.0, 3.0, 0.0),
+				telem.NewSeriesV(
+					1*telem.SecondTS,
+					2*telem.SecondTS,
+					1*telem.SecondTS,
+					1500*telem.MillisecondTS,
+					3*telem.SecondTS,
+				),
+			)
+			y := 1 + 4*alpha(1, 1)
+			expectFiltered(s, 1, y, y, y, y-y*alpha(1, 1))
+		})
+
 		It("Should pass NaN and infinity through without changing the filter",
 			func(ctx SpecContext) {
 				s := open(ctx, "low_pass", types.F64(), hz("cutoff", 0.1))
@@ -159,6 +177,17 @@ var _ = Describe("Filters", func() {
 			lp1 := 3 + alpha(1, 0.1)*2
 			lp2 := lp1 + alpha(1, 0.2)*(5-lp1)
 			expectFiltered(s, 0, 5-lp1, 5-lp2)
+		})
+
+		It("Should hold its value for a repeated stamp", func(ctx SpecContext) {
+			s := open(ctx, "high_pass", types.F64(), hz("cutoff", 1))
+			send(
+				ctx,
+				s,
+				telem.NewSeriesV(0.0, 4.0, 9.0),
+				telem.NewSeriesSecondsTSV(1, 2, 2),
+			)
+			expectFiltered(s, 0, 4-4*alpha(1, 1), 4-4*alpha(1, 1))
 		})
 	})
 
@@ -253,39 +282,51 @@ var _ = Describe("Filters", func() {
 		})).Error().To(BeAValidationPathError())
 	})
 
-	It("Should warn once when the cutoff is near the Nyquist frequency",
-		func(ctx SpecContext) {
-			s := open(ctx, "low_pass", types.F64(), hz("cutoff", 50))
-			var reported []error
-			next := func(data, stamps telem.Series) {
-				*s.inputNode.Output(0), *s.inputNode.OutputTime(0) = data, stamps
-				s.inputNode.MarkFresh(0)
-				s.n.Next(node.Context{
-					Context:     ctx,
-					MarkChanged: func(int) {},
-					ReportError: func(err error) { reported = append(reported, err) },
-				})
-			}
-			next(telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV[telem.TimeStamp](
-				0, 9*telem.MillisecondTS,
-			))
-			Expect(reported).To(BeEmpty())
-			next(telem.NewSeriesV(3.0, 4.0), telem.NewSeriesV(
-				19*telem.MillisecondTS, 29*telem.MillisecondTS,
-			))
-			Expect(reported).To(HaveLen(1))
-			Expect(reported[0]).To(Equal(node.Warning{
-				Message: "Cutoff is near the Nyquist limit",
-				Description: "The low_pass cutoff of 50 Hz is 0.49 or more times the " +
-					"100 Hz sample rate, so the filter has almost no effect. Lower " +
-					"the cutoff or sample faster.",
-			}))
-			s.n.Reset(node.Context{})
-			next(telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV(
-				40*telem.MillisecondTS, 50*telem.MillisecondTS,
-			))
-			Expect(reported).To(HaveLen(2))
+	Describe("Nyquist warning", func() {
+		var (
+			s        mathSetup
+			reported []error
+		)
+		BeforeEach(func(ctx SpecContext) {
+			s = open(ctx, "low_pass", types.F64(), hz("cutoff", 50))
+			reported = nil
 		})
+		next := func(ctx SpecContext, stamps ...telem.TimeStamp) {
+			data := make([]float64, len(stamps))
+			*s.inputNode.Output(0) = telem.NewSeriesV(data...)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesV(stamps...)
+			s.inputNode.MarkFresh(0)
+			s.n.Next(node.Context{
+				Context:     ctx,
+				MarkChanged: func(int) {},
+				ReportError: func(err error) { reported = append(reported, err) },
+			})
+		}
+
+		It("Should warn once after three slow time steps in a row",
+			func(ctx SpecContext) {
+				ms := telem.MillisecondTS
+				next(ctx, 0, 9*ms, 19*ms, 29*ms)
+				Expect(reported).To(BeEmpty())
+				next(ctx, 39*ms, 49*ms)
+				Expect(reported).To(HaveLen(1))
+				Expect(reported[0]).To(Equal(node.Warning{
+					Message: "Cutoff is near the Nyquist limit",
+					Description: "The low_pass cutoff of 50 Hz is 0.49 or more times " +
+						"the 100 Hz sample rate, so the filter has almost no effect. " +
+						"Lower the cutoff or sample faster.",
+				}))
+				s.n.Reset(node.Context{})
+				next(ctx, 60*ms, 70*ms, 80*ms, 90*ms)
+				Expect(reported).To(HaveLen(2))
+			})
+
+		It("Should not warn for one long gap in the data", func(ctx SpecContext) {
+			ms := telem.MillisecondTS
+			next(ctx, 0, 1*ms, 2*ms, 102*ms, 103*ms, 203*ms, 204*ms, 304*ms)
+			Expect(reported).To(BeEmpty())
+		})
+	})
 
 	It("Should report invalid live cutoffs once", func(ctx SpecContext) {
 		g := makeMathGraph("math.low_pass", types.F64(), types.Params{hz("cutoff", 1)})
