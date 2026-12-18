@@ -494,6 +494,101 @@ Channel struct {
 		})
 	})
 
+	Describe("Renamed chains", func() {
+		const (
+			marker    = "schemas/synnax/versions/channel/renamed"
+			renamedV0 = "schemas/synnax/versions/signal/v0.oracle"
+			renamedV1 = "schemas/synnax/versions/signal/v1.oracle"
+		)
+
+		BeforeEach(func() {
+			write(root, marker, "schemas/synnax/signal\n")
+		})
+
+		It("Should pass a shipped chain whose shape holds at its new path", func() {
+			write(root, renamedV0, shippedV0)
+			Expect(messages()).To(BeEmpty())
+		})
+
+		It("Should pass a renamed chain that adds a version", func() {
+			write(root, renamedV0, shippedV0)
+			write(root, renamedV1, `
+Status = v0.Status
+
+Channel struct extends v0.Channel {
+    rate float64
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(BeEmpty())
+		})
+
+		It("Should fail a renamed chain that changes the stored shape", func() {
+			write(root, renamedV0, `
+Status struct {
+    message string
+}
+
+Channel struct {
+    key    uuid @key
+    name   string = "b"
+    status Status? {
+        @go marshal omit
+    }
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(ContainElement(
+				shapeChange("Channel.name", "changes its default"),
+			))
+		})
+
+		It("Should fail a renamed chain that removes a stored type", func() {
+			write(root, renamedV0, `
+Other struct {
+    key uuid @key
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(ContainElement(
+				"schemas/synnax/channel v0 removes Channel, which core/v0.60.1 shipped",
+			))
+		})
+
+		It("Should fail a renamed chain that drops a shipped version", func() {
+			write(releaseRoot, v1Path, `
+import "schemas/synnax/versions/channel/v0"
+
+Status = v0.Status
+Channel = v0.Channel
+`)
+			write(root, renamedV0, shippedV0)
+			Expect(messages()).To(ConsistOf(
+				"schemas/synnax/channel v1 is gone, which core/v0.60.1 shipped",
+			))
+		})
+
+		It("Should fail a rename to a chain that the release also shipped", func() {
+			write(releaseRoot, renamedV0, shippedV0)
+			write(root, renamedV0, shippedV0)
+			Expect(messages()).To(ContainElement(
+				"schemas/synnax/channel is renamed to schemas/synnax/signal, which " +
+					"core/v0.60.1 also shipped",
+			))
+		})
+
+		It("Should fail a rename to a path with no version chain", func() {
+			write(root, "schemas/synnax/versions/other/v0.oracle", shippedV0)
+			Expect(messages()).To(ContainElement(
+				"schemas/synnax/channel is renamed to schemas/synnax/signal, which has " +
+					"no version chain",
+			))
+		})
+	})
+
 	Describe("Rejected changes", func() {
 		It("Should fail a changed default in a shipped version file", func() {
 			write(releaseRoot, v0Path, `

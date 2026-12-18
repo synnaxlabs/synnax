@@ -79,8 +79,13 @@ or generator logic and schemas disagree.
   file, every version file, and its generated outputs (sync leaves them), and add a Core
   migration that deletes its stored entries. Leave an empty `removed` file as the only
   entry of its version directory: the `versions` gate passes a shipped chain only with
-  it, so a rename still fails. Delete the marker once a stable release ships without the
-  chain.
+  it. Delete the marker once a stable release ships without the chain.
+- **A resource whose live file moves to another path is renamed.** Move the live file
+  and its version files to the new path, and leave a `renamed` file as the only entry of
+  the old version directory. The file holds the new live import path, such as
+  `schemas/synnax/metadata`. The `versions` gate then checks each shipped version of the
+  old chain against the same version at the new path. Delete the marker once a stable
+  release ships the chain at its new path.
 - **Version files pin every versioned dependency.** A stored reference (a range's color)
   and a `@go marshal omit` field (a task's status) both import a pinned version file
   (`import "schemas/x/versions/color/v0"`), and the version package resolves them there.
@@ -177,7 +182,8 @@ or generator logic and schemas disagree.
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has
   `@resource type`. `@go entry "name"` also emits `CustomTypeName`, which sets the Gorp
-  key prefix, so the name is storage: never change it. A computed or composite key stays
+  key prefix, so the name is storage: change it only with a Core migration that moves
+  the stored rows and the table's migration record. A computed or composite key stays
   hand-written.
 
 ## Field optionality
