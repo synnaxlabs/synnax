@@ -51,6 +51,12 @@ void Frame::emplace(const std::uint32_t &chan, Series &&ser) {
     this->series->push_back(std::move(ser));
 }
 
+void Frame::emplace_time(const std::uint32_t group, Series &&series) {
+    if (this->times == nullptr)
+        this->times = std::make_unique<std::vector<GroupTime>>();
+    this->times->push_back(GroupTime{.group = group, .series = std::move(series)});
+}
+
 bool Frame::empty() const {
     return this->series == nullptr || this->series->empty();
 }
@@ -65,6 +71,7 @@ SampleValue Frame::at(const std::uint32_t &key, const int &index) const {
 void Frame::clear() const {
     if (this->channels != nullptr) this->channels->clear();
     if (this->series != nullptr) this->series->clear();
+    if (this->times != nullptr) this->times->clear();
 }
 
 void Frame::reserve(const size_t &size) {
@@ -90,6 +97,14 @@ Frame Frame::shallow_copy() const {
         for (const auto &ser: *this->series)
             f.series->emplace_back(ser.shallow_copy());
     }
+    if (this->times != nullptr) {
+        f.times = std::make_unique<std::vector<GroupTime>>();
+        f.times->reserve(this->times->size());
+        for (const auto &t: *this->times)
+            f.times->push_back(
+                GroupTime{.group = t.group, .series = t.series.shallow_copy()}
+            );
+    }
     return f;
 }
 
@@ -102,20 +117,26 @@ Frame::Frame(const Frame &other):
         for (const auto &ser: *other.series)
             this->series->emplace_back(ser.deep_copy());
     }
+    if (other.times != nullptr) {
+        this->times = std::make_unique<std::vector<GroupTime>>();
+        this->times->reserve(other.times->size());
+        for (const auto &t: *other.times)
+            this->times->push_back(
+                GroupTime{.group = t.group, .series = t.series.deep_copy()}
+            );
+    }
 }
 
 Frame::Frame(Frame &&other) noexcept:
-    channels(std::move(other.channels)), series(std::move(other.series)) {
-    other.channels = nullptr;
-    other.series = nullptr;
-}
+    channels(std::move(other.channels)),
+    series(std::move(other.series)),
+    times(std::move(other.times)) {}
 
 Frame &Frame::operator=(Frame &&other) noexcept {
     if (this != &other) {
         channels = std::move(other.channels);
         series = std::move(other.series);
-        other.channels = nullptr;
-        other.series = nullptr;
+        times = std::move(other.times);
     }
     return *this;
 }
@@ -126,6 +147,9 @@ std::ostream &operator<<(std::ostream &os, const Frame &f) {
         for (size_t i = 0; i < f.channels->size(); i++)
             os << " " << f.channels->at(i) << ": " << f.series->at(i) << ", "
                << std::endl;
+    if (f.times != nullptr)
+        for (const auto &t: *f.times)
+            os << " time " << t.group << ": " << t.series << ", " << std::endl;
     os << "}";
     return os;
 }
