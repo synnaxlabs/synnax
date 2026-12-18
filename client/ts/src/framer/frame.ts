@@ -27,7 +27,7 @@ import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 type ColumnType = "key" | "name" | null;
 
 /** A frame's shape without its samples, for logging and debugging. */
-export interface Digest extends Record<channel.Key | channel.Name, SeriesDigest[]> {}
+export interface Digest extends Record<channel.Key | string, SeriesDigest[]> {}
 
 const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   const arrKeys = array.toArray(columns);
@@ -58,8 +58,8 @@ const validateMatchedColsAndSeries = (
 export type CrudeFrame =
   | Frame
   | CrudePayload
-  | Map<channel.Key | channel.Name, Series[] | Series>
-  | Record<channel.Key | channel.Name, Series[] | Series>;
+  | Map<channel.Key | string, Series[] | Series>
+  | Record<channel.Key | string, Series[] | Series>;
 
 /**
  * Adds series to the time of its clock in frame. A read adds the time of the channels
@@ -104,7 +104,7 @@ export let addTime: (frame: Frame, series: Series) => void;
  * and array can be square.
  */
 export class Frame {
-  readonly columns: channel.Key[] | channel.Name[] = [];
+  readonly columns: channel.Key[] | string[] = [];
   readonly series: Series[] = [];
   // #times holds the time series of each clock, by clock key, once the frame holds one.
   #times: Map<number, Series[]> | undefined;
@@ -156,7 +156,7 @@ export class Frame {
       ["string", "number"].includes(typeof columnsOrData)
     ) {
       const data_ = array.toArray(series);
-      const cols = array.toArray(columnsOrData) as channel.Key[] | channel.Name[];
+      const cols = array.toArray(columnsOrData) as channel.Key[] | string[];
       validateMatchedColsAndSeries(cols, data_);
       data_.forEach((d, i) => this.push(cols[i], d));
       return;
@@ -214,7 +214,7 @@ export class Frame {
   }
 
   /** @returns the unique columns in the frame. */
-  get uniqueColumns(): channel.Key[] | channel.Name[] {
+  get uniqueColumns(): channel.Key[] | string[] {
     return this.colType === "key" ? this.uniqueKeys : this.uniqueNames;
   }
 
@@ -261,7 +261,7 @@ export class Frame {
     return timeRanges.every((tr) => tr.equals(timeRanges[0]));
   }
 
-  timeRange(col?: channel.Key | channel.Name): TimeRange {
+  timeRange(col?: channel.Key | string): TimeRange {
     if (col == null) {
       if (this.columns.length === 0) return TimeRange.ZERO;
       let start = TimeStamp.MAX;
@@ -289,13 +289,13 @@ export class Frame {
    * @returns lazy series matching the given channel key or name.
    * @param key - the channel key or name.
    */
-  get(key: channel.Key | channel.Name): MultiSeries;
+  get(key: channel.Key | string): MultiSeries;
 
   /**
    * @returns a frame with the given channel keys or names.
    * @param keys - the channel keys or names.
    */
-  get(keys: channel.Key[] | channel.Name[]): Frame;
+  get(keys: channel.Key[] | string[]): Frame;
 
   get(key: channel.PrimitiveParams): MultiSeries | Frame {
     if (Array.isArray(key))
@@ -309,7 +309,7 @@ export class Frame {
    * @throws {NotFoundError} if the frame holds no time for the channel: the read marked
    * it untimed, or it has no index.
    */
-  time(channel: channel.Key | channel.Name): MultiSeries;
+  time(channel: channel.Key | string): MultiSeries;
 
   /**
    * @returns the time series of one series of the frame, with the same length.
@@ -317,7 +317,7 @@ export class Frame {
    */
   time(series: Series): Series;
 
-  time(target: channel.Key | channel.Name | Series): MultiSeries | Series {
+  time(target: channel.Key | string | Series): MultiSeries | Series {
     if (target instanceof Series) return this.timeOf(target, "the series");
     return new MultiSeries(
       this.get(target).series.map((s) => this.timeOf(s, target.toString())),
@@ -354,12 +354,12 @@ export class Frame {
   }
 
   /** Pushes a set of series for the given channel onto the frame. */
-  push(key: channel.Key | channel.Name, ...v: Series[]): void;
+  push(key: channel.Key | string, ...v: Series[]): void;
 
   /** Pushes the frame onto the current frame. */
   push(frame: Frame): void;
 
-  push(keyOrFrame: channel.Key | channel.Name | Frame, ...v: Series[]): void {
+  push(keyOrFrame: channel.Key | string | Frame, ...v: Series[]): void {
     if (keyOrFrame instanceof Frame) {
       if (
         keyOrFrame.colType != null &&
@@ -402,7 +402,7 @@ export class Frame {
    * @returns true if the frame contains the provided channel key or name.
    * @param channel - the channel key or name to check.
    */
-  has(channel: channel.Key | channel.Name): boolean {
+  has(channel: channel.Key | string): boolean {
     if (typeof channel === "string" && this.colType === "key") return false;
     if (typeof channel === "number" && this.colType === "name") return false;
     return (this.columns as channel.Key[]).includes(channel as channel.Key);
@@ -415,10 +415,10 @@ export class Frame {
    */
   map(
     fn: (
-      k: channel.Key | channel.Name,
+      k: channel.Key | string,
       arr: Series,
       i: number,
-    ) => [channel.Key | channel.Name, Series],
+    ) => [channel.Key | string, Series],
   ): Frame {
     const frame = new Frame();
     this.forEach((k, arr, i) => frame.push(...fn(k, arr, i)));
@@ -428,10 +428,10 @@ export class Frame {
 
   mapFilter(
     fn: (
-      k: channel.Key | channel.Name,
+      k: channel.Key | string,
       arr: Series,
       i: number,
-    ) => [channel.Key | channel.Name, Series, boolean],
+    ) => [channel.Key | string, Series, boolean],
   ): Frame {
     const frame = new Frame();
     this.forEach((k, arr, i) => {
@@ -446,7 +446,7 @@ export class Frame {
    * Iterates over all series in the current frame.
    * @param fn - a function that takes a channel key and series.
    */
-  forEach(fn: (k: channel.Key | channel.Name, arr: Series, i: number) => void): void {
+  forEach(fn: (k: channel.Key | string, arr: Series, i: number) => void): void {
     this.columns.forEach((k, i) => {
       const a = this.series[i];
       fn(k, a, i);
@@ -458,23 +458,23 @@ export class Frame {
    * @param fn - a function that takes a channel key, multi-series, and index.
    */
   forEachUnique(
-    fn: (k: channel.Key | channel.Name, ms: MultiSeries, i: number) => void,
+    fn: (k: channel.Key | string, ms: MultiSeries, i: number) => void,
   ): void {
     this.uniqueColumns.forEach((k, i) => fn(k, this.get(k), i));
   }
 
-  at(index: number, required: true): Record<channel.Key | channel.Name, TelemValue>;
+  at(index: number, required: true): Record<channel.Key | string, TelemValue>;
 
   at(
     index: number,
     required?: false,
-  ): Record<channel.Key | channel.Name, TelemValue | undefined>;
+  ): Record<channel.Key | string, TelemValue | undefined>;
 
   at(
     index: number,
     required = false,
-  ): Record<channel.Key | channel.Name, TelemValue | undefined> {
-    const res: Record<channel.Key | channel.Name, TelemValue> = {};
+  ): Record<channel.Key | string, TelemValue | undefined> {
+    const res: Record<channel.Key | string, TelemValue> = {};
     this.uniqueColumns.forEach((k) => {
       res[k] = this.get(k).at(index, required as true);
     });
@@ -486,9 +486,7 @@ export class Frame {
    * the provided filter function.
    * @param fn - a function that takes a channel key and series and returns a boolean.
    */
-  filter(
-    fn: (k: channel.Key | channel.Name, arr: Series, i: number) => boolean,
-  ): Frame {
+  filter(fn: (k: channel.Key | string, arr: Series, i: number) => boolean): Frame {
     const frame = new Frame();
     this.columns.forEach((k, i) => {
       const a = this.series[i];

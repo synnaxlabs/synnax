@@ -162,8 +162,8 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
-      z.record(channel.keyZ.or(channel.nameZ), control.authorityZ),
-      channel.keyZ.or(channel.nameZ),
+      z.record(channel.keyZ.or(channel.payloadZ.shape.name), control.authorityZ),
+      channel.keyZ.or(channel.payloadZ.shape.name),
       control.authorityZ,
     ]),
     control.authorityZ.optional(),
@@ -171,13 +171,13 @@ const authorityParamsZ = z
   .transform(([value, authority]) => {
     if (z.validate(control.authorityZ, value))
       return { keys: [], authorities: [value] };
-    if (z.validate(channel.keyZ.or(channel.nameZ), value)) {
+    if (z.validate(channel.keyZ.or(channel.payloadZ.shape.name), value)) {
       if (authority == null)
         throw new Error(
           "authority is required when setting authority for a single channel",
         );
       return {
-        keys: [value] as channel.Key[] | channel.Name[],
+        keys: [value] as channel.Key[] | string[],
         authorities: [authority],
       };
     }
@@ -237,17 +237,14 @@ export class Writer {
     return writer;
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;
+  async write(channel: channel.Key | string, data: CrudeSamples): Promise<void>;
+  async write(channel: channel.Key[] | string[], data: CrudeSamples[]): Promise<void>;
   async write(
-    channel: channel.Key[] | channel.Name[],
-    data: CrudeSamples[],
-  ): Promise<void>;
-  async write(
-    frame: CrudeFrame | Record<channel.Key | channel.Name, CrudeSamples>,
+    frame: CrudeFrame | Record<channel.Key | string, CrudeSamples>,
   ): Promise<void>;
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | string, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void>;
 
@@ -281,7 +278,7 @@ export class Writer {
    */
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | string, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
     if (this.closeErr != null) throw this.closeErr;

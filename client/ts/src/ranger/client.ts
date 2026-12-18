@@ -193,18 +193,15 @@ export class Range {
     return await this.rangeClient.retrieve({ parents: [this.key] });
   }
 
-  async read(channel: channel.Key | channel.Name): Promise<Series>;
+  async read(channel: channel.Key | string): Promise<Series>;
   async read(channels: channel.Params): Promise<framer.Frame>;
   async read(channels: channel.Params): Promise<Series | framer.Frame> {
     return await this.frameClient.read(this.timeRange, channels);
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSeries): Promise<void>;
-  async write(
-    channels: channel.Key[] | channel.Name[],
-    data: CrudeSeries[],
-  ): Promise<void>;
-  async write(data: Record<channel.Key | channel.Name, CrudeSeries>): Promise<void>;
+  async write(channel: channel.Key | string, data: CrudeSeries): Promise<void>;
+  async write(channels: channel.Key[] | string[], data: CrudeSeries[]): Promise<void>;
+  async write(data: Record<channel.Key | string, CrudeSeries>): Promise<void>;
 
   /**
    * Writes telemetry to the channels, starting at the start of the range. It commits
@@ -213,14 +210,14 @@ export class Range {
    * @throws {ValidationError} if the data type does not match the channel's.
    */
   async write(
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
+    channels: channel.Params | Record<channel.Key | string, CrudeSeries>,
     data?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {
     const start = this.timeRange.start;
     if (data == null)
       return await this.frameClient.write(
         start,
-        channels as Record<channel.Key | channel.Name, CrudeSeries>,
+        channels as Record<channel.Key | string, CrudeSeries>,
       );
     await this.frameClient.write(
       start,

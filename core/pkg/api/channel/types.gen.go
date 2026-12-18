@@ -31,7 +31,7 @@ type Channel struct {
 	// Key is the unique identifier for this channel, automatically assigned by Synnax.
 	Key servicechannel.Key `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
-	Name servicechannel.Name `json:"name" msgpack:"name"`
+	Name string `json:"name" msgpack:"name"`
 	// Leaseholder is the node that holds the lease for this channel. Mostly for
 	// internal use.
 	Leaseholder node.Key `json:"leaseholder" msgpack:"leaseholder"`
@@ -116,7 +116,7 @@ type Cursor struct {
 	// Key is the key of the channel at the position.
 	Key servicechannel.Key `json:"key" msgpack:"key"`
 	// Name is the name of the channel at the position, when the order sorts by it.
-	Name *servicechannel.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
 }
 
 // OrderField is a field that channels can be sorted by.

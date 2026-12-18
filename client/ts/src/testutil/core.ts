@@ -118,7 +118,7 @@ export class SyntheticCore {
   /** The node the feeds of the Core connect to, or undefined before it is known. */
   node: number | undefined = NODE;
   readonly channels = {
-    retrieve: async (key: channel.Key | channel.Name): Promise<channel.Channel> => {
+    retrieve: async (key: channel.Key | string): Promise<channel.Channel> => {
       const ch = this.all().find((c) => c.key === key || c.name === key);
       if (ch == null || this.deleted.has(ch.key))
         throw new NotFoundError(`channel ${key} not found`);

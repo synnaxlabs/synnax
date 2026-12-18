@@ -22,7 +22,9 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 message Channel {
-  // name is the human-readable channel name.
+  // name is the human-readable channel name. It must start with a letter or underscore
+  // and contain only letters, digits, and underscores. Names are not guaranteed to be
+  // unique across channels.
   string name = 1;
   // leaseholder is the node that holds the lease for this channel and is authorized to
   // accept writes.

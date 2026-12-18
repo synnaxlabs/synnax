@@ -267,7 +267,7 @@ func (s *Service) tombstoneMoves(
 		return cmp.Compare(a.Name, b.Name)
 	})
 	targets := make([]path, len(dead))
-	names := make([]Name, len(dead))
+	names := make([]string, len(dead))
 	for i, t := range dead {
 		targets[i] = pathOf(t.Name, movedGroup(t.Group, moves))
 		names[i] = t.Name

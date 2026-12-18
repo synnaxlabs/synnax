@@ -16,7 +16,7 @@ import { channel } from "@/channel";
 const reqZ = z.object({
   keys: channel.keyZ.array().optional(),
   bounds: TimeRange.z,
-  names: channel.nameZ.array().optional(),
+  names: channel.payloadZ.shape.name.array().optional(),
 });
 interface Request extends z.infer<typeof reqZ> {}
 

@@ -39,7 +39,9 @@ const (
 // use APIChannel instead.
 type Channel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// name is the human-readable channel name.
+	// name is the human-readable channel name. It must start with a letter or underscore
+	// and contain only letters, digits, and underscores. Names are not guaranteed to be
+	// unique across channels.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// leaseholder is the node that holds the lease for this channel and is authorized to
 	// accept writes.

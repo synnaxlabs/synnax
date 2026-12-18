@@ -36,7 +36,7 @@ const CALC = new channel.Channel({
 
 const retrieveChannels: ChannelRetriever = async (params) => {
   const wanted = (Array.isArray(params) ? params : [params]) as Array<
-    channel.Key | channel.Name
+    channel.Key | string
   >;
   return [INDEX, DATA, CALC].filter(
     (ch) => wanted.includes(ch.key) || wanted.includes(ch.name),
@@ -55,7 +55,7 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
   new Series({ data: new Float64Array(data), alignment, clock });
 
 // read adapts frame as a read of keys.
-const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
+const read = async (keys: channel.Key[] | string[], frame: Frame) =>
   (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
 describe("Frame.time across copies", () => {

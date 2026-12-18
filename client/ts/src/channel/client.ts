@@ -48,7 +48,6 @@ import {
   countLimitedResponseZ,
   type Key,
   keyZ,
-  type Name,
   type Payload,
   payloadZ,
   resourceID,
@@ -319,7 +318,7 @@ const lookupWhere = (lookups: Lookup[]): Where => ({
  */
 const listWhere = (lookups: Lookup[]): Where => {
   const keys = lookups.filter((l): l is Key => typeof l === "number");
-  const paths = lookups.filter((l): l is Name => typeof l === "string");
+  const paths = lookups.filter((l): l is string => typeof l === "string");
   if (keys.length === 0) return { path: { in: paths } };
   return { or: [{ key: { in: keys } }, { path: { in: paths } }] };
 };
@@ -602,7 +601,7 @@ export class Client extends query.Retriever<
    * ```
    */
   override async retrieve(
-    params: Key | Name | RetrieveSingleParams | OneParams,
+    params: Key | string | RetrieveSingleParams | OneParams,
   ): Promise<Channel>;
 
   /**
@@ -748,7 +747,7 @@ export class Client extends query.Retriever<
   async delete(params: Params, opts: query.WriteOptions = {}): Promise<void> {
     const refs = lookups(params);
     const keys = refs.filter((l): l is Key => typeof l === "number");
-    const names = refs.filter((l): l is Name => typeof l === "string");
+    const names = refs.filter((l): l is string => typeof l === "string");
     if (names.length > 0) {
       this.store.delete(await this.writer.delete({ keys, names }));
       return;

@@ -76,7 +76,7 @@ func newIndexes() indexes {
 		search: gorp.NewWeightedSearchIndex[Key, *Channel](
 			"search",
 			func(e *Channel) []string {
-				return []string{string(e.Name)}
+				return []string{e.Name}
 			},
 			func(e *Channel) []string {
 				if e.Description == "" {
@@ -145,7 +145,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value Name,
+	value string,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
@@ -211,7 +211,7 @@ func MatchKeys(keys ...Key) Filter {
 // MatchNames returns a filter for
 // channels whose Name matches any of the
 // provided values.
-func MatchNames(vals ...Name) Filter {
+func MatchNames(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {

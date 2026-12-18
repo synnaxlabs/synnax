@@ -314,7 +314,7 @@ export class Controller
   }
 
   async set(
-    frame: framer.CrudeFrame | Record<channel.Key | channel.Name, CrudeSeries>,
+    frame: framer.CrudeFrame | Record<channel.Key | string, CrudeSeries>,
   ): Promise<void> {
     await this.withRetry(async () => await this.writer?.write(frame));
   }
