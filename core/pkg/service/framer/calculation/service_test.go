@@ -980,6 +980,117 @@ var _ = Describe("Calculation", Ordered, func() {
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[float32](8, 16))
 			})
+
+			Specify("Primary switches to an input whose clock is behind", func(
+				ctx SpecContext,
+			) {
+				indexes := []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
+				bases := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					&indexes,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s + %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					func(calcs []channel.Channel) channel.Keys {
+						return channel.Keys{calcs[0].Key(), calcs[0].Index()}
+					},
+				)
+				defer cancel()
+				calc := calcs[0]
+				Expect(MustSucceed(creator.CalculationOf(ctx, calc.Key())).Primary).
+					To(Equal(new(bases[0].Key())))
+				// The clock of the second input is 1.5s behind the first.
+				write := func(second telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{
+							indexes[0].Key(),
+							bases[0].Key(),
+							indexes[1].Key(),
+							bases[1].Key(),
+						},
+						[]telem.Series{
+							telem.NewSeriesV(second * telem.SecondTS),
+							telem.NewSeriesV[float32](1),
+							telem.NewSeriesV(
+								second*telem.SecondTS - 1500*telem.MillisecondTS,
+							),
+							telem.NewSeriesV[float32](2),
+						},
+					))).To(BeTrue())
+				}
+				var last telem.TimeStamp
+				receive := func(g Gomega) telem.Series {
+					var res framer.StreamerResponse
+					g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
+						Should(Receive(&res))
+					stamps := res.Frame.Get(calc.Index()).Series[0]
+					g.Expect(res.Frame.Get(calc.Key()).Series[0]).
+						To(MatchSeriesDataV[float32](3))
+					return stamps
+				}
+				second := telem.TimeStamp(10)
+				write(second)
+				second++
+				Eventually(func(g Gomega) {
+					write(second)
+					second++
+					last = receive(g).ValueAt[telem.TimeStamp](0)
+				}).Should(Succeed())
+				Expect(last % telem.SecondTS).To(BeZero())
+				Expect(creator.Apply(
+					ctx,
+					calc.Key(),
+					calcsvc.NewSetAction(calcsvc.SetPayload{
+						Path:  []string{"primary"},
+						Value: bases[1].Key(),
+					}),
+				)).To(Succeed())
+				// The output takes the stamps of the second input once the calculation
+				// runs again, and the first of them is before the last output stamp.
+				var behind telem.TimeStamp
+				Eventually(func(g Gomega) {
+					write(second)
+					second++
+					stamp := receive(g).ValueAt[telem.TimeStamp](0)
+					if stamp%telem.SecondTS == 0 {
+						last = stamp
+					}
+					g.Expect(stamp % telem.SecondTS).ToNot(BeZero())
+					behind = stamp
+				}, 5*time.Second).Should(Succeed())
+				Expect(behind).To(BeNumerically("<", last))
+				Expect(MustSucceed(channelGraph.Failed(ctx, calc.Key()))).To(BeFalse())
+				// The output keeps running on the new primary.
+				for range 3 {
+					write(second)
+					second++
+					stamp := receive(Default).ValueAt[telem.TimeStamp](0)
+					Expect(stamp % telem.SecondTS).To(Equal(500 * telem.MillisecondTS))
+				}
+			})
 		})
 
 		Describe("Nested Calculations", func() {
