@@ -237,7 +237,7 @@ var _ = Describe("Update", func() {
 				"terminal", func() {
 				in := filepath.Join(dir, "answers")
 				Expect(os.WriteFile(in, []byte("y\n"), 0o600)).To(Succeed())
-				f := MustSucceed(os.Open(in))
+				f := MustSucceed(os.Open(filepath.Clean(in)))
 				DeferCleanup(func() { Expect(f.Close()).To(Succeed()) })
 				var out bytes.Buffer
 				cmd := update.NewCmd(release.DefaultConfig)
