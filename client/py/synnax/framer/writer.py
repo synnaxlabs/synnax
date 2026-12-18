@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager, suppress
 from enum import Enum
 from typing import Literal, NoReturn, TypeAlias, overload, override
@@ -100,6 +100,8 @@ class WriterResponse(BaseModel):
     end: Timestamp
     err: ExceptionPayload
     authorized: bool
+    # The keys that the time of the channels is under, in the reply to an open.
+    clocks: list[channel.Key] | None = None
 
 
 class CommitResult(BaseModel):
@@ -301,7 +303,7 @@ class Writer:
             auto_index=auto_index,
         )
         self._stream.send(WriterRequest(command=WriterCommand.OPEN, config=config))
-        self._stream.receive()
+        adapter.set_clocks(self._stream.receive().clocks or [])
 
     @overload
     def write(
@@ -314,6 +316,12 @@ class Writer:
     def write(
         self,
         channels_or_data: CrudeFrame[K],
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        channels_or_data: Mapping[channel.Key | str, CrudeSeries],
     ) -> None: ...
 
     def write(
@@ -346,6 +354,11 @@ class Writer:
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 
+        In each format, "time" holds the time of the samples. It goes to the index
+        channel of each channel in the write, except an index channel that the write
+        holds. When the writer opened on a channel named "time", "time" is that
+        channel.
+
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:
 
@@ -356,6 +369,7 @@ class Writer:
             channels, unless auto_index is on.
             3. The values of an index channel increase monotonically.
 
+        :raises ValidationError: If "time" is the time of no channel in the write.
         :raises: If the writer has accumulated an error. Once write throws,
         all subsequent calls to write and/or commit will also fail. At this point,
         the writer must be closed and re-opened in order to continue writing.
@@ -581,7 +595,7 @@ class AsyncWriter:
             await self._stream.send(
                 WriterRequest(command=WriterCommand.OPEN, config=config)
             )
-            await self._stream.receive()
+            self._adapter.set_clocks((await self._stream.receive()).clocks or [])
         except BaseException:
             await self._drop()
             raise
@@ -599,6 +613,12 @@ class AsyncWriter:
         channels_or_data: CrudeFrame[K],
     ) -> None: ...
 
+    @overload
+    async def write(
+        self,
+        channels_or_data: Mapping[channel.Key | str, CrudeSeries],
+    ) -> None: ...
+
     async def write(
         self,
         channels_or_data: channel.Params | CrudeFrame[K],
@@ -612,7 +632,7 @@ class AsyncWriter:
             writer must be closed and re-opened in order to continue writing.
         """
         with self._call(has_reply=False):
-            if not self._adapter.is_cached(channels_or_data):
+            if not self._adapter.is_cached(channels_or_data, is_write=True):
                 await asyncio.to_thread(self._adapter.resolve, channels_or_data, series)
             # A conversion warning names the caller only when adapt runs here.
             frame = self._adapter.adapt(channels_or_data, series)

@@ -30,11 +30,10 @@ type cutAt struct {
 // another key on the key's clock keeps a sample at an alignment that t takes out of the
 // clock, and each cut names a live pointer that the range reaches, inside it. A pointer
 // that holds an end of the range by time must be the one that the cut of that end
-// names. before maps each key to the Tombstone ahead of t in its entry, which the clock
-// check applies first.
+// names. The clock check first applies the earlier Tombstones of each key in before.
 func (c *core) checkTombstone(
 	t *log.Tombstone,
-	before map[uint32]*log.Tombstone,
+	before map[uint32][]*log.Tombstone,
 ) error {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 	ch := c.channels[t.Key]
@@ -105,15 +104,15 @@ func (ClockError) Unwrap() error { return ErrRefused }
 
 // checkClock returns a ClockError when a segment of another key that names the key of t
 // as its clock keeps a sample at an alignment that t takes out of the clock, once the
-// Tombstone of its key in before applies.
-func (c *core) checkClock(t *log.Tombstone, before map[uint32]*log.Tombstone) error {
+// Tombstones of its key in before apply.
+func (c *core) checkClock(t *log.Tombstone, before map[uint32][]*log.Tombstone) error {
 	gone := removed(c.channels[t.Key], t)
 	for s := range c.clocks[t.Key] {
 		if s.key == t.Key || !s.dur.created {
 			continue
 		}
 		ptrs := s.dur.pointers
-		if b := before[s.key]; b != nil {
+		for _, b := range before[s.key] {
 			ptrs = cut(s.vis.ID, ptrs, b)
 		}
 		for _, p := range ptrs.All() {
@@ -585,7 +584,7 @@ func (r *logDeleteRequest) run(s *State) {
 // checkDelete checks each of ts, in order, with the rules that a durable Tombstone must
 // pass after the Tombstones before it.
 func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
-	before := make(map[uint32]*log.Tombstone, len(ts))
+	before := make(map[uint32][]*log.Tombstone, len(ts))
 	for _, t := range ts {
 		ch := s.core.channels[t.Key]
 		if ch == nil || !slices.Contains(ch.claims, d.c) ||
@@ -595,7 +594,7 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 		if err := s.core.checkTombstone(t, before); err != nil {
 			return err
 		}
-		before[t.Key] = t
+		before[t.Key] = append(before[t.Key], t)
 	}
 	return nil
 }

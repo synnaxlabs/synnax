@@ -415,7 +415,8 @@ var _ = Describe("Takeover check", func() {
 		Expect(handled).To(ConsistOf(SatisfyAll(
 			MatchError(place.ErrCorrupt),
 			MatchError(fmt.Sprintf(
-				"sealed segment %d of channel %d, whose tail fails its check: corrupt",
+				"sealed segment %d of channel %d, whose tail fails its check: block at "+
+					"stream offset 0 failed its check, kept records may be wrong: corrupt",
 				id,
 				takeoverData,
 			)),
@@ -425,6 +426,78 @@ var _ = Describe("Takeover check", func() {
 		Expect(e.payload(ctx, 2)).To(Equal(second.Payload))
 		Expect(e.Close(ctx)).To(Succeed())
 	})
+
+	It(
+		"Should drop the samples of a short open segment after a clean reopen from every "+
+			"key of its clock, and start a new one",
+		func(ctx SpecContext) {
+			var (
+				mu      sync.Mutex
+				handled []error
+			)
+			handler := func() cesium.Option {
+				return cesium.WithErrorHandler(func(err error) {
+					mu.Lock()
+					defer mu.Unlock()
+					handled = append(handled, err)
+				})
+			}
+			fs := xfs.NewMem()
+			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
+			MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: []byte{1, 2, 3}}, 0))
+			Expect(e.Close(ctx)).To(Succeed())
+			names := segments(fs, takeoverData)
+			Expect(names).To(HaveLen(1))
+			f := MustSucceed(fs.Open(names[0], os.O_RDWR))
+			Expect(f.Truncate(2)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			e = MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
+			second := crash.Record{ID: 2, Payload: []byte{4, 5}}
+			MustSucceed(e.Commit(ctx, second, 0))
+			id := MustSucceed(strconv.ParseUint(
+				strings.TrimSuffix(path.Base(names[0]), ".seg"),
+				16,
+				64,
+			))
+			mu.Lock()
+			got := slices.Clone(handled)
+			mu.Unlock()
+			Expect(got).To(HaveLen(1))
+			Expect(got[0]).To(MatchError(place.ErrCorrupt))
+			Expect(got[0].Error()).To(ContainSubstring(
+				"sealed segment %d of channel %d, whose tail fails its check",
+				id,
+				takeoverData,
+			))
+			for _, key := range takeoverKeys {
+				Expect(got[0].Error()).To(ContainSubstring(
+					"dropped the samples of key %d from %d to %d ",
+					key, telem.SecondTS, telem.SecondTS+3,
+				))
+			}
+			// The old file has no live pointer after the cut. Its unlink can finish
+			// before this read.
+			fresh := slices.DeleteFunc(
+				segments(fs, takeoverData),
+				func(name string) bool {
+					return name == names[0]
+				},
+			)
+			Expect(fresh).To(HaveLen(1))
+			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{second}))
+			fr := MustSucceed(
+				e.db.Read(ctx, telem.SecondTS.Range(2*telem.SecondTS), takeoverKeys...),
+			)
+			for _, key := range takeoverKeys {
+				Expect(fr.Get(key).Len()).To(BeZero())
+			}
+			Expect(e.Close(ctx)).To(Succeed())
+			e = MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
+			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{second}))
+			Expect(e.Close(ctx)).To(Succeed())
+			Expect(segments(fs, takeoverData)).To(Equal(fresh))
+		},
+	)
 
 	It("Should take over an open segment with no commit, and report no error", func(
 		ctx SpecContext,

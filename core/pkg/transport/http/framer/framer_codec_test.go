@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"context"
+	"fmt"
 	nethttp "net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -130,6 +132,36 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resolver.calls.Load()).To(BeZero())
 			Expect(resMsg.Payload.Command).To(Equal(apiframer.WriterCommandOpen))
 			Expect(resMsg.Payload.Config.Keys).To(Equal(keys))
+		})
+
+		It("Should decode the time fields of an open command from JSON", func(
+			ctx SpecContext,
+		) {
+			v := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+			raw := fmt.Sprintf(
+				`{"type":"data","payload":{"command":%d,"config":{"keys":[3,4,5],`+
+					`"time_groups":[[3,4],[5]],"time_of":7,"arrival_timed":true}}}`,
+				apiframer.WriterCommandOpen,
+			)
+			var msg http.WSMessage[framer.WriterRequest]
+			Expect(v.Decode(append([]byte{254}, raw...), &msg)).To(Succeed())
+			Expect(msg.Payload.Config.TimeGroups).To(Equal([]channel.Keys{{3, 4}, {5}}))
+			Expect(msg.Payload.Config.TimeOf).To(Equal(channel.Key(7)))
+			Expect(msg.Payload.Config.ArrivalTimed).To(BeTrue())
+		})
+
+		It("Should decode the time fields of a writer config from msgpack", func() {
+			b := MustSucceed(msgpack.Codec.Encode(map[string]any{
+				"keys":          []uint32{3, 4, 5},
+				"time_groups":   [][]uint32{{3, 4}, {5}},
+				"time_of":       7,
+				"arrival_timed": true,
+			}))
+			var cfg apiframer.WriterConfig
+			Expect(msgpack.Codec.Decode(b, &cfg)).To(Succeed())
+			Expect(cfg.TimeGroups).To(Equal([]channel.Keys{{3, 4}, {5}}))
+			Expect(cfg.TimeOf).To(Equal(channel.Key(7)))
+			Expect(cfg.ArrivalTimed).To(BeTrue())
 		})
 
 		It("Should encode and decode open message", func(ctx SpecContext) {

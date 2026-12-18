@@ -26,11 +26,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Group lists the keys to write on one index. Include Index in Keys to write its
+// Group lists the keys to write on one clock. Include Index in Keys to write its
 // stamps. Without it, the writer uses stored stamps from Start until a write includes
 // Index. Each later write must then include Index.
+//
+// The open picks the clock of a group with no Index: the clock that the most of its
+// channels stored their newest samples on, or else a new key from WithClockKeys. It
+// picks no clock that has a channel, that another open writer writes, or that holds a
+// stamp at or after the start of the writer. Writer.Clocks returns the clock, and each
+// frame that holds a series of the group holds its stamps under that key.
 type Group struct {
-	// Index identifies the channel that supplies the timestamps.
+	// Index identifies the channel that supplies the timestamps. No group without an
+	// Index can write an index channel.
+	//
+	// [OPTIONAL]
 	Index channel.Key
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key
@@ -50,9 +59,10 @@ type Group struct {
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
-	// Groups sets the groups of the writer on the pointer log layout, each with an
-	// index of its own. Start, Bounded, Inheriting, Unstored, and Holder apply to every
-	// group. Leave Clock and Channels unset when you supply groups.
+	// Groups sets the groups of the writer on the pointer log layout, each with a clock
+	// of its own. A channel is in at most one group. Start, Bounded, Inheriting,
+	// Unstored, and Holder apply to every group. Leave Clock and Channels unset when
+	// you supply groups.
 	//
 	// [OPTIONAL]
 	Groups []Group
@@ -92,8 +102,8 @@ type WriterConfig struct {
 	// Inheriting opens the writer to take channels from another writer through
 	// DB.Handoff. On the pointer log layout, the writer then takes no claim on a
 	// channel that another writer that is not Bounded claims. Its writes of that
-	// channel fail until a Handoff moves the channel to it, and fail for its whole life
-	// when no Handoff does. Without Inheriting, the open fails on such a channel.
+	// channel fail until a Handoff moves the channel to it, or until that writer
+	// closes. Without Inheriting, the open fails on such a channel.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Inheriting bool
@@ -134,18 +144,26 @@ func (c WriterConfig) Validate() error {
 			c.Clock != 0 || len(c.Channels) > 0,
 			"cannot set clock or channels with groups",
 		)
-		v.Unique("groups", "index", len(c.Groups), func(i int) any {
-			return c.Groups[i].Index
-		})
-		grouped := make(set.Set[channel.Key])
+		indexes := make(set.Set[channel.Key], len(c.Groups))
+		grouped := make(map[channel.Key]int)
 		for i, g := range c.Groups {
 			path := fmt.Sprintf("groups.%d.", i)
-			v.Ternary(path+"index", g.Index == 0, "must be set")
+			v.Ternary(path+"index", indexes.Contains(g.Index), "must be unique")
+			if g.Index != 0 {
+				indexes.Add(g.Index)
+			}
 			v.NotEmptySlice(path+"keys", g.Keys)
-			key, ok := lo.Find(g.Keys, grouped.Contains)
-			v.Ternaryf(path+"keys", ok, "channel %d is in an earlier group", key)
-			if i < len(c.Groups)-1 {
-				grouped.Add(g.Keys...)
+			v.Ternary(path+"keys", slices.Contains(g.Keys, 0), "keys must be nonzero")
+			for _, key := range g.Keys {
+				j, ok := grouped[key]
+				v.Ternaryf(
+					path+"keys",
+					ok && j != i,
+					"channel %d is also in group %d",
+					key,
+					j,
+				)
+				grouped[key] = i
 			}
 		}
 	}
@@ -179,7 +197,10 @@ func (c WriterConfig) unaryConfig() unary.WriterConfig {
 }
 
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
-// ErrDBClosed if db is closed.
+// ErrDBClosed if db is closed. On the pointer log layout, it refuses a writer that
+// stores data while the recovery entry of Open is pending, and returns the cause. When
+// a group needs a new clock, it returns the error of the function of WithClockKeys, or
+// an error when db has none.
 func (db *DB) OpenWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
@@ -195,7 +216,7 @@ func (db *DB) OpenWriter(
 			return nil, err
 		}
 		w := assembleWriter(cfg, nil, &db.guard)
-		w.groups = groups
+		w.groups, w.lock, w.order = groups, groups[0].lock, db.writers.Add(1)
 		return w, nil
 	}
 	if len(cfg.Groups) > 0 {
@@ -243,6 +264,7 @@ func (db *DB) checkStart(cfg WriterConfig) error {
 // layout.
 func assembleWriter(cfg WriterConfig, idx *idxWriter, guard *skipGuard) *Writer {
 	w := &Writer{
+		lock:       new(writerLock),
 		idx:        idx,
 		autoCommit: *cfg.EnableAutoCommit,
 		guard:      guard,

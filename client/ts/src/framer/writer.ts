@@ -142,6 +142,8 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  // The keys that the time of the channels is under, in the reply to an open.
+  clocks: channel.keyZ.array().nullish(),
 });
 
 /** The result of a commit. */
@@ -230,10 +232,11 @@ export class Writer {
     client = client.withCodec(new WSWriterCodec(adapter.codec));
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    await writer.execute({
+    const { clocks } = await writer.execute({
       command: WriterCommand.Open,
       config: { ...cfg, keys: adapter.keys },
     });
+    adapter.setClocks(clocks ?? []);
     return writer;
   }
 
@@ -255,8 +258,11 @@ export class Writer {
    * Writes data to the channels of the writer.
    *
    * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series. The
-   * data must follow these rules:
+   * in `series`. Otherwise, a frame or a record of channel keys or names to series.
+   * `time` holds the time of the samples. It goes to the index channel of each channel
+   * in the write, except an index channel that the write holds. When the writer opened
+   * on a channel named `time`, `time` is that channel. The data must follow these
+   * rules:
    *
    *    1. An index channel and each of its data channels have the same number of
    *       samples, and each channel of the writer that shares the index is in the
@@ -271,6 +277,7 @@ export class Writer {
    * returns can be an array, so write it back as `[value]`.
    *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
+   * @throws {ValidationError} if `time` is the time of no channel in the write.
    * @throws {ValidationError} if the data of a channel is a frame, or an object for a
    * channel that is not json.
    * @throws {WriterClosedError} if the writer was closed, by the caller or the Core,

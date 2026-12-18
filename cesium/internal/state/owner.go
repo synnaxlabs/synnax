@@ -254,6 +254,18 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
+// FinishRestart publishes the deferred first entry after EndReplay and before Run.
+// Readers see its cuts and seals in one publication.
+func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
+	defer s.pushDead()
+	if err := s.core.apply(sequence, records); err != nil {
+		s.core.count.end()
+		return err
+	}
+	s.endReplay()
+	return nil
+}
+
 // Replayed returns the snapshot of the state that Replay built. Call it only before
 // Run.
 func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
@@ -437,6 +449,9 @@ func (s *State) Channel(key uint32) *Channel {
 	}
 	return ch.pub.Load()
 }
+
+// Keys returns the keys that the state holds, in no order, as Channel sees them.
+func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
 
 // Load sets each of chs to the visible state of the key of keys at its index, from one
 // request of the owner, or to nil for a key that the state does not hold. It loads them
