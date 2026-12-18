@@ -121,15 +121,17 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
     SynnaxError *err
 );
 
-/// @brief adds a time group: channels that take one time, the time of the index
-/// channel of the channels. Each call adds one group at the next position, from 0, and
-/// a write names a group by that position. A writer opened with the same options has
-/// the same groups. The setter copies channels. NULL with a nonzero count is a
-/// validation error.
-SYNNAX_EXPORT int32_t synnax_writer_options_add_time_group(
+/// @brief sets the time groups: each group holds channels that take one time, the time
+/// of the index channel of the channels, and a write names a group by its position,
+/// from 0. channels holds the keys of every group in order, and group_sizes the number
+/// of keys in each group, so group i takes the next group_sizes[i] keys. The call
+/// replaces the groups that the options hold, and a group_count of 0 clears them. The
+/// setter copies both arrays. A NULL array that the counts need is a validation error.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_time_groups(
     SynnaxWriterOptions *options,
     const uint32_t *channels,
-    size_t channel_count,
+    const uint32_t *group_sizes,
+    size_t group_count,
     SynnaxError *err
 );
 
@@ -166,7 +168,7 @@ SYNNAX_EXPORT int32_t synnax_writer_open(
 /// @brief writes sample_count samples to each of channel_count channels (channel-major,
 /// data_type is a DataType name). When timestamps is not NULL, it holds sample_count
 /// timestamps, the time of time group group: a position of a group added with
-/// synnax_writer_options_add_time_group. NULL timestamps writes no time, and group is
+/// synnax_writer_options_set_time_groups. NULL timestamps writes no time, and group is
 /// then unused. data must hold exactly channel_count*sample_count*density bytes,
 /// validated against data_size. Fixed-width types only; use
 /// synnax_writer_write_strings for the string type.
