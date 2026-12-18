@@ -38,12 +38,10 @@ var _ = Describe("Create and Output markers", func() {
 
 		form, ok := typ.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		author, ok := form.Field("author")
-		Expect(ok).To(BeTrue())
+		author := MustBeOK(form.Field("author"))
 		Expect(author.Domains).To(HaveKey("output"))
 
-		name, ok := form.Field("name")
-		Expect(ok).To(BeTrue())
+		name := MustBeOK(form.Field("name"))
 		Expect(name.Domains).NotTo(HaveKey("output"))
 	})
 
@@ -225,10 +223,8 @@ var _ = Describe("Create and Output markers", func() {
 		`
 			table, diag := Analyze(source, "x", loader)
 			Expect(diag.Ok()).To(BeTrue())
-			_, ok := table.Get("x.New")
-			Expect(ok).To(BeTrue())
-			_, ok = table.Get("x.NewTab")
-			Expect(ok).To(BeTrue())
+			MustBeOK(table.Get("x.New"))
+			MustBeOK(table.Get("x.NewTab"))
 		},
 	)
 

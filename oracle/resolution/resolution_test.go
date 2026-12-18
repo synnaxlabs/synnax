@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/resolution"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Table", func() {
@@ -53,7 +52,8 @@ var _ = Describe("Table", func() {
 		)
 
 		It("registers Array generic builtin with arity 1", func() {
-			typ := MustBeOK(table.Get("Array"))
+			typ, ok := table.Get("Array")
+			Expect(ok).To(BeTrue())
 			form, isBuiltinGeneric := typ.Form.(resolution.BuiltinGenericForm)
 			Expect(isBuiltinGeneric).To(BeTrue())
 			Expect(form.Name).To(Equal("Array"))
@@ -61,7 +61,8 @@ var _ = Describe("Table", func() {
 		})
 
 		It("registers Map generic builtin with arity 2", func() {
-			typ := MustBeOK(table.Get("Map"))
+			typ, ok := table.Get("Map")
+			Expect(ok).To(BeTrue())
 			form, isBuiltinGeneric := typ.Form.(resolution.BuiltinGenericForm)
 			Expect(isBuiltinGeneric).To(BeTrue())
 			Expect(form.Name).To(Equal("Map"))
@@ -79,7 +80,8 @@ var _ = Describe("Table", func() {
 			}
 			Expect(table.Add(typ)).To(Succeed())
 
-			retrieved := MustBeOK(table.Get("auth.User"))
+			retrieved, ok := table.Get("auth.User")
+			Expect(ok).To(BeTrue())
 			Expect(retrieved.Name).To(Equal("User"))
 			Expect(retrieved.Namespace).To(Equal("auth"))
 		})
@@ -133,12 +135,14 @@ var _ = Describe("Table", func() {
 		})
 
 		It("finds type by qualified namespace.name", func() {
-			typ := MustBeOK(table.Lookup("auth", "User"))
+			typ, ok := table.Lookup("auth", "User")
+			Expect(ok).To(BeTrue())
 			Expect(typ.QualifiedName).To(Equal("auth.User"))
 		})
 
 		It("falls back to unqualified search for primitives", func() {
-			typ := MustBeOK(table.Lookup("auth", "string"))
+			typ, ok := table.Lookup("auth", "string")
+			Expect(ok).To(BeTrue())
 			Expect(typ.Name).To(Equal("string"))
 		})
 
@@ -154,7 +158,8 @@ var _ = Describe("Table", func() {
 
 		It("follows a redirect to its target", func() {
 			table.Redirect("v1.User", "auth.User")
-			typ := MustBeOK(table.Lookup("v1", "User"))
+			typ, ok := table.Lookup("v1", "User")
+			Expect(ok).To(BeTrue())
 			Expect(typ.QualifiedName).To(Equal("auth.User"))
 		})
 	})
@@ -566,7 +571,8 @@ var _ = Describe("Type Forms", func() {
 					{Name: "age", Type: resolution.TypeRef{Name: "int32"}},
 				},
 			}
-			field := MustBeOK(form.Field("name"))
+			field, ok := form.Field("name")
+			Expect(ok).To(BeTrue())
 			Expect(field.Name).To(Equal("name"))
 			Expect(field.Type.Name).To(Equal("string"))
 		})
@@ -713,7 +719,8 @@ var _ = Describe("Type Forms", func() {
 			})).To(Succeed())
 
 			ref := resolution.TypeRef{Name: "auth.User"}
-			typ := MustBeOK(ref.Resolve(table))
+			typ, ok := ref.Resolve(table)
+			Expect(ok).To(BeTrue())
 			Expect(typ.Name).To(Equal("User"))
 		})
 
@@ -806,7 +813,8 @@ var _ = Describe("Domain", func() {
 				},
 			}
 			merged := child.Merge(parent)
-			expr := MustBeOK(merged.Expressions.Find("output"))
+			expr, ok := merged.Expressions.Find("output")
+			Expect(ok).To(BeTrue())
 			Expect(expr.Values[0].StringValue).To(Equal("new/path"))
 		})
 
@@ -864,7 +872,8 @@ var _ = Describe("Domain", func() {
 					Values: []resolution.ExpressionValue{{IntValue: 5}},
 				},
 			}
-			expr := MustBeOK(exprs.Find("default"))
+			expr, ok := exprs.Find("default")
+			Expect(ok).To(BeTrue())
 			Expect(expr.Values[0].StringValue).To(Equal("test"))
 		})
 

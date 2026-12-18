@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("StructurallyEqual", func() {
@@ -33,7 +32,8 @@ var _ = Describe("StructurallyEqual", func() {
 	}
 	typeOf := func(t *resolution.Table, name string) resolution.Type {
 		GinkgoHelper()
-		typ := MustBeOK(t.Get("channel." + name))
+		typ, ok := t.Get("channel." + name)
+		Expect(ok).To(BeTrue())
 		return typ
 	}
 
