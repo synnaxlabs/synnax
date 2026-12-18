@@ -335,7 +335,7 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 		}
 	}
 	hs := c.e.readHandles(t.key, seg.ID, seg.File)
-	h := hs.take(c.e.budget, c.e.fs)
+	h := hs.take(c.e.budget, c.e.dataFS(seg.File))
 	defer hs.give(h)
 	file, err := h.Hold()
 	if err != nil {
