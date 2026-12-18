@@ -171,8 +171,7 @@ var _ = Describe("Timed iteration", func() {
 						Channel: idx.Channel,
 					})
 					iter := MustSucceed(data.OpenIterator(
-						unary.IterRange(telem.TimeRangeMax),
-						unary.IteratorConfig{Timed: true},
+						unary.IteratorConfig{Bounds: telem.TimeRangeMax, Timed: true},
 					))
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					iter.Next(ctx, telem.TimeSpan(1e6)*telem.Second)
