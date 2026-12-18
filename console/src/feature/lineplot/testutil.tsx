@@ -14,14 +14,8 @@ import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { id, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import {
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentType } from "react";
 import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
@@ -29,7 +23,11 @@ import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  renderEnsured,
+} from "@/testutil";
 
 export const client = createTestClient();
 
@@ -68,29 +66,6 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
   (projectKey ??= (await client.projects.create({ name: id.create() })).key);
-
-// loadLinePlot primes key's Flux cache through the production retrieve path. The
-// single-hook bootstrap keeps the suspending useEnsure from being followed by
-// other hooks, a shape that trips a React 19 concurrent-replay error.
-const loadLinePlot = async (
-  Wrapper: FC<PropsWithChildren>,
-  key: string,
-): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    PLinePlot.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Suspense fallback={null}>
-        <Bootstrap />
-      </Suspense>,
-      { wrapper: Wrapper },
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
-};
 
 export const createPreloadedState = (
   key: string,
@@ -147,7 +122,7 @@ export const createLinePlotWrapper = async ({
     additionalRegistry,
     bindings: BINDINGS,
   });
-  await loadLinePlot(wrapper, created.key);
+  await renderEnsured(wrapper, PLinePlot.useEnsure, { key: created.key });
   return { key: created.key, wrapper, store };
 };
 

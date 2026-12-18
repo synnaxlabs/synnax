@@ -14,23 +14,19 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
 const renderSelect = async (onConfigure: (key: string) => void) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        icon={Modbus.Server.NETWORK.icon}
-        onConfigure={onConfigure}
-        source={Modbus.Server.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      icon: Modbus.Server.NETWORK.icon,
+      onConfigure,
+      source: Modbus.Server.TYPED_SOURCE,
+    },
+    { client },
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.
