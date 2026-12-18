@@ -11,7 +11,7 @@
 
 syntax = "proto3";
 
-package service.kv.pb;
+package service.metadata.pb;
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/ranger/metadata/pb";
 

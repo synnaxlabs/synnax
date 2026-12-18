@@ -14,6 +14,7 @@ import functools
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 import numpy as np
 from pydantic import JsonValue, PrivateAttr
@@ -908,11 +909,13 @@ class Client:
         parent_key = parent.key if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
 
-    def get_metadata(self, key: Key) -> MetadataClient:
+    def get_metadata(self, key: Key | str) -> MetadataClient:
         """Returns a client for the metadata of the range with the given key. It
         does not check that the range exists.
+
+        :raises ValueError: If key is a string that is not a UUID.
         """
-        return MetadataClient(rng=key, client=self._unary_client)
+        return MetadataClient(rng=UUID(str(key)), client=self._unary_client)
 
     def search(
         self,

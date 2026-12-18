@@ -9,8 +9,8 @@
 
 import type { Pair } from "@/ranger/metadata/types.gen";
 
-export const SET_CHANNEL_NAME = "sy_range_kv_set";
-export const DELETE_CHANNEL_NAME = "sy_range_kv_delete";
+export const SET_CHANNEL_NAME = "sy_range_metadata_set";
+export const DELETE_CHANNEL_NAME = "sy_range_metadata_delete";
 
 export const createPairKey = ({ range, key }: Omit<Pair, "value">) =>
   `${range}<--->${key}`;

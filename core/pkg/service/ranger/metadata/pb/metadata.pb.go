@@ -13,7 +13,7 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: core/pkg/service/ranger/metadata/pb/kv.proto
+// source: core/pkg/service/ranger/metadata/pb/metadata.proto
 
 package pb
 
@@ -48,7 +48,7 @@ type Pair struct {
 
 func (x *Pair) Reset() {
 	*x = Pair{}
-	mi := &file_core_pkg_service_ranger_metadata_pb_kv_proto_msgTypes[0]
+	mi := &file_core_pkg_service_ranger_metadata_pb_metadata_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60,7 +60,7 @@ func (x *Pair) String() string {
 func (*Pair) ProtoMessage() {}
 
 func (x *Pair) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ranger_metadata_pb_kv_proto_msgTypes[0]
+	mi := &file_core_pkg_service_ranger_metadata_pb_metadata_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73,7 +73,7 @@ func (x *Pair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pair.ProtoReflect.Descriptor instead.
 func (*Pair) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Pair) GetRange() string {
@@ -97,34 +97,34 @@ func (x *Pair) GetValue() string {
 	return ""
 }
 
-var File_core_pkg_service_ranger_metadata_pb_kv_proto protoreflect.FileDescriptor
+var File_core_pkg_service_ranger_metadata_pb_metadata_proto protoreflect.FileDescriptor
 
-const file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDesc = "" +
+const file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDesc = "" +
 	"\n" +
-	",core/pkg/service/ranger/metadata/pb/kv.proto\x12\rservice.kv.pb\"D\n" +
+	"2core/pkg/service/ranger/metadata/pb/metadata.proto\x12\x13service.metadata.pb\"D\n" +
 	"\x04Pair\x12\x14\n" +
 	"\x05range\x18\x01 \x01(\tR\x05range\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x03 \x01(\tR\x05valueB\xaf\x01\n" +
-	"\x11com.service.kv.pbB\aKvProtoP\x01Z;github.com/synnaxlabs/synnax/pkg/service/ranger/metadata/pb\xa2\x02\x03SKP\xaa\x02\rService.Kv.Pb\xca\x02\rService\\Kv\\Pb\xe2\x02\x19Service\\Kv\\Pb\\GPBMetadata\xea\x02\x0fService::Kv::Pbb\x06proto3"
+	"\x05value\x18\x03 \x01(\tR\x05valueB\xd3\x01\n" +
+	"\x17com.service.metadata.pbB\rMetadataProtoP\x01Z;github.com/synnaxlabs/synnax/pkg/service/ranger/metadata/pb\xa2\x02\x03SMP\xaa\x02\x13Service.Metadata.Pb\xca\x02\x13Service\\Metadata\\Pb\xe2\x02\x1fService\\Metadata\\Pb\\GPBMetadata\xea\x02\x15Service::Metadata::Pbb\x06proto3"
 
 var (
-	file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescOnce sync.Once
-	file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescData []byte
+	file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescOnce sync.Once
+	file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescData []byte
 )
 
-func file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescGZIP() []byte {
-	file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescOnce.Do(func() {
-		file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDesc), len(file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDesc)))
+func file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescGZIP() []byte {
+	file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescOnce.Do(func() {
+		file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDesc), len(file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDesc)))
 	})
-	return file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDescData
+	return file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDescData
 }
 
-var file_core_pkg_service_ranger_metadata_pb_kv_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
-var file_core_pkg_service_ranger_metadata_pb_kv_proto_goTypes = []any{
-	(*Pair)(nil), // 0: service.kv.pb.Pair
+var file_core_pkg_service_ranger_metadata_pb_metadata_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_core_pkg_service_ranger_metadata_pb_metadata_proto_goTypes = []any{
+	(*Pair)(nil), // 0: service.metadata.pb.Pair
 }
-var file_core_pkg_service_ranger_metadata_pb_kv_proto_depIdxs = []int32{
+var file_core_pkg_service_ranger_metadata_pb_metadata_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
 	0, // [0:0] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
@@ -132,26 +132,26 @@ var file_core_pkg_service_ranger_metadata_pb_kv_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for field type_name
 }
 
-func init() { file_core_pkg_service_ranger_metadata_pb_kv_proto_init() }
-func file_core_pkg_service_ranger_metadata_pb_kv_proto_init() {
-	if File_core_pkg_service_ranger_metadata_pb_kv_proto != nil {
+func init() { file_core_pkg_service_ranger_metadata_pb_metadata_proto_init() }
+func file_core_pkg_service_ranger_metadata_pb_metadata_proto_init() {
+	if File_core_pkg_service_ranger_metadata_pb_metadata_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDesc), len(file_core_pkg_service_ranger_metadata_pb_kv_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDesc), len(file_core_pkg_service_ranger_metadata_pb_metadata_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   1,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
-		GoTypes:           file_core_pkg_service_ranger_metadata_pb_kv_proto_goTypes,
-		DependencyIndexes: file_core_pkg_service_ranger_metadata_pb_kv_proto_depIdxs,
-		MessageInfos:      file_core_pkg_service_ranger_metadata_pb_kv_proto_msgTypes,
+		GoTypes:           file_core_pkg_service_ranger_metadata_pb_metadata_proto_goTypes,
+		DependencyIndexes: file_core_pkg_service_ranger_metadata_pb_metadata_proto_depIdxs,
+		MessageInfos:      file_core_pkg_service_ranger_metadata_pb_metadata_proto_msgTypes,
 	}.Build()
-	File_core_pkg_service_ranger_metadata_pb_kv_proto = out.File
-	file_core_pkg_service_ranger_metadata_pb_kv_proto_goTypes = nil
-	file_core_pkg_service_ranger_metadata_pb_kv_proto_depIdxs = nil
+	File_core_pkg_service_ranger_metadata_pb_metadata_proto = out.File
+	file_core_pkg_service_ranger_metadata_pb_metadata_proto_goTypes = nil
+	file_core_pkg_service_ranger_metadata_pb_metadata_proto_depIdxs = nil
 }

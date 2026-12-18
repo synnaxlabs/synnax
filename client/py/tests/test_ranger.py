@@ -8,9 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import numpy as np
 import pydantic
@@ -718,6 +719,23 @@ class TestRangeClient:
             rng.metadata.create("test", "a")
             metadata = client.ranges.get_metadata(rng.key)
             assert metadata.get("test") == "a"
+            metadata.set("test", "b")
+            assert rng.metadata.get("test") == "b"
+
+        @pytest.mark.parametrize(
+            "spell",
+            [lambda k: str(k).upper(), lambda k: k.hex],
+            ids=["uppercase", "no_hyphens"],
+        )
+        def test_get_metadata_by_string_key(
+            self, client: sy.Synnax, spell: Callable[[UUID], str]
+        ) -> None:
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            rng.metadata.create("test", "a")
+            metadata = client.ranges.get_metadata(spell(rng.key))
             metadata.set("test", "b")
             assert rng.metadata.get("test") == "b"
 

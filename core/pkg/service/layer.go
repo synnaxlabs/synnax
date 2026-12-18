@@ -723,6 +723,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
 			l.Calculation.PrimaryMigration(),
+			metadata.ChannelMigration(l.Channel),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1142,6 +1143,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 	}); !ok(err, l.RangeMetadata) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[string, metadata.Action]{
+			Name:     metadata.ActionChannelName,
+			Actions:  l.RangeMetadata.Actions(),
+			Resource: metadata.RangeOf,
+		},
+	); !ok(err, nil) {
 		return nil, err
 	}
 	// The visualization migrations read the projects converted from workspaces, so the

@@ -10,7 +10,9 @@
 package metadata_test
 
 import (
+	"bytes"
 	"encoding/hex"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,6 +43,16 @@ var (
 )
 
 var _ = Describe("Stored pairs", func() {
+	open := func(ctx SpecContext, kvDB kv.DB) (*gorp.DB, *ranger.Service) {
+		GinkgoHelper()
+		db := DeferClose(gorp.Wrap(kvDB))
+		StartRun(db.Run)
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		return db, MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+			DB:    db,
+			Group: channeltestutil.OpenGroups(ctx, db),
+		}))
+	}
 	var (
 		kvDB      kv.DB
 		db        *gorp.DB
@@ -48,15 +60,9 @@ var _ = Describe("Stored pairs", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		kvDB = memkv.New()
-		db = DeferClose(gorp.Wrap(kvDB))
-		StartRun(db.Run)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    db,
-			Group: channeltestutil.OpenGroups(ctx, db),
-		}))
+		db, rangerSvc = open(ctx, kvDB)
 	})
-	countRows := func(prefix string) int {
+	countRows := func(kvDB kv.DB, prefix string) int {
 		GinkgoHelper()
 		itr := MustSucceed(kvDB.OpenIterator(kv.IterPrefix([]byte(prefix))))
 		defer func() { Expect(itr.Close()).To(Succeed()) }()
@@ -68,7 +74,7 @@ var _ = Describe("Stored pairs", func() {
 	}
 
 	It(
-		"Should keep the table and migrations of the KVPair type name",
+		"Should store the table under the range_metadata type name",
 		func(ctx SpecContext) {
 			svc := MustOpen(metadata.OpenService(ctx, metadata.ServiceConfig{DB: db}))
 			r := &ranger.Range{
@@ -84,8 +90,52 @@ var _ = Describe("Stored pairs", func() {
 					metadata.Pair{Range: r.Key, Key: "operator", Value: "ada"},
 				)
 			})).To(Succeed())
-			Expect(countRows("gorp.KVPair")).To(Equal(1))
-			Expect(countRows("gorp.migration.KVPair")).To(Equal(1))
+			Expect(countRows(kvDB, "gorp.range_metadata")).To(Equal(1))
+			Expect(countRows(kvDB, "gorp.migration.range_metadata")).To(Equal(1))
+			Expect(countRows(kvDB, "gorp.KVPair")).To(BeZero())
+		},
+	)
+
+	It(
+		"Should move the pairs that a v0.62 Core stored under KVPair",
+		func(ctx SpecContext) {
+			svc := MustOpen(metadata.OpenService(ctx, metadata.ServiceConfig{DB: db}))
+			r := &ranger.Range{
+				Name:      "Range",
+				TimeRange: telem.SecondTS.SpanRange(telem.Second),
+			}
+			pair := metadata.Pair{Range: r.Key, Key: "operator", Value: "ada"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := rangerSvc.NewWriter(tx).Create(ctx, r); err != nil {
+					return err
+				}
+				pair.Range = r.Key
+				return svc.NewWriter(tx).Create(ctx, pair)
+			})).To(Succeed())
+			// A v0.62 Core stored the same rows and migration record under KVPair.
+			v062 := memkv.New()
+			itr := MustSucceed(kvDB.OpenIterator(kv.IteratorOptions{}))
+			for itr.First(); itr.Valid(); itr.Next() {
+				k := string(itr.Key())
+				for _, from := range []string{"gorp.migration.", "gorp."} {
+					if rest, ok := strings.CutPrefix(k, from+"range_metadata"); ok {
+						k = from + "KVPair" + rest
+						break
+					}
+				}
+				Expect(v062.Set(ctx, []byte(k), bytes.Clone(itr.Value()))).To(Succeed())
+			}
+			Expect(itr.Close()).To(Succeed())
+			Expect(countRows(v062, "gorp.KVPair")).To(Equal(1))
+			Expect(countRows(v062, "gorp.migration.KVPair")).To(Equal(1))
+			upgraded, _ := open(ctx, v062)
+			svc = MustOpen(
+				metadata.OpenService(ctx, metadata.ServiceConfig{DB: upgraded}),
+			)
+			Expect(svc.NewReader(upgraded).List(ctx, r.Key)).To(ConsistOf(pair))
+			Expect(countRows(v062, "gorp.KVPair")).To(BeZero())
+			Expect(countRows(v062, "gorp.migration.KVPair")).To(BeZero())
+			Expect(countRows(v062, "gorp.range_metadata")).To(Equal(1))
 		},
 	)
 

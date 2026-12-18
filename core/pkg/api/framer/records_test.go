@@ -323,7 +323,7 @@ var _ = Describe("Change channels", func() {
 		),
 		Entry(
 			"a range metadata set",
-			"sy_range_kv_set",
+			"sy_range_metadata_set",
 			func(ctx SpecContext) (resource.ID, change) {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)
@@ -340,7 +340,7 @@ var _ = Describe("Change channels", func() {
 		),
 		Entry(
 			"a range metadata delete",
-			"sy_range_kv_delete",
+			"sy_range_metadata_delete",
 			func(ctx SpecContext) (resource.ID, change) {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)

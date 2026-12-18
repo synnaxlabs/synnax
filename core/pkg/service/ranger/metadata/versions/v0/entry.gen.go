@@ -12,4 +12,4 @@
 package v0
 
 // CustomTypeName returns the name of the Gorp table that stores Pair.
-func (Pair) CustomTypeName() string { return "KVPair" }
+func (Pair) CustomTypeName() string { return "range_metadata" }

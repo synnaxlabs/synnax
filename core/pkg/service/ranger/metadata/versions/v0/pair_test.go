@@ -43,8 +43,8 @@ var _ = Describe("Pair", func() {
 	})
 
 	Describe("CustomTypeName", func() {
-		It("Should return the KVPair gorp type name", func() {
-			Expect(v0.Pair{}.CustomTypeName()).To(Equal("KVPair"))
+		It("Should return the range_metadata gorp type name", func() {
+			Expect(v0.Pair{}.CustomTypeName()).To(Equal("range_metadata"))
 		})
 	})
 })

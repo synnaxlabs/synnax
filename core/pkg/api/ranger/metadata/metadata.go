@@ -24,8 +24,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type Pair = metadata.Pair
-
 // ServiceConfig is the configuration for the range metadata API service.
 type ServiceConfig struct {
 	// Metadata stores and retrieves the metadata pairs of ranges.
