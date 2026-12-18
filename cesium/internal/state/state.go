@@ -324,8 +324,8 @@ func (c *Channel) segment(id uint64) *Segment {
 
 // Kill marks dead the record of a segment of Key, or of every segment of Key when All
 // is set, in each part that the switch of Generation or an older one wrote. The state
-// adds a kill when a cut, a Kept mark, a Replace, or a Drop changes a sealed segment
-// that a part may hold.
+// adds a kill when a cut, a Replace, or a Drop changes a sealed segment that a part may
+// hold.
 type Kill struct {
 	Key     uint32
 	All     bool

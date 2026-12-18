@@ -637,6 +637,7 @@ func (r *partedRequest) run(s *State) {
 		}
 		if seg.vis.Part != part {
 			seg.vis.Part = part
+			c.testCandidate(seg)
 			changed.Add(seg.key)
 		}
 	}
