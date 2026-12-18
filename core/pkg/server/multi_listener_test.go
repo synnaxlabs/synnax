@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -206,16 +207,32 @@ var _ = Describe("MultiListener", func() {
 			Entry("every interface by default", false),
 			Entry("only the loopback interface when Loopback is set", true),
 		)
-		serveLoopback := func(addr address.Address) *server.Server {
+		// serveLoopback serves a Loopback Listener on addr and returns the address of
+		// each bind. A bind fails when fail returns true for its address.
+		serveLoopback := func(
+			addr address.Address,
+			fail func(bindAddr string) bool,
+		) (*server.Server, *[]string) {
 			GinkgoHelper()
-			return MustOpen(server.Serve(server.Config{
+			var binds []string
+			s := MustOpen(server.Serve(server.Config{
 				Debug:    new(false),
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{
 					{Address: addr, Loopback: true},
 				},
 				Branches: []server.Branch{&server.SecureHTTPBranch{}},
+				Listen: &net.ListenConfig{
+					Control: func(_, bindAddr string, _ syscall.RawConn) error {
+						binds = append(binds, bindAddr)
+						if fail(bindAddr) {
+							return errors.New("bind failed")
+						}
+						return nil
+					},
+				},
 			}))
+			return s, &binds
 		}
 		It("Should serve HTTP and gRPC over TLS on both loopback interfaces for the "+
 			"host localhost", func(ctx SpecContext) {
@@ -293,27 +310,22 @@ var _ = Describe("MultiListener", func() {
 			}
 		})
 		It("Should bind only IPv4 for the host 127.0.0.1", func() {
-			skipWithoutIPv6()
-			addr := serveLoopback("127.0.0.1:0").Addresses()[0]
+			s, binds := serveLoopback("127.0.0.1:0", func(string) bool { return false })
+			addr := s.Addresses()[0]
 			Expect(addr.Host()).To(Equal("127.0.0.1"))
+			Expect(*binds).To(Equal([]string{"127.0.0.1:0"}))
 			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
-			Expect(reachable("::1", addr)).To(BeFalse())
 		})
 		It("Should serve IPv4 when the IPv6 loopback bind fails", func() {
-			skipWithoutIPv6()
-			occupier := MustSucceed(
-				net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv6loopback}),
-			)
-			DeferCleanup(occupier.Close)
-			port := address.Address(occupier.Addr().String()).Port()
-			s := serveLoopback(address.Newf("localhost:%d", port))
-			Expect(s.Addresses()[0].Port()).To(Equal(port))
-			Expect(reachable("127.0.0.1", s.Addresses()[0])).To(BeTrue())
-			// The occupier, not the Core, accepts a dial to the IPv6 loopback port.
-			Expect(reachable("::1", s.Addresses()[0])).To(BeTrue())
-			Expect(occupier.SetDeadline(time.Now().Add(time.Second))).To(Succeed())
-			conn := MustSucceed(occupier.Accept())
-			Expect(conn.Close()).To(Succeed())
+			s, binds := serveLoopback("localhost:0", func(bindAddr string) bool {
+				return address.Address(bindAddr).Host() == "::1"
+			})
+			addr := s.Addresses()[0]
+			Expect(*binds).To(Equal([]string{
+				"127.0.0.1:0",
+				net.JoinHostPort("::1", addr.PortString()[1:]),
+			}))
+			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
 		})
 	})
 })
