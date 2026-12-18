@@ -252,6 +252,7 @@ jobs:
           TAG_FLAG: ${{ steps.tags.outputs.flag }}
           TEST_FLAGS: ${{ inputs.test_flags }}
         run: |
+          lsan="$GITHUB_WORKSPACE/scripts/sanitizers/lsan_suppressions.txt"
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           verb="test"
           if [ -n "$COVERAGE_FLAG" ]; then
@@ -267,7 +268,7 @@ jobs:
           echo "MemAvailable ${avail} MB, running ${jobs} Bazel jobs"
           exec bazel "$verb" --jobs="$jobs" \
             ${{ inputs.sanitizers && '--config=asan-leak' || '' }} --test_output=errors \
-            "${args[@]}"
+            --test_env=LSAN_OPTIONS=suppressions="$lsan" "${args[@]}"
 
       # GCC counts the exception edge of every call as a branch, so Codecov marks most
       # lines partial. Report line coverage only, as Go does.
