@@ -25,7 +25,9 @@ namespace driver::common {
 struct SampleClock {
     virtual ~SampleClock() = default;
 
-    /// @brief resets the sample clock, making it ready for task startup.
+    /// @brief resets the sample clock, making it ready for task startup. Call it just
+    /// after the hardware starts to sample: a hardware-timed clock times the first
+    /// sample at the call, not at the first wait.
     virtual void reset() {}
 
     /// @brief waits for the next acquisition loop to begin, returning the timestamp
@@ -166,8 +168,11 @@ public:
     }
 
     void reset() override {
-        this->prev_system_end = x::telem::Timestamp(0);
-        this->curr_start_sample_time = x::telem::Timestamp(0);
+        // The hardware samples from now on, even when the first read comes later, such
+        // as after a slow writer open. The first wait would time the samples late.
+        const auto now = this->cfg.now();
+        this->prev_system_end = now;
+        this->curr_start_sample_time = now;
         this->integral = 0.0;
         this->prev_error = 0.0;
     }

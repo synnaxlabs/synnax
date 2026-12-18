@@ -338,11 +338,11 @@ private:
         auto [hw, err] = this->make_hw(this->cfg);
         if (err) return err;
         this->set_hw(std::move(hw));
-        (*this->sample_clock).reset();
         if (const auto start_err = this->hw_reader->start()) {
             this->set_hw(nullptr);
             return start_err;
         }
+        (*this->sample_clock).reset();
         return x::errors::NIL;
     }
 
