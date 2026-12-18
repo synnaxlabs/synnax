@@ -638,7 +638,7 @@ func (w *logWriter) writeData(
 	n uint32,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	pieces, err := w.stamps.place(ctx, n)
+	pieces, err := w.placed(ctx, n)
 	if err != nil {
 		return fr, false, err
 	}

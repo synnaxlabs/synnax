@@ -316,11 +316,15 @@ func (w *Writer) writeGroups(
 	fr Frame,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	// A settle that waits for stamps releases the lock, and a handoff can then take a
-	// key of the frame, so the checks start again. The next settle has no commit left.
+	// A settle or a plan that waits for stamps releases the lock, and a handoff can
+	// then take a key of the frame, so the checks start again. The next settle has no
+	// commit left, and the next plan does not wait again.
 	for waits := -1; waits != w.lock.waits; {
 		waits = w.lock.waits
 		if err := w.prepareGroups(ctx, fr, skip); err != nil {
+			for _, g := range w.groups {
+				g.dropPlan()
+			}
 			return Frame{}, false, err
 		}
 	}
@@ -347,7 +351,8 @@ func (w *Writer) writeGroups(
 	return fr, partial || skipped, err
 }
 
-// prepareGroups claims the free keys of fr, checks fr, and settles each group.
+// prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
+// the moves of each group with a source.
 func (w *Writer) prepareGroups(
 	ctx context.Context,
 	fr Frame,
@@ -367,6 +372,13 @@ func (w *Writer) prepareGroups(
 	}
 	for _, g := range w.groups {
 		if err := g.settle(ctx); waitEnded(err) {
+			return err
+		} else if err != nil {
+			return w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.planMoves(ctx); waitEnded(err) {
 			return err
 		} else if err != nil {
 			return w.fail(err)

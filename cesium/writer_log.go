@@ -61,6 +61,8 @@ type logWriter struct {
 	// stopped with an error, which every later Commit and Close return.
 	stamps *placer
 	failed error
+	// plan is the placement of the checked frame of a writer with a source.
+	plan timeOfPlan
 	// clockKey is the key of the clock while w does not write it. It joins keys at the
 	// first write that holds a series of the clock.
 	clockKey *logKey
@@ -1795,7 +1797,9 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 				syncErr = hook(ctx)
 			}
 			if wait {
-				err = w.parkForStamps(ctx, commits)
+				err = w.parkForStamps(ctx, func(ctx context.Context) error {
+					return w.st.WaitStamps(ctx, commits...)
+				})
 			}
 		})
 		if err != nil {
@@ -1804,12 +1808,15 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 	}
 }
 
-// parkForStamps waits until the stamps of commits are durable, or until the engine
-// starts to close.
-func (w *logWriter) parkForStamps(ctx context.Context, commits []*log.Commit) error {
+// parkForStamps waits with wait until the stamps that it waits for are durable, or
+// until the engine starts to close.
+func (w *logWriter) parkForStamps(
+	ctx context.Context,
+	wait func(context.Context) error,
+) error {
 	waitCtx, release := w.e.appends.bind(ctx)
 	defer release()
-	err := w.st.WaitStamps(waitCtx, commits...)
+	err := wait(waitCtx)
 	if err != nil && w.e.appends.closingStarted() {
 		return errors.Join(err, ErrDBClosed)
 	}

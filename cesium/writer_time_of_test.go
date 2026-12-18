@@ -233,6 +233,75 @@ var _ = Describe("Writers timed by a source", func() {
 		Entry("to a picked clock and back, with no samples stored", true, true),
 	)
 
+	// pending opens a bounded writer of src from the second s[0], on idx or else on the
+	// clock that the open picks, and commits the stamps s with no sync.
+	pending := func(ctx context.Context, onIdx bool, s ...telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		g := cesium.Group{Keys: []cesium.ChannelKey{src}}
+		if onIdx {
+			g = cesium.Group{Index: idx, Keys: []cesium.ChannelKey{idx, src}}
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups:  []cesium.Group{g},
+			Start:   s[0] * telem.SecondTS,
+			Bounded: true,
+		}))
+		stamp(ctx, w, w.Clocks()[0], s...)
+		return w
+	}
+
+	DescribeTable(
+		"Should wait for the stamps of each clock that a write leaves before "+
+			"it writes, keep the writer open with nothing written when the wait ends at "+
+			"its context, and write at a retry once the stamps are durable",
+		func(
+			ctx SpecContext,
+			setup func(ctx context.Context) *cesium.Writer,
+			v []int64,
+		) {
+			unsynced := setup(ctx)
+			sources := read(ctx, src)
+			w := openTimeOf(ctx, 10, a)
+			short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+			defer cancel()
+			Expect(w.Write(short, values([]cesium.ChannelKey{a}, v...), nil)).
+				Error().To(SatisfyAll(
+				MatchError(context.DeadlineExceeded),
+				MatchError(ContainSubstring("has not made the stamps")),
+			))
+			Expect(read(ctx, a)).To(BeEmpty())
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(10)))
+			Expect(unsynced.Sync(ctx)).To(Succeed())
+			written, _ := MustSucceed2(
+				w.Write(ctx, values([]cesium.ChannelKey{a}, v...), nil),
+			)
+			Expect(written.Get(a).Series).To(HaveLen(len(sources)))
+			last := sources[len(sources)-1].TimeRange.End
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(last))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(unsynced.Close(ctx)).To(Succeed())
+			stored := read(ctx, a)
+			Expect(stored).To(HaveLen(len(sources)))
+			for i := range sources {
+				Expect(stored[i]).To(matchPlaced(sources[i], v[2*i], v[2*i+1]))
+			}
+		},
+		Entry("on the clock of start", SpecTimeout(10*time.Second), func(
+			ctx context.Context,
+		) *cesium.Writer {
+			w := pending(ctx, true, 10, 11)
+			writePicked(ctx, 12, 13)
+			return w
+		}, []int64{1, 2, 3, 4}),
+		Entry("on a clock that the frame moves to and leaves again",
+			SpecTimeout(10*time.Second), func(ctx context.Context) *cesium.Writer {
+				writeSource(ctx, 10, 11)
+				w := pending(ctx, false, 12, 13)
+				writeSource(ctx, 14, 15)
+				return w
+			}, []int64{1, 2, 3, 4, 5, 6}),
+	)
+
 	DescribeTable("Should commit the samples on the clock that the source leaves in a "+
 		"write that skips each key", func(ctx SpecContext, unstored bool) {
 		writeSource(ctx, 10, 11)
