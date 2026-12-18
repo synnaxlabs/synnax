@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -23,7 +24,6 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
-	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -121,19 +121,19 @@ func writeExportSamples(
 // BenchmarkExport encodes a read of 100,000 samples of one channel and its index.
 func BenchmarkExport(b *testing.B) {
 	for _, enc := range []struct {
-		name string
-		open func(context.Context) xhttp.Encoder
+		name    string
+		encoder http.Encoder
 	}{
-		{"CSV", framer.NewCSVEncoder},
-		{"TDMS", framer.NewTDMSEncoder},
+		{"CSV", framer.NewCSVEncoder()},
+		{"TDMS", framer.NewTDMSEncoder()},
 	} {
 		b.Run(enc.name, func(b *testing.B) {
 			res, closeCore := openExport(b, 100_000)
 			defer closeCore()
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := enc.open(b.Context()).
-					EncodeStream(io.Discard, res); err != nil {
+				if err := enc.encoder.
+					EncodeStream(b.Context(), io.Discard, res); err != nil {
 					b.Fatal(err)
 				}
 			}

@@ -48,10 +48,7 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups = channeltestutil.OpenGroups(ctx, node.DB)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
@@ -106,7 +103,7 @@ var _ = Describe("Cutover", func() {
 			d.Name = "T7-0001"
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &d)
 		})
 		return d
 	}
@@ -367,7 +364,7 @@ var _ = Describe("Cutover", func() {
 		})
 		inTx(ctx, func(tx gorp.Tx) error {
 			d.Group = &g.Key
-			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &d)
 		})
 		Expect(retrieve(ctx, openLabJack(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
@@ -442,7 +439,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewMigrationWriter(tx).Set(ctx, s.ToAny())
+			return stat.NewMigrationWriter(tx).Set(ctx, new(s.ToAny()))
 		})
 		typed := retrieve(ctx, openLabJack(ctx), d.Key)
 		var got device.Status
@@ -491,11 +488,11 @@ var _ = Describe("Cutover", func() {
 			Model:    "NI 9205",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, ni)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &ni)
 		})
 		openLabJack(ctx)
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[legacy.Key, legacy.Device](ni.Key)).
+			Where(gorp.MatchKeys[legacy.Key, *legacy.Device](ni.Key)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 

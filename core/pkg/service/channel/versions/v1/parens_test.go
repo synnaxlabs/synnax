@@ -120,7 +120,7 @@ var _ = Describe("NewParenMigration", func() {
 			Expression:  "return math.abs (x)",
 		}
 		plain := v1.Channel{Name: "plain", Leaseholder: 1, LocalKey: 6}
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, calculation, plain)).
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, &calculation, &plain)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -128,9 +128,11 @@ var _ = Describe("NewParenMigration", func() {
 			Migrations: []gorp.Migration{v1.NewParenMigration(parser.Config{})},
 		})).To(Succeed())
 		var out []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Where(gorp.MatchKeys[v1.Key, v1.Channel](calculation.Key(), plain.Key())).
-			Entries(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValues(
+			gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](calculation.Key(), plain.Key())),
+			&out,
+		).Exec(ctx, db)).To(Succeed())
 		Expect(out).To(HaveLen(2))
 		Expect(out[0].Expression).To(Equal("return math.abs(x)"))
 		Expect(out[1].Expression).To(BeEmpty())

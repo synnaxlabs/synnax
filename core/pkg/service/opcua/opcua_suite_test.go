@@ -132,7 +132,7 @@ func (e *env) write(
 		Properties: msgpack.EncodedJSON{"connection": conn},
 	}
 	return dev, e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+		return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 	})
 }
 

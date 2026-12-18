@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_install.sh"
 
@@ -47,12 +48,8 @@ class Harness:
         real_timeout = shutil.which("timeout")
         if real_timeout is None:
             pytest.skip("needs coreutils timeout")
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
         stubs = {"dpkg-query": DPKG_QUERY, "sudo": SUDO, "timeout": TIMEOUT}
-        for name, body in stubs.items():
-            (bin_dir / name).write_text(body)
-            (bin_dir / name).chmod(0o755)
+        bin_dir = write_stubs(path / "bin", stubs)
         self.status_dir = path / "status"
         self.status_dir.mkdir()
         self.sudo_log = path / "sudo.log"

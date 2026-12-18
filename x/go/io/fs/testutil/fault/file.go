@@ -192,10 +192,17 @@ func (d *disk) write(n *node, p []byte, off int64, path string) (int, error) {
 // fit returns size, or the longest length under size that the disk has space to give
 // the file n.
 func (d *disk) fit(n *node, size int64) int64 {
-	if !d.capped || size <= n.data.size {
+	if size <= n.data.size {
 		return size
 	}
-	return min(size, n.data.size+max(d.capacity-d.used(), 0))
+	grow := size - n.data.size
+	if d.cfg.Capacity > 0 {
+		grow = min(grow, max(d.cfg.Capacity-d.used(), 0))
+	}
+	if d.filled {
+		grow = min(grow, d.room)
+	}
+	return n.data.size + grow
 }
 
 // used returns the bytes that the disk holds: each file under the root, and each
@@ -267,6 +274,9 @@ func (d *disk) corrupt(p []byte, at place, nth uint64, forced bool) bool {
 // resize sets the length of the file n to size, and fills new bytes with zeros.
 func (d *disk) resize(n *node, size int64) {
 	old := n.data.size
+	if d.filled && size > old {
+		d.room -= size - old
+	}
 	n.data.resize(size)
 	n.dirty.mark(min(old, size), max(old, size))
 	n.wrote(Span{From: min(old, size), To: max(old, size)})

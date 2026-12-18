@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
+import { id, runtime, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, TooLargeError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
 import { createTestClient, waitForStreamLive } from "@/testutil";
@@ -145,6 +146,31 @@ describe("Project", () => {
     });
   });
   describe("import", () => {
+    test("should report both byte counts for an oversized bundle", async () => {
+      const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      const result = client.projects.import(file, { filename: "Project.zip" });
+      await expect(result).rejects.toBeInstanceOf(TooLargeError);
+      await expect(result).rejects.toMatchObject({
+        message: "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        cause: expect.any(RequestTooLarge),
+      });
+    });
+
+    test.runIf(runtime.RUNTIME === "node")(
+      "should report a 413 without guessing the limit for a streamed bundle",
+      async () => {
+        const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+        const result = client.projects.import(file.stream(), {
+          filename: "Project.zip",
+        });
+        await expect(result).rejects.toBeInstanceOf(TooLargeError);
+        await expect(result).rejects.toMatchObject({
+          message: "the Core or a proxy on the way refused the file as too large",
+          cause: expect.any(RequestTooLarge),
+        });
+      },
+    );
+
     test("imports an exported bundle back as a fresh project", async () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
       const l = await client.logs.create({ project: src.key, name: "Metrics" });

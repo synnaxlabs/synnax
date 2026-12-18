@@ -242,7 +242,6 @@ const holds = (xs: Series[], y: Series): boolean => {
   return true;
 };
 
-// Returns true when a series of y holds x.
 const holdsAny = (xs: Series[], ys: Series[]): boolean => {
   for (let i = 0; i < ys.length; i++) if (holds(xs, ys[i])) return true;
   return false;
@@ -420,7 +419,6 @@ class Held {
     this.pending.timeRange.end = end;
   }
 
-  /** Releases the held series. */
   release(): void {
     this.final?.release();
     this.pending?.release();

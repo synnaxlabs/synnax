@@ -48,7 +48,7 @@ var Migration = migrate.New(
 			return err
 		}
 		var legacyPolicies []Policy
-		reader := gorp.WrapReader[uuid.UUID, Policy](tx)
+		reader := gorp.WrapReader[uuid.UUID, *Policy](tx)
 		iter, err := reader.OpenIterator(gorp.IterOptions{})
 		if err != nil {
 			return err
@@ -82,7 +82,7 @@ var Migration = migrate.New(
 		legacyKeys := lo.Map(legacyPolicies, func(p Policy, _ int) uuid.UUID {
 			return p.Key
 		})
-		writer := gorp.WrapWriter[uuid.UUID, Policy](tx)
+		writer := gorp.WrapWriter[uuid.UUID, *Policy](tx)
 		return writer.Delete(ctx, legacyKeys...)
 	},
 )

@@ -73,7 +73,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 
 	o.L.Debug("opening cesium time series engine", o.Report().ZapFields()...)
 	if o.pointerLog {
-		return openLog(o)
+		return openLog(ctx, o)
 	}
 
 	info, err := o.fs.List("")
@@ -108,13 +108,13 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, db.Close(ctx))
 	}
 	return db, nil
 }
 
 // openLog opens the database of o on its pointer log layout.
-func openLog(o *options) (*DB, error) {
+func openLog(ctx context.Context, o *options) (*DB, error) {
 	e, recovered, err := openEngine(o)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,7 @@ func openLog(o *options) (*DB, error) {
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.loadChannels(recovered); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, db.Close(ctx))
 	}
 	if len(db.mu.deleting) > 0 {
 		e.askDelete()
@@ -215,7 +215,7 @@ func (db *DB) retainSkippedIndexes(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		idx, err := namedIndex(ctx, dir, db.metaCodec)
+		idx, err := namedIndex(dir, db.metaCodec)
 		if err != nil {
 			return err
 		}
@@ -242,16 +242,12 @@ func (db *DB) retainSkippedIndexes(ctx context.Context) error {
 // namedIndex returns the index that the metadata file in dir names, or zero when the
 // file is missing, does not decode, or names no index. It reads the file as stored, so
 // it finds the index of a channel whose metadata does not validate.
-func namedIndex(
-	ctx context.Context,
-	dir fs.FS,
-	codec encoding.Codec,
-) (ChannelKey, error) {
+func namedIndex(dir fs.FS, codec encoding.Codec) (ChannelKey, error) {
 	exists, err := dir.Exists(meta.File)
 	if err != nil || !exists {
 		return 0, err
 	}
-	ch, err := meta.Read(ctx, dir, codec)
+	ch, err := meta.Read(dir, codec)
 	if errors.Is(err, meta.ErrInvalid) {
 		return 0, nil
 	}
@@ -384,9 +380,9 @@ func (db *DB) loadChannel(ctx context.Context, key ChannelKey, asIndex bool) err
 	if err != nil {
 		return err
 	}
-	ch, err := meta.Load(ctx, fs, key, db.metaCodec)
+	ch, err := meta.Load(fs, key, db.metaCodec)
 	if errors.Is(err, meta.ErrInvalid) {
-		ch, err = meta.Load(ctx, fs, key, db.metaCodec)
+		ch, err = meta.Load(fs, key, db.metaCodec)
 	}
 	if err != nil {
 		return errors.Skip(err, meta.ErrIgnoreChannel)

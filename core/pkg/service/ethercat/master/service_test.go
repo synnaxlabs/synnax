@@ -51,7 +51,7 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT " + iface,
 			Interface: iface,
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 		return m
 	}

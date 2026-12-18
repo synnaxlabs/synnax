@@ -325,6 +325,9 @@ func ResolveGoSliceElemType(
 			if err != nil {
 				return "", err
 			}
+			if target.ArraySize != nil {
+				return fmt.Sprintf("[%d]%s", *target.ArraySize, inner), nil
+			}
 			return "[]" + inner, nil
 		}
 		ref = target

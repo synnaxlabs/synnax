@@ -19,6 +19,7 @@ import {
   openOperator,
   operationsLayout,
 } from "./common/coldflow";
+import { styleStand } from "./common/panels";
 
 export const viewport = { width: 1280, height: 800 };
 
@@ -27,17 +28,6 @@ const TEST = "Coldflow 12";
 
 /** Ranges starred before the test, so the toolbar lists them under Favorites. */
 const FAVORITES = ["Coldflow 10", "Coldflow 11"];
-
-/** Each TPC panel's icon, and its color when it does not use the theme's. */
-const ICONS: Record<string, { icon: string; color?: string }> = {
-  Automations: { icon: "arc", color: "#A855F7" },
-  Fuel: { icon: "flame", color: "#FF9B42" },
-  Hardware: { icon: "rack" },
-  Operations: { icon: "rocket", color: "#3774D0" },
-  Oxidizer: { icon: "snowflake", color: "#0FA3A3" },
-  Pressurant: { icon: "gas-cylinder", color: "#F4CA25" },
-  Review: { icon: "line-plot", color: "#50C878" },
-};
 
 /** Tabs taken out of the Operations panel, so the pressure plot spans its width. */
 const CLOSED = [
@@ -99,15 +89,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     });
     await addLabels(campaign, ["LOX"]);
 
-    for (const { key, name } of await client.panels.retrieve({})) {
-      const look = ICONS[name];
-      if (look == null) continue;
-      const actions = [panel.setIcon({ icon: look.icon })];
-      if (look.color != null)
-        actions.push(panel.setColor({ color: { type: "fixed", value: look.color } }));
-      if (!(await client.panels.dispatch(key, actions)))
-        throw new Error(`the ${name} panel is not cached`);
-    }
+    await styleStand(client);
     for (const [name, type] of CLOSED) await closeTab(client, name, type);
     const layout = await operationsLayout(client);
     for (const [name, beside, location] of MOVES)

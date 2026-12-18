@@ -37,6 +37,15 @@ from x import (
 )
 from x.filter import shorthand
 
+GLOW_OFF: Literal["off"] = "off"
+
+GLOW_FLOWING: Literal["flowing"] = "flowing"
+
+GLOW_CHANGING: Literal["changing"] = "changing"
+
+
+Glow = Literal["off", "flowing", "changing"]
+
 FLEX_ALIGNMENT_START: Literal["start"] = "start"
 
 FLEX_ALIGNMENT_CENTER: Literal["center"] = "center"
@@ -77,6 +86,17 @@ PAGE_TYPE_TABLE: Literal["table"] = "table"
 
 
 PageType = Literal["schematic", "lineplot", "log", "table"]
+
+WALL_KIND_SEALED: Literal["sealed"] = "sealed"
+
+WALL_KIND_SHIELD: Literal["shield"] = "shield"
+
+WALL_KIND_ENCLOSURE: Literal["enclosure"] = "enclosure"
+
+WALL_KIND_SCOPE: Literal["scope"] = "scope"
+
+
+WallKind = Literal["sealed", "shield", "enclosure", "scope"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -315,6 +335,20 @@ class Nozzle(BaseModel):
     ends: Ends | None = None
 
 
+class Wall(BaseModel):
+    """Is the wall of a container: a group box that holds parts inside it.
+
+    Attributes:
+        kind: Is what the wall is, which sets the mark where a line crosses it.
+        outline: Is the symbol that draws the wall around the container.
+        dimensions: Is the size of the container in pixels.
+    """
+
+    kind: WallKind
+    outline: symbol.Ref
+    dimensions: spatial.Dimensions
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
@@ -471,10 +505,10 @@ class EdgeLabel(BaseModel):
 
 
 class StateBinding(FormatConfig):
-    """Is how one node reads one state of its symbol.
+    """Is how a node or line reads one state.
 
     Attributes:
-        key: Is the key of the state of the symbol that the binding sets.
+        key: Is the key of the state that the binding sets.
         source: Is where the state reads its value, or nowhere.
         enumeration: Replaces the enumeration of the state.
         match: Replaces the match of the state.
@@ -510,7 +544,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
 
-class SegmentedEdgeConfig(BaseModel):
+class SegmentedEdgeConfig(StalenessConfig):
     """Is the configuration shared by every segmented edge variant.
 
     Attributes:
@@ -523,6 +557,8 @@ class SegmentedEdgeConfig(BaseModel):
             edge follows segments, or the router draws the whole edge when segments is
             empty too.
         label: Is the text written along the edge.
+        states: Binds the states of the line to channels.
+        glow: Sets when the line lights up.
     """
 
     stroke_color: color_.Ref | None = None
@@ -530,6 +566,8 @@ class SegmentedEdgeConfig(BaseModel):
     stroke_width: int = Field(default=2, ge=1, le=20)
     bends: list[spatial.XY] = Field(default_factory=list)
     label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
+    states: list[StateBinding] = Field(default_factory=list)
+    glow: Glow = "changing"
 
 
 class BoxNodeConfig(LabeledConfig):
@@ -786,6 +824,9 @@ class TankNodeConfig(LabeledConfig):
     caret_visible: bool = False
     scale_visible: bool = False
     side: spatial.OuterLocation = "left"
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
     ends: Ends | None = None
 
 
@@ -795,13 +836,47 @@ class GroupBoxNodeConfig(BaseModel):
     """
 
     variant: Literal["group_box"] = "group_box"
+    assembly: bool | None = None
     name: str = ""
+    wall: Wall | None = None
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     """Is the configuration for a node that draws a symbol."""
 
     variant: Literal["symbol"] = "symbol"
+    shaft_length: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_diameter: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    probe_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    stack_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    port_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    mounting_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_span: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    turns: int | None = Field(default=None, ge=1, le=12)
+    tube_size: int | None = Field(default=None, ge=1, le=4)
     spec: symbol.Ref
     ends: Ends | None = None
     color: color_.Ref | None = None
@@ -900,6 +975,18 @@ class CapillaryEdgeConfig(SegmentedEdgeConfig):
     variant: Literal["capillary"] = "capillary"
 
 
+class VacuumEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for vacuum lines."""
+
+    variant: Literal["vacuum"] = "vacuum"
+
+
+class PowerEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for power lines."""
+
+    variant: Literal["power"] = "power"
+
+
 # Is the configuration of one edge. The variant selects the visual style of the
 # connection.
 EdgeConfig = Annotated[
@@ -911,7 +998,9 @@ EdgeConfig = Annotated[
     | DataEdgeConfig
     | ConnectionEdgeConfig
     | HoseEdgeConfig
-    | CapillaryEdgeConfig,
+    | CapillaryEdgeConfig
+    | VacuumEdgeConfig
+    | PowerEdgeConfig,
     Field(discriminator="variant"),
 ]
 

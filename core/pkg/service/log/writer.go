@@ -30,7 +30,7 @@ func validateWrite(l Log) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Log")
+	v := validate.New()
 	seen := make(set.Set[channel.Key], len(l.Channels))
 	for i, e := range l.Channels {
 		v.Ternaryf(
@@ -48,7 +48,7 @@ func validateWrite(l Log) error {
 // all operations within the transaction provided to the Service.NewWriter method.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Log]
+	table      *gorp.Table[Key, *Log]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -96,12 +96,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Log](keys...),
+			gorp.MatchKeys[Key, *Log](keys...),
 			gorp.Match(func(_ gorp.Context, e *Log) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Log) Log {
+		Change(func(_ gorp.Context, e *Log) *Log {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -135,7 +135,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.
 		table.
 		NewDelete().
-		Where(gorp.MatchKeys[Key, Log](keys...)).
+		Where(gorp.MatchKeys[Key, *Log](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -147,11 +147,11 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // nothing, if the actions leave the log invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Log](key)).
-		ChangeErr(func(_ gorp.Context, prev Log) (Log, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Log](key)).
+		ChangeErr(func(_ gorp.Context, prev *Log) (*Log, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Log{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -163,13 +163,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Log{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = validateWrite(next); err != nil {
-				return Log{}, err
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}

@@ -168,7 +168,7 @@ func fmt_react_show(s str) {
 fmt_react_in -> fmt_react_show(f"r={fmt_react_in}")
 f"r={fmt_react_in}" + "!" -> fmt_react_concat_out
 // Format strings in a stage: an assignment, and a string joined to a format string.
-sequence fmt_stage_main {
+sequence fmt_stage_main() {
     stage fmt_stage_run {
         fmt_stage_s := "a"
         fmt_stage_s2 := "const" + fmt_stage_text_in + f" {fmt_stage_text_in}"
@@ -178,7 +178,7 @@ sequence fmt_stage_main {
         1 -> fmt_stage_ready
     }
 }
-start_stl_string_cmd => fmt_stage_main
+start_stl_string_cmd => fmt_stage_main()
 // Doubled-brace literal-brace escapes in flow position. This path is the
 // one that historically dropped the {{/}} collapse and emitted the raw
 // body verbatim; the assertions below pin the fixed behavior.

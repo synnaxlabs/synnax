@@ -260,7 +260,7 @@ func (p *placer) stop(err error) {
 }
 
 // locate places the first sample on the stored stamp of the clock that equals start. It
-// stops the samples when a visible pointer spans start with no such stamp. When the
+// stops the samples when a visible stretch spans start with no such stamp. When the
 // clock has not stamped start yet, a stored writer places the first sample on the next
 // alignment of the writer of the clock whose claim reaches start, as the old layout
 // does, and otherwise leaves it with no place.
@@ -270,10 +270,13 @@ func (p *placer) locate(ctx context.Context) error {
 	if ch != nil {
 		for i := ch.SearchGE(p.start); ; i++ {
 			r, ok := ch.At(i)
-			if !ok || r.Pointer.First > p.start {
+			if !ok || r.Start > p.start {
 				break
 			}
 			spans = true
+			if r.Pointer.First > p.start {
+				break
+			}
 			ref := refOf(r)
 			k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
 			if err != nil {

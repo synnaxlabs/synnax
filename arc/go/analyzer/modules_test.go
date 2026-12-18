@@ -133,10 +133,10 @@ var _ = Describe("Modules", func() {
 			Entry("function", "export func f() {}", "func f() {}"),
 			Entry(
 				"sequence",
-				"export sequence s { stage a {} }",
-				"sequence s { stage a {} }",
+				"export sequence s() { stage a {} }",
+				"sequence s() { stage a {} }",
 			),
-			Entry("stage", "export stage s {}", "stage s {}"),
+			Entry("stage", "export stage s() {}", "stage s() {}"),
 			Entry("variable", "export x := 1", "x := 1"),
 			Entry(
 				"declaration after another",
@@ -207,8 +207,8 @@ var _ = Describe("Modules", func() {
 				Expect(ctx.Scope.FindChild(name).Exported).To(BeTrue())
 			},
 			Entry("function", "export func f() {}", "f"),
-			Entry("sequence", "export sequence s { stage a {} }", "s"),
-			Entry("stage", "export stage s {}", "s"),
+			Entry("sequence", "export sequence s() { stage a {} }", "s"),
+			Entry("stage", "export stage s() {}", "s"),
 			Entry("variable", "export x := 1", "x"),
 		)
 

@@ -27,13 +27,13 @@ var _ = Describe("Migration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Record]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Record]{DB: db}))
 		old := v0.Record{
 			Task:     uuid.New(),
 			Stored:   v0.Hashes{Text: "b", Modules: map[string]string{"m": "2"}},
 			Deployed: v0.Hashes{Text: "a", Modules: map[string]string{"m": "1"}},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Record]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.Record]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -41,9 +41,8 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v1.Migration},
 		})).To(Succeed())
 		var out v1.Record
-		Expect(gorp.NewRetrieve[v1.Key, v1.Record]().
-			Where(gorp.MatchKeys[v1.Key, v1.Record](old.Task)).
-			Entry(&out).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Record]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Record](old.Task)), &out).
 			Exec(ctx, db)).To(Succeed())
 		Expect(out).To(Equal(v1.Record{
 			Task:     old.Task,

@@ -63,12 +63,13 @@ func (e *benchIterEnv) writeHist(
 	spacing telem.TimeSpan,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	keys := make([]channel.Key, len(dataChannels)+1)
 	keys[0] = indexCh.Key()
 	for i, ch := range dataChannels {
 		keys[i+1] = ch.Key()
 	}
-	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Start:            telem.SecondTS,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
@@ -155,11 +156,12 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 
 func runHistCase(b *testing.B, env *benchIterEnv, keys []channel.Key) {
 	b.Helper()
+	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	read := 0
 	for range b.N {
-		iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
+		iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
 			Keys:   keys,
 			Bounds: telem.TimeRangeMax,
 		})
@@ -186,6 +188,7 @@ func runHistCase(b *testing.B, env *benchIterEnv, keys []channel.Key) {
 // BenchmarkIteratorCalculatedCount opens a read over a tiny range while the table holds
 // a growing number of unrelated calculated channels, the axis owner lookup scales on.
 func BenchmarkIteratorCalculatedCount(b *testing.B) {
+	ctx := b.Context()
 	for _, count := range []int{10, 100, 1_000, 10_000} {
 		b.Run(fmt.Sprintf("calculated=%d", count), func(b *testing.B) {
 			env := newBenchIterEnv(b)
@@ -201,7 +204,7 @@ func BenchmarkIteratorCalculatedCount(b *testing.B) {
 					Expression: "return count_sensor_0 + 1",
 				}
 			}
-			if _, err := env.creator.CreateMany(env.ctx, fillers); err != nil {
+			if _, err := env.creator.CreateMany(ctx, fillers); err != nil {
 				b.Fatalf("failed to create filler channels: %v", err)
 			}
 			b.Run("calc+index", func(b *testing.B) {

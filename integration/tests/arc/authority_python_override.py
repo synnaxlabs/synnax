@@ -15,9 +15,9 @@ from tests.arc.arc import ArcCase
 ARC_CONTINUOUS_PRESS_SOURCE = """
 authority 200
 
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage pressurize {
         1 -> press_vlv_cmd
         wait(100ms) => pressurize

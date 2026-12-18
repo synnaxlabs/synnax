@@ -90,6 +90,9 @@ class FileDrop(ConsoleCase):
                 for relative_path, name, _ in goldens
             ]
             self.console.layout.drop_files(paths)
+            # Only the log names channels by key, so it needs confirmation.
+            dialog = self.console.layout.import_dialog(os.path.basename(paths[0]))
+            dialog.get_by_role("button", name="Import", exact=True).click()
             for _, name, _ in goldens:
                 self.console.layout.wait_for_tab(name)
         for _, name, page_class in goldens:

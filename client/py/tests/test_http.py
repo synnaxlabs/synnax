@@ -313,6 +313,33 @@ class TestHTTPReadTask:
         server = client.http.servers.retrieve(key=http_server)
         assert [r.channel for r in server.reads] == [replaced.key]
 
+    def test_configure_rebinds_a_channel_from_a_stale_server(
+        self,
+        client: sy.Synnax,
+        http_server: sy.http.server.Key,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should move the binding of a channel to the pointer of a configure that read
+        the server before another configure bound the channel."""
+        _, (temp,) = create_indexed(client, 1)
+        stale = client.http.servers.retrieve(key=http_server)
+        first = create_read_task(
+            client,
+            http_server,
+            [(sy.icd.FloatJSONField(name="temp", pointer="/a"), temp.key)],
+        )
+        second = create_read_task(
+            client,
+            http_server,
+            [(sy.icd.FloatJSONField(name="temp", pointer="/b"), temp.key)],
+        )
+        client.tasks.configure(first)
+        monkeypatch.setattr(sy.http.server.Client, "retrieve", lambda *_, **__: stale)
+        client.tasks.configure(second)
+        monkeypatch.undo()
+        server = client.http.servers.retrieve(key=http_server)
+        assert [r.pointer for r in server.reads] == ["/b"]
+
     def test_configure_skips_a_virtual_channel(
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:

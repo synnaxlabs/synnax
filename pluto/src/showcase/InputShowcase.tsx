@@ -63,7 +63,7 @@ export interface InputShowcaseDateTimeProps extends optional.Optional<
 > {}
 
 const InputShowcaseDateTime = (props: InputShowcaseDateTimeProps) => {
-  const [value, setValue] = useState(Number(TimeStamp.now().valueOf()));
+  const [value, setValue] = useState(String(TimeStamp.now().valueOf()));
   return <Input.DateTime {...props} value={value} onChange={setValue} />;
 };
 

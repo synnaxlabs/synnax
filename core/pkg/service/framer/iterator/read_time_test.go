@@ -12,11 +12,11 @@ package iterator_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -38,9 +38,7 @@ var _ = Describe("Read time", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, idx)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, idx)
 		d1 = &channel.Channel{
 			Name:       "breaker_d1",
 			DataType:   telem.Float32T,
@@ -52,9 +50,7 @@ var _ = Describe("Read time", func() {
 			LocalIndex: idx.LocalKey,
 		}
 		for _, ch := range []*channel.Channel{d1, d2} {
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 		}
 		// d1 holds samples at 1 to 3 seconds, and d2 at 10 to 12 seconds. The index
 		// holds all six stamps.
@@ -108,17 +104,13 @@ var _ = Describe("Read time", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, index)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, index)
 		data := &channel.Channel{
 			Name:       "long_data",
 			DataType:   telem.Float32T,
 			LocalIndex: index.LocalKey,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, data)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, data)
 		stamps := make([]telem.TimeStamp, n)
 		for i := range stamps {
 			stamps[i] = 100*telem.SecondTS + telem.TimeStamp(i)
@@ -259,17 +251,13 @@ var _ = Describe("Read time", func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, other)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, other)
 			data := &channel.Channel{
 				Name:       "other_data",
 				DataType:   telem.Float32T,
 				LocalIndex: other.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, data)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, data)
 			keys := channel.Keys{other.Key(), data.Key()}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          20 * telem.SecondTS,
@@ -313,9 +301,7 @@ var _ = Describe("Read time", func() {
 				DataType:   telem.Float32T,
 				LocalIndex: idx.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, d3)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, d3)
 			// d3's 100,001 samples end the index's first auto chunk before d1's third
 			// write, which d1's first auto chunk holds.
 			const n = 100_001

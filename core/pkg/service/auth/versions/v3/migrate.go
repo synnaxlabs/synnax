@@ -15,6 +15,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -34,8 +35,7 @@ func NewMigration(
 		"v3_session_credential_version",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var old []v2.Session
-			if err := gorp.NewRetrieve[v2.SessionKey, v2.Session]().
-				Entries(&old).
+			if err := gorp.BindValues(gorp.NewRetrieve[v2.SessionKey, *v2.Session](), &old).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -59,11 +59,11 @@ func NewMigration(
 				s.CredentialVersion = v
 				sessions = append(sessions, s)
 			}
-			if err := gorp.WrapWriter[SessionKey, Session](tx).
-				Set(ctx, sessions...); err != nil {
+			if err := gorp.WrapWriter[SessionKey, *Session](tx).
+				Set(ctx, lo.ToSlicePtr(sessions)...); err != nil {
 				return err
 			}
-			return gorp.WrapWriter[SessionKey, Session](tx).Delete(ctx, gone...)
+			return gorp.WrapWriter[SessionKey, *Session](tx).Delete(ctx, gone...)
 		},
 	)
 }

@@ -30,9 +30,9 @@ var _ = Describe("v0 -> v1 Range migration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Range]{DB: db}))
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Range]{DB: db}))
 		for i := range seeds {
-			Expect(gorp.NewCreate[v0.Key, v0.Range]().Entry(&seeds[i]).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.Range]().Entry(&seeds[i]).Exec(ctx, db)).
 				To(Succeed())
 		}
 		v0Chain := v0.NewMigrations(v0.MigrationConfig{})
@@ -50,9 +50,9 @@ var _ = Describe("v0 -> v1 Range migration", func() {
 		out := make(map[v1.Key]v1.Range, len(seeds))
 		for _, seed := range seeds {
 			var rng v1.Range
-			Expect(gorp.NewRetrieve[v1.Key, v1.Range]().
-				Where(gorp.MatchKeys[v1.Key, v1.Range](seed.Key)).
-				Entry(&rng).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Range]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Range](seed.Key)),
+				&rng).Exec(ctx, db)).To(Succeed())
 			out[seed.Key] = rng
 		}
 		return out

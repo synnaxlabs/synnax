@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.table")
+	v := validate.New()
 	v.NotNil("table", c.Table)
 	return v.Error()
 }
@@ -124,10 +124,7 @@ func (s *Service) Create(
 	return CreateResponse{Tables: req.Tables}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single table. DispatchKey is
-// a client-generated identifier for the batch, registered as outstanding on the
-// originator before the request is sent. The server echoes it verbatim on the broadcast
-// frame so the originator can recognize its own echo race-safely.
+// DispatchRequest carries an action sequence to apply to a single table.
 type DispatchRequest = actions.DispatchRequest[table.Key, table.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

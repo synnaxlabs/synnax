@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -56,10 +55,7 @@ var _ = Describe("Service helpers", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: NameRules(),
-		}))
+		groupSvc := OpenGroups(ctx, node.DB)
 		svc = OpenService(ctx, node, statusSvc, groupSvc)
 	})
 

@@ -194,6 +194,19 @@ var _ = Describe("Paths", func() {
 			Entry("a member of a member", "s1.inner"),
 		)
 
+		It("Should resolve a member of a second name for the parameter to the "+
+			"parameter", func(ctx SpecContext) {
+			hf := body.FindChild("hf")
+			MustSucceed(body.Add(ctx, symbol.Symbol{
+				Name:   "h",
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Origin: hf,
+			}))
+			Expect(body.ResolveName(ctx, parser.Name{Head: "h", Tail: "s1"})).
+				To(BeIdenticalTo(hf))
+		})
+
 		It(
 			"Should fail a member of the parameter that is also a channel path",
 			func(ctx SpecContext) {
@@ -225,18 +238,11 @@ var _ = Describe("Paths", func() {
 				AST:  item.SequenceDeclaration(),
 			}
 		}
-		// holder returns a sequence with the variable v of fill and two parameters.
+		// holder returns a sequence with the variable v of fill and a parameter.
 		holder := func(ctx SpecContext) *symbol.Symbol {
-			return body(
-				"holder", "sequence holder(kept stage, loose stage) {\nkept\n}",
-			).AddChild(
+			return body("holder", "sequence holder(target stage) {\n}").AddChild(
 				&symbol.Symbol{
-					Name: "kept",
-					Kind: symbol.KindInput,
-					Type: types.Stage(),
-				},
-				&symbol.Symbol{
-					Name: "loose",
+					Name: "target",
 					Kind: symbol.KindInput,
 					Type: types.Stage(),
 				},
@@ -253,14 +259,14 @@ var _ = Describe("Paths", func() {
 				pathChannel("a.shared", 5),
 				pathChannel("a.pt_01", 6),
 			)
-			inner := body("inner", "sequence inner {}")
-			inner.AddChild(body("low", "stage low {}"))
-			open := body("open", "stage open {}")
+			inner := body("inner", "sequence inner() {}")
+			inner.AddChild(body("low", "stage low() {}"))
+			open := body("open", "stage open() {}")
 			open.AddChild(inner)
-			fill := body("fill", "sequence fill {}")
+			fill := body("fill", "sequence fill() {}")
 			fill.AddChild(
 				open,
-				body("shared", "stage shared {}"),
+				body("shared", "stage shared() {}"),
 				body("stage_0", "stage {}"),
 				&symbol.Symbol{Name: "count", Kind: symbol.KindVariable},
 			)
@@ -298,6 +304,12 @@ var _ = Describe("Paths", func() {
 				)))
 			},
 		)
+
+		It("Should name the variable in the hint for that name", func(ctx SpecContext) {
+			Expect(root.PathHint(ctx, "a.shared")).To(Equal(
+				`a variable holds a member at the path. rename the variable "a"`,
+			))
+		})
 
 		It("Should resolve a path that names no member as a channel", func(
 			ctx SpecContext,
@@ -337,10 +349,10 @@ var _ = Describe("Paths", func() {
 				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
 			})
 
-			It("Should return a variable of a body and a parameter with its place, "+
-				"and no parameter with no place", func(ctx SpecContext) {
+			It("Should return a variable of a stage or sequence and no parameter", func(
+				ctx SpecContext,
+			) {
 				Expect(holder(ctx).BodyMembers()).To(HaveExactElements(
-					HaveField("Name", "kept"),
 					HaveField("Name", "v"),
 				))
 			})
@@ -372,7 +384,6 @@ var _ = Describe("Paths", func() {
 					Expect(holder(ctx).BodyMember(path)).To(HaveField("Name", name))
 				},
 				Entry("a variable that names a copy", "v", "v"),
-				Entry("a parameter with its place", "kept", "kept"),
 				Entry("a member of the body of a variable", "v.open.inner", "inner"),
 			)
 
@@ -380,7 +391,7 @@ var _ = Describe("Paths", func() {
 				func(ctx SpecContext, path string) {
 					Expect(holder(ctx).BodyMember(path)).To(BeNil())
 				},
-				Entry("a parameter with no place", "loose"),
+				Entry("a parameter", "target"),
 				Entry("a missing member of the body of a variable", "v.nope"),
 			)
 		})
@@ -685,7 +696,9 @@ var _ = Describe("Paths", func() {
 
 	DescribeTable(
 		"PathHint should say why the root cannot read a dotted name",
-		func(path, hint string) { Expect(root.PathHint(path)).To(Equal(hint)) },
+		func(ctx SpecContext, path, hint string) {
+			Expect(root.PathHint(ctx, path)).To(Equal(hint))
+		},
 		Entry(
 			"a folder that Arc cannot lex",
 			"Stand A.pt",

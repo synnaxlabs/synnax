@@ -37,16 +37,7 @@ var _ = Describe("Check: the end by a writer of data while no writer holds the c
 					} else {
 						db = mustOpenDBOnFS(ctx, openFS())
 					}
-					idx, data := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					idx, data := db.createIndexed(ctx, telem.Int64T)
 					open := func(
 						subject string,
 						keys []cesium.ChannelKey,

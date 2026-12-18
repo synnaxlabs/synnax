@@ -7,7 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Protocol
+from collections.abc import Coroutine
+from typing import Any, Protocol
 
 from freighter.transport import RQ, RS, AsyncTransport, Transport
 from x.codec import Codec
@@ -16,12 +17,17 @@ from x.codec import Codec
 class AsyncStreamReceiver(Protocol[RS]):
     """Protocol for an entity that receives a stream of response asynchronously."""
 
-    async def receive(self) -> RS:
+    def receive(self, *, timeout: float | None = None) -> Coroutine[Any, Any, RS]:
         """
         Receives a response from the stream. It's not safe to call receive concurrently.
+        A receive that times out or is canceled loses no data.
+
+        :param timeout: the maximum number of seconds to wait for a response. If None,
+            the method waits indefinitely.
 
         :returns: the next response from the stream.
         :raises freighter.exceptions.EOF: if the server closed the stream nominally.
+        :raises TimeoutError: if the timeout is reached.
         :raises Exception: if the server closed the stream abnormally, raises the error
             the server returned, or if the transport fails.
         """

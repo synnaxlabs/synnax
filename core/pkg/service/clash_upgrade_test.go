@@ -74,11 +74,11 @@ var _ = Describe("Clash upgrade", func() {
 			Expect(names[bound]).To(Equal("Metrics_2"))
 			Expect(names[other]).To(Equal(channelv1.MetricsFolder))
 			var calc channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
-				Entry(&calc).
+			Expect(gorp.BindValue(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](stored[2].Key())),
+				&calc).
 				Exec(ctx, n.DB)).To(Succeed())
-			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()}, nil)).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()})).
 				To(ConsistOf(bound))
 		},
 	)
@@ -99,12 +99,11 @@ var _ = Describe("Clash upgrade", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
 			var calcs []channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](
+			Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](
 					stored[1].Key(),
 					stored[3].Key(),
-				)).
-				Entries(&calcs).
+				)), &calcs).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(calcs).To(HaveLen(2))
 			byKey := map[channel.Key]channel.Channel{}
@@ -116,7 +115,6 @@ var _ = Describe("Clash upgrade", func() {
 				ctx,
 				n.DB,
 				channel.Keys{byKey[stored[3].Key()].Key()},
-				nil,
 			)).To(ConsistOf(stored[2].Key()))
 			// A local in scope holds the new name, so the text keeps the old name and
 			// the report names the place.
@@ -168,10 +166,11 @@ var _ = Describe("Clash upgrade", func() {
 				return d.Parent == nil, nil
 			}
 			var root directory.Directory
-			Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-				Where(gorp.Match(isRoot)).
-				Entry(&root).
-				Exec(ctx, n.DB)).To(Succeed())
+			Expect(
+				gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+					Where(gorp.Match(isRoot)), &root).
+					Exec(ctx, n.DB),
+			).To(Succeed())
 			// v0.62 binds the input in the scope of the function, so the body reads
 			// the input and not the channel Metrics.
 			const body = "{ return Metrics * 2 }"
@@ -192,7 +191,7 @@ var _ = Describe("Clash upgrade", func() {
 					}},
 				}}},
 			}}}
-			Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, a)).
+			Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).
 				To(Succeed())
 			MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(body))

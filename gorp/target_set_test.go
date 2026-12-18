@@ -45,7 +45,7 @@ func (j chainJob) GorpKey() string { return j.Key }
 func keyRef[E gorp.Entry[string]](
 	name, table string,
 	kind gorp.LinkKind,
-	targets func(*E) []string,
+	targets func(E) []string,
 ) gorp.Reference[string, E] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, string]{
 		Name:     name,
@@ -73,14 +73,14 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 			DB:   db,
 			Name: "job",
 			References: []gorp.Reference[string, *chainJob]{
-				keyRef("formats", "format", gorp.Use, func(j **chainJob) []string {
-					return (*j).Formats
+				keyRef("formats", "format", gorp.Use, func(j *chainJob) []string {
+					return j.Formats
 				}),
-				keyRef("placed", "format", gorp.Place, func(j **chainJob) []string {
-					if (*j).Placed == "" {
+				keyRef("placed", "format", gorp.Place, func(j *chainJob) []string {
+					if j.Placed == "" {
 						return nil
 					}
-					return []string{(*j).Placed}
+					return []string{j.Placed}
 				}),
 			},
 			OnTargetSet: map[string]func(context.Context, gorp.Tx, *chainJob) error{
@@ -93,16 +93,16 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 	}
 	createEnum := func(ctx SpecContext, key string) {
 		GinkgoHelper()
-		Expect(enums.NewCreate().Entry(new(&chainEnum{Key: key})).Exec(ctx, db)).
+		Expect(enums.NewCreate().Entry(&chainEnum{Key: key}).Exec(ctx, db)).
 			To(Succeed())
 	}
 	createFormat := func(ctx SpecContext, f *chainFormat) {
 		GinkgoHelper()
-		Expect(formats.NewCreate().Entry(&f).Exec(ctx, db)).To(Succeed())
+		Expect(formats.NewCreate().Entry(f).Exec(ctx, db)).To(Succeed())
 	}
 	createJob := func(ctx SpecContext, j *chainJob) {
 		GinkgoHelper()
-		Expect(jobs.NewCreate().Entry(&j).Exec(ctx, db)).To(Succeed())
+		Expect(jobs.NewCreate().Entry(j).Exec(ctx, db)).To(Succeed())
 	}
 	// setEnum writes the enum with key again and returns the hooks it ran.
 	setEnum := func(ctx SpecContext, key string) []string {
@@ -130,11 +130,11 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 			DB:   db,
 			Name: "format",
 			References: []gorp.Reference[string, *chainFormat]{
-				keyRef("enums", "enum", gorp.Use, func(f **chainFormat) []string {
-					return (*f).Enums
+				keyRef("enums", "enum", gorp.Use, func(f *chainFormat) []string {
+					return f.Enums
 				}),
-				keyRef("links", "format", gorp.Use, func(f **chainFormat) []string {
-					return (*f).Links
+				keyRef("links", "format", gorp.Use, func(f *chainFormat) []string {
+					return f.Links
 				}),
 			},
 			OnTargetSet: formatHooks,
@@ -222,7 +222,7 @@ func openBreakerHolder[E gorp.Entry[string]](
 	ctx SpecContext,
 	db *gorp.DB,
 	name string,
-	targetOf func(*E) string,
+	targetOf func(E) string,
 	ran *[]string,
 ) *gorp.Table[string, E] {
 	GinkgoHelper()
@@ -231,7 +231,7 @@ func openBreakerHolder[E gorp.Entry[string]](
 		Table:    "hook_target",
 		OnDelete: gorp.Restrict,
 		Kind:     gorp.Use,
-		Targets: func(e *E) []string {
+		Targets: func(e E) []string {
 			if t := targetOf(e); t != "" {
 				return []string{t}
 			}
@@ -264,21 +264,21 @@ var _ = Describe("OnTargetSet across two holder tables", func() {
 		var ran []string
 		openBreakerHolder(
 			ctx, db, "hook_a",
-			func(h **hookHolderA) string { return (*h).Target },
+			func(h *hookHolderA) string { return h.Target },
 			&ran,
 		)
 		holdersB := openBreakerHolder(
 			ctx, db, "hook_b",
-			func(h **hookHolderB) string { return (*h).Target },
+			func(h *hookHolderB) string { return h.Target },
 			&ran,
 		)
-		Expect(targets.NewCreate().Entry(new(&hookTarget{Key: "t1"})).Exec(ctx, db)).
+		Expect(targets.NewCreate().Entry(&hookTarget{Key: "t1"}).Exec(ctx, db)).
 			To(Succeed())
 		Expect(holdersB.NewCreate().
-			Entry(new(&hookHolderB{Key: "b1", Target: "t1"})).
+			Entry(&hookHolderB{Key: "b1", Target: "t1"}).
 			Exec(ctx, db)).To(Succeed())
 		ran = nil
-		Expect(targets.NewCreate().Entry(new(&hookTarget{Key: "t1"})).Exec(ctx, db)).
+		Expect(targets.NewCreate().Entry(&hookTarget{Key: "t1"}).Exec(ctx, db)).
 			To(Succeed())
 		Expect(ran).To(ConsistOf("b1"))
 	})

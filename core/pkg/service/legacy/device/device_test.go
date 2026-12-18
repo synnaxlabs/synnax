@@ -52,7 +52,7 @@ var _ = Describe("Service", func() {
 	// store writes d as a release before typed devices stored it.
 	store := func(ctx SpecContext, d device.Device) device.Device {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, d)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)).
 			To(Succeed())
 		return d
 	}
@@ -69,7 +69,7 @@ var _ = Describe("Service", func() {
 	exists := func(ctx SpecContext, key device.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(svc.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](key)).
 			Exists(ctx, tx))
 	}
 
@@ -83,15 +83,16 @@ var _ = Describe("Service", func() {
 			other.Make = "Other Make"
 			store(ctx, other)
 			var res []device.Device
-			Expect(svc.NewRetrieve().
-				Where(gorp.Match[device.Key, device.Device](
-					func(_ gorp.Context, d *device.Device) (bool, error) {
-						return d.Make == "Test Make" &&
-							d.Rack == rackSvc.EmbeddedKey, nil
-					},
-				)).
-				Entries(&res).
-				Exec(ctx, tx)).To(Succeed())
+			Expect(gorp.BindValues(
+				svc.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](
+						func(_ gorp.Context, d *device.Device) (bool, error) {
+							return d.Make == "Test Make" &&
+								d.Rack == rackSvc.EmbeddedKey, nil
+						},
+					)),
+				&res,
+			).Exec(ctx, tx)).To(Succeed())
 			Expect(res).To(ConsistOf(HaveField("Key", first.Key)))
 		})
 	})
@@ -99,7 +100,7 @@ var _ = Describe("Service", func() {
 	Describe("Delete", func() {
 		It("Should delete a device and the status it owns", func(ctx SpecContext) {
 			d := store(ctx, newDevice("deleted", rackSvc.EmbeddedKey))
-			Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+			Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 				Key:     "deleted-status",
 				Owner:   new(d.ResourceID()),
 				Name:    d.Name,
@@ -121,7 +122,7 @@ var _ = Describe("Service", func() {
 				store(ctx, module)
 				other := store(ctx, newDevice("other", rackSvc.EmbeddedKey))
 				for _, d := range []device.Device{module, other} {
-					Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+					Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 						Key:     d.Key + "-status",
 						Owner:   new(d.ResourceID()),
 						Name:    d.Name,
@@ -150,7 +151,7 @@ var _ = Describe("Service", func() {
 				channel := newDevice("channel", rackSvc.EmbeddedKey)
 				channel.Parent = &module.Key
 				store(ctx, channel)
-				Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 					Key:     "channel-status",
 					Owner:   new(channel.ResourceID()),
 					Name:    channel.Name,

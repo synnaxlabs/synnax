@@ -9,11 +9,8 @@
 
 from collections.abc import Sequence
 
-from pydantic import JsonValue
-
 from freighter import UnaryClient
 from synnax import channel, telem
-from synnax.exceptions import NotFoundError
 from synnax.modbus import server
 from synnax.modbus.types_gen import (
     CoilReadChannel,
@@ -121,6 +118,27 @@ def _overlaps(a: server.WriteLocation, b: server.WriteLocation) -> bool:
     return False
 
 
+def _bind(
+    path: str,
+    binding: server.Read | server.Write,
+    replaced: Sequence[server.Read | server.Write],
+) -> list[server.Action]:
+    """Returns the actions that put binding in the list at path in place of replaced.
+    The binding needs a key that no other binding ever had. With a reused key, the Core
+    would skip the insert, or a remove from a stale copy would delete a newer binding.
+    """
+    value = binding.model_dump(mode="json")
+    # No entry has an empty key, so the binding goes last.
+    insert = server.InsertPayload(path=[path], value=value, after="")
+    return [
+        *(
+            server.remove(server.RemovePayload(path=[path], key=b.key))
+            for b in replaced
+        ),
+        server.insert(insert),
+    ]
+
+
 def write(
     client: UnaryClient,
     key: server.Key,
@@ -132,49 +150,49 @@ def write(
     write binding that sets one of its addresses.
 
     :raises NotFoundError: If the server or a read channel does not exist.
-    :raises ValidationError: If a binding overlaps another value on the server.
+    :raises ValidationError: If another deploy bound the channel, or the value, of a
+        binding at the same time.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
-    payloads = channel.Retriever(client=client).retrieve(keys) if keys else []
+    payloads = channel.Retriever(client=client).look_up(keys)
     indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
-    missing = [k for k in keys if k not in indexes]
-    if missing:
-        raise NotFoundError(f"channels {missing} not found")
-    next_reads = list(srv.reads)
+    actions: list[server.Action] = []
+    stored_reads = list(srv.reads)
     for r in reads:
         loc = _read_location(r)
         target = _read_key(loc)
         index = indexes[r.channel]
-        read = server.Read(location=loc, index=index, channel=r.channel)
-        if read in next_reads:
+        if any(
+            b.location == loc and b.index == index and b.channel == r.channel
+            for b in stored_reads
+        ):
             continue
-        next_reads = [
+        read = server.Read(location=loc, index=index, channel=r.channel)
+        same_reads = [
             b
-            for b in next_reads
-            if b.channel != r.channel
-            and (_read_key(b.location) != target or b.index != index)
+            for b in stored_reads
+            if b.channel == r.channel
+            or (_read_key(b.location) == target and b.index == index)
         ]
-        next_reads.append(read)
-    next_writes = list(srv.writes)
+        actions += _bind("reads", read, same_reads)
+        stored_reads = [b for b in stored_reads if b not in same_reads] + [read]
+    stored_writes = list(srv.writes)
     for w in writes:
         if w.channel == 0:
             continue
         wloc = _write_location(w)
-        next_writes = [
+        if any(b.location == wloc and b.channel == w.channel for b in stored_writes):
+            continue
+        new = server.Write(location=wloc, channel=w.channel)
+        same_writes = [
             b
-            for b in next_writes
-            if b.channel != w.channel and not _overlaps(b.location, wloc)
+            for b in stored_writes
+            if b.channel == w.channel or _overlaps(b.location, wloc)
         ]
-        next_writes.append(server.Write(location=wloc, channel=w.channel))
-    actions: list[server.Action] = []
-    if next_reads != srv.reads:
-        value: list[JsonValue] = [b.model_dump(mode="json") for b in next_reads]
-        actions.append(server.set(server.SetPayload(path=["reads"], value=value)))
-    if next_writes != srv.writes:
-        value = [b.model_dump(mode="json") for b in next_writes]
-        actions.append(server.set(server.SetPayload(path=["writes"], value=value)))
+        actions += _bind("writes", new, same_writes)
+        stored_writes = [b for b in stored_writes if b not in same_writes] + [new]
     if actions:
         servers.dispatch(key, actions)

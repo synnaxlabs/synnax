@@ -76,8 +76,11 @@ func openEndGateDB(
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(logFileSize),
 	)...))
-	DeferCleanup(func() {
-		Expect(endGateWithin("the close of the DB", ts.Close)).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(endGateWithin(
+			"the close of the DB",
+			func() error { return ts.Close(ctx) },
+		)).To(Succeed())
 	})
 	StartRun(ts.Run)
 	r := newTestRelay(10_000)
@@ -369,12 +372,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		const gates = 6
 		fs := xfs.NewMem()
 		db := openEndGateDB(ctx, fs, xtime.Real, cesium.WithFileSizeCap(endGateCap))
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		idx, data := db.createIndexed(ctx, telem.Int64T)
 		// finished waits for an end, and fails at once with the error that it holds.
 		finished := func(ends <-chan error) {
 			GinkgoHelper()
@@ -479,12 +477,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		GinkgoHelper()
 		db := openEndGateDB(ctx, syncHoldFS{FS: fs, hold: hold}, now, opts...)
 		DeferCleanup(hold.free)
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		idx, data := db.createIndexed(ctx, telem.Int64T)
 		g := openEndGate(ctx, db, idx, data, mode, endGateOld, clockCommits, autoCommit)
 		stamps, values := endGateSeconds(endGateOld+endGateBatch, endGateBatch)
 		Expect(g.clock.Write(frame.NewUnary(g.idx, stamps))).To(BeTrue())

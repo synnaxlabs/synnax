@@ -16,9 +16,9 @@ ARC_EMERGENCY_SOURCE = """
 import control
 authority 100
 
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage normal {
         1 -> press_vlv_cmd
         press_pt > 50 => emergency

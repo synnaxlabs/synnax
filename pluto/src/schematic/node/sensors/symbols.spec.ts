@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
+import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
 
@@ -19,13 +21,6 @@ const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
 const ON_LINE: Array<[name: string, sides: Array<[key: string, side: string]>]> = [
   [
     "pressure_transmitter",
-    [
-      ["1", "left"],
-      ["2", "right"],
-    ],
-  ],
-  [
-    "differential_pressure_transmitter",
     [
       ["1", "left"],
       ["2", "right"],
@@ -109,26 +104,33 @@ const FIXED: Array<[name: string, sides: Array<[key: string, side: string]>]> = 
   ],
 ];
 
+const TRANSMITTER = "differential_pressure_transmitter";
+const SENSORS: typeof ON_LINE = [
+  ...ON_LINE,
+  ...FIXED,
+  [
+    TRANSMITTER,
+    [
+      ["1", "left"],
+      ["2", "right"],
+    ],
+  ],
+];
+
 const CONTACTS = ["process_switch", "position_switch"];
-const READINGS = [...ON_LINE, ...FIXED]
-  .map(([name]) => name)
-  .filter((name) => !CONTACTS.includes(name));
+const READINGS = SENSORS.map(([name]) => name).filter(
+  (name) => !CONTACTS.includes(name),
+);
 /** DISPLAYS are the sensors whose display shows the value they read. */
 const DISPLAYS = [
   "pressure_transmitter",
-  "differential_pressure_transmitter",
+  TRANSMITTER,
   "temperature_transmitter",
   "level_transmitter",
   "humidity_transmitter",
   "gas_analyzer",
   "gas_detector",
 ];
-
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
 
 const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === key);
@@ -139,14 +141,14 @@ const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look
 describe("Sensors", () => {
   it("should list each sensor in the sensors group of the symbols toolbar", () => {
     expect([...Sensors.GROUP.symbols].sort()).toEqual(
-      [...ON_LINE, ...FIXED].map(([name]) => name).sort(),
+      SENSORS.map(([name]) => name).sort(),
     );
     expect(Object.keys(Sensors.BUILTINS).sort()).toEqual(
       [...Sensors.GROUP.symbols].sort(),
     );
   });
 
-  describe.each([...ON_LINE, ...FIXED])("%s", (name, sides) => {
+  describe.each(SENSORS)("%s", (name, sides) => {
     it("should keep its handle keys on their sides", () => {
       expect(
         specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
@@ -154,12 +156,7 @@ describe("Sensors", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of specOf(name).handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(specOf(name));
     });
 
     it("should take no command and no click", () => {
@@ -301,13 +298,112 @@ describe("Sensors", () => {
     });
   });
 
-  describe.each(["differential_pressure_transmitter"])("%s", (name) => {
+  describe(TRANSMITTER, () => {
+    const name = TRANSMITTER;
+
+    const taps = (spec: schematic.symbol.Spec): number[][] => {
+      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const path = svg.querySelector(".pluto-sensor__tube")?.getAttribute("d") ?? "";
+      return [...path.matchAll(/M(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [+x, +y]);
+    };
+
+    it.each([0.35, 1, 2])(
+      "should fit unequal pipes at minimum and extended spacing at scale %d",
+      (scale) => {
+        const tubes = new Map([
+          ["1", 6],
+          ["2", 20],
+        ]);
+        for (const size of [1, 90]) {
+          const config = Node.createConfig({
+            variant: "symbol",
+            spec: { type: "builtin", name },
+            scale,
+            mountingHeight: size,
+            portSpacing: size,
+          });
+          const [height, spacing] = Node.dimensionsOf(config, tubes);
+          expect(height).toMatchObject({
+            key: "mountingHeight",
+            multiplier: -1,
+            value: Math.max(size, 24),
+          });
+          expect(spacing).toMatchObject({
+            key: "portSpacing",
+            multiplier: 2,
+            value: Math.max(size, 34),
+          });
+          expect(height.at.y).toBeCloseTo(54 - 10 / scale - height.value);
+          expect(spacing.at.x - height.at.x).toBeCloseTo(spacing.value / 2);
+          const spec = Sensors.SIZED[name].draw(tubes, scale, config);
+          expect(spec.drawing.markup).not.toMatch(/NaN|Infinity/);
+          expect(Node.Region.measure(spec.drawing.markup)?.width).toBeCloseTo(
+            spacing.value,
+          );
+          const [left, right] = taps(spec);
+          expect(left[1]).toBeCloseTo(-3 / scale - 3, 1);
+          expect(right[1]).toBeCloseTo(-10 / scale - 3, 1);
+        }
+      },
+    );
+
     it("should draw its impulse tubes in the node color", () => {
       expect(lookOf(specOf(name), "tube")).toEqual({
         key: "tube",
         part: "tube",
         stroke: { type: "node" },
       });
+    });
+
+    it.each([0.5, 1, 2])(
+      "should fit size 1 tubes to the block at scale %d",
+      (scale) => {
+        const spec = Sensors.SIZED[name].draw(
+          new Map([
+            ["1", Tube.SMALL],
+            ["2", 20],
+          ]),
+          scale,
+        );
+        const svg = new DOMParser().parseFromString(
+          spec.drawing.markup,
+          "image/svg+xml",
+        );
+        const wall = svg.querySelector(".pluto-sensor__tube")!;
+        const bore = wall.nextElementSibling!.nextElementSibling!;
+        const width = Math.min(7 * scale, Tube.SMALL);
+        expect(Number(wall.getAttribute("stroke-width"))).toBeCloseTo(width);
+        expect(Number(bore.getAttribute("stroke-width"))).toBeCloseTo(width / 2);
+      },
+    );
+
+    it("should meet both handles at the line even without a pipe", () => {
+      const spec = specOf(name);
+      const width = Node.Region.measure(spec.drawing.markup)?.width ?? 0;
+      expect(taps(spec)).toEqual(
+        spec.handles.map(({ position }) => [(position.x - 0.5) * width, 0]),
+      );
+    });
+
+    it("should route each pipe to its own handle and draw the ends itself", () => {
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+      });
+      expect(Node.routingOf(config)).toBe("around");
+      expect(Node.takesEnds(config)).toBe(false);
+      expect(Node.frameOf(name)?.dimensions).toEqual(
+        Node.Region.measure(specOf(name).drawing.markup),
+      );
+    });
+
+    it.each([0, 1])("should leave the opposite tube alone with pipe %d", (i) => {
+      const bare = specOf(name);
+      const { draw } = Sensors.SIZED[name];
+      const spec = draw(new Map([[bare.handles[i].key, 14]]));
+      expect(taps(spec)[i][1]).toBeLessThan(-7);
+      expect(taps(spec)[1 - i]).toEqual(taps(bare)[1 - i]);
+      expect(spec.handles).toEqual(bare.handles);
     });
   });
 

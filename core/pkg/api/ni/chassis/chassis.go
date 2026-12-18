@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ni.chassis")
+	v := validate.New()
 	v.NotNil("chassis", c.Chassis)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -181,9 +181,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one chassis. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one chassis.
 type DispatchRequest = actions.DispatchRequest[chassis.Key, chassis.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

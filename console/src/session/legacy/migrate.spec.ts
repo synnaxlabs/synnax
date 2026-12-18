@@ -72,7 +72,7 @@ describe("Legacy.migrate", () => {
     expect(core?.cores[LOCAL_LEGACY_KEY]).toMatchObject({
       name: "Local",
       username: "synnax",
-      password: "seldon",
+      password: "",
     });
   });
 
@@ -235,7 +235,7 @@ describe("Legacy.migrate", () => {
       host: "localhost",
       port: 9090,
       username: "synnax",
-      password: "seldon",
+      password: "",
     });
     expect(core?.selected).toBe(LOCAL_LEGACY_KEY);
   });

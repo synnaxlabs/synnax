@@ -83,9 +83,9 @@ func writesChannel(program ir.IR, key uint32) bool {
 
 const authorityStage = `import control
 
-start_cmd == 1 => main
+start_cmd == 1 => main()
 
-sequence main {
+sequence main() {
     stage s {
         %s(value=255, channel=frame)
     }
@@ -105,7 +105,7 @@ var _ = Describe("Bytes channel check", func() {
 	It("Should compile set_authority with positional arguments on a bytes channel",
 		func(ctx SpecContext) {
 			program, diag := analyzeBytesCheck(ctx, "import control\n\n"+
-				"start_cmd == 1 => main\n\nsequence main {\n    stage s {\n"+
+				"start_cmd == 1 => main()\n\nsequence main() {\n    stage s {\n"+
 				"        control.set_authority(255, frame)\n    }\n}")
 			Expect(diag.Errors()).To(BeEmpty(), diag.String())
 			Expect(writesChannel(program, bytesChannelKey)).To(BeTrue())

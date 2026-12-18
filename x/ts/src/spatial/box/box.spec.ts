@@ -344,6 +344,21 @@ describe("Box", () => {
       expect(box.bottomLeft(b3)).toEqual({ x: 5, y: 10 });
       expect(box.bottomRight(b3)).toEqual({ x: 10, y: 10 });
     });
+    it("should intersect boxes rooted in the bottom left", () => {
+      expect(box.intersection(box.DECIMAL, box.DECIMAL)).toEqual(box.DECIMAL);
+      const a = box.construct(0, 0, 10, 10, location.BOTTOM_LEFT);
+      const b = box.construct(5, 5, 10, 10, location.BOTTOM_LEFT);
+      expect(box.intersection(a, b)).toEqual(
+        box.construct(5, 5, 5, 5, location.BOTTOM_LEFT),
+      );
+    });
+    it("should intersect boxes rooted in the top right", () => {
+      const a = box.construct(0, 0, 10, 10, location.TOP_RIGHT);
+      const b = box.construct(5, 5, 10, 10, location.TOP_RIGHT);
+      expect(box.intersection(a, b)).toEqual(
+        box.construct(5, 5, 5, 5, location.TOP_RIGHT),
+      );
+    });
     it("should return a zero box if there is no intersection", () => {
       const b = box.construct(0, 0, 10, 10);
       const b2 = box.construct(15, 15, 20, 20);
@@ -383,6 +398,21 @@ describe("Box", () => {
     });
   });
   describe("contains", () => {
+    it("should contain a point in a box rooted in the bottom left", () => {
+      expect(box.contains(box.DECIMAL, { x: 0.5, y: 0.5 })).toBe(true);
+      expect(box.contains(box.DECIMAL, { x: 0.5, y: 1.5 })).toBe(false);
+    });
+    it("should contain a point in a box rooted in the top right", () => {
+      const b = box.construct(0, 0, 10, 10, location.TOP_RIGHT);
+      expect(box.contains(b, { x: 5, y: 5 })).toBe(true);
+      expect(box.contains(b, { x: 15, y: 5 })).toBe(false);
+    });
+    it("should contain a box in a box rooted in the bottom left", () => {
+      const b = box.construct(0, 0, 10, 10, location.BOTTOM_LEFT);
+      const inner = box.construct(2, 2, 5, 5, location.BOTTOM_LEFT);
+      expect(box.contains(b, inner)).toBe(true);
+      expect(box.contains(inner, b)).toBe(false);
+    });
     describe("inclusive of border", () => {
       it("should return true if the box completely contains the other box", () => {
         const b = box.construct(0, 0, 20, 20);

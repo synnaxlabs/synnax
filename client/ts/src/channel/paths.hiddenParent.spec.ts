@@ -24,6 +24,7 @@ import {
   createTestClient,
   createTestClientAs,
   createTestUser,
+  waitForStreamLive,
 } from "@/testutil";
 
 const root = createTestClient();
@@ -148,6 +149,7 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     const { records } = await live.retrieve();
     expect(records[0].path).toBeUndefined();
+    await waitForStreamLive(restricted.connection);
     await root.groups.setParent(folder.key, group.resourceID(read.key));
     await expect
       .poll(() => latest.find(({ key }) => key === ch.key)?.path)

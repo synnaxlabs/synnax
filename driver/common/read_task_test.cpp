@@ -1158,6 +1158,55 @@ TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should refuse a sample rate too many times the stream rate.
+TEST(BaseReadTaskConfigTest, testRateRatioTooLarge) {
+    const x::json::json j{{"sample_rate", 1e17}, {"stream_rate", 1.0}};
+    auto p = x::json::Parser(j);
+    const auto cfg = BaseReadTaskConfig(p);
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("sample_rate"));
+    EXPECT_EQ(cfg.chan_samples_per_read(), 0);
+}
+
+/// @brief it should accept a sample rate at the largest allowed multiple of the stream
+/// rate.
+TEST(BaseReadTaskConfigTest, testRateRatioAtBound) {
+    const x::json::json j{
+        {"sample_rate", static_cast<double>(MAX_SAMPLES_PER_READ)},
+        {"stream_rate", 1.0}
+    };
+    auto p = x::json::Parser(j);
+    const auto cfg = BaseReadTaskConfig(p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(cfg.chan_samples_per_read(), MAX_SAMPLES_PER_READ);
+}
+
+/// @brief it should refuse a read that holds too many samples across its channels.
+TEST(BaseReadTaskConfigTest, testReadSizeTooLarge) {
+    x::json::Parser p(x::json::json::object());
+    BaseReadTaskConfig::check_read_size(p, MAX_SAMPLES_PER_READ / 10, 11);
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("sample_rate"));
+}
+
+/// @brief it should refuse a read size whose product does not fit in a size_t.
+TEST(BaseReadTaskConfigTest, testReadSizeOverflows) {
+    x::json::Parser p(x::json::json::object());
+    BaseReadTaskConfig::check_read_size(
+        p,
+        std::numeric_limits<std::size_t>::max() / 2 + 1,
+        2
+    );
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should accept a read size at the bound.
+TEST(BaseReadTaskConfigTest, testReadSizeAtBound) {
+    x::json::Parser p(x::json::json::object());
+    BaseReadTaskConfig::check_read_size(p, MAX_SAMPLES_PER_READ / 10, 10);
+    ASSERT_NIL(p.error());
+}
+
 /// @brief it should accept missing stream_rate when marked as optional.
 TEST(BaseReadTaskConfigTest, testStreamRateOptional) {
     const x::json::json j{

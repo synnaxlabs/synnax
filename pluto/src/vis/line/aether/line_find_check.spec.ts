@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { MultiSeries, TimeStamp } from "@synnaxlabs/x";
+import { MultiSeries, Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { lineTest } from "@/vis/line/aether/testutil";
 
-const { PROPS, values, stamps } = lineTest;
+const { PROPS, values, stamps, RANGE } = lineTest;
 type Data = lineTest.Data;
 
 // Returns a source of the values on the clock, stamped at the seconds.
@@ -90,6 +90,92 @@ describe("Line on two clocks", () => {
         x: s(2),
         y: 2,
       });
+    });
+
+    // Returns a source of y with values at the seconds on clock 2, then values at the
+    // seconds on clock 1 that start at alignment 20.
+    const moved = (
+      [values2, seconds2]: [number[], number[]],
+      [values1, seconds1]: [number[], number[]],
+    ) => {
+      const at20 = (series: Series): Series =>
+        new Series({
+          data: series.data,
+          dataType: series.dataType,
+          timeRange: RANGE,
+          clock: series.clock,
+          alignment: 20n,
+        });
+      const v = new MultiSeries([values(values2, 2), at20(values(values1, 1))]);
+      const y = telemTest.source<Data>([v.bounds, v]);
+      y.time = new MultiSeries([stamps(seconds2, 2), at20(stamps(seconds1, 1))]);
+      return y;
+    };
+    const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
+    const steps = (count: number, step: number) =>
+      Array.from({ length: count }, (_, i) => i * step);
+
+    it("should find a y sample on a second clock where x covers its time", () => {
+      // y moves from clock 2 to clock 1, the clock of x, and x covers both spans.
+      const y = moved(
+        [
+          [100, 101, 102],
+          [0, 1, 2],
+        ],
+        [
+          [20, 21],
+          [20, 21],
+        ],
+      );
+      const x = index(steps(31, 1), 1);
+      expect(findIn(x, y, s(1))).toEqual({ x: s(1), y: 101 });
+      expect(findIn(x, y, s(21))).toEqual({ x: s(21), y: 21 });
+    });
+
+    it("should find a y sample on a second clock past a nearer x sample", () => {
+      // x at 0.5 s holds no y of clock 1, so the held y at 1 s wins.
+      const y = moved(
+        [
+          [100, 101, 102],
+          [0, 1, 2],
+        ],
+        [
+          [10, 10.5],
+          [10, 10.5],
+        ],
+      );
+      const x = index(steps(61, 0.5), 1);
+      expect(findIn(x, y, s(0.3))).toEqual({ x: s(1), y: 101 });
+    });
+
+    it("should find a sparse y sample on a second clock", () => {
+      const y = moved(
+        [
+          [100, 110],
+          [0, 10],
+        ],
+        [
+          [20, 21],
+          [20, 21],
+        ],
+      );
+      const x = index(steps(31, 1), 1);
+      expect(findIn(x, y, s(5))).toEqual({ x: s(10), y: 110 });
+    });
+
+    it("should find the last y sample when x runs past y", () => {
+      const y = moved(
+        [
+          [100, 101, 102],
+          [0, 1, 2],
+        ],
+        [
+          [20, 21],
+          [20, 21],
+        ],
+      );
+      const x = index(steps(31, 1), 1);
+      expect(findIn(x, y, s(25))).toEqual({ x: s(21), y: 21 });
     });
 
     it("should find the same points on one clock", () => {

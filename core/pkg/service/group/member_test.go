@@ -88,11 +88,11 @@ var _ = Describe("Member", func() {
 			NameRules: nameRules,
 			DB:        db,
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, rack]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *rack]{
 			DB:   db,
 			Name: "rack",
-			References: []gorp.Reference[string, rack]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, rack, group.Key]{
+			References: []gorp.Reference[string, *rack]{
+				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *rack, group.Key]{
 					Name:     "group",
 					Table:    "group",
 					OnDelete: gorp.Detach,
@@ -107,14 +107,14 @@ var _ = Describe("Member", func() {
 				}),
 			},
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, project]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
 			Name: "project",
 		}))
-		Expect(gorp.NewCreate[string, rack]().
-			Entries(&[]rack{{Key: "r1"}, {Key: "r2"}}).
+		Expect(gorp.NewCreate[string, *rack]().
+			Entries(&[]*rack{{Key: "r1"}, {Key: "r2"}}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[string, project]().
+		Expect(gorp.NewCreate[string, *project]().
 			Entry(&project{Key: "p1"}).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -134,7 +134,7 @@ var _ = Describe("Member", func() {
 
 	place := func(ctx context.Context, key string, g group.Group) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[string, rack]().
+		Expect(gorp.NewCreate[string, *rack]().
 			Entry(&rack{Key: key, Group: &g.Key}).
 			Exec(ctx, db)).To(Succeed())
 	}

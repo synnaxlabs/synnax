@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { serial } from "@synnaxlabs/client";
+import { rack, serial } from "@synnaxlabs/client";
 
 import { Bus } from "@/platform/bus";
 
-export const PREFIX = "serial";
+export const PREFIX = rack.integrationZ.enum.serial;
 
 export const READ_TYPE = `${PREFIX}_read`;
 

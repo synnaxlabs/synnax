@@ -31,7 +31,7 @@ const list = async (client: Synnax, range: ranger.Key): Promise<status.Key[]> =>
   });
   if (rack == null) return [];
   const scanTask = await client.tasks.retrieve({
-    type: Environment.SCAN_TYPE,
+    type: sift.SCAN_TYPE,
     rack: rack.key,
     one: true,
     schemas: Environment.SCAN_SCHEMAS,

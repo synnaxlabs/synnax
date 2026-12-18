@@ -87,7 +87,7 @@ describe("Pumps", () => {
       expect(handle(spec, "1").position.y).toBe(0.5);
     });
 
-    it("should keep its one state, read through the pump enumeration", () => {
+    it("should keep its active state and accept a measured rate", () => {
       expect(spec.states).toEqual([
         {
           type: "enumeration",
@@ -97,6 +97,7 @@ describe("Pumps", () => {
           match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
           default: 0,
         },
+        { type: "number", key: "rate", name: "Rate", bounds: { lower: 0, upper: 100 } },
       ]);
     });
 
@@ -124,7 +125,7 @@ describe("Pumps", () => {
       });
     });
 
-    it("should draw its moving part white while it runs, and keep it still", () => {
+    it("should draw its moving part white while it runs", () => {
       expect(running(spec)).toMatchObject({
         part: "rotor",
         when: { type: "equals", state: "active", values: [1] },
@@ -136,7 +137,94 @@ describe("Pumps", () => {
       expect(spec.parts.find((p) => p.key === "rotor")?.selectors).toEqual([
         ".pluto-pump__rotor",
       ]);
-      expect(spec.looks.filter((l) => l.motion != null || l.blink != null)).toEqual([]);
+      expect(Custom.cycleOf(spec)).toBeDefined();
+    });
+  });
+
+  describe.each(NAMES)("%s cycle", (name) => {
+    const spec = specOf(name);
+    const cycle = Custom.cycleOf(spec)!;
+
+    it("should move only the rotor and restore its exact resting position", () => {
+      const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const drawing = doc.querySelector("g")!;
+      const atRest = drawing.innerHTML;
+      const casing = drawing.querySelector(".pluto-pump__casing")!.outerHTML;
+      const part = cycle.mount(drawing);
+      for (const t of [0.031, 0.174, 0.412, 0.951]) {
+        part.draw(t);
+        expect(drawing.innerHTML).not.toBe(atRest);
+        expect(drawing.innerHTML).not.toMatch(/NaN|Infinity/);
+        expect(drawing.querySelector(".pluto-pump__casing")!.outerHTML).toBe(casing);
+      }
+      part.restore();
+      expect(drawing.innerHTML).toBe(atRest);
+    });
+  });
+
+  describe("pump speed", () => {
+    const spec = specOf("pump");
+    const cycle = Custom.cycleOf(spec)!;
+    it("should turn a quarter turn per second on state alone", () => {
+      expect(cycle.speed(spec, {})).toBe(0);
+      expect(cycle.speed(spec, { active: { value: 1 } })).toBe(0.25);
+      expect(cycle.speed(spec, { active: { value: 0 }, rate: { value: 100 } })).toBe(0);
+    });
+    it("should hold an active pump still at zero nominal with or without a rate", () => {
+      const states = spec.states.map((s) =>
+        s.type === "number" ? { ...s, bounds: { lower: -1, upper: 0 } } : s,
+      );
+      const stopped = { ...spec, states };
+      const active = { value: 1 };
+      expect(cycle.speed(stopped, { active })).toBe(0);
+      expect(cycle.speed(stopped, { active, rate: { value: 100 } })).toBe(0);
+    });
+    it("should use a signed fraction of nominal speed with a low cut", () => {
+      const states = spec.states.map((s) =>
+        s.type === "number" ? { ...s, bounds: { lower: -50, upper: 200 } } : s,
+      );
+      const speed = (value: number) =>
+        cycle.speed({ ...spec, states }, { active: { value: 1 }, rate: { value } });
+      expect(speed(50)).toBe(0.125);
+      expect(speed(-50)).toBe(-0.125);
+      expect(speed(9)).toBe(0);
+      expect(speed(10)).toBeGreaterThan(0);
+      expect(speed(1000)).toBeCloseTo(0.25 * Math.sqrt(1.5));
+    });
+    it("should require a State source even with a rate or an active default", () => {
+      const states = spec.states.map((s) =>
+        s.type === "enumeration" ? { ...s, default: 1 } : s,
+      );
+      expect(cycle.speed(spec, { rate: { value: -50 } })).toBe(0);
+      expect(cycle.speed({ ...spec, states }, {})).toBe(0);
+      expect(cycle.speed({ ...spec, states }, { rate: { value: 100 } })).toBe(0);
+    });
+    it("should respect a custom State match with and without a rate", () => {
+      const states = spec.states.map((s) =>
+        s.type === "enumeration"
+          ? {
+              ...s,
+              match: { type: "within" as const, bounds: { lower: -2, upper: 0 } },
+            }
+          : s,
+      );
+      const active = { value: -1 };
+      expect(cycle.speed({ ...spec, states }, { active })).toBe(0.25);
+      expect(cycle.speed({ ...spec, states }, { active, rate: { value: -100 } })).toBe(
+        -0.25,
+      );
+      expect(cycle.speed({ ...spec, states }, { active, rate: { value: 0 } })).toBe(0);
+    });
+    it("should hold the rotor when either source is stale or unknown", () => {
+      for (const key of ["active", "rate"])
+        for (const bad of [{ value: NaN }, { value: 1, stale: true }])
+          expect(
+            cycle.speed(spec, {
+              active: { value: 1 },
+              rate: { value: 100 },
+              [key]: bad,
+            }),
+          ).toBeUndefined();
     });
   });
 

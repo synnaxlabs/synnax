@@ -91,10 +91,10 @@ var _ = Describe("Check: a data-only writer after a holder that writes the index
 					if holderEnds {
 						Expect(h.EndDomain(ctx, nil)).To(BeFalse())
 					}
-					Expect(h.Close()).To(Succeed())
+					Expect(h.Close(ctx)).To(Succeed())
 					mustWrite(ctx, w, de(2))
 					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					bySecond := func(key cesium.ChannelKey) [][]int64 {
 						GinkgoHelper()
 						out := make([][]int64, 0, 11)

@@ -390,10 +390,10 @@ var _ = Describe("MigrateLog", func() {
 					},
 				}
 				MustSucceed(
-					gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Log]{DB: db}),
+					gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Log]{DB: db}),
 				)
 				Expect(
-					gorp.NewCreate[v0.Key, v0.Log]().Entry(&stored).Exec(ctx, db),
+					gorp.NewCreate[v0.Key, *v0.Log]().Entry(&stored).Exec(ctx, db),
 				).To(Succeed())
 
 				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -403,9 +403,9 @@ var _ = Describe("MigrateLog", func() {
 				})).To(Succeed())
 
 				var got v2.Log
-				Expect(gorp.NewRetrieve[v2.Key, v2.Log]().
-					Where(gorp.MatchKeys[v2.Key, v2.Log](stored.Key)).
-					Entry(&got).Exec(ctx, db)).To(Succeed())
+				Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Log]().
+					Where(gorp.MatchKeys[v2.Key, *v2.Log](stored.Key)),
+					&got).Exec(ctx, db)).To(Succeed())
 				Expect(got.Key).To(Equal(stored.Key))
 				Expect(got.Name).To(Equal("chain-log"))
 				Expect(got.Channels).To(HaveLen(1))
@@ -434,8 +434,8 @@ var _ = Describe("Migration", func() {
 				"channels": []any{map[string]any{"channel": "not-a-number"}},
 			},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Log]{DB: db}))
-		Expect(gorp.NewCreate[v0.Key, v0.Log]().Entry(&stored).Exec(ctx, db)).
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Log]{DB: db}))
+		Expect(gorp.NewCreate[v0.Key, *v0.Log]().Entry(&stored).Exec(ctx, db)).
 			To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -448,9 +448,9 @@ var _ = Describe("Migration", func() {
 			Migrations:      []gorp.Migration{v0.Migration, v2.Migration},
 		})).To(Succeed())
 		var got v2.Log
-		Expect(gorp.NewRetrieve[v2.Key, v2.Log]().
-			Where(gorp.MatchKeys[v2.Key, v2.Log](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Log]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Log](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("unparseable"))
 		Expect(got.Channels).To(BeEmpty())
 		dropped := logs.FilterMessage("dropped a log body that does not decode").All()

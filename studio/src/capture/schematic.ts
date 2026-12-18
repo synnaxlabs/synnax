@@ -34,17 +34,16 @@ export const canvas = (page: Page): Locator =>
 const symbols = (page: Page): Locator => page.locator(".react-flow__node");
 
 /**
- * handle returns one of a symbol's attachment points. A symbol can carry
- * several per side, ordered as the symbol renders them; `index` picks among
- * them.
+ * handle returns one of a symbol's attachment points. A symbol can carry several per
+ * side, ordered as the symbol renders them; `index` picks among them.
  */
 export const handle = (symbol: Locator, side: Side, index = 0): Locator =>
   symbol.locator(`.react-flow__handle-${side}`).nth(index);
 
 /**
- * toolbarButton returns a button of the schematic's bottom toolbar by the
- * names of the icons it carries. The buttons have no accessible name of their
- * own, and the create/import pairs differ only by their corner icon.
+ * toolbarButton returns a button of the schematic's bottom toolbar by the names of the
+ * icons it carries. The buttons have no accessible name of their own, and the
+ * create/import pairs differ only by their corner icon.
  */
 export const toolbarButton = (page: Page, ...icons: string[]): Locator => {
   let button = page.locator(".console-nav__drawer.lyra--location-bottom button");
@@ -63,9 +62,9 @@ const drawer = (page: Page): Locator =>
   page.locator(".console-nav__drawer.lyra--location-bottom").first();
 
 /**
- * selectToolbarTab opens a tab of the schematic's bottom toolbar, opening the
- * drawer first when it is closed, as recorded input. Selecting a symbol
- * switches the toolbar to Properties on its own.
+ * selectToolbarTab opens a tab of the schematic's bottom toolbar, opening the drawer
+ * first when it is closed, as recorded input. Selecting a symbol switches the toolbar
+ * to Properties on its own.
  */
 export const selectToolbarTab = async (
   session: CaptureSession,
@@ -85,10 +84,10 @@ export const selectToolbarTab = async (
 };
 
 /**
- * place adds the named symbol to the canvas and drags its body onto
- * `position`, returning the new symbol. The library drops every new symbol at
- * the canvas center, so each one is moved clear before the next is added.
- * Runs as recorded input; call it before recording to stage a shot.
+ * place adds the named symbol to the canvas and drags its body onto `position`,
+ * returning the new symbol. The library drops every new symbol at the canvas center, so
+ * each one is moved clear before the next is added. Runs as recorded input; call it
+ * before recording to stage a shot.
  */
 export const place = async (
   session: CaptureSession,
@@ -121,17 +120,16 @@ export const place = async (
   }
   const symbol = page.locator(`.react-flow__node[data-id="${id}"]`);
   await search.fill("");
-  // Only the symbol's body starts a node drag; the node box also spans its
-  // label slots.
+  // Only the symbol's body starts a node drag; the node box also spans its label slots.
   const body = symbol.locator(".pluto-drag-handle").first();
   await session.drag(body, await point(page, position), { zoom: false });
   return symbol;
 };
 
 /**
- * selectSymbols drags a selection box around `targets`, as recorded input. The
- * box is their combined bounds grown by `padding`, so it must have that much
- * empty canvas around it.
+ * selectSymbols drags a selection box around `targets`, as recorded input. The box is
+ * their combined bounds grown by `padding`, so it must have that much empty canvas
+ * around it.
  */
 export const selectSymbols = async (
   session: CaptureSession,
@@ -206,8 +204,8 @@ export const fitView = async (session: CaptureSession): Promise<void> => {
 };
 
 /**
- * deselect clears the selection by clicking an empty part of the canvas, as
- * recorded input.
+ * deselect clears the selection by clicking an empty part of the canvas, as recorded
+ * input.
  */
 export const deselect = async (
   session: CaptureSession,

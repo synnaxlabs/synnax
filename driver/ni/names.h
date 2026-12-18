@@ -11,9 +11,11 @@
 
 #include <string>
 
+#include "client/cpp/rack/types.gen.h"
+
 namespace driver::ni {
 const std::string MAKE = "NI";
-const std::string INTEGRATION_NAME = "ni";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_NI;
 const std::string SCAN_TASK_TYPE = "ni_scanner";
 const std::string ANALOG_READ_TASK_TYPE = "ni_analog_read";
 const std::string ANALOG_WRITE_TASK_TYPE = "ni_analog_write";

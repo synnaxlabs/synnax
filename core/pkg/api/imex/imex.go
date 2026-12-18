@@ -88,7 +88,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.imex")
+	v := validate.New()
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
 	return v.Error()

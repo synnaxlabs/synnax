@@ -95,7 +95,7 @@ var _ = Describe("Create after a failed create", func() {
 		)
 		stop := GoRun(ctx, db.Run)
 		closeDB := sync.OnceValue(func() error {
-			return errors.Join(stop(), db.Close())
+			return errors.Join(stop(), db.Close(ctx))
 		})
 		DeferCleanup(func() { Expect(closeDB()).To(Succeed()) })
 		Expect(db.CreateChannel(ctx, cesium.Channel{

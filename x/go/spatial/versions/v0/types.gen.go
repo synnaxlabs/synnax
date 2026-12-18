@@ -159,7 +159,7 @@ type CornerLocation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CornerLocation) Validate() error {
-	v := validate.New("CornerLocation")
+	v := validate.New()
 	v.Ternaryf("x", !c.X.IsValid(), "invalid x: %v", c.X)
 	v.Ternaryf("y", !c.Y.IsValid(), "invalid y: %v", c.Y)
 	return v.Error()
@@ -176,7 +176,7 @@ type StickyUnits struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StickyUnits) Validate() error {
-	v := validate.New("StickyUnits")
+	v := validate.New()
 	v.Ternaryf("x", !s.X.IsValid(), "invalid x: %v", s.X)
 	v.Ternaryf("y", !s.Y.IsValid(), "invalid y: %v", s.Y)
 	return v.Error()
@@ -225,7 +225,7 @@ func (s *StickyXY) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StickyXY) Validate() error {
-	v := validate.New("StickyXY")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Root.Validate(), "root") })
 	v.Exec(func() error { return validate.PathedError(s.Units.Validate(), "units") })
 	return v.Error()
@@ -300,7 +300,7 @@ type ClosedBounds struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ClosedBounds) Validate() error {
-	v := validate.New("ClosedBounds")
+	v := validate.New()
 	v.Ternary("lower", !(c.Lower < c.Upper), "must be less than upper")
 	return v.Error()
 }
@@ -407,7 +407,7 @@ type LocationXY struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LocationXY) Validate() error {
-	v := validate.New("LocationXY")
+	v := validate.New()
 	v.Ternaryf("x", !l.X.IsValid(), "invalid x: %v", l.X)
 	v.Ternaryf("y", !l.Y.IsValid(), "invalid y: %v", l.Y)
 	return v.Error()

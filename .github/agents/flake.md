@@ -21,9 +21,17 @@ change a workflow, `.github/agents/`, or a setup script for this task.
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the guides they name for the code you touch.
 2. Read "The issues": the test keys, the jobs, the runs, and the log tails. Read the
    jobs and runs they link with `gh run view`.
-3. Look for an open PR on the same test file (`gh pr list --search "<test file stem>"`).
-   When one exists, open no PR, and name it in the report. Search again right before you
-   open your PR.
+3. Look for an open PR that changes the same test file. Search by file, since a PR that
+   fixes the test may not name it:
+
+   ```sh
+   gh pr list --limit 200 --json number,files \
+     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
+   ```
+
+   When one fixes the same test, open no PR, and name it in the report. Search again
+   right before you open your PR.
+
 4. Find out whether the test is a flake or a regression. Read the history of the test
    and of the code it runs (`git log --oneline -- <file>`), and the PRs that merged just
    before the first failure. A regression fails each run after one PR merged, and its

@@ -244,7 +244,7 @@ const findVariables = async (
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
-  const { args, ...grant } = await Device.targetParams(client, target);
+  const args = Device.targetArgs(target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
@@ -254,7 +254,6 @@ const findVariables = async (
       {
         type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
         args: { ...args, node_id: folder.nodeId },
-        ...grant,
         schema: Device.browseVariablesResponseZ,
         timeout: SEARCH_TIMEOUT,
       },

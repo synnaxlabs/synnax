@@ -45,11 +45,11 @@ func MatchPaths(paths ...string) Filter {
 		}
 	}
 	byPath := matchNamedPaths(nil, named...)
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		if len(keys) == 0 {
 			return byPath(r)
 		}
-		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+		byKey := gorp.MatchKeysFunc[Key, *Channel](func(gorp.Context) ([]Key, error) {
 			return keys, nil
 		})
 		if len(named) == 0 {
@@ -66,7 +66,7 @@ func MatchPaths(paths ...string) Filter {
 // read and its access check, so one map serves only one snapshot and one
 // Retrieve.AllowFolders.
 func matchNamedPaths(known map[string]group.Key, paths ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
@@ -98,7 +98,7 @@ func MatchSiblings(places ...group.Sibling) Filter {
 	for i, p := range places {
 		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
 	}
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.Filter(normal...)
 	}
 }
@@ -109,7 +109,7 @@ func MatchSiblings(places ...group.Sibling) Filter {
 // filter reads the groups when the query runs, through the snapshot it reads, and then
 // matches as MatchGroups does.
 func MatchWithin(keys ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
 			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
 		})

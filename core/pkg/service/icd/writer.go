@@ -22,7 +22,7 @@ import (
 // Writer creates, updates, and deletes ICDs within a transaction.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, ICD]
+	table      *gorp.Table[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -84,14 +84,14 @@ func (w Writer) Import(
 	var ic ICD
 	if err = w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, ICD](key)).
-		ChangeErr(func(_ gorp.Context, existing ICD) (ICD, error) {
-			ic = merge(existing, messages)
+		Where(gorp.MatchKeys[Key, *ICD](key)).
+		ChangeErr(func(_ gorp.Context, existing *ICD) (*ICD, error) {
+			ic = merge(*existing, messages)
 			assignKeys(&ic)
 			if err := ic.Validate(); err != nil {
-				return ICD{}, err
+				return nil, err
 			}
-			return ic, nil
+			return &ic, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return ICD{}, err
@@ -125,7 +125,7 @@ func (w Writer) ImportNew(
 // Delete deletes the ICDs with the given keys. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, ICD](keys...)).
+		Where(gorp.MatchKeys[Key, *ICD](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -138,16 +138,16 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, ICD](key)).
-		ChangeErr(func(_ gorp.Context, ic ICD) (ICD, error) {
-			next, err := Reduce(ic, acts...)
+		Where(gorp.MatchKeys[Key, *ICD](key)).
+		ChangeErr(func(_ gorp.Context, ic *ICD) (*ICD, error) {
+			next, err := Reduce(*ic, acts...)
 			if err != nil {
-				return ICD{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return ICD{}, err
+				return nil, err
 			}
-			return next, requireKeys(next)
+			return &next, requireKeys(next)
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -160,7 +160,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // with no key. Apply cannot assign keys, as the actions it broadcasts would not carry
 // them.
 func requireKeys(ic ICD) error {
-	v := validate.New("icd")
+	v := validate.New()
 	for i, m := range ic.Messages {
 		path := "messages." + strconv.Itoa(i)
 		v.Ternary(path+".key", m.Key == uuid.Nil(), "required")

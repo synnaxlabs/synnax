@@ -150,7 +150,7 @@ condition, or a function body.
 ```arc channels="pump_speed, pump_stopped"
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }

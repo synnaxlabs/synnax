@@ -62,7 +62,7 @@ var _ = Describe("Unmigrated", func() {
 			Config:   config,
 			Snapshot: true,
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		Expect(versions.Unmigrated(ctx, db)).To(ConsistOf(t))
 	})
@@ -77,7 +77,7 @@ var _ = Describe("Unmigrated", func() {
 				Config:   config,
 				Snapshot: true,
 			}
-			Expect(gorp.NewCreate[v3.Key, v3.Task]().Entry(&t).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v3.Key, *v3.Task]().Entry(&t).Exec(ctx, db)).
 				To(Succeed())
 			Expect(versions.Unmigrated(ctx, db)).To(ConsistOf(v2.Task{
 				Key:      t.Key,
@@ -92,7 +92,7 @@ var _ = Describe("Unmigrated", func() {
 	It("Should return no rows once the snapshots are deleted", func(ctx SpecContext) {
 		markApplied(ctx, v3.Migration.Key(), v4.SnapshotMigrationKey)
 		t := v3.Task{Key: uuid.New(), Name: "Tank", Type: "modbus_read"}
-		Expect(gorp.NewCreate[v3.Key, v3.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v3.Key, *v3.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		Expect(versions.Unmigrated(ctx, db)).To(BeEmpty())
 	})

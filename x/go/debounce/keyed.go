@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package debounce coalesces rapid triggers of each key into one callback, with a cap
+// on the total delay and cancellation of the callback that a new fire supersedes.
 package debounce
 
 import (
@@ -61,7 +63,7 @@ func (c KeyedConfig[K]) Override(other KeyedConfig[K]) KeyedConfig[K] {
 
 // Validate returns an error if c contains invalid values.
 func (c KeyedConfig[K]) Validate() error {
-	v := validate.New("debounce.keyed")
+	v := validate.New()
 	v.GreaterThan("delay", c.Delay, 0)
 	v.GreaterThanEq("max_delay", c.MaxDelay, 0)
 	v.NotNil("clock", c.Clock)

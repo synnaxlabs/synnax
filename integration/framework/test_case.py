@@ -108,9 +108,8 @@ class TestCase(ABC):
     # Opt-in: when True, the base lifecycle records cluster status notifications
     # for the duration of the test so wait_for_notification can match them.
     collect_notifications: bool = False
-    # Opt-in: when True, the base lifecycle records per-task status updates for
-    # the duration of the test so wait_for_task_status / task_is_running can
-    # read them.
+    # Opt-in: when True, the base lifecycle records per-task status updates for the
+    # duration of the test so wait_for_task_status / task_is_running can read them.
     collect_task_status: bool = False
 
     log_client: LogClient

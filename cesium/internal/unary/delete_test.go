@@ -1310,7 +1310,7 @@ var _ = Describe("Delete", func() {
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						Expect(
 							deleteRange(ctx, indexDB, telem.NewRangeSeconds(14, 20)),
@@ -1624,7 +1624,7 @@ var _ = Describe("Delete", func() {
 							ctx,
 							(10 * telem.SecondTS).Range(12*telem.SecondTS),
 						)).Error().To(MatchError(claim.ErrHeld))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					})
 				It(
 					"Should return an error for an invalid range",
@@ -1702,7 +1702,7 @@ var _ = Describe("Delete", func() {
 						w.WriteUnless(ctx, telem.NewSeriesV[int64](0, 1, 2, 3), nil),
 					)
 					MustSucceed(w.Commit(ctx))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 			})
 
@@ -1770,7 +1770,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(hasData).To(BeTrue())
 
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						hasData = MustSucceed(
 							hasDataFor(
@@ -1798,7 +1798,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(hasData).To(BeTrue())
 
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						hasData = MustSucceed(
 							hasDataFor(
@@ -1826,7 +1826,7 @@ var _ = Describe("Delete", func() {
 						)
 						Expect(hasData).To(BeFalse())
 
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					},
 				)
 				It("Should make a writer wait until release", func(ctx SpecContext) {
@@ -1844,7 +1844,7 @@ var _ = Describe("Delete", func() {
 					release()
 					var w *unary.Writer
 					Eventually(opened).Should(Receive(&w))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 				It(
 					"Should return an error when the DB is closed",
@@ -1915,5 +1915,5 @@ func writeCommits(ctx context.Context, db *unary.DB, series ...telem.Series) {
 		MustSucceed2(w.WriteUnless(ctx, s, nil))
 		MustSucceed(w.Commit(ctx))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }

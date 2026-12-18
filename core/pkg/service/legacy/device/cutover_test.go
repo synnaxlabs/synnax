@@ -75,7 +75,7 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"identifier": "dev1"},
 		}
 		Expect(
-			gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev),
+			gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev),
 		).To(Succeed())
 	})
 
@@ -105,7 +105,7 @@ var _ = Describe("Cutover", func() {
 			Expect(tx.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewRetrieve().
-				Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
 		})
 	})
@@ -114,7 +114,7 @@ var _ = Describe("Cutover", func() {
 		keep := func(ctx SpecContext, g *group.Group) *group.Key {
 			GinkgoHelper()
 			g.Key, g.Scope = uuid.New(), resource.TypeDevice
-			Expect(gorp.NewCreate[group.Key, group.Group]().Entry(g).Exec(ctx, tx)).
+			Expect(gorp.NewCreate[group.Key, *group.Group]().Entry(g).Exec(ctx, tx)).
 				To(Succeed())
 			dev.Group = &g.Key
 			return MustSucceed(device.KeepGroup(
@@ -149,11 +149,11 @@ var _ = Describe("Cutover", func() {
 				Model:    "NI 9205",
 			}
 			Expect(
-				gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, owner),
+				gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &owner),
 			).To(Succeed())
 			// A v0.62 Core gave each device an unknown status.
 			for _, d := range []device.Device{dev, owner} {
-				Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 					Key:     d.Key + "-status",
 					Owner:   new(d.ResourceID()),
 					Name:    d.Name,
@@ -174,7 +174,9 @@ var _ = Describe("Cutover", func() {
 				Message:     "Device present",
 				Description: "Found on the last scan.",
 			}
-			Expect(stat.NewMigrationWriter(tx).Set(ctx, prev.ToAny())).To(Succeed())
+			Expect(
+				stat.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny())),
+			).To(Succeed())
 			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx, tx, stat, dev.Key, owner.ResourceID(),
 			)).To(Succeed())

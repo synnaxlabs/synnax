@@ -194,6 +194,7 @@ class TestUp:
         assert "--env SYNNAX_LICENSE_KEY" in run
         assert "--memory 1g --memory-swap 1g --cpus 0.25" in run
         assert "--env GOMEMLIMIT=800MiB" in run
+        assert "--env SYNNAX_PASSWORD=synnax-test-password" in run
         assert run.endswith(
             "registry/synnax-preview:pr-12 --listen 0.0.0.0:9090 --insecure --mem "
             "--no-driver"
@@ -202,6 +203,7 @@ class TestUp:
         assert docker[-2:] == [
             "docker exec caddy caddy reload --config /etc/caddy/Caddyfile",
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
+            "--env SYNNAX_PASSWORD=synnax-test-password "
             "registry/sample:pr-12 http://synnax-pr-12:9090",
         ]
         cert = host.path / "acme" / "certificates" / "_.preview.example.com"
@@ -395,10 +397,12 @@ class TestDevices:
     def test_should_seed_the_core_after_the_sample(self, host: Host) -> None:
         assert self.up(host).returncode == 0
         assert host.docker()[-2:] == [
-            "docker run --rm --network preview --memory 1g --cpus 0.25 sample "
+            "docker run --rm --network preview --memory 1g --cpus 0.25 "
+            "--env SYNNAX_PASSWORD=synnax-test-password sample "
             "http://synnax-pr-12:9090",
             "docker run --rm --init --network preview --memory 512m --cpus 0.25 "
-            f"devices devices/seed.py http://synnax-pr-12:9090 {SIM}",
+            "--env SYNNAX_PASSWORD=synnax-test-password devices devices/seed.py "
+            f"http://synnax-pr-12:9090 {SIM}",
         ]
 
     def test_should_fail_when_the_seed_fails(self, host: Host) -> None:

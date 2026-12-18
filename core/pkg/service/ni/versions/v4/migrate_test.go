@@ -79,9 +79,9 @@ var _ = Describe("AnalogWriteMigration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[uuid.UUID, v3.AnalogWriteConfig]{DB: db},
+				gorp.TableConfig[uuid.UUID, *v3.AnalogWriteConfig]{DB: db},
 			))
-			Expect(gorp.NewCreate[uuid.UUID, v3.AnalogWriteConfig]().
+			Expect(gorp.NewCreate[uuid.UUID, *v3.AnalogWriteConfig]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -94,9 +94,9 @@ var _ = Describe("AnalogWriteMigration", func() {
 				Migrations:      []gorp.Migration{v4.AnalogWriteMigration},
 			})).To(Succeed())
 			var got v4.AnalogWriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v4.AnalogWriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v4.AnalogWriteConfig](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.AnalogWriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v4.AnalogWriteConfig](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			first, ok := got.Channels[0].Variant.(v4.AOFuncGenChannel)
 			Expect(ok).To(BeTrue())
 			Expect(first.Frequency).To(Equal(1.0))
@@ -174,11 +174,11 @@ var _ = Describe("MigrateCIChannel", func() {
 var _ = Describe("CounterReadMigration", func() {
 	It("Should store each measurement time that v0.62 stored as a span",
 		func(ctx SpecContext) {
-			got, fields := runStored[v3.CounterReadConfig, v4.CounterReadConfig](
+			got, fields := runStored[*v3.CounterReadConfig, *v4.CounterReadConfig](
 				ctx,
 				"ni_counter_read_config",
 				v4.CounterReadMigration,
-				v3.CounterReadConfig{
+				&v3.CounterReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.CIChannel{
 						{Variant: v3.CIFrequencyChannel{
@@ -364,7 +364,7 @@ func runStored[I, O gorp.Entry[uuid.UUID]](
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, I]{DB: db}))
-	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(&old).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(old).Exec(ctx, db)).To(Succeed())
 	core, logs := observer.New(zapcore.WarnLevel)
 	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
@@ -392,11 +392,11 @@ var noScale = v3.CustomScale{CustomScale: v3.Scale{Variant: v3.NoneScale{}}}
 var _ = Describe("AnalogReadMigration", func() {
 	It("Should clamp stored ports, disable their channels, and log each change",
 		func(ctx SpecContext) {
-			got, fields := runStored[v3.AnalogReadConfig, v4.AnalogReadConfig](
+			got, fields := runStored[*v3.AnalogReadConfig, *v4.AnalogReadConfig](
 				ctx,
 				"ni_analog_read_config",
 				v4.AnalogReadMigration,
-				v3.AnalogReadConfig{
+				&v3.AnalogReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.AIChannel{
 						{Variant: v3.AIThermocoupleChannel{
@@ -477,11 +477,11 @@ var _ = Describe("Stored migrations", func() {
 			Expect(got.fields).To(ConsistOf("Port", "Disabled"))
 		},
 		Entry("counter read", func(ctx SpecContext) storedPort {
-			got, fields := runStored[v3.CounterReadConfig, v4.CounterReadConfig](
+			got, fields := runStored[*v3.CounterReadConfig, *v4.CounterReadConfig](
 				ctx,
 				"ni_counter_read_config",
 				v4.CounterReadMigration,
-				v3.CounterReadConfig{
+				&v3.CounterReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.CIChannel{{Variant: v3.CIFrequencyChannel{
 						BaseCIChannel: v3.BaseCIChannel{
@@ -506,21 +506,21 @@ var _ = Describe("Stored migrations", func() {
 					CustomScale:   noScale,
 				}}},
 			}
-			got, fields := runStored[v3.AnalogWriteConfig, v4.AnalogWriteConfig](
+			got, fields := runStored[*v3.AnalogWriteConfig, *v4.AnalogWriteConfig](
 				ctx,
 				"ni_analog_write_config",
 				v4.AnalogWriteMigration,
-				old,
+				&old,
 			)
 			base := got.Channels[0].Base()
 			return storedPort{base.Port, base.Disabled, fields}
 		}),
 		Entry("digital read", func(ctx SpecContext) storedPort {
-			got, fields := runStored[v3.DigitalReadConfig, v4.DigitalReadConfig](
+			got, fields := runStored[*v3.DigitalReadConfig, *v4.DigitalReadConfig](
 				ctx,
 				"ni_digital_read_config",
 				v4.DigitalReadMigration,
-				v3.DigitalReadConfig{
+				&v3.DigitalReadConfig{
 					Key:      uuid.New(),
 					Device:   legacyKey,
 					Channels: []v3.DIChannel{{Key: "di", Port: 70000, Line: 4}},
@@ -535,11 +535,11 @@ var _ = Describe("Stored migrations", func() {
 				Device:   legacyKey,
 				Channels: []v3.DOChannel{{Key: "do", Port: 65536, Line: 3}},
 			}
-			got, fields := runStored[v3.DigitalWriteConfig, v4.DigitalWriteConfig](
+			got, fields := runStored[*v3.DigitalWriteConfig, *v4.DigitalWriteConfig](
 				ctx,
 				"ni_digital_write_config",
 				v4.DigitalWriteMigration,
-				old,
+				&old,
 			)
 			ch := got.Channels[0]
 			return storedPort{ch.Port, ch.Disabled, fields}
@@ -622,11 +622,11 @@ var _ = Describe("Range defaults", func() {
 var _ = Describe("Range logs", func() {
 	DescribeTable("Should log a stored range that the migration changes",
 		func(ctx SpecContext, minVal, maxVal float64, logged bool) {
-			_, fields := runStored[v3.AnalogWriteConfig, v4.AnalogWriteConfig](
+			_, fields := runStored[*v3.AnalogWriteConfig, *v4.AnalogWriteConfig](
 				ctx,
 				"ni_analog_write_config",
 				v4.AnalogWriteMigration,
-				v3.AnalogWriteConfig{
+				&v3.AnalogWriteConfig{
 					Key: uuid.New(),
 					Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
 						BaseAOChannel: v3.BaseAOChannel{Key: "ao"},

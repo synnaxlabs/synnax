@@ -273,12 +273,12 @@ var _ = Describe("Power loss", func() {
 			disk := MustSucceed(base.Crash(fault.CrashConfig{}))
 			disk.Fill(room)
 			_, err := diskBackups(disk).Undo()
+			disk.Free()
 			if err == nil {
 				expectUndone(ctx, disk)
 				break
 			}
 			Expect(err).To(MatchError(syscall.ENOSPC))
-			disk.Free()
 			if diskExists(disk, restoreMarkerFile) {
 				stopped++
 				Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).

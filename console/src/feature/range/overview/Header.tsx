@@ -319,7 +319,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
               level="p"
               variant="shadow"
               className={CSS.BE("range-overview", "timeline")}
-              parent={parent?.timeRange.numeric}
+              parent={parent?.timeRange.string}
               {...p}
             />
           )}

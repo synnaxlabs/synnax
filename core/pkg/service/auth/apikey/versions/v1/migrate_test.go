@@ -28,16 +28,16 @@ func migrate(ctx SpecContext, old v0.APIKey) v1.APIKey {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.APIKey]{DB: db}))
-	Expect(gorp.NewCreate[v0.Key, v0.APIKey]().Entry(&old).Exec(ctx, db)).
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.APIKey]{DB: db}))
+	Expect(gorp.NewCreate[v0.Key, *v0.APIKey]().Entry(&old).Exec(ctx, db)).
 		To(Succeed())
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.APIKey]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.APIKey]{
 		DB: db, Migrations: []gorp.Migration{v1.Migration},
 	}))
 	var got v1.APIKey
-	Expect(gorp.NewRetrieve[v1.Key, v1.APIKey]().
-		Where(gorp.MatchKeys[v1.Key, v1.APIKey](old.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.APIKey]().
+		Where(gorp.MatchKeys[v1.Key, *v1.APIKey](old.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 

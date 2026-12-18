@@ -85,3 +85,24 @@ describe("fixedArray", () => {
     expect(Array.from(data)).toEqual([1, 2, 3, -4, 5]);
   });
 });
+
+describe("IterativeSeries", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("should accept a rate as a number of hertz", () => {
+    const s = new telem.IterativeSeries({
+      data: [new Float32Array([1, 2, 3])],
+      rate: 1,
+    });
+    s.start(10);
+    const startPosition = s.position;
+    vi.advanceTimersByTime(100);
+    expect(s.position).toBe(startPosition + 1);
+    s.cleanup();
+  });
+});

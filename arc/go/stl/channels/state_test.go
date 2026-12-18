@@ -1203,3 +1203,18 @@ var _ = Describe("A function that writes the index", func() {
 		Expect(fr.Get(data).Series[0].Len()).To(BeEquivalentTo(8))
 	})
 })
+
+var _ = Describe("A write node on an index channel", func() {
+	It("Should write each timestamp once", func() {
+		const idx uint32 = 2
+		s := channels.NewProgramState([]channels.Digest{
+			{Key: idx, DataType: telem.TimestampT, Index: idx},
+		})
+		stamps := telem.NewSeriesSecondsTSV(100, 200)
+		writeChannel(s, idx, stamps, stamps)
+		fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
+		Expect(changed).To(BeTrue())
+		Expect(fr.Get(idx).Series).To(HaveLen(1))
+		Expect(fr.Get(idx).Series[0]).To(MatchSeries(stamps))
+	})
+})

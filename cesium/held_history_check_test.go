@@ -73,7 +73,7 @@ var _ = Describe(
 							lw.Write(ctx, telem.MultiFrame(later, series), nil),
 						)
 						MustSucceed2(lw.Commit(ctx, nil))
-						Expect(lw.Close()).To(Succeed())
+						Expect(lw.Close(ctx)).To(Succeed())
 						var (
 							fired, fast atomic.Bool
 							otherErr    error
@@ -109,7 +109,7 @@ var _ = Describe(
 										); err == nil {
 											_, _, err = other.Commit(ctx, nil)
 										}
-										return xerrors.Join(err, other.Close())
+										return xerrors.Join(err, other.Close(ctx))
 									}()
 								}()
 								select {
@@ -137,7 +137,7 @@ var _ = Describe(
 							telem.NewSeriesV[int64](3),
 						}), func(k cesium.ChannelKey) bool { return k == held }))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(fired.Load()).To(BeTrue())
 						Eventually(finished).Should(BeClosed())
 						Expect(otherErr).ToNot(HaveOccurred())

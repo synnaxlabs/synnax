@@ -105,7 +105,14 @@ export const startCore = async ({
     );
   await mkdir(outDir, { recursive: true });
   const log = createWriteStream(path.join(outDir, "core.log"));
-  const args = ["start", "-mi", "-l", `localhost:${port}`];
+  const args = [
+    "start",
+    "-mi",
+    "-l",
+    `localhost:${port}`,
+    "--password",
+    "synnax-test-password",
+  ];
   if (!driver) args.push("--no-driver");
   else if (integrations != null)
     args.push(`--enable-integrations=${integrations.join(",")}`);

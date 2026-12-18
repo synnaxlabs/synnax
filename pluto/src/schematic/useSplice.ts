@@ -8,19 +8,26 @@
 // included in the file licenses/APL.txt.
 
 import { type actions, schematic } from "@synnaxlabs/client";
-import { box, xy } from "@synnaxlabs/x";
+import { box, id, location, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type RefObject, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
+import { Gesture } from "@/schematic/gesture";
+import { Node } from "@/schematic/node";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
+import { wall } from "@/schematic/wall";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
 const TOUCH = 12;
+
+/** NECK is how far out of the wall a joined agitator's mount stands: one grid step,
+ * the length of the neck pipe between them. */
+const NECK = Base.snap.GRID;
 
 /** TURN is the orientation that runs a symbol along each axis. */
 const TURN = { x: "left", y: "top" } as const;
@@ -49,12 +56,15 @@ interface Landing {
 /**
  * useSplice runs a pipe through a symbol that a person drops onto it, from the symbol
  * list or by dragging a symbol that has no pipes. The symbol turns to run along the
- * pipe when it can, and moves square onto it.
+ * pipe when it can, and moves square onto it. An agitator that lands with its mount
+ * near the wall of a tank joins it as a pipe end does: it takes a free nozzle there or
+ * forms one, moves to stand one grid step over it, and a neck pipe joins the two.
  */
 export const useSplice = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
+  snapRef: RefObject<Base.snap.State | undefined>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -67,8 +77,78 @@ export const useSplice = (
     let frame = 0;
     const nodes = () => store.nodesStore.getState().nodeLookup;
     const dom = () => store.optionsStore.getState().domNode;
-    const inside = (e: Event): boolean =>
-      e.target instanceof Node && dom()?.contains(e.target) === true;
+
+    const tube = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
+
+    // mountOn returns the actions that join a mount that lands to the wall of the
+    // nearest tank it faces, or null when it is not a mount or no tank's wall is near
+    // its handle. A nozzle that a pipe holds there keeps the mount where it landed.
+    const mountOn = (node: InternalNode): schematic.Action[] | null => {
+      const config = configs.current.get(node.id);
+      if (
+        config?.variant !== "symbol" ||
+        config.spec.type !== "builtin" ||
+        !Node.mounted(config.spec.name)
+      )
+        return null;
+      const [mount] = Base.portsOf(node.internals);
+      if (mount == null) return null;
+      const side = location.swap(mount.orientation);
+      const near = wall.nearest({
+        nodes: nodes().values(),
+        configs: configs.current,
+        edges: edges.current,
+        source: node.id,
+        cursor: mount.position,
+        zoom: flow.getZoom(),
+        snap: snapRef.current,
+        half: tube / 2,
+        side,
+      });
+      if (near == null || near.handle?.free === false) return null;
+      const { tank, config: base, spot, at, handle } = near;
+      const out: schematic.Action[] = [];
+      let param: string;
+      let end = at;
+      if (handle != null) {
+        param = handle.port.param;
+        end = handle.port.position;
+      } else {
+        param = id.create();
+        const held = new Set(
+          edges.current.flatMap((e) =>
+            [e.source, e.target].filter((h) => h.node === tank).map((h) => h.param),
+          ),
+        );
+        out.push(
+          ...schematic.setChanged({
+            key: tank,
+            base,
+            next: {
+              ...base,
+              nozzles: Node.Tank.add(base.nozzles, held, param, spot.nozzle),
+            },
+          }),
+        );
+      }
+      const stand = xy.translate(end, xy.scale(Edge.Route.OUTWARD[side], NECK));
+      const blank = Edge.REGISTRY.pipe.defaultConfig();
+      return [
+        schematic.setNodePosition({
+          key: node.id,
+          position: xy.translate(node.position, xy.sub(stand, mount.position)),
+        }),
+        ...out,
+        schematic.addEdge({
+          edge: {
+            key: id.create(),
+            source: { node: node.id, param: mount.param },
+            target: { node: tank, param },
+            config: { ...blank, bends: [], segments: [] },
+          },
+        }),
+      ];
+    };
 
     const inlineOf = (node: InternalNode): tee.Inline => ({
       key: node.id,
@@ -99,6 +179,15 @@ export const useSplice = (
         )
       )
         return true;
+      const mounted = mountOn(node);
+      if (mounted != null) {
+        const tx = l.tx ?? beginTransaction({ key });
+        l.tx = null;
+        tx.add(mounted);
+        void tx.commit();
+        void l.gesture.commit({ gathers: true });
+        return true;
+      }
       const inline = inlineOf(node);
       if (l.turned != null && tee.axisOf(inline) !== l.turned) return false;
       const b = Base.internalNodeBox(node);
@@ -171,7 +260,8 @@ export const useSplice = (
     const onPointerDown = (e: PointerEvent): void => {
       drop();
       release();
-      if (e.button !== 0 || !inside(e) || !(e.target instanceof Element)) return;
+      if (e.button !== 0 || !Gesture.inside(dom(), e) || !(e.target instanceof Element))
+        return;
       if (e.target.closest(".react-flow__handle") != null) return;
       const id = e.target.closest(".react-flow__node")?.getAttribute("data-id");
       const node = id == null ? undefined : nodes().get(id);
@@ -197,7 +287,7 @@ export const useSplice = (
     };
 
     const onDrop = (e: DragEvent): void => {
-      if (!inside(e)) return;
+      if (!Gesture.inside(dom(), e)) return;
       watch({
         key: null,
         from: null,
@@ -223,5 +313,5 @@ export const useSplice = (
       window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("drop", onDrop, true);
     };
-  }, [lines, edges, configs, flow, store, key, beginTransaction]);
+  }, [lines, edges, configs, snapRef, flow, store, key, beginTransaction]);
 };

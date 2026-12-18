@@ -11,7 +11,8 @@
 # failure_streak.py decides from the earlier scheduled runs whether a run posts. A failed
 # scheduled run of a watched workflow starts this from its last job, through
 # relay.failure.yaml. A scheduled run that passes starts it through workflow_run. A
-# self-reporting workflow posts its own failures, so it starts neither.
+# self-reporting workflow posts its own failures, so it starts neither. Nightly starts
+# neither too, since the digest of Report - CI failures covers it.
 name: Report - Failures
 run-name: Report run ${{ inputs.run || github.event.workflow_run.id }}
 
@@ -36,7 +37,6 @@ on:
       - CodeQL
       - Dispatch - Agents
       - Fuzz - Go
-      - Nightly
       - Relay - Queue
       - Relay - Sweep
       - Report - Agents
@@ -50,6 +50,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
 
 jobs:
   report:
@@ -79,7 +80,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           for _ in $(seq 120); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
+            .github/scripts/gh_api.sh \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT" \
               > "$RUNNER_TEMP/run"
             if [ "$(jq -r .status "$RUNNER_TEMP/run")" = completed ]; then
               exit 0

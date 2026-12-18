@@ -22,7 +22,7 @@ import (
 )
 
 // readsOf returns the read of each enabled entry of cfg, at entries.i of cfg.
-func (s *Service[R, W]) readsOf(cfg *R) []read.Read {
+func (s *Service[R, W, PR, PW]) readsOf(cfg PR) []read.Read {
 	var reads []read.Read
 	for i, e := range s.entries(cfg) {
 		if e.Disabled {

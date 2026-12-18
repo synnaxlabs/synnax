@@ -124,6 +124,43 @@ describe("arc", () => {
         .toEqual("hello");
     });
 
+    it("replaces the text of a text-mode Arc", async () => {
+      const created = await client.arcs.create({
+        ...newTextArc(`set-text-${id.create()}`),
+        source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
+      });
+      const next = "export func g() i64 { return 2 }";
+      await client.arcs.setText(created.key, next);
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual(next);
+      await client.arcs.setText(created.key, "");
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual("");
+    });
+
+    it("throws NotFoundError when setting the text of a missing Arc", async () => {
+      await expect(client.arcs.setText(uuid.create(), "x")).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("refuses to set the text of a graph-mode Arc", async () => {
+      const created = await client.arcs.create({
+        name: `set-text-graph-${id.create()}`,
+        type: "automation",
+        source: { mode: "graph" },
+      });
+      await expect(client.arcs.setText(created.key, "x")).rejects.toThrow(
+        ValidationError,
+      );
+    });
+
     it("drops deleted characters from the materialized raw text", async () => {
       const created = await client.arcs.create(newTextArc(`dispatch-${id.create()}`));
       const gen = new crdt.Text(2);
@@ -201,6 +238,7 @@ describe("arc", () => {
       const off = client.arcs.task.watch(created.key).onChange(vi.fn());
       try {
         expect(await client.arcs.task.retrieve(created.key)).toBeNull();
+        await waitForStreamLive(client.connection);
         const tsk = await attachTask(created.key);
         await expect
           .poll(() => {
@@ -222,6 +260,7 @@ describe("arc", () => {
       try {
         const res = await client.arcs.task.retrieve(created.key);
         expect(res?.key).toEqual(tsk.key);
+        await waitForStreamLive(client.connection);
         await client.statuses.set(
           status.create<ReturnType<typeof task.statusDetailsZ>>({
             owner: task.resourceID(tsk.key),
@@ -342,12 +381,12 @@ describe("arc", () => {
       expect(second?.config.hash).not.toEqual(first?.config.hash);
     });
 
-    it("clears the rack by deleting the task", async () => {
+    it("unbinds the Arc by deleting its task", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`clear-rack-${id.create()}`));
       const tsk = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (tsk == null) throw new Error("expected a deployment task");
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       // The task cache may briefly serve the deleted task until the delete signal
       // lands, so poll for the rejection.
       await expect
@@ -371,7 +410,7 @@ describe("arc", () => {
       // Caching both the task and its status arms the cached fast-path, so a
       // retrieve after the rack is cleared answers locally instead of asking the Core.
       await client.tasks.retrieve(tsk.key);
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       await expect(client.tasks.retrieve(tsk.key)).rejects.toThrow();
     });
 
@@ -400,6 +439,21 @@ describe("arc", () => {
       await expect(
         client.arcs.updateTask(created.key, { performance: "low" }),
       ).rejects.toThrow("cannot set the task settings of an arc with no rack");
+    });
+
+    it("rejects a rack of 0", async () => {
+      const created = await client.arcs.create(newTextArc(`rack-0-${id.create()}`));
+      await expect(client.arcs.updateTask(created.key, { rack: 0 })).rejects.toThrow();
+    });
+
+    it("rejects an unbind with a rack", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(
+        newTextArc(`unbind-rack-${id.create()}`),
+      );
+      await expect(
+        client.arcs.updateTask(created.key, { unbind: true, rack: rack.key }),
+      ).rejects.toThrow("must be empty when unbinding");
     });
 
     it("sets auto start and keeps the performance", async () => {

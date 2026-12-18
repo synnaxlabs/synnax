@@ -410,6 +410,14 @@ describe("log reducer", () => {
 describe("group and project patches", () => {
   const G1 = "11111111-1111-4111-8111-111111111111";
   const G2 = "22222222-2222-4222-8222-222222222222";
+  it.each(["group", "project"] as const)(
+    "should clear the %s with a set of null, as the Core sends it",
+    (field) => {
+      const doc = createEmpty({ group: G1, project: G2 });
+      const { next } = log.reduceAll(doc, [log.set({ path: [field], value: null })]);
+      expect(next).not.toHaveProperty(field);
+    },
+  );
   it("should move the document into the group", () => {
     const doc = createEmpty();
     expect(

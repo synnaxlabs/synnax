@@ -81,7 +81,7 @@ func openStored(ctx SpecContext, opts ...cesium.Option) testutil.Node {
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
-		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", opts...))),
+		TS:   DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...))),
 	}
 	StartRun(store.Run)
 	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})

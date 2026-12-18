@@ -906,6 +906,26 @@ TEST_F(TestReadTask, testEmptyChannelList) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST_F(TestReadTask, testReadSizeCountsEnabledChannels) {
+    auto cfg = task_cfg_json;
+    cfg["sample_rate"] = 60'000'000;
+    cfg["stream_rate"] = 1;
+    cfg["channels"] = x::json::json::array({cfg["channels"][0], cfg["channels"][1]});
+
+    auto over = x::json::Parser(cfg);
+    const auto over_cfg = std::make_unique<ReadTaskConfig>(ctx->client, over);
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    const auto errs = over.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "sample_rate");
+
+    cfg["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(cfg);
+    const auto under_cfg = std::make_unique<ReadTaskConfig>(ctx->client, under);
+    ASSERT_NIL(under.error());
+}
+
 /// @brief it should return error when all channels are disabled.
 TEST_F(TestReadTask, testDisabledChannels) {
     const auto disabled_cfg = this->create_cfg(
@@ -1113,6 +1133,50 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     secured_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(secured_cfg);
     ASSERT_TRUE(secured->start_and_wait());
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should wait for a server that trusts the first certificate to pin one,
+/// then read with the pin without a new configuration.
+TEST_F(TestReadTask, testReadWaitsForServerCertificatePin) {
+    const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
+    auto secured_cfg = testutil::ServerConfig::create_default();
+    secured_cfg.identity = server_id;
+    const auto secured = std::make_unique<testutil::Server>(secured_cfg);
+    ASSERT_TRUE(secured->start_and_wait());
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *ctx->client,
+            this->opc_server.rack,
+            testutil::secured_connection(
+                secured->endpoint(),
+                synnax::opcua::server::FirstUseTrust{}
+            )
+        )
+    );
+    task_cfg_json["device"] = server.key.to_string();
+    auto p = x::json::Parser(task_cfg_json);
+    UnaryReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto err = source.read(breaker, fr).error;
+    ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNPINNED);
+    ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(conn_pool->size(), 0);
+    ASSERT_NIL(
+        testutil::pin(
+            *ctx->client,
+            server.key,
+            secured->endpoint(),
+            secret::testutil::create_certificate(
+                *ctx->client,
+                server_id.certificate.pem()
+            )
+        )
+    );
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_NIL(source.stop());
 }

@@ -605,11 +605,35 @@ std::pair<Pool::Connection, x::errors::Error> Pool::acquire(
     const std::string &log_prefix,
     const std::chrono::steady_clock::time_point deadline
 ) {
+    // A connect would only fail, and its failures would open the breaker for the
+    // health check that pins the certificate.
+    if (cfg.secured() && !cfg.certificate_validation_disabled &&
+        !cfg.server_certificate.has_value())
+        return {Connection(nullptr, nullptr, ""), errors::SERVER_CERTIFICATE_UNPINNED};
+    return this->connect_pooled(cfg, log_prefix, deadline, false);
+}
+
+std::pair<Pool::Connection, x::errors::Error>
+Pool::acquire_for_pin(const Config &cfg, const std::string &log_prefix) {
+    return this->connect_pooled(
+        cfg,
+        log_prefix,
+        std::chrono::steady_clock::time_point::max(),
+        true
+    );
+}
+
+std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
+    const Config &cfg,
+    const std::string &log_prefix,
+    const std::chrono::steady_clock::time_point deadline,
+    const bool first_certificate_trusted
+) {
     if (std::chrono::steady_clock::now() >= deadline)
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
     auto [sec, sec_err] = resolve_security(cfg, *this->store);
     if (sec_err) return {Connection(nullptr, nullptr, ""), sec_err};
-    sec.first_certificate_trusted = true;
+    sec.first_certificate_trusted = first_certificate_trusted;
     const std::string settings = settings_key(cfg);
     const std::string key = pool_key(settings, sec);
 

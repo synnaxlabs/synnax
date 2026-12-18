@@ -85,7 +85,7 @@ const apiKey = await client.secrets.create({
   value: "<your-sift-api-key>",
 });
 const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
-const sift = await client.sift.environments.create({
+const environment = await client.sift.environments.create({
   name: "Sift",
   rack: rack.key,
   address: { host: "grpc-api.siftstack.com", port: 443 },
@@ -102,7 +102,7 @@ An environment uses TLS unless you pass `transport: { type: "plaintext" }`.
 
 ## Upload data
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 Open the upload dialog from one of these places. The Sift items show in these menus only
@@ -153,6 +153,25 @@ print(client.statuses.retrieve(key=upload).message)
 range, pass `time_range=sy.TimeRange(start, end)` in place of `range_key`.
 
   </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rng = await client.ranges.retrieve("Hotfire 12");
+const pressure = await client.channels.retrieve("pressure");
+
+const upload = await client.sift.upload(environment, {
+  asset: "Test stand 1",
+  channels: [pressure.key],
+  rangeKey: rng.key,
+});
+console.log((await client.statuses.retrieve({ key: upload })).message);
+```
+
+`upload` returns the key of the status of the upload. To upload a time span with no
+range, pass `timeRange: new TimeRange(start, end)` in place of `rangeKey`. A refused
+upload throws an `UploadRejectedError`.
+
+  </Fragment>
 </Client.Tabs>
 
 The Core queues the upload and sends it in the background:
@@ -176,7 +195,7 @@ An upload of a range that has not ended sends the data up to the current time.
 
 ## Stream live data
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. Run the "Create Sift stream task" command from the command palette, or right-click
@@ -204,6 +223,31 @@ stream = sy.sift.StreamTask(
     auto_start=True,
 )
 client.tasks.configure(stream)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { sift } from "@synnaxlabs/client";
+
+const pressure = await client.channels.retrieve("pressure");
+const [hotfire] = await client.labels.retrieve({
+  where: { name: { eq: "Hotfire" } },
+});
+
+await client.tasks.create({
+  name: "Test stand 1 to Sift",
+  rack: environment.rack,
+  type: "sift_stream",
+  config: sift.streamConfigZ.parse({
+    device: environment.key,
+    asset: "Test stand 1",
+    channels: [pressure.key],
+    labels: [hotfire.key],
+    autoStart: true,
+  }),
+});
 ```
 
   </Fragment>
@@ -254,10 +298,10 @@ channels.
 
 ## Stream task options
 
-| Console label    | Python field | Default | Notes                                                    |
-| ---------------- | ------------ | ------- | -------------------------------------------------------- |
-| Sift environment | `device`     | -       | The key of the Sift environment to send to.              |
-| Asset            | `asset`      | -       | The Sift asset that gets the data.                       |
-| Channels         | `channels`   | -       | At least one channel.                                    |
-| Labels           | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
-| Auto start       | `auto_start` | Off     | Starts the task when you configure it.                   |
+| Field        | Default | Notes                                                                            |
+| ------------ | ------- | -------------------------------------------------------------------------------- |
+| `device`     |         | **Sift environment** in the Console. The key of the Sift environment to send to. |
+| `asset`      |         | The Sift asset that gets the data.                                               |
+| `channels`   |         | At least one channel.                                                            |
+| `labels`     | `[]`    | Labels that make a range a Sift run. Empty makes no run.                         |
+| `auto_start` | `false` | Starts the task when you configure it.                                           |

@@ -20,6 +20,9 @@ func (tr TimeRange) Span() TimeSpan { return TimeSpan(tr.End - tr.Start) }
 // IsZero returns true if both the start and end timestamps are zero.
 func (tr TimeRange) IsZero() bool { return tr.Start.IsZero() && tr.End.IsZero() }
 
+// IsOpenEnded returns true if the end of the TimeRange is TimeStampMax.
+func (tr TimeRange) IsOpenEnded() bool { return tr.End.IsMax() }
+
 // BoundBy limits the time range to the provided bounds. Example One:
 //
 //	[5s, 10s).BoundBy([7s, 11s)) == [7s, 10s)

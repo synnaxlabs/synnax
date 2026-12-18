@@ -38,7 +38,18 @@ Keep in the parent:
 - Work on a branch that the owner or another agent pushes at the same time.
 - A lookup of a few commands that you can run yourself.
 
-Done when you can name one outcome that the agent can check without a wait.
+Before you delegate work that opens a new PR, search the open PRs for each file it will
+change. A text search misses a PR that does not name the file:
+
+```sh
+gh pr list --limit 200 --json number,title,files \
+  --jq '.[] | select(any(.files[]; .path == "<file>")) | "\(.number) \(.title)"'
+```
+
+When one makes the same change, do not spawn. Work from that PR, or tell the user.
+
+Done when you can name one outcome that the agent can check without a wait, and no open
+PR already has it.
 
 ## Step 2: Write the brief
 
@@ -61,6 +72,8 @@ Hard rules:
   stack's owner may have restacked it.
 - Push first, checks after. Open or update the PR as soon as the change is coherent,
   then run the checks for the languages you touched and push fixes as new commits.
+- Before you open a PR, search the open PRs again for each file you changed, with
+  <the command in step 1>. When one makes the same change, open no PR and report it.
 - Do not wait for CI or review. Push, report the head SHA, and stop.
 - Never `sleep N; cat <output>`. Run builds and tests in the foreground with a timeout
   of at most 10 minutes. To wait for a condition, use Monitor with an until-loop.

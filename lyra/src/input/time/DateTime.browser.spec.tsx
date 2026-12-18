@@ -16,11 +16,15 @@ import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
 
-const local = (...args: [number, number, number, number, number]): number =>
-  new TimeStamp(new Date(...args)).nanoseconds;
+const at = (ts: TimeStamp): string => String(ts.valueOf());
+
+const local = (...args: [number, number, number, number, number]): string =>
+  at(new TimeStamp(new Date(...args)));
+
+const after = (value: string, span: TimeSpan): string =>
+  at(new TimeStamp(BigInt(value)).add(span));
 
 const VALUE = local(2026, 7, 23, 14, 5);
-const HOUR = Number(TimeSpan.HOUR.valueOf());
 
 const open = (container: HTMLElement): HTMLInputElement => {
   const trigger = container.querySelector(".lyra-time-editor__trigger");
@@ -93,10 +97,13 @@ describe("Input.DateTime", () => {
     expect(onChange).toHaveBeenCalledWith(local(2026, 7, 23, 15, 30));
   });
 
-  it("should not commit an unedited value finer than a microsecond", () => {
+  it("should not commit an unedited value with nanosecond detail", () => {
     const onChange = vi.fn();
     const { container } = render(
-      <Input.DateTime value={VALUE + 512} onChange={onChange} />,
+      <Input.DateTime
+        value={after(VALUE, TimeSpan.nanoseconds(513))}
+        onChange={onChange}
+      />,
     );
     fireEvent.keyDown(open(container), { key: "Enter" });
     expect(onChange).not.toHaveBeenCalled();
@@ -143,7 +150,7 @@ describe("Input.DateTime", () => {
     const field = open(container);
     type(field, "2h");
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onChange).toHaveBeenCalledWith(end - 2 * HOUR);
+    expect(onChange).toHaveBeenCalledWith(after(end, TimeSpan.hours(-2)));
   });
 
   it("should say when a typed date does not exist", () => {
@@ -185,9 +192,7 @@ describe("Input.DateTime", () => {
       />,
     );
     type(open(container), "2026-08-23 15:30");
-    expect(Number(screen.getByTestId("effect").textContent)).toBe(
-      local(2026, 7, 23, 15, 30),
-    );
+    expect(screen.getByTestId("effect").textContent).toBe(local(2026, 7, 23, 15, 30));
   });
 
   it("should give the effect the value of a hovered action", () => {
@@ -202,7 +207,7 @@ describe("Input.DateTime", () => {
     );
     open(container);
     fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Parent end" }));
-    expect(Number(screen.getByTestId("effect").textContent)).toBe(parent.end);
+    expect(screen.getByTestId("effect").textContent).toBe(parent.end);
   });
 
   it("should highlight a reading the pointer enters", () => {
@@ -227,9 +232,8 @@ describe("Input.DateTime", () => {
     }
   });
 
-  it("should not show float noise in a reading anchored on a form value", () => {
-    // Float64 cannot hold this instant to the nanosecond.
-    const end = VALUE + 703_000_000;
+  it("should show a reading anchored on a form value to its last digit", () => {
+    const end = after(VALUE, TimeSpan.milliseconds(703));
     const { container } = render(
       <Input.DateTime
         value={VALUE}
@@ -305,7 +309,6 @@ describe("Input.DateTime", () => {
     const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5));
     const START = NOW.sub(TimeSpan.hours(1));
     const PARENT = NOW.sub(TimeSpan.days(1));
-    const at = (ts: TimeStamp): number => Number(ts.valueOf());
     const anchors = {
       start: at(START),
       parent: { start: at(PARENT), end: at(NOW.add(TimeSpan.days(1))) },
@@ -327,7 +330,7 @@ describe("Input.DateTime", () => {
     const edit = (
       text: string,
       { steps = 0, ...props }: EditProps = {},
-    ): { readings: string[]; committed?: number } => {
+    ): { readings: string[]; committed?: string } => {
       const onChange = vi.fn();
       // The value differs from every reading, so Enter always commits one.
       const { container } = render(
@@ -347,7 +350,7 @@ describe("Input.DateTime", () => {
       );
       for (let i = 0; i < steps; i++) fireEvent.keyDown(field, { key: "ArrowDown" });
       fireEvent.keyDown(field, { key: "Enter" });
-      const committed = onChange.mock.calls[0]?.[0] as number | undefined;
+      const committed = onChange.mock.calls[0]?.[0] as string | undefined;
       cleanup();
       return { readings, committed };
     };
@@ -438,8 +441,8 @@ describe("Input.DateTime", () => {
       expect(committed).toBe(at(new TimeStamp(TimeSpan.DAY)));
     });
 
-    it("should round a commit to the nearest microsecond", () => {
-      expect(edit("86400000001600").committed).toBe(86400000002000);
+    it("should commit a typed epoch to the nanosecond", () => {
+      expect(edit("86400000001600").committed).toBe("86400000001600");
     });
 
     it("should read nothing in nonsense", () => {
@@ -477,7 +480,7 @@ describe("Input.DateTime", () => {
       const start = local(2026, 7, 20, 9, 0);
       const { readings, committed } = edit("2h", { anchors: { start }, bound: "end" });
       expect(readings[0]).toBe("2h after the start");
-      expect(committed).toBe(start + HOUR * 2);
+      expect(committed).toBe(after(start, TimeSpan.hours(2)));
       expect(readings).toContain("2h from now");
     });
 
@@ -553,7 +556,7 @@ describe("Input.DateTime", () => {
 
   it("should commit the empty value when the field is cleared", () => {
     const onChange = vi.fn();
-    const empty = TimeStamp.MAX.nanoseconds;
+    const empty = at(TimeStamp.MAX);
     const { container } = render(
       <Input.DateTime value={VALUE} onChange={onChange} emptyValue={empty} />,
     );

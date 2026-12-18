@@ -89,7 +89,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 			}
 			Expect(write(ctx, db, d[0]*telem.SecondTS, fr)).To(Succeed())
 		}
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	indexFile := func(key cesium.ChannelKey) string {
 		return path.Join(channelKeyToPath(key), "index.domain")
@@ -147,7 +147,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		for _, key := range []cesium.ChannelKey{clock, ints, texts} {
 			Expect(read(ctx, db, key)).To(Equal(want))
 		}
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(errs).ToNot(Receive())
 	}
 
@@ -220,7 +220,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		rest := slices.Concat(first, third)
 		Expect(read(ctx, db, ints)).To(Equal(rest))
 		Expect(read(ctx, db, texts)).To(Equal(rest))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(errs).ToNot(Receive())
 		Expect(readIndex(ints)).To(Equal(lost))
 
@@ -269,7 +269,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		disk.SetOptions()
 		Expect(read(ctx, db, ints)).To(Equal(all))
 		Expect(readIndex(ints)).To(Equal(lost))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(readIndex(ints)).To(Equal(whole))
 		expectReads(ctx, all)
 	})
@@ -286,7 +286,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 			db, errs := openReporting(ctx, disk)
 			Expect(read(ctx, db, clock)).
 				To(Equal(slices.Concat(first, third)))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 			Expect(readIndex(clock)).To(Equal(lost))
 
@@ -317,7 +317,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 					key,
 				)).Error().To(MatchError(index.ErrDiscontinuous))
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 		})
 	})
@@ -341,13 +341,13 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 				[]cesium.ChannelKey{ints, texts},
 				(20 * telem.SecondTS).Range(28*telem.SecondTS),
 			)).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 
 			db, errs = openReporting(ctx, disk)
 			Expect(read(ctx, db, ints)).To(Equal(slices.Concat(first, third)))
 			Expect(read(ctx, db, texts)).To(Equal(slices.Concat(first, third)))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 		})
 
@@ -365,14 +365,14 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 					[]cesium.ChannelKey{ints},
 					tr,
 				)).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(errs).ToNot(Receive())
 
 				Expect(fs.WriteFile(disk, indexFile(clock), whole)).To(Succeed())
 				db, errs = openReporting(ctx, disk)
 				Expect(read(ctx, db, ints)).To(Equal(left))
 				Expect(read(ctx, db, texts)).To(Equal(all))
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(errs).ToNot(Receive())
 			},
 			Entry("after a delete of the gap",
@@ -415,14 +415,14 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 				}
 				db := openUnread(ctx)
 				Expect(db.DeleteTimeRange(ctx, keys, part)).To(refuse())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				for i, key := range keys {
 					Expect(readIndex(key)).To(Equal(stored[i]))
 				}
 
 				db, errs := openReporting(ctx, disk)
 				Expect(db.DeleteTimeRange(ctx, keys, part)).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(errs).ToNot(Receive())
 				expectReads(ctx, slices.Concat(first, second[:4], third))
 			})
@@ -441,7 +441,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 						[]cesium.ChannelKey{clock, ints, texts},
 						(18*telem.SecondTS + 1).Range(30*telem.SecondTS),
 					)).To(Succeed())
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 					expectReads(ctx, slices.Concat(first, third))
 				},
 				Entry("of the index", false),
@@ -467,14 +467,14 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 							"cannot delete the timestamps of the domain",
 						)),
 					))
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 					Expect(readIndex(clock)).To(Equal(stored))
 
 					expectReads(ctx, all)
 					db, errs := openReporting(ctx, disk)
 					Expect(db.DeleteTimeRange(ctx, only, tr)).
 						To(MatchError(ContainSubstring("depends on the index")))
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 					Expect(errs).ToNot(Receive())
 				},
 				Entry("over a part of the samples", false, part),
@@ -499,7 +499,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 					healthy,
 					telem.NewSeriesSecondsTSV(slices.Clone(all)...),
 				))).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				loseStart(clock, 1)
 
 				db = openUnread(ctx)
@@ -513,7 +513,7 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 					To(Succeed())
 				Expect(read(ctx, db, healthy)).
 					To(Equal(slices.Concat(first, second[:4], third)))
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			})
 		})
 	})

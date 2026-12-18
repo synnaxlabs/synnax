@@ -301,7 +301,7 @@ var _ = Describe("Storage stream check", func() {
 		store := &storage.Layer{
 			KV:   kv,
 			Gorp: gorp.Wrap(kv),
-			TS: DeferClose(MustSucceed(cesium.Open(
+			TS: DeferCloseContext(MustSucceed(cesium.Open(
 				ctx,
 				"",
 				append([]cesium.Option{

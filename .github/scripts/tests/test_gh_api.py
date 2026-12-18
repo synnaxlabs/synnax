@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "gh_api.sh"
 EMPTY = "unexpected end of JSON input"
@@ -86,9 +86,8 @@ class TestGhAPI:
     def test_keeps_an_error_body_out_of_stdout(self, tmp_path: Path) -> None:
         """Should print the body of a failed call to stderr, not stdout."""
         body = '{"message":"API rate limit exceeded for installation"}'
-        fake = tmp_path / "gh"
-        fake.write_text(f"#!/bin/sh\necho '{body}'\necho 'gh: limit' >&2\nexit 1\n")
-        fake.chmod(0o755)
+        gh = f"#!/bin/sh\necho '{body}'\necho 'gh: limit' >&2\nexit 1\n"
+        write_stubs(tmp_path, {"gh": gh})
         env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
         result = subprocess.run(
             [str(SCRIPT), "repos/a/b/pulls/7"], env=env, capture_output=True, text=True
@@ -145,11 +144,7 @@ class TestCount:
 
     @staticmethod
     def fake(tmp_path: Path, script: str) -> dict[str, str]:
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        fake = bin_dir / "gh"
-        fake.write_text(f"#!/bin/sh\n{script}\n")
-        fake.chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": f"#!/bin/sh\n{script}\n"})
         return {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -231,3 +226,24 @@ class TestCount:
         assert result.returncode == 0
         assert result.stdout == f"api repos/a/b/pulls {' '.join(args)}\n"
         assert result.stderr == "gh-rest: job=1 remaining= used=\n"
+
+    @pytest.mark.parametrize(
+        ("status", "code", "calls"), [(404, 1, 1), (422, 1, 1), (502, 75, 5)]
+    )
+    def test_reads_the_status_of_an_empty_error(
+        self, tmp_path: Path, status: int, code: int, calls: int
+    ) -> None:
+        """Should retry only a 5xx and name the status that gh leaves out."""
+        script = (
+            f"printf 'HTTP/2.0 {status} Error\\n\\r\\n'; "
+            "echo 'unexpected end of JSON input' >&2; exit 1"
+        )
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls/7"],
+            env=self.fake(tmp_path, script),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == code
+        assert result.stderr.endswith(f"gh: (HTTP {status})\n")
+        assert f"gh-rest: job={calls} " in result.stderr

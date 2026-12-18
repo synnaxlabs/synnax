@@ -38,6 +38,8 @@ export interface Context {
 
 export interface Check {
   name: string;
+  /** Names the problems that the check warns about, after their count. */
+  warning?: string;
   /** Called once per crawled page. Failures carry their own source location. */
   page?: (page: Page) => string[];
   /**
@@ -51,3 +53,7 @@ export interface Check {
     progress: (done: number, total: number) => void,
   ) => Promise<void>;
 }
+
+/** Heads the warnings of a check with their count. */
+export const heading = (check: Check, count: number): string =>
+  `${count} ${check.warning ?? `${check.name} warnings`}`;

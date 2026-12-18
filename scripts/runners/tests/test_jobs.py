@@ -136,6 +136,15 @@ class TestJobs:
         )
         assert j.counts() == {"ubuntu-test-bot": 1}
 
+    def test_should_count_only_the_jobs_that_waited_long_enough(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply([queued(1)])
+        wait = sy.TimeSpan.SECOND * 15
+        assert j.counts(now=WAITING.since + wait - sy.TimeSpan(1), waited=wait) == {}
+        assert j.counts(now=WAITING.since + wait, waited=wait) == {"ubuntu-test-bot": 1}
+
     def test_should_count_the_jobs_of_an_unscaled_pool(self, client: Client) -> None:
         j = jobs(Responses({}), client=client)
         j.apply([queued(1, labels=["self-hosted", "macos-build-bot"])])

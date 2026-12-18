@@ -38,11 +38,11 @@ var _ = Describe("Stream", func() {
 			BeforeEach(func() { stream = NewStream[int](1) })
 			It("Should return the correct channel when calling Inlet", func() {
 				stream.Inlet() <- 1
-				Expect(<-stream.Outlet()).To(Equal(1))
+				Expect(stream.Outlet()).To(Receive(Equal(1)))
 			})
 			It("Should close the internal channel", func() {
 				stream.Close()
-				Expect(<-stream.Outlet()).To(Equal(0))
+				Expect(stream.Outlet()).To(BeClosed())
 			})
 		})
 	})

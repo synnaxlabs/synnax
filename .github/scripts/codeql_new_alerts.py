@@ -21,7 +21,8 @@ until the newest analysis of <base> is of a commit that contains the merge base 
 and <base>, so a base that has not analyzed its own new alert yet does not fail <ref>.
 The first parent of <sha> is not on <base> when the pull request is in a stack. An empty
 analysis of a language that a pull request does not change opens no alert, so it cannot
-fail the check.
+fail the check. Only main and the release branches are analyzed, so the script compares
+with main when <base> is any other branch, such as the parent of a pull request.
 
 <sha> is a merge commit of <ref>. GitHub can build the merge commit again with the same
 parents and drop the first one from <ref>. The compare API then answers 404 for <sha>,
@@ -72,6 +73,11 @@ class Alert:
             f"#{self.number} {self.rule} ({self.severity}) "
             f"{self.path}:{self.line} {self.url}"
         )
+
+
+def analyzed_base(base: str) -> str:
+    """Returns base, or main when pushes to base get no analysis."""
+    return base if base.startswith("refs/heads/release/") else "refs/heads/main"
 
 
 def _alert(raw: dict[str, Any]) -> Alert:
@@ -278,11 +284,12 @@ def check(
 def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     if argv[1] == "--work":
-        for line in work(gh.api, repo, *argv[2:5]):
+        ref, base, sha = argv[2:5]
+        for line in work(gh.api, repo, ref, analyzed_base(base), sha):
             print(line)
         return
     ref, base, sha, *categories = argv[1:]
-    status, text = check(gh.api, repo, ref, base, sha, set(categories))
+    status, text = check(gh.api, repo, ref, analyzed_base(base), sha, set(categories))
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(step_summary).open("a") as f:
             f.write(text)

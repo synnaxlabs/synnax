@@ -35,12 +35,9 @@ export interface ContextValue {
   /** How drags snap, or undefined when the diagram does not snap. */
   snap?: snap.State;
   onSnapChange: (state: snap.State) => void;
-  /**
-   * shiftResize sets how far the diagram shifts the position that a resize of the node
-   * gives it, while the node takes a box other than the one the resize gives. null
-   * clears it.
-   */
-  shiftResize: (key: string, shift: xy.XY | null) => void;
+  /** Overrides the node position from React Flow when a resize changes a different
+   * box than the node's. */
+  setResizePosition: (key: string, position: xy.XY | null) => void;
 }
 
 export const [Context, useContext] = context.create<ContextValue>({
@@ -55,7 +52,7 @@ export const [Context, useContext] = context.create<ContextValue>({
     onSnapChange: () => {},
     onViewportModeChange: () => {},
     setFitViewOnResize: () => {},
-    shiftResize: () => {},
+    setResizePosition: () => {},
     viewportMode: "select",
     visible: true,
     zoom: () => {},

@@ -72,9 +72,10 @@ func (fp *FieldProcessor) CollectTypeImports(ref *resolution.TypeRef) {
 
 func (fp *FieldProcessor) data() *templateData {
 	return &templateData{
-		Manager:    fp.Imports,
-		Namespace:  fp.Namespace,
-		OutputPath: fp.OutputPath,
-		Request:    fp.Request,
+		Manager:         fp.Imports,
+		Namespace:       fp.Namespace,
+		OutputPath:      fp.OutputPath,
+		Request:         fp.Request,
+		importsDeclared: true,
 	}
 }

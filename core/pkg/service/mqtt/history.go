@@ -15,14 +15,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -112,21 +110,28 @@ type fill struct {
 	tag    readTag
 }
 
+// errHistoryDropped is the error of a write that the Factory ended before it started.
+var errHistoryDropped = errors.New(
+	"dropped historical values: the MQTT factory stopped before the write started",
+)
+
 // history writes the historical values of a read task. Each fill goes through its own
-// writer in persist mode. One write runs at a time, on a routine of its own, so that a
+// writer in persist mode. One write runs at a time, on a loop of the Factory, so that a
 // slow or failed write never holds back live values. One fill failing leaves the others
 // to go on. Only the reader of the task calls history, and it must call close.
 type history struct {
 	framer *framer.Service
+	loops  *loops
 	tags   map[channel.Key]*tagGaps
-	// sCtx runs the write in progress. Nil when there is none.
-	sCtx   signal.Context
-	cancel context.CancelFunc
+	// writing is the write in progress. Nil when there is none.
+	writing *loop
+	// writeErr is the error of the last write. Only finish reads it, after writing
+	// ends.
+	writeErr error
 	// flushAt is when the waiting values are next due to be written. Zero when none
 	// are.
 	flushAt time.Time
 	subject control.Subject
-	ins     alamos.Instrumentation
 	// count is the count of waiting values.
 	count int
 }
@@ -136,8 +141,8 @@ type history struct {
 func newHistory(s *readSource) *history {
 	h := &history{
 		framer:  s.framer,
+		loops:   s.pool.loops,
 		subject: s.subject,
-		ins:     s.ins,
 		tags:    make(map[channel.Key]*tagGaps),
 	}
 	if len(s.stored) == 0 {
@@ -236,7 +241,7 @@ func (h *history) add(
 
 // deadline returns the next time that tick has work to do.
 func (h *history) deadline(now time.Time) (deadline time.Time, ok bool) {
-	if h.sCtx != nil {
+	if h.writing != nil {
 		return now.Add(historyPoll), true
 	}
 	return h.flushAt, !h.flushAt.IsZero()
@@ -245,9 +250,9 @@ func (h *history) deadline(now time.Time) (deadline time.Time, ok bool) {
 // tick takes the result of a finished write, and starts the next one when values are
 // due. It returns the error of the finished write.
 func (h *history) tick(now time.Time) (err error) {
-	if h.sCtx != nil {
+	if h.writing != nil {
 		select {
-		case <-h.sCtx.Stopped():
+		case <-h.writing.done:
 			err = h.finish()
 		default:
 			return nil
@@ -267,29 +272,31 @@ func (h *history) tick(now time.Time) (err error) {
 // must have closed the live writer: its claim then blocks no gap, open ones included.
 func (h *history) close() error {
 	var err error
-	if h.sCtx != nil {
+	if h.writing != nil {
 		err = h.finish()
 	}
-	h.start(h.take(true))
-	return errors.Combine(err, h.finish())
+	if fills := h.take(true); len(fills) > 0 {
+		h.start(fills)
+		err = errors.Combine(err, h.finish())
+	}
+	return err
 }
 
-// start writes fills on a signal context of its own, because a context keeps every
-// routine that it runs.
+// start writes fills on a loop of the Factory, so that the end of the context of the
+// task does not cut the write.
 func (h *history) start(fills []fill) {
-	h.sCtx, h.cancel = signal.Isolated(signal.WithInstrumentation(h.ins))
-	h.sCtx.Go(
-		func(ctx context.Context) error { return h.write(ctx, fills) },
-		signal.RecoverWithErrOnPanic(),
-	)
+	h.writeErr = errHistoryDropped
+	h.writing = newLoop(func(ctx context.Context, _ func()) {
+		h.writeErr = h.write(ctx, fills)
+	})
+	h.loops.add(h.writing)
 }
 
 // finish waits for the write in progress, and returns its error.
 func (h *history) finish() error {
-	defer h.cancel()
-	err := h.sCtx.Wait()
-	h.sCtx = nil
-	return err
+	<-h.writing.done
+	h.writing = nil
+	return h.writeErr
 }
 
 // take removes the waiting values of every closed gap, and of open gaps too if all is

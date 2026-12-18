@@ -139,7 +139,7 @@ type ModuleConfig struct {
 }
 
 func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
-	v := validate.New("arc.ranges")
+	v := validate.New()
 	v.NotNil("db", cfg.DB)
 	v.NotNil("ranger", cfg.Ranger)
 	v.NotNil("reporter", cfg.Reporter)

@@ -71,7 +71,7 @@ var _ = Describe("Check: Valid and Error between the calls of a read", func() {
 							), nil))
 							MustSucceed2(w.Commit(ctx, nil))
 						}
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					config := cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
@@ -87,53 +87,53 @@ var _ = Describe("Check: Valid and Error between the calls of a read", func() {
 					plan := []iterStep{
 						{
 							"SeekFirst",
-							func(i *cesium.Iterator) bool { return i.SeekFirst() },
+							func(i *cesium.Iterator) bool { return i.SeekFirst(ctx) },
 						},
 						{"Next 2s", func(i *cesium.Iterator) bool {
-							return i.Next(2 * telem.Second)
+							return i.Next(ctx, 2*telem.Second)
 						}},
 						{"Next 3s", func(i *cesium.Iterator) bool {
-							return i.Next(3 * telem.Second)
+							return i.Next(ctx, 3*telem.Second)
 						}},
 						{"Prev 2s", func(i *cesium.Iterator) bool {
-							return i.Prev(2 * telem.Second)
+							return i.Prev(ctx, 2*telem.Second)
 						}},
 						{"SeekLE 21s", func(i *cesium.Iterator) bool {
-							return i.SeekLE(second(21))
+							return i.SeekLE(ctx, second(21))
 						}},
 						{"Next auto", func(i *cesium.Iterator) bool {
-							return i.Next(cesium.AutoSpan)
+							return i.Next(ctx, cesium.AutoSpan)
 						}},
 						{"Next 10s", func(i *cesium.Iterator) bool {
-							return i.Next(10 * telem.Second)
+							return i.Next(ctx, 10*telem.Second)
 						}},
 						{"SeekGE 100s", func(i *cesium.Iterator) bool {
-							return i.SeekGE(second(100))
+							return i.SeekGE(ctx, second(100))
 						}},
 						{"Next after a failed seek", func(i *cesium.Iterator) bool {
-							return i.Next(5 * telem.Second)
+							return i.Next(ctx, 5*telem.Second)
 						}},
 						{"SetBounds 12s to 24s", func(i *cesium.Iterator) bool {
 							i.SetBounds(second(12).Range(second(24)))
 							return true
 						}},
 						{"Next after SetBounds", func(i *cesium.Iterator) bool {
-							return i.Next(5 * telem.Second)
+							return i.Next(ctx, 5*telem.Second)
 						}},
 						{"SeekFirst in bounds", func(i *cesium.Iterator) bool {
-							return i.SeekFirst()
+							return i.SeekFirst(ctx)
 						}},
 						{"Next 4s in bounds", func(i *cesium.Iterator) bool {
-							return i.Next(4 * telem.Second)
+							return i.Next(ctx, 4*telem.Second)
 						}},
 						{"SeekLast in bounds", func(i *cesium.Iterator) bool {
-							return i.SeekLast()
+							return i.SeekLast(ctx)
 						}},
 						{"Prev auto in bounds", func(i *cesium.Iterator) bool {
-							return i.Prev(cesium.AutoSpan)
+							return i.Prev(ctx, cesium.AutoSpan)
 						}},
 						{"Prev 100s in bounds", func(i *cesium.Iterator) bool {
-							return i.Prev(100 * telem.Second)
+							return i.Prev(ctx, 100*telem.Second)
 						}},
 					}
 					snap := func(fr cesium.Frame) []string {

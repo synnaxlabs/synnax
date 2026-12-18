@@ -54,6 +54,8 @@ ReadConfig struct extends v3.ReadConfig {
     device labjack_device.Key? {
         @doc value "is the key of the device the task acquires from."
     }
+
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 
 WriteConfig struct extends task.PersistConfig {
@@ -61,10 +63,11 @@ WriteConfig struct extends task.PersistConfig {
         @doc value "is the key of the device the task writes to."
     }
     state_rate telem.Rate = 10Hz {
-        @doc value   """
+        @doc value    """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
-        @validate gt 0
+        @validate gt  0Hz
+        @validate max 1000MHz
     }
     channels   WriteChannel[]      {
         @doc value "are the channels the task drives."

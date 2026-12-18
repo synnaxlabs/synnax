@@ -68,8 +68,15 @@ export const HexText = ({
   ...rest
 }: HexTextProps): ReactElement => {
   const [draft, setDraft] = useState<string | null>(null);
+  // A held paste commits the color it parsed to, since `alpha` can change before then.
+  const [pasted, setPasted] = useState<color.Color | null>(null);
+  const edit = (next: string | null): void => {
+    setDraft(next);
+    setPasted(null);
+  };
   const commit = (raw: string): void => {
-    setDraft(null);
+    edit(null);
+    if (pasted != null) return onChange(pasted);
     if (named && raw.trim() === text) return;
     if (raw.trim() === "" && onClear != null) return onClear();
     const parsed = parseHexInput(raw, alpha);
@@ -84,7 +91,7 @@ export const HexText = ({
       )}
       value={draft ?? text}
       onChange={(raw) => {
-        setDraft(raw);
+        edit(raw);
         // "fff" is also the start of "ffffff", so shorter forms wait for a commit.
         if (onlyChangeOnBlur || !COMPLETE_HEX.test(raw.trim())) return;
         const parsed = parseHexInput(raw, alpha);
@@ -96,14 +103,17 @@ export const HexText = ({
       onKeyDown={(e) => {
         if (e.key === "Enter" && draft != null) commit(draft);
         // The input blurs on Escape after this returns, so the blur must see no draft.
-        if (e.key === "Escape") flushSync(() => setDraft(null));
+        if (e.key === "Escape") flushSync(() => edit(null));
       }}
       onPaste={(e) => {
         const parsed = parseHexInput(e.clipboardData.getData("text"), alpha);
         if (parsed == null) return;
         e.preventDefault();
-        if (onlyChangeOnBlur) return setDraft(color.hex(parsed).slice(1));
-        setDraft(null);
+        if (onlyChangeOnBlur) {
+          setDraft(color.hex(parsed).slice(1));
+          return setPasted(parsed);
+        }
+        edit(null);
         onChange(parsed);
       }}
       selectOnFocus

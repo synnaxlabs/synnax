@@ -101,7 +101,7 @@ var _ = Describe("Check: CommitHeld of a data writer whose clock another writer 
 						To(Succeed())
 					Expect(read()).To(Equal(wantHeld), "the samples at CommitHeld")
 					stamp(after)
-					Expect(values.Close()).To(Succeed())
+					Expect(values.Close(ctx)).To(Succeed())
 					Expect(read()).To(Equal(wantClosed), "the samples after Close")
 					Eventually(reports).Should(HaveLen(wantReports))
 					Consistently(reports, 250*time.Millisecond).
@@ -109,7 +109,7 @@ var _ = Describe("Check: CommitHeld of a data writer whose clock another writer 
 					for _, err := range reports() {
 						Expect(err).To(MatchError(index.ErrDiscontinuous))
 					}
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
 					Expect(fr.Get(idx).Len()).To(BeEquivalentTo(before + after))
 				},

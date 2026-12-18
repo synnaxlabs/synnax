@@ -85,6 +85,24 @@ class Entry(BaseModel):
     notes: list[Note] = Field(default_factory=list)
 
 
+class ImportPlanParams(BaseModel):
+    """Are the params of the plan of an import, whose body is the file, as the import
+    route takes it.
+
+    Attributes:
+        filename: Is the name of the file, which names the imported record when the file
+            holds no name.
+        parent: Is the record to create the imported record under.
+        group: Is the group to put the imported record in.
+        picks: Maps the text form of the record of an entry to the pick for it.
+    """
+
+    filename: str
+    parent: resource.ID | None = None
+    group: group_.Key | None = None
+    picks: dict[str, Effect] = Field(default_factory=dict)
+
+
 class DeleteChange(BaseModel):
     """Deletes records."""
 
@@ -142,17 +160,8 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
-class ImportChange(BaseModel):
-    """Imports one file, and plans each raw channel key that it holds."""
-
-    type: Literal["import"] = "import"
-    file: str
-    filename: str
-    parent: resource.ID | None = None
-    group: group_.Key | None = None
-
-
-# Is a change that a plan covers.
+# Is a change that a plan covers. The import of a file has upload routes of its
+# own, which carry the file as the body (ImportPlanParams).
 Change = Annotated[
     DeleteChange
     | DeleteGroupsChange
@@ -160,8 +169,7 @@ Change = Annotated[
     | MoveChannelsChange
     | RenameChannelChange
     | RenameGroupChange
-    | MoveGroupsChange
-    | ImportChange,
+    | MoveGroupsChange,
     Field(discriminator="type"),
 ]
 
@@ -183,6 +191,17 @@ class Plan(BaseModel):
     kept: int = Field(ge=0, le=4294967295)
     token: str
     records: list[resource.ID] = Field(default_factory=list)
+
+
+class ImportApplyParams(ImportPlanParams):
+    """Are the params of the apply of an import, whose body is the file, as the import
+    route takes it.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
 
 
 class PlanRequest(BaseModel):

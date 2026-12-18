@@ -18,6 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { uuid, xy } from "@synnaxlabs/x";
 
 import { Drop } from "@/schematic/drop";
+import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
@@ -49,8 +50,9 @@ export interface UseDropChannelsParams {
 /**
  * DropChannels drops the channels with the given keys on the schematic. On a symbol
  * that they fit, they bind it. Elsewhere, they make the symbols that
- * {@link Drop.configsOf} gives, in a column whose top left corner is at position. The
- * drop is one undo step, and it selects what it made or bound.
+ * {@link Drop.configsOf} gives, in a column whose top left corner is at position. Each
+ * symbol joins the container whose wall holds its top left corner. The drop is one undo
+ * step, and it selects what it made or bound.
  * @param target - The key of the node under the pointer, if any.
  */
 export type DropChannels = (
@@ -94,11 +96,14 @@ export const useDropChannels = ({
       );
       const channels = keys.flatMap((k) => retrieved.get(k) ?? []);
       if (target != null && (await bindTarget(client, target, channels))) return;
-      const nodes = Drop.configsOf(channels).map((config, i) => ({
-        key: uuid.create(),
-        position: xy.translate(position, { x: 0, y: i * STEP }),
-        config,
-      }));
+      const s = client.schematics.watch({ key }).getCached();
+      const held = query.isLive(s) ? s.nodes : [];
+      const nodes = Drop.configsOf(channels).map((config, i) => {
+        const at = xy.translate(position, { x: 0, y: i * STEP });
+        const node = { key: uuid.create(), position: at, config };
+        const parent = Group.containerAt(held, at);
+        return parent == null ? node : { ...node, parent };
+      });
       if (nodes.length === 0) return;
       dispatch(nodes.map((node) => schematic.setNode({ node })));
       onSelectionChange?.(nodes.map((n) => n.key));

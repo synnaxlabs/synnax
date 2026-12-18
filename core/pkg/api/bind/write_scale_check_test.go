@@ -29,7 +29,7 @@ var _ = Describe("Write and large records", func() {
 			"about the time of the write",
 		func(ctx SpecContext) {
 			const n = 5_000
-			views := openTagged[tagged](ctx, string(resource.TypeFramer))
+			views := openTagged[*tagged](ctx, string(resource.TypeFramer))
 			labels := make([]label.Label, n)
 			reads := make([]string, n)
 			for i := range labels {
@@ -49,7 +49,7 @@ var _ = Describe("Write and large records", func() {
 			id := resource.ID{Type: resource.TypeFramer, Key: holder.Key}
 			u := newUser(ctx)
 			grant(ctx, u, access.ActionUpdate, id)
-			kept := change[tagged](holder.Key, func(t *tagged) { t.Name += "!" })
+			kept := change[*tagged](holder.Key, func(t *tagged) { t.Name += "!" })
 			unchecked := bind.WriteUnchecked(
 				db,
 				func(ctx context.Context, tx gorp.Tx, _ struct{}) (struct{}, error) {

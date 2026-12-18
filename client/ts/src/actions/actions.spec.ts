@@ -229,6 +229,20 @@ describe("applyPath", () => {
       set: { path, value, guards: [] },
     });
 
+    it("should remove an optional field that a set of null clears", () => {
+      const optionalZ = decodedZ.extend({ note: z.string().optional() });
+      let next: z.infer<typeof optionalZ> = { ...DOC, note: "draft" };
+      next = produce(next, (draft) => {
+        actions.applyPath(draft, setAt(["note"], null), optionalZ);
+      });
+      expect(next).not.toHaveProperty("note");
+    });
+
+    it("should keep a null that a set places in a required field", () => {
+      const { next } = applyTo(DOC, setAt(["name"], null));
+      expect(next.name).toBeNull();
+    });
+
     it("should decode a nested timestamp that a set places", () => {
       const { next } = applyTo(
         DOC,

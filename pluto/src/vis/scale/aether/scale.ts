@@ -68,6 +68,8 @@ export const scaleStateZ = staleness.stateZ.extend({
   // the top left of the bar. The fill and its surface stay inside it. When unset the
   // fill uses the uniform borderRadius above.
   outline: z.string().optional(),
+  // An outline can extend beyond the scale. The reading still uses the original bar.
+  extent: z.object({ origin: xy.xyZ, box: box.box }).optional(),
   // Draws a line along the top of the fill, as the surface of a liquid in a vessel.
   showSurface: z.boolean().default(false),
   level: text.levelZ.default("small"),
@@ -416,6 +418,7 @@ export class Scale
   ): box.Box {
     const { text } = this.internal.render;
     const parts: Array<box.Box | xy.XY> = [bar];
+    if (this.state.extent != null) parts.push(this.state.extent.box);
     if (ticks != null)
       ticks.forEach(({ line: [start, end], label }) => {
         parts.push(start, end);
@@ -465,14 +468,15 @@ export class Scale
   private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
     const { borderRadius } = this.state;
     const { fillColor } = this.internal;
-    const zero = this.zeroEdge(bar);
+    const area = this.state.extent?.box ?? bar;
+    const zero = this.zeroEdge(ratio > 0 ? area : bar);
     const value = this.valuePosition(bar, ratio);
     const start = Math.min(zero, value);
     const length = Math.abs(value - zero);
     const region =
       this.state.direction === "y"
-        ? box.construct(xy.construct(box.left(bar), start), {
-            width: box.width(bar),
+        ? box.construct(xy.construct(box.left(area), start), {
+            width: box.width(area),
             height: length,
           })
         : box.construct(xy.construct(start, box.top(bar)), {
@@ -483,7 +487,10 @@ export class Scale
     if (outline != null) {
       // The filled rectangle keeps the liquid surface flat, and the outline keeps the
       // shape of the tank at its edges.
-      const restore = canvas.clipPath(outline, box.topLeft(bar));
+      const restore = canvas.clipPath(
+        outline,
+        this.state.extent?.origin ?? box.topLeft(bar),
+      );
       canvas.box({ region, fill: fillColor });
       restore();
       return;
@@ -500,12 +507,13 @@ export class Scale
     const value = this.valuePosition(bar, ratio);
     const restore =
       outline != null
-        ? canvas.clipPath(outline, box.topLeft(bar))
+        ? canvas.clipPath(outline, this.state.extent?.origin ?? box.topLeft(bar))
         : canvas.scissor(bar, xy.ZERO, borderRadius);
     canvas.beginPath();
     if (this.state.direction === "y") {
-      canvas.moveTo(box.left(bar), value);
-      canvas.lineTo(box.right(bar), value);
+      const area = this.state.extent?.box ?? bar;
+      canvas.moveTo(box.left(area), value);
+      canvas.lineTo(box.right(area), value);
     } else {
       canvas.moveTo(value, box.top(bar));
       canvas.lineTo(value, box.bottom(bar));

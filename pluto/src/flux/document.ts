@@ -62,6 +62,8 @@ const COALESCE_WINDOW = TimeSpan.milliseconds(200);
 
 /** The value that an edit writes at a path. */
 interface Write {
+  /** The path of the value, naming each list entry by its key. */
+  path: string[];
   /** The action that writes the value, in the document's paths. */
   action: patch.Action;
   value: unknown;
@@ -166,6 +168,35 @@ const locate = (
     node = undefined;
   }
   return { path, node, rest: "" };
+};
+
+/**
+ * Finds the path in the values that a path naming list entries by key reaches. A key
+ * can read as an index, so a path in keys must not reach the values directly.
+ *
+ * @returns null when a list holds no entry with the key.
+ */
+const valuePath = (values: unknown, path: string[]): string | null => {
+  const parts: string[] = [];
+  let node = values;
+  for (const name of path) {
+    if (Array.isArray(node)) {
+      const i = node.findIndex((entry) => isEntry(entry) && entry.key === name);
+      if (i === -1) return null;
+      parts.push(String(i));
+      node = node[i];
+      continue;
+    }
+    parts.push(name);
+    node = deep.resolve(node, name)?.value;
+  }
+  return parts.join(deep.SEPARATOR);
+};
+
+/** @returns the value at a path that names list entries by key, if one is there. */
+const resolveByKey = (values: unknown, path: string[]): deep.Resolved | null => {
+  const at = valuePath(values, path);
+  return at == null ? null : deep.resolve(values, at);
 };
 
 const overlaps = (a: string, b: string): boolean =>
@@ -366,9 +397,10 @@ class DocumentStore<
     if (held.length === 0) return values;
     const next = deep.copy(values);
     for (const edit of held)
-      for (const at of edit.writes.keys()) {
-        if (!deep.canSet(next, at)) continue;
-        const before = deep.resolve(edit.from, at);
+      for (const { path } of edit.writes.values()) {
+        const at = valuePath(next, path);
+        if (at == null || !deep.canSet(next, at)) continue;
+        const before = resolveByKey(edit.from, path);
         if (before == null) deep.remove(next, at);
         else deep.set(next, at, before.value);
       }
@@ -443,7 +475,7 @@ class DocumentStore<
     }
     // The guards read the document without the replaced writes.
     const action = this.setAction(path, value);
-    edit.writes.set(at, { action, value, valid });
+    edit.writes.set(at, { path, action, value, valid });
     edit.tx.add(action);
     clearTimeout(edit.timer);
     const scheduled = edit;
@@ -492,8 +524,9 @@ class DocumentStore<
   private dropReplaced(): void {
     const values = this.get();
     for (const edit of [...this.edits]) {
-      const shown = [...edit.writes].some(
-        ([at, { value, valid }]) => !valid && deep.equal(deep.get(values, at), value),
+      const shown = [...edit.writes.values()].some(
+        ({ path, value, valid }) =>
+          !valid && deep.equal(resolveByKey(values, path)?.value ?? null, value),
       );
       if (shown && !this.removed) continue;
       clearTimeout(edit.timer);

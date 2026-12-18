@@ -118,7 +118,7 @@ func (c *scanCase) session(ctx context.Context, from, to int) {
 		}), nil))
 		MustSucceed(w.EndDomain(ctx, nil))
 	}
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // pointReads reads sample i and returns the reads of the data segments that it made.
@@ -142,7 +142,7 @@ var _ = Describe("Check: a scan adds only its first block to the cache", func() 
 				AutoChunkSize: 100,
 			}))
 			var n int64
-			for ok := iter.SeekLast(); ok && iter.Prev(cesium.AutoSpan); {
+			for ok := iter.SeekLast(ctx); ok && iter.Prev(ctx, cesium.AutoSpan); {
 				n += iter.Value().Get(c.data).Len()
 			}
 			Expect(iter.Close()).To(Succeed())
@@ -171,10 +171,10 @@ var _ = Describe("Check: a scan adds only its first block to the cache", func() 
 var _ = Describe("Check: a seek fills the cache only from no range, or to a range "+
 	"more than one away", func() {
 	// read seeks iter to sample i of c and reads that sample.
-	read := func(c *scanCase, iter *cesium.Iterator, i int) {
+	read := func(ctx context.Context, c *scanCase, iter *cesium.Iterator, i int) {
 		GinkgoHelper()
-		Expect(iter.SeekGE(c.stamp(i))).To(BeTrue())
-		Expect(iter.Next(telem.Millisecond)).To(BeTrue())
+		Expect(iter.SeekGE(ctx, c.stamp(i))).To(BeTrue())
+		Expect(iter.Next(ctx, telem.Millisecond)).To(BeTrue())
 		Expect(iter.Value().Get(c.data).Len()).To(Equal(int64(1)))
 	}
 	// open writes the 300 domains of c in one segment, and opens an iterator on its
@@ -192,7 +192,7 @@ var _ = Describe("Check: a seek fills the cache only from no range, or to a rang
 	It("Should fill the block of the first read after a seek from no range",
 		func(ctx SpecContext) {
 			c, iter := open(ctx)
-			read(c, iter, 12_300)
+			read(ctx, c, iter, 12_300)
 			Expect(iter.Close()).To(Succeed())
 			Expect(c.pointReads(ctx, 12_400)).To(BeZero(), "block 1")
 			Expect(c.pointReads(ctx, 20_000)).To(BeNumerically(">", 0), "block 2")
@@ -201,8 +201,8 @@ var _ = Describe("Check: a seek fills the cache only from no range, or to a rang
 	It("Should fill the block of the first read after a seek more than one range away",
 		func(ctx SpecContext) {
 			c, iter := open(ctx)
-			read(c, iter, 1_000)
-			read(c, iter, 20_000)
+			read(ctx, c, iter, 1_000)
+			read(ctx, c, iter, 20_000)
 			Expect(iter.Close()).To(Succeed())
 			Expect(c.pointReads(ctx, 20_050)).To(BeZero(), "block 2")
 		})
@@ -211,8 +211,8 @@ var _ = Describe("Check: a seek fills the cache only from no range, or to a rang
 		func(ctx SpecContext) {
 			c, iter := open(ctx)
 			// Domain 80 starts in block 0, and domain 82 starts in block 1.
-			read(c, iter, 8_000)
-			read(c, iter, 8_200)
+			read(ctx, c, iter, 8_000)
+			read(ctx, c, iter, 8_200)
 			Expect(iter.Close()).To(Succeed())
 			Expect(c.pointReads(ctx, 8_250)).To(BeZero(), "block 1")
 		})
@@ -221,8 +221,8 @@ var _ = Describe("Check: a seek fills the cache only from no range, or to a rang
 		func(ctx SpecContext) {
 			c, iter := open(ctx)
 			// Domain 82 starts in block 1, and domain 81 starts in block 0.
-			read(c, iter, 8_200)
-			read(c, iter, 8_100)
+			read(ctx, c, iter, 8_200)
+			read(ctx, c, iter, 8_100)
 			Expect(iter.Close()).To(Succeed())
 			Expect(c.pointReads(ctx, 8_250)).To(BeZero(), "block 1")
 			Expect(c.pointReads(ctx, 8_150)).To(BeNumerically(">", 0), "block 0")
@@ -232,8 +232,8 @@ var _ = Describe("Check: a seek fills the cache only from no range, or to a rang
 		func(ctx SpecContext) {
 			c, iter := open(ctx)
 			// Domain 81 starts in block 0, and domain 82 starts in block 1.
-			read(c, iter, 8_100)
-			read(c, iter, 8_200)
+			read(ctx, c, iter, 8_100)
+			read(ctx, c, iter, 8_200)
 			Expect(iter.Close()).To(Succeed())
 			Expect(c.pointReads(ctx, 8_150)).To(BeZero(), "block 0")
 			Expect(c.pointReads(ctx, 8_250)).To(BeNumerically(">", 0), "block 1")

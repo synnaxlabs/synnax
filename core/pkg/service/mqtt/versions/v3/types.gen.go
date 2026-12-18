@@ -129,7 +129,7 @@ func (p *PlainReadEntry) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainReadEntry) Validate() error {
-	v := validate.New("PlainReadEntry")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	return v.Error()
 }
@@ -250,7 +250,7 @@ func (u ReadEntry) Type() ReadEntryType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadEntry) Validate() error {
-	v := validate.New("ReadEntry")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainReadEntry:
@@ -300,7 +300,7 @@ type ReadConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -388,7 +388,7 @@ func (in *InlineTarget) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineTarget) Validate() error {
-	v := validate.New("InlineTarget")
+	v := validate.New()
 	v.Ternaryf("qos", !in.Qos.IsValid(), "invalid qos: %v", in.Qos)
 	v.Exec(func() error { return validate.PathedError(in.Channel.Validate(), "channel") })
 	for i := range in.Fields {
@@ -406,7 +406,7 @@ type InlineWrite struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineWrite) Validate() error {
-	v := validate.New("InlineWrite")
+	v := validate.New()
 	for i := range in.Targets {
 		v.Exec(func() error { return validate.PathedError(in.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -456,7 +456,7 @@ func (p *PlainWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainWriteTarget) Validate() error {
-	v := validate.New("PlainWriteTarget")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	v.Exec(func() error { return validate.PathedError(p.Message.Validate(), "message") })
 	return v.Error()
@@ -491,7 +491,7 @@ func (s *SparkplugWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SparkplugWriteTarget) Validate() error {
-	v := validate.New("SparkplugWriteTarget")
+	v := validate.New()
 	v.Ternaryf("tag_type", !s.TagType.IsValid(), "invalid tag_type: %v", s.TagType)
 	return v.Error()
 }
@@ -586,7 +586,7 @@ func (u WriteTarget) Type() WriteTargetType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainWriteTarget:
@@ -638,7 +638,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -674,7 +674,7 @@ type EdgeConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeConfig) Validate() error {
-	v := validate.New("EdgeConfig")
+	v := validate.New()
 	for i := range e.Tags {
 		v.Exec(func() error { return validate.PathedError(e.Tags[i].Validate(), "tags", strconv.Itoa(i)) })
 	}

@@ -805,6 +805,7 @@ TEST_F(TestScanTask, testServerCommandsReadPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}}, 1);
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_password_server();
+    ASSERT_EQ(scan(scanner, server).message, "Server connected");
     const std::vector<std::tuple<std::string, std::string, std::string>> cases{
         {BROWSE_CMD_TYPE, "i=85", "Browsed nodes"},
         {BROWSE_VARIABLES_CMD_TYPE, "NS=1;S=Generated", "Found variables"},
@@ -824,6 +825,35 @@ TEST_F(TestScanTask, testServerCommandsReadPassword) {
             << type << ": " << state.description;
         EXPECT_EQ(state.message, message);
     }
+}
+
+/// @brief it should not browse, find variables on, or read a node of a stored server
+/// until the health check pins its certificate.
+TEST_F(TestScanTask, testServerCommandsWaitForPin) {
+    start_secured_server(server_id, {}, {}, 1);
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto server = create_server(secured_connection());
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {BROWSE_CMD_TYPE, "i=85"},
+        {BROWSE_VARIABLES_CMD_TYPE, "NS=1;S=Generated"},
+        {READ_NODE_CMD_TYPE, "NS=1;S=TestDouble"},
+    };
+    for (const auto &[type, node_id]: cases) {
+        ctx->statuses.clear();
+        synnax::task::Command cmd{
+            .type = type,
+            .key = type + "_cmd",
+            .args = {{"device", server.key.to_string()}, {"node_id", node_id}},
+        };
+        ASSERT_TRUE(scanner.exec(cmd, task, ctx));
+        ASSERT_EQ(ctx->statuses.size(), 1);
+        const auto &state = ctx->statuses[0];
+        EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR) << type;
+        EXPECT_EQ(state.message, "Failed to connect to server") << type;
+        EXPECT_EQ(state.description, errors::SERVER_CERTIFICATE_UNPINNED.data())
+            << type;
+    }
+    ASSERT_EQ(conn_pool->size(), 0);
 }
 
 /// @brief it should log in with the password of the grant that a test command spends.
@@ -1131,6 +1161,21 @@ TEST_F(TestScanTask, testRenewalSwitchesWhenServersAccept) {
     EXPECT_NE(current.certificate, old.certificate);
     const auto next = ASSERT_NIL_P(store->next());
     EXPECT_FALSE(next.has_value());
+}
+
+/// @brief it should keep the current Driver certificate while a secured server has no
+/// pinned certificate, since only the health check trusts the first one.
+TEST_F(TestScanTask, testRenewalWaitsForPin) {
+    use_short_lived_store();
+    const auto old = ASSERT_NIL_P(store->current());
+    start_secured_server(server_id);
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto status = scan(scanner, create_server(secured_connection()));
+    EXPECT_EQ(status.message, "Server connected");
+    const auto current = ASSERT_NIL_P(store->current());
+    EXPECT_EQ(current.certificate, old.certificate);
+    const auto next = ASSERT_NIL_P(store->next());
+    EXPECT_TRUE(next.has_value());
 }
 
 /// @brief it should keep the current Driver certificate and warn while a server does

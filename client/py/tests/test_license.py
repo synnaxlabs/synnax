@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from uuid import uuid4
 
 import pytest
 
@@ -30,6 +31,13 @@ class TestLicenseClient:
         """Should refuse a license key that cannot be verified."""
         with pytest.raises(sy.InvalidLicense):
             client.license.activate("not-a-license-key")
+
+    def test_deactivate_unknown(self, client: sy.Synnax) -> None:
+        """Should change nothing when the Core does not hold the license."""
+        before = client.license.retrieve()
+        after = client.license.deactivate(uuid4())
+        assert after.state == before.state
+        assert after.license == before.license
 
     @pytest.mark.parametrize(
         ("type_", "exc"),

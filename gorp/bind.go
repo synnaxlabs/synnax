@@ -228,6 +228,8 @@ func newBlock(typ reflect.Type, n int) reflect.Value {
 // copies of the pointers of a binding, never a pointer to the binding, so the query
 // that owns the binding stays off the heap.
 type sink[K Key, E Entry[K]] struct {
+	// reader is what a read by key gets its candidates from. A scan leaves it unset.
+	reader Reader[K, E]
 	// entry is the bound entry, or nil.
 	entry *E
 	// entries is the bound slice, or nil.
@@ -238,39 +240,32 @@ type sink[K Key, E Entry[K]] struct {
 	// values is the slice that BindValues bound or the value that BindValue bound, or
 	// nil.
 	values valueBind[E]
-	// cur points to the last candidate.
-	cur *E
-	// scratch holds a candidate that the binding does not hold. For a pointer E it
-	// holds the pointer to the candidate.
-	scratch *E
-	// slot is the value that a pointer candidate decodes into, kept for the next
-	// candidate when the read rejects it.
+	// cur is the value that the last candidate decoded into, or nil.
+	cur E
+	// slot is the block element that cur points to, kept for the next candidate when
+	// the read rejects this one. It is invalid when the next candidate needs another.
 	slot reflect.Value
-	// block is the array that pointer candidates decode into.
+	// block is the array that candidates decode into.
 	block reflect.Value
 	// used is the number of elements of block in use.
 	used int
 	// left caps the number of candidates that the read can still keep, or 0 when the
 	// read does not know it.
 	left int
-	// kept is the number of candidates kept.
 	kept int
 	// owned is true when the query that owns the read keeps no entry after it ends, so
 	// each block can be larger than the one before.
 	owned bool
-	// pointer is true when E is a pointer.
-	pointer bool
-	// direct is true when the candidate decodes straight into the bound entry.
+	// direct is true when the candidate decodes straight into the bound value.
 	direct bool
 	// one is true when values is one value.
 	one bool
 }
 
-// bind sets a zero sink to keep candidates in the binding of entries. A direct sink
-// decodes a value candidate into the bound entry, so its read must keep any candidate
-// it decodes. The read adds kept to the changes of entries when it ends.
+// bind sets an unbound sink to keep candidates in the binding of entries. A direct sink
+// decodes a candidate into the value that BindValue bound, so its read must keep any
+// candidate it decodes. The read adds kept to the changes of entries when it ends.
 func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
-	s.pointer = isPointer[E]()
 	switch {
 	case entries.values != nil:
 		s.values = entries.values
@@ -281,83 +276,30 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 		s.buf = *s.entries
 	default:
 		s.entry = entries.entry
-		s.direct = direct && !s.pointer && s.entry != nil
 	}
 }
 
-// decode decodes data into a zeroed value and returns a pointer to it.
-func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
-	if s.pointer {
-		return s.decodePointer(d, data)
-	}
-	e := s.target()
-	if err := d.Decode(data, e); err != nil {
-		return nil, err
-	}
-	s.cur = e
-	return e, nil
-}
-
-// target returns the zeroed value that a candidate of a value E decodes into. The
-// caller sets cur to it after the decode.
-func (s *sink[K, E]) target() *E {
-	var e *E
+// decode decodes data into a zeroed value and returns it. The sink must not be direct:
+// a direct read decodes into values.next instead.
+func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (E, error) {
 	switch {
-	case s.entries != nil:
-		if len(s.buf) == cap(s.buf) {
-			s.buf = slices.Grow(s.buf, 1)
-		}
-		e = &s.buf[:len(s.buf)+1][len(s.buf)]
-	case s.direct:
-		e = s.entry
-	default:
-		if s.scratch == nil {
-			s.scratch = new(E)
-		}
-		e = s.scratch
-	}
-	var zero E
-	*e = zero
-	return e
-}
-
-// decodePointer is decode for a pointer E. A direct sink decodes into the bound value
-// and returns a nil pointer, since nothing tests or keeps its candidate after the
-// decode. It so needs no pointer to E, which would escape to the heap.
-func (s *sink[K, E]) decodePointer(d encoding.Decoder, data []byte) (*E, error) {
-	switch {
-	case s.direct:
-		return nil, d.Decode(data, s.values.next())
-	case s.one && s.scratch == nil:
-		s.scratch = s.values.slot()
-	case s.one:
-		s.values.clear(*s.scratch)
-	case s.scratch == nil:
-		s.scratch = new(E)
-	}
-	switch {
-	case s.one:
-	case s.values != nil:
-		*s.scratch = s.values.next()
-	default:
-		*s.scratch = s.pointee()
-	}
-	if err := d.Decode(data, *s.scratch); err != nil {
-		return nil, err
-	}
-	s.cur = s.scratch
-	return s.scratch, nil
-}
-
-// pointee returns a zeroed value of the type that E points to. It returns the value of
-// the last candidate when the read did not keep it, and else the next element of the
-// block.
-func (s *sink[K, E]) pointee() E {
-	if s.slot.IsValid() {
+	case s.slot.IsValid():
 		s.slot.SetZero()
-	} else {
-		s.slot = s.nextSlot()
+	case s.one && isNil(s.cur):
+		s.cur = *s.values.slot()
+	case s.one:
+		s.values.clear(s.cur)
+	case s.values != nil:
+		s.cur = s.values.next()
+	default:
+		s.cur = s.pointee()
 	}
+	return s.cur, d.Decode(data, s.cur)
+}
+
+// pointee points slot at the next element of the block and returns a pointer to it.
+func (s *sink[K, E]) pointee() E {
+	s.slot = s.nextSlot()
 	e, ok := reflect.TypeAssert[E](s.slot.Addr())
 	if !ok {
 		panic("gorp: a block holds values of a type that E does not point to")
@@ -379,6 +321,9 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 				n = min(n, s.left)
 			}
 		}
+		if n == 1 {
+			return reflect.New(reflect.TypeFor[E]().Elem()).Elem()
+		}
 		s.block = newBlock(reflect.TypeFor[E]().Elem(), n)
 		s.used = 0
 	}
@@ -389,29 +334,22 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 // keep keeps the last candidate in the binding.
 func (s *sink[K, E]) keep() {
 	s.kept++
-	switch {
-	case s.entries == nil:
-	case s.pointer:
-		s.buf = append(s.buf, *s.cur)
+	if s.entries != nil {
+		s.buf = append(s.buf, s.cur)
 		s.slot = reflect.Value{}
-		return
-	default:
-		s.buf = s.buf[:len(s.buf)+1]
 		return
 	}
 	switch {
 	case s.one:
 		// The bound value holds a copy, so the next candidate can reuse the slot.
 		if !s.direct {
-			s.values.put(*s.cur)
+			s.values.put(s.cur)
 		}
 		return
 	case s.values != nil:
 		s.values.keep()
 	case s.entry != nil:
-		if !s.direct {
-			*s.entry = *s.cur
-		}
+		*s.entry = s.cur
 	default:
 		return
 	}
@@ -431,10 +369,10 @@ func (s *sink[K, E]) flush() {
 func (s *sink[K, E]) detach() E {
 	s.slot = reflect.Value{}
 	if s.values == nil {
-		return *s.cur
+		return s.cur
 	}
 	c := reflect.New(reflect.TypeFor[E]().Elem())
-	c.Elem().Set(reflect.ValueOf(*s.cur).Elem())
+	c.Elem().Set(reflect.ValueOf(s.cur).Elem())
 	e, ok := reflect.TypeAssert[E](c)
 	if !ok {
 		panic("gorp: a copy holds a value of a type that E does not point to")

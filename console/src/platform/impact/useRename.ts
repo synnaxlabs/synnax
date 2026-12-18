@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource } from "@synnaxlabs/client";
+import { type impact, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 
-import { type Change, useDialog } from "@/platform/impact/Dialog";
+import { useDialog } from "@/platform/impact/Dialog";
 import type { Tree } from "@/platform/tree";
 
 /** The inputs of an in-place rename through the change dialog. */
@@ -20,7 +20,7 @@ export interface RenameParams {
   /** resource is the tree item to rename. */
   resource: Tree.Resource;
   /** changeOf returns the change that gives the resource name. */
-  changeOf: (name: string) => Change;
+  changeOf: (name: string) => impact.Change;
 }
 
 /**

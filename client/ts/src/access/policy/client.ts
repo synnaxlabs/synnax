@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { filter, zod } from "@synnaxlabs/x";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/policy/actions";
@@ -36,16 +36,14 @@ import {
 import { actions } from "@/actions";
 import { query } from "@/query";
 import { user } from "@/user";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_policy_action_set";
 export const DELETE_CHANNEL_NAME = "sy_policy_delete";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export type RetrieveSingleParams = { key: Key };

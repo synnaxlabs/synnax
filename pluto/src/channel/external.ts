@@ -11,6 +11,7 @@ export * from "@/channel/Deleted";
 export * from "@/channel/Folder";
 export * from "@/channel/HaulPreview";
 export * from "@/channel/Icons";
+export * from "@/channel/inspector";
 export * from "@/channel/queries";
 export * from "@/channel/resolveIcon";
 export * from "@/channel/resolveKindName";

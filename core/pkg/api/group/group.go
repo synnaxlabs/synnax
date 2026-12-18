@@ -62,7 +62,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.group")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("group", c.Group)
@@ -156,9 +156,7 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single group.
 type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

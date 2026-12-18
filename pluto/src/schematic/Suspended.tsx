@@ -10,7 +10,8 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { useEnsure } from "@/schematic/queries";
+import { CoilHostsProvider } from "@/schematic/assembly/coilHosts";
+import { useCoilHosts, useEnsure } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 
 export const useKey = Scope.use;
@@ -21,5 +22,10 @@ export interface SuspendedProps extends PropsWithChildren {
 
 export const Suspended = ({ schematicKey, children }: SuspendedProps): ReactElement => {
   useEnsure({ key: schematicKey });
-  return <Scope.Provider value={schematicKey}>{children}</Scope.Provider>;
+  const hosts = useCoilHosts({ key: schematicKey });
+  return (
+    <Scope.Provider value={schematicKey}>
+      <CoilHostsProvider value={hosts}>{children}</CoilHostsProvider>
+    </Scope.Provider>
+  );
 };

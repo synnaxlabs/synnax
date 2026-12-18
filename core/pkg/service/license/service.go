@@ -95,7 +95,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate validates the configuration for use in the service.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("license")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("anchors", c.Anchors)
 	v.NotNil("now", c.Now)

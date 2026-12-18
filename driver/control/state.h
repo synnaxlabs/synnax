@@ -850,32 +850,6 @@ public:
         return this->filter_locked(frame, subject);
     }
 
-    /// @brief filters a frame by move, keeping only channels where subject holds
-    /// authority or no authority state exists (uncontrolled). Takes ownership of the
-    /// input frame and moves passing series instead of copying them.
-    x::telem::Frame
-    filter(x::telem::Frame &&frame, const x::control::Subject &subject) const {
-        std::shared_lock lock(this->mu);
-        if (frame.channels == nullptr || frame.series == nullptr) return {};
-        bool all_pass = true;
-        for (unsigned int i: *frame.channels) {
-            auto it = this->states.find(i);
-            if (it != this->states.end() && it->second.subject != subject) {
-                all_pass = false;
-                break;
-            }
-        }
-        if (all_pass) return std::move(frame);
-        x::telem::Frame out;
-        for (size_t i = 0; i < frame.channels->size(); i++) {
-            auto key = frame.channels->at(i);
-            auto it = this->states.find(key);
-            if (it == this->states.end() || it->second.subject == subject)
-                out.emplace(key, std::move(frame.series->at(i)));
-        }
-        return out;
-    }
-
     /// @brief returns true if subject holds authority (or no state exists) for every
     /// channel in the frame. Used as a fast path to avoid deep copying when the writer
     /// is fully authorized.

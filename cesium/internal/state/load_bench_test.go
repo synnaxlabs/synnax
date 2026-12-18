@@ -17,7 +17,6 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -103,10 +102,10 @@ func runBenchState(b *testing.B) *state.State {
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
 	b.Cleanup(func() {
-		if err := errors.Join(s.Close(), <-ran); err != nil {
+		cancel()
+		if err := <-ran; err != nil {
 			b.Error(err)
 		}
-		cancel()
 	})
 	return s
 }
@@ -144,7 +143,7 @@ func commitLoop(b *testing.B, s *state.State) (stop func() error) {
 				return
 			default:
 			}
-			if err := w.Commit(&log.Commit{
+			if _, err := w.Commit(nil, &log.Commit{
 				Samples:   1,
 				Alignment: uint64(telem.NewAlignment(number, i)),
 				First:     int64(i + 1),

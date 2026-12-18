@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -95,18 +97,29 @@ var _ = Describe("Calculation records checks", func() {
 				resource.ID{Type: resource.TypeChannel},
 				resource.ID{Type: resource.TypeCalculation},
 			)
-			req := apichannel.CreateRequest{
-				Channels: []apichannel.Channel{{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Virtual:    true,
-					Expression: "return 2",
-				}},
-				RetrieveIfNameExists: true,
+			input := createChannel(ctx, telem.Float32T)
+			creator := calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: layer.Calculation,
 			}
-			first := MustSucceed(createChannels(AuthedCtx(ctx, u), req)).Channels[0]
-			again := MustSucceed(createChannels(AuthedCtx(ctx, u), req)).Channels[0]
-			Expect(again.Key).To(Equal(first.Key))
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: fmt.Sprintf("return %s * 2", input.Name),
+			}))
+			found := MustSucceed(createChannels(
+				AuthedCtx(ctx, u),
+				apichannel.CreateRequest{
+					Channels: []apichannel.Channel{{
+						Name:     out.Name,
+						DataType: out.DataType,
+						Virtual:  true,
+					}},
+					RetrieveIfNameExists: true,
+				},
+			)).Channels[0]
+			Expect(found.Key).To(Equal(out.Key()))
+			Expect(found.Calculated).To(BeTrue())
 		},
 	)
 })

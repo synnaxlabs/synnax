@@ -14,6 +14,13 @@ import { Custom } from "@/schematic/node/common/custom";
 const svg = "<svg/>";
 
 describe("Custom.createBuiltin", () => {
+  it("should leave selection padding out of a custom copy", () => {
+    const padding = { top: 2, bottom: 2, left: 0, right: 0 };
+    const spec = Custom.createBuiltin({ svg, handles: [], padding });
+    expect(Custom.paddingOf(spec)).toEqual(padding);
+    expect({ ...spec }).toEqual(Custom.createBuiltin({ svg, handles: [] }));
+  });
+
   it("should give a symbol with no family no states or clicks", () => {
     expect(Custom.createBuiltin({ svg, handles: [] })).toMatchObject({
       parts: [],

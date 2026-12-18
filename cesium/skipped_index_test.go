@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -39,17 +41,17 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		stop func()
 	)
 	BeforeEach(func() { DeferCleanup(func() { s, db, stop = nil, nil, nil }) })
-	shut := func() {
+	shut := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// reopen opens the DB on s and expects it to skip and report idx only.
 	reopen := func(ctx SpecContext) {
 		GinkgoHelper()
 		var errs <-chan error
 		db, errs = openReporting(ctx, s, cesium.WithPointerLog())
-		DeferClose(db)
+		DeferCloseContext(db)
 		stop = StartRun(db.Run)
 		Expect(errs).To(Receive(SatisfyAll(
 			HaveField("Key", idx),
@@ -59,7 +61,7 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 	}
 	BeforeEach(func(ctx SpecContext) {
 		s = fs.NewMem()
-		db = DeferClose(openDBOnFS(ctx, s, cesium.WithPointerLog()))
+		db = DeferCloseContext(openDBOnFS(ctx, s, cesium.WithPointerLog()))
 		stop = StartRun(db.Run)
 		for key, index := range indexOf {
 			createWithIndex(ctx, db, index, key, telem.Int64T)
@@ -72,7 +74,7 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 				},
 			))).To(Succeed())
 		}
-		shut()
+		shut(ctx)
 		damageChannelFile(s, idx)
 		reopen(ctx)
 	})
@@ -105,8 +107,8 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		})
 
 	DescribeTable("Should give the stamps of a timed read under the key of the index",
-		func(backward bool, keys ...cesium.ChannelKey) {
-			fr := readSpan(
+		func(ctx SpecContext, backward bool, keys ...cesium.ChannelKey) {
+			fr := readSpan(ctx,
 				db,
 				cesium.IteratorConfig{Channels: keys, Timed: keys},
 				backward,
@@ -154,7 +156,7 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 			telem.NewRangeSeconds(11, 12),
 		)).To(Succeed())
 		Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{20, 22}))
-		shut()
+		shut(ctx)
 		reopen(ctx)
 		Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{20, 22}))
 	})

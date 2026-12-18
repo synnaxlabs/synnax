@@ -302,23 +302,29 @@ DOChannel struct extends v3.DOChannel {
     }
 }
 
-AnalogReadConfig struct extends v3.AnalogReadConfig {}
+AnalogReadConfig struct extends v3.AnalogReadConfig {
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
+}
 
-CounterReadConfig struct extends v3.CounterReadConfig {}
+CounterReadConfig struct extends v3.CounterReadConfig {
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
+}
 
 WriteConfig struct extends task.PersistConfig {
     state_rate     telem.Rate = 10Hz {
-        @doc value   """
+        @doc value    """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
-        @validate gt 0
+        @validate gt  0Hz
+        @validate max 1000MHz
     }
     execution_rate telem.Rate = 0Hz {
         @doc value    """
             is the rate of the hardware clock that applies commands to the outputs, in
             Hertz. 0 writes each command at once, with no clock.
         """
-        @validate min 0
+        @validate max 1000MHz
+        @validate min 0Hz
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."
@@ -329,6 +335,8 @@ AnalogWriteConfig struct extends v3.AnalogWriteConfig {}
 
 DigitalReadConfig struct extends v3.DigitalReadConfig {
     -device
+
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 
 DigitalWriteConfig struct extends v3.DigitalWriteConfig {}

@@ -61,7 +61,7 @@ func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 
 // Validate implements [config.Config].
 func (pc ProviderConfig) Validate() error {
-	v := validate.New("security.provider")
+	v := validate.New()
 	v.NotNil("insecure", pc.Insecure)
 	v.Ternaryf(
 		"key_exchange",

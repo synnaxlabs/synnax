@@ -58,7 +58,7 @@ func low_bang(
     return state
 }
 
-sequence bang_bang_controller {
+sequence bang_bang_controller() {
     stage start {
         set_authority(value=220, channel=press_vlv_cmd)
         control.set_authority(value=220, channel=vent_vlv_cmd)
@@ -90,7 +90,7 @@ sequence bang_bang_controller {
     }
 }
 
-bb_start_cmd => bang_bang_controller
+bb_start_cmd => bang_bang_controller()
 """
 
 

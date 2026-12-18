@@ -43,10 +43,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		pdb = node.DB
-		pgroups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        pdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		pgroups = channeltestutil.OpenGroups(ctx, pdb)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 		pstatus = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
 		psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{

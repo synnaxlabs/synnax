@@ -37,7 +37,7 @@ var (
 	svc   *icd.Service
 	enums *enumeration.Service
 	// holders is a table whose records use ICDs.
-	holders *gorp.Table[string, holder]
+	holders *gorp.Table[string, *holder]
 	tx      gorp.Tx
 )
 

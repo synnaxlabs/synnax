@@ -65,10 +65,7 @@ var _ = Describe("Service", func() {
 		return channel.KeysFromChannels(chs)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

@@ -593,35 +593,17 @@ var _ = Describe("Create over stored duplicates", func() {
 		)))
 	})
 
-	Describe("Existing", func() {
-		It("Should return the channel that a create finds for each that exists", func(
-			ctx SpecContext,
-		) {
-			byKey := inFolder
-			byKey.Group = nil
-			byName := byKey
-			byName.LocalKey = 0
-			inDir := byName
-			inDir.Group = &dir.Key
-			missing := byName
-			missing.Name = "pt_02"
-			renamed := atTop
-			renamed.Name = "pt_03"
-			existing := MustSucceed(svc.Existing(
-				ctx,
-				db,
-				[]channel.Channel{byKey, byName, inDir, missing, renamed},
-			))
-			keys := make(map[int]channel.Key, len(existing))
-			for i, ch := range existing {
-				keys[i] = ch.Key()
-			}
-			Expect(keys).To(Equal(map[int]channel.Key{
-				0: inFolder.Key(),
-				1: atTop.Key(),
-				2: inFolder.Key(),
-			}))
-		})
+	It("Should create a channel whose key holds a channel of another name", func(
+		ctx SpecContext,
+	) {
+		renamed := atTop
+		renamed.Name = "pt_03"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Create(ctx, &renamed, channel.RetrieveIfNameExists())
+		})).To(Succeed())
+		Expect(renamed.Key()).ToNot(Equal(atTop.Key()))
+		Expect(renamed.Name).To(Equal("pt_03"))
 	})
 })
 

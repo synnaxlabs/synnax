@@ -201,7 +201,7 @@ func (u Operation) Type() OperationType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Operation) Validate() error {
-	v := validate.New("Operation")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -234,7 +234,7 @@ type Calculation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Calculation) Validate() error {
-	v := validate.New("Calculation")
+	v := validate.New()
 	v.NotEmptyString("expression", c.Expression)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })

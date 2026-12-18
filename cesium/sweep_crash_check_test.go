@@ -157,7 +157,7 @@ var _ = Describe("Delete crash check, intents", func() {
 				idx,
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 			))).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			syncAll(disk, "")
 			armed := &atomic.Bool{}
 			wrapped, images := crashImages(disk, armed, fault.CrashConfig{
@@ -169,7 +169,7 @@ var _ = Describe("Delete crash check, intents", func() {
 			armed.Store(true)
 			Expect(db.Delete([]cesium.ChannelKey{empty})).To(Succeed())
 			// Close waits for the removal, so the images hold each of its steps.
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			armed.Store(false)
 			Expect(*images).ToNot(BeEmpty())
 			for i, image := range *images {
@@ -190,7 +190,7 @@ var _ = Describe("Delete crash check, intents", func() {
 					}
 				}
 				if re != nil {
-					Expect(re.Close()).To(Succeed())
+					Expect(re.Close(ctx)).To(Succeed())
 				}
 				if err != nil {
 					failures = append(failures, fmt.Sprintf(
@@ -240,7 +240,7 @@ var _ = Describe("Delete crash check, intents", func() {
 			Expect(db.Delete(keys[508:])).To(Succeed())
 			armed.Store(false)
 			Expect(iter.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(*images).ToNot(BeEmpty())
 			for i, image := range *images {
 				var damaged []error
@@ -254,7 +254,7 @@ var _ = Describe("Delete crash check, intents", func() {
 						}
 					}),
 				))
-				Expect(re.Close()).To(Succeed())
+				Expect(re.Close(ctx)).To(Succeed())
 				if len(damaged) > 0 {
 					failures = append(failures, fmt.Sprintf(
 						"run key %d, image %d: %v", runKey, i, damaged,

@@ -14,8 +14,8 @@ import { singleton } from "@/singleton";
 const ERROR_DISCRIMINATOR = "sy_x_error";
 
 /**
- * @returns general function that returns true if an error matches a set of
- * abstracted criteria
+ * @returns general function that returns true if an error matches a set of abstracted
+ * criteria
  */
 export type Matcher = (e: unknown) => boolean;
 
@@ -79,8 +79,8 @@ export interface TypedClass extends Matchable {
 
 /**
  * @param type - the error type to match
- * @returns a function that matches errors of the given type. Returns true if
- * the provided instance of Error or a string message contains the provided error type.
+ * @returns a function that matches errors of the given type. Returns true if the
+ * provided instance of Error or a string message contains the provided error type.
  */
 const createTypeMatcher =
   (type: string): Matcher =>

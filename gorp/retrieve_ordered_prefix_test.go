@@ -22,7 +22,7 @@ var _ = Describe("Retrieve with a prefix and an order", func() {
 		db := DeferClose(wrapMsgpack(memkv.New()))
 		StartRun(db.Run)
 		labelIdx := gorp.NewSortedIndex(
-			"label", func(e **relationEntry) string { return (*e).Label },
+			"label", func(e *relationEntry) string { return e.Label },
 		)
 		table := DeferClose(openIndexedTable(ctx, db, labelIdx))
 		entries := []*relationEntry{

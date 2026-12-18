@@ -35,3 +35,20 @@
         flex-shrink: 0;
     }
 }
+
+/* The trigger fills its parent, so it takes the width of its tags instead. Each box
+   around it can shrink, so the tags fold into a count before the name truncates. */
+.console-status__list-item-labels {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+
+    & > * {
+        min-width: 0;
+    }
+
+    & .console-status__list-item-tags {
+        width: var(--lyra-tags-full);
+        max-width: 100%;
+    }
+}

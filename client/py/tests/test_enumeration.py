@@ -102,6 +102,28 @@ class TestEnumerationClient:
             (1, "Open"),
         ]
 
+    def test_retrieve_shipped_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the shipped values of the built-in enumerations."""
+        builtins = client.enumerations.retrieve_builtins()
+        assert [e.name for e in builtins] == [
+            "Valve",
+            "Normally open valve",
+            "Pump",
+            "Switch",
+            "Light",
+            "Line contents",
+        ]
+        assert [(e.value, e.name) for e in builtins[-1].entries] == [
+            (0, "Empty"),
+            (1, "Gas"),
+            (2, "Liquid"),
+            (3, "Two phase"),
+        ]
+        assert [(e.value, e.name) for e in builtins[0].entries] == [
+            (0, "Closed"),
+            (1, "Open"),
+        ]
+
     def test_retrieve_unused(self, client: sy.Synnax) -> None:
         """Should retrieve empty uses for an enumeration that nothing uses."""
         created = client.enumerations.create(name=str(uuid4()))

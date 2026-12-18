@@ -8,13 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { Form } from "@synnaxlabs/lyra/form";
-import { type Schematic, Staleness } from "@synnaxlabs/pluto";
+import { Schematic, Staleness } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Category } from "@/feature/schematic/category";
 import {
   declaresTab,
   Reach,
   type TabProps,
+  useChange,
   useSelection,
 } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
@@ -26,6 +28,11 @@ export const hasTelemetry = (configs: Map<string, Schematic.ElementConfig>): boo
 /** The staleness and number format of several elements. */
 export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const selection = useSelection(configs);
+  const change = useChange();
+  const rates = Array.from(configs).flatMap(([key, base]) => {
+    const rate = Category.rateOf(base);
+    return rate == null ? [] : [{ key, base, rate }];
+  });
   const timeouts = selection
     .values("stalenessTimeout")
     .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
@@ -33,6 +40,29 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const precisions = selection.values("precision").map((p) => p ?? 2);
   return (
     <Form.Sections x>
+      {Array.from(
+        Map.groupBy(rates, (r) => r.rate.key),
+        ([key, items]) => (
+          <Form.Section
+            key={key}
+            title={items[0].rate.name}
+            actions={<Reach count={items.length} total={total} />}
+          >
+            <Schematic.Node.Form.NominalField
+              value={MultiEdit.common(items.map(({ rate }) => rate.bounds.upper))}
+              onChange={(bounds) =>
+                change(
+                  items.map(({ key, base, rate }) => ({
+                    key,
+                    base,
+                    next: { ...base, states: rate.withBounds(bounds) },
+                  })),
+                )
+              }
+            />
+          </Form.Section>
+        ),
+      )}
       {timeouts.length > 0 && (
         <MultiEdit.StalenessSection
           actions={<Reach count={timeouts.length} total={total} />}

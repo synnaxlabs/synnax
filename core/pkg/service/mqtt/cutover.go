@@ -67,7 +67,7 @@ func parseLegacy(d device.Device) (legacyProperties, error) {
 			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
 		)
 	}
-	v := validate.New("mqtt.properties")
+	v := validate.New()
 	v.NotEmptyString("location", d.Location)
 	v.Ternary(
 		"port",
@@ -125,15 +125,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_mqtt_typed_brokers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(gorp.Match[device.Key, device.Device](func(
-					_ gorp.Context,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, legacyMake), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, legacyMake), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			bs, err := s.taskBindings(ctx, tx)
@@ -183,7 +184,7 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	brokers *broker.Service,
 	ins alamos.Instrumentation,
-	brokerOf func(*E) **broker.Key,
+	brokerOf func(E) **broker.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
@@ -192,7 +193,7 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[broker.Key])
 	for i := range cfgs {
-		if k := *brokerOf(&cfgs[i]); k != nil {
+		if k := *brokerOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -212,7 +213,7 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := brokerOf(&cfgs[i])
+		k := brokerOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

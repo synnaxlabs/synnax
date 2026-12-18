@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
@@ -157,27 +156,8 @@ var _ = Describe(
 			access.ActionUpdate,
 			access.ActionDelete,
 		}
-		// refused matches the denial of a record that the subject cannot retrieve,
-		// which holds none of hidden.
-		refused := func(hidden ...string) types.GomegaMatcher {
-			matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
-			matchers = append(
-				matchers,
-				MatchError(access.ErrDenied),
-				MatchError(ContainSubstring("a record that it cannot retrieve")),
-			)
-			for _, h := range hidden {
-				matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
-			}
-			return SatisfyAll(matchers...)
-		}
 
 		Describe("A holder that the subject cannot retrieve", func() {
-			deleteOf := func(ch channel.Channel) apiimpact.Change {
-				return apiimpact.Change{Variant: apiimpact.DeleteChange{
-					Records: []resource.ID{channel.ResourceID(ch.Key())},
-				}}
-			}
 			// expectKept checks that ch and the task tsk still exist.
 			expectKept := func(ctx SpecContext, ch channel.Channel, tsk task.Task) {
 				GinkgoHelper()
@@ -332,12 +312,6 @@ var _ = Describe(
 					schematic.ResourceID(s),
 				)
 				return top, g, live, dead, u
-			}
-			moveTo := func(g group.Group, live channel.Channel) apiimpact.Change {
-				return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
-					Channels: []channel.Key{live.Key()},
-					Group:    &g.Key,
-				}}
 			}
 			// expectKept checks that live is still at the top level and that the
 			// tombstone of dead still holds its path.
@@ -559,7 +533,7 @@ var _ = Describe(
 						),
 					)
 				case apiimpact.UngroupGroupsChange:
-					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil))
+					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil, nil))
 				case apiimpact.DeleteGroupsChange:
 					p = MustSucceed(layer.Tree.PlanDelete(ctx, db, v.Groups))
 				default:

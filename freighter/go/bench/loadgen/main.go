@@ -85,7 +85,8 @@ func main() {
 	at := func(q float64) int64 {
 		return latencies[int(q*float64(len(latencies)-1))].Microseconds()
 	}
-	fmt.Printf(
+	if _, err := fmt.Fprintf(
+		os.Stdout,
 		"mode=unary proto=%s negotiated=%s conns=%d rtt_ms=%d clients=%d calls=%d "+
 			"p50_us=%d p99_us=%d p100_us=%d rps=%.0f\n",
 		*proto,
@@ -98,7 +99,9 @@ func main() {
 		at(0.99),
 		at(1),
 		float64(len(latencies))/elapsed.Seconds(),
-	)
+	); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func newTransport(proto, caFile string, clients int) *http.Transport {

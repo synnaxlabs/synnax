@@ -55,6 +55,10 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 exec 9> "$PREVIEW_SITES/.lock"
 flock 9
 
+# The root password of each preview Core. The sample and the devices seed log in with
+# it.
+PREVIEW_PASSWORD=synnax-test-password
+
 container() { echo "synnax-pr-$1"; }
 
 # A devices image carries the hash of its simulator sources in this label.
@@ -374,6 +378,7 @@ up() {
         --memory "$memory" --memory-swap "$memory" \
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
+        --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
         "$image" "${flags[@]}" > /dev/null
     prune_images
@@ -397,11 +402,13 @@ up() {
             # The lock stays held through the load, so another up cannot evict the Core
             # while the sample still needs it.
             docker run --rm --network preview --memory "$PREVIEW_MEMORY" \
-                --cpus "$PREVIEW_CPUS" "$sample" "http://$name:9090"
+                --cpus "$PREVIEW_CPUS" --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" \
+                "$sample" "http://$name:9090"
             # Under an init process the seed is not PID 1, so its alarm can stop it.
             if [[ -n $devices ]]; then
                 docker run --rm --init --network preview \
-                    --memory "$PREVIEW_SIM_MEMORY" --cpus "$PREVIEW_CPUS" "$devices" \
+                    --memory "$PREVIEW_SIM_MEMORY" --cpus "$PREVIEW_CPUS" \
+                    --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" "$devices" \
                     devices/seed.py "http://$name:9090" "$sim"
             fi
             return

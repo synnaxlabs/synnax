@@ -31,8 +31,8 @@ from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from framework.models import STATUS, Test
 
-# Maximum entries to render per section. Beyond this an agent gets diminishing
-# returns and the markdown becomes noisy.
+# Maximum entries to render per section. Beyond this an agent gets diminishing returns
+# and the markdown becomes noisy.
 _MAX_ACTIONS = 12
 _MAX_CONSOLE_ERRORS = 10
 _MAX_NETWORK_FAILURES = 10

@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ethercat } from "@synnaxlabs/client";
+import { type ethercat, rack } from "@synnaxlabs/client";
 import { unique } from "@synnaxlabs/x";
 import * as z from "zod";
 
-export const PREFIX = "ethercat";
+export const PREFIX = rack.integrationZ.enum.ethercat;
 
 export const SCAN_TYPE = `${PREFIX}_scan`;
 

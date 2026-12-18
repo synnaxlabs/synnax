@@ -151,6 +151,8 @@ func MigrateSegmentedEdgeConfig(
 	}
 	cfg.StrokeColor = fixed(old.StrokeColor)
 	cfg.Label.SetDefaults()
+	cfg.StalenessConfig.SetDefaults()
+	cfg.Glow = GlowChanging
 	return cfg, nil
 }
 

@@ -211,7 +211,6 @@ var _ = Describe("Delete by key and by name", func() {
 				DB:          limitedDB,
 				RBAC:        limited.RBAC,
 				Channel:     limited.Channel,
-				Status:      limited.Status,
 				Calculation: limited.Calculation,
 				Holders:     limited.TaskHolders,
 				Impact:      limited.Impact,

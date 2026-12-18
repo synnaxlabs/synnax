@@ -14,11 +14,11 @@ import { describe, expect, it, vi } from "vitest";
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
 import {
-  AuthError,
   InvalidCredentialsError,
   NotFoundError,
+  PasswordExistsError,
+  RepeatedUsernameError,
   SessionEndedError,
-  ValidationError,
 } from "@/index";
 import {
   createEmptyRole,
@@ -289,7 +289,7 @@ describe("password", () => {
       const client = createTestClient();
       await expect(
         client.auth.passwords.create({ username: id.create(), password: "p" }),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(PasswordExistsError);
     });
 
     it("should let an owner give a new user its first password", async () => {
@@ -320,7 +320,7 @@ describe("password", () => {
           username,
           password: "test",
         }),
-      ).rejects.toThrow(AuthError);
+      ).rejects.toThrow(RepeatedUsernameError);
     });
   });
 
@@ -430,7 +430,7 @@ describe("password", () => {
       });
       await expect(
         owner.auth.passwords.dispatch(p.key, password.setUsername({ username })),
-      ).rejects.toThrow(AuthError);
+      ).rejects.toThrow(RepeatedUsernameError);
     });
 
     it("should refuse an unknown password", async () => {

@@ -789,6 +789,56 @@ WriteTaskConfig create_two_output_config(
     return cfg;
 }
 
+/// @brief a DAQmx API whose task holds a set number of DAQmx channels, as when a
+/// device location names a channel list.
+class ChannelCountAPI final : public daqmx::MockAPI {
+public:
+    uInt32 channels = 0;
+
+    int32 GetTaskAttributeUInt32(
+        TaskHandle task,
+        const int32 attribute,
+        uInt32 *value
+    ) override {
+        MockAPI::GetTaskAttributeUInt32(task, attribute, value);
+        if (attribute == DAQmx_Task_NumChans) *value = this->channels;
+        return 0;
+    }
+};
+
+/// @brief it should refuse an output that makes more DAQmx channels than one, since a
+/// write gives DAQmx one value for each output.
+TEST(WriteTaskConfigTest, testApplyRefusesOutputWithManyDAQmxChannels) {
+    auto api = std::make_shared<ChannelCountAPI>();
+    api->channels = 4;
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    cfg.channels[1]->path = "channels.0";
+    const auto err = cfg.apply(
+        std::make_shared<daqmx::SugaredAPI>(api),
+        nullptr,
+        {0, 1}
+    );
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.0");
+    EXPECT_NE(
+        fields[0]["message"].get<std::string>().find(
+            "names more than one physical channel"
+        ),
+        std::string::npos
+    );
+    EXPECT_TRUE(api->calls_to("TaskControl").empty());
+}
+
+/// @brief it should apply the outputs when DAQmx holds one channel for each.
+TEST(WriteTaskConfigTest, testApplyAcceptsOneDAQmxChannelPerOutput) {
+    auto api = std::make_shared<ChannelCountAPI>();
+    api->channels = 1;
+    ASSERT_NIL(create_two_output_config("ni_analog_write", x::telem::FLOAT64_T)
+                   .apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0}));
+}
+
 /// @returns a sink of cfg that writes to hw.
 template<typename T>
 std::unique_ptr<WriteTaskSink<T>>

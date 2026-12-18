@@ -12,6 +12,7 @@ package confluence
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/signal"
@@ -23,11 +24,16 @@ type abstractMultiSource[V Value] struct {
 	Out []Inlet[V]
 }
 
-// OutTo implements the Source interface.
+// OutTo implements the Source interface. An inlet given more than once is held once, so
+// the source sends each value to it and closes it once.
 func (ams *abstractMultiSource[V]) OutTo(
 	inlets ...Inlet[V],
 ) {
-	ams.Out = append(ams.Out, inlets...)
+	for _, inlet := range inlets {
+		if !slices.Contains(ams.Out, inlet) {
+			ams.Out = append(ams.Out, inlet)
+		}
+	}
 }
 
 // SendToEach sends the provided value to each Inlet in the Source.

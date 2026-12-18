@@ -26,16 +26,23 @@ api="$(dirname "$0")/gh_api.sh"
 
 pulls=$("$api" "repos/$REPO/pulls" -X GET -f base="$BRANCH" -f state=open \
     -f per_page=100 --paginate --jq '.[] | select(.auto_merge != null)
-        | "\(.number) \(.head.sha) \(.stack != null)"')
+        | "\(.number) \(.head.sha)"')
 failed=0
-while read -r pr head stacked; do
+while read -r pr head; do
     [ -n "$pr" ] && [ "${PR:-$pr}" = "$pr" ] || continue
+    if ! stacked=$("$(dirname "$0")/stacked.sh" "$pr"); then
+        echo "#$pr failed"
+        failed=1
+        continue
+    fi
     if [ "$stacked" = true ]; then
         echo "#$pr unchanged: the pull request is in a stack"
         continue
     fi
-    behind=$("$api" "repos/$REPO/compare/$BRANCH...$head" --jq .behind_by)
-    if [ "$behind" = 0 ]; then
+    if ! behind=$("$api" "repos/$REPO/compare/$BRANCH...$head" --jq .behind_by); then
+        echo "#$pr failed"
+        failed=1
+    elif [ "$behind" = 0 ]; then
         echo "#$pr unchanged: the pull request is up to date"
     elif out=$("$api" "repos/$REPO/pulls/$pr/update-branch" -X PUT \
         -f expected_head_sha="$head" 2>&1); then

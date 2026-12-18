@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
+import { array, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/label/actions.gen";
 import {
   type Key,
@@ -39,6 +40,7 @@ import {
   shortcutZ,
 } from "@/label/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_label_action_set";
 export const DELETE_CHANNEL_NAME = "sy_label_delete";
@@ -48,10 +50,7 @@ const createResZ = z.object({ labels: labelZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one label. */
 export type RetrieveSingleParams = { key: Key };
@@ -136,6 +135,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     });
     this.store.set(res.labels);
     return isMany ? res.labels : res.labels[0];
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

@@ -20,7 +20,7 @@ import (
 // Reader retrieves key-value pairs.
 type Reader struct {
 	snap  gorp.Snapshot
-	table *gorp.Table[string, Pair]
+	table *gorp.Table[string, *Pair]
 }
 
 // GetMany retrieves multiple key-value pairs from the specified range.
@@ -33,9 +33,8 @@ func (r Reader) GetMany(
 	tKeys := lo.Map(keys, func(k string, _ int) string {
 		return Pair{Range: rng, Key: k}.GorpKey()
 	})
-	err := r.table.NewRetrieve().
-		Where(gorp.MatchKeys[string, Pair](tKeys...)).
-		Entries(&res).
+	err := gorp.BindValues(r.table.NewRetrieve().
+		Where(gorp.MatchKeys[string, *Pair](tKeys...)), &res).
 		Exec(ctx, r.snap)
 	return res, err
 }
@@ -43,9 +42,8 @@ func (r Reader) GetMany(
 // List retrieves all key-value pairs on the specified range.
 func (r Reader) List(ctx context.Context, rng ranger.Key) ([]Pair, error) {
 	var res []Pair
-	err := r.table.NewRetrieve().
-		WherePrefix([]byte(Pair{Range: rng}.GorpKey())).
-		Entries(&res).
+	err := gorp.BindValues(r.table.NewRetrieve().
+		WherePrefix([]byte(Pair{Range: rng}.GorpKey())), &res).
 		Exec(ctx, r.snap)
 	return res, err
 }

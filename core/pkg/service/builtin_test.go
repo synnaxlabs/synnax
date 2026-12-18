@@ -145,8 +145,8 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 				Virtual:     true,
 				Expression:  "return 1",
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, held)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &held)).To(Succeed())
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		var builtin channel.Channel

@@ -84,7 +84,6 @@ func (h *handoffChannels) keys() channel.Keys {
 // commits, so the holder's samples commit first. The record is durable once both
 // sessions close.
 type handoffEngine struct {
-	ctx      context.Context
 	layer    *storage.Layer
 	node     testutil.Node
 	stop     func() error
@@ -122,14 +121,13 @@ func openHandoffEngine(
 			return nil, err
 		}
 		e := &handoffEngine{
-			ctx:      ctx,
 			layer:    layer,
 			stop:     GoRun(ctx, layer.Run),
 			channels: channels,
 		}
 		e.node = testutil.OpenNode(ctx, distribution.LayerConfig{Storage: layer})
 		if err = e.create(ctx); err != nil {
-			return nil, errors.Join(err, e.Close())
+			return nil, errors.Join(err, e.Close(ctx))
 		}
 		e.node.Framer.SetChannelResolver(channels)
 		return e, nil
@@ -309,8 +307,8 @@ func stampsFrom(start telem.TimeStamp, n int) []telem.TimeStamp {
 	return stamps
 }
 
-func (e *handoffEngine) Close() error {
-	return errors.Join(e.node.Close(), e.stop(), e.layer.Close(e.ctx))
+func (e *handoffEngine) Close(ctx context.Context) error {
+	return errors.Join(e.node.Close(), e.stop(), e.layer.Close(ctx))
 }
 
 // Each entry holds on the pointer log when each record's holder hands the clock to a

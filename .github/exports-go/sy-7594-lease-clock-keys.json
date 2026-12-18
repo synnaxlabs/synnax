@@ -42,12 +42,5 @@
     "receiver": "ClockLease",
     "name": "Take",
     "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
-  },
-  {
-    "module": "core",
-    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
-    "receiver": "ClockLease",
-    "name": "Run",
-    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
   }
 ]

@@ -94,23 +94,23 @@ const std::vector<testutil::ChannelSpec> SPECS = {
 
 // The plainest shape a program can use a variable in: declare, read, write out.
 const std::string VARIABLE_READ_SRC = R"(
-    sequence main {
+    sequence main() {
         a i64 := 5
         a -> %out%
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 // A `$=` variable keeps its value across stage entries where a `:=` is restored
 // to its initial, so the two take different reset paths on re-entry.
 const std::string STATEFUL_SRC = R"(
-    sequence main {
+    sequence main() {
         count $= 0
         stage s {
             count + 1 -> count
             count -> %out%
         }
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 /// @brief builds n counters, each self-writing through an add node and feeding
 /// the next. Every write lands on a register that already ran, so n sets how
@@ -125,9 +125,9 @@ std::string counter_chain_src(const int n) {
                 (i == 0 ? std::string("1") : "a" + std::to_string(i - 1)) + " -> " + v +
                 "\n";
     }
-    return "\n    sequence main {\n" + decls + "        stage s {\n" + body +
+    return "\n    sequence main() {\n" + decls + "        stage s {\n" + body +
            "            a" + std::to_string(n - 1) + " -> %out%\n" +
-           "        }\n    }\n    %start_cmd% => main";
+           "        }\n    }\n    %start_cmd% => main()";
 }
 
 // The reassignment keeps rate out of reach of constant folding, so the interval
@@ -135,7 +135,7 @@ std::string counter_chain_src(const int n) {
 // program and the pair measures nothing. Its wait is mirrored in the const
 // source so the two differ only in where the period comes from.
 const std::string TIMER_VAR_SRC = R"(import time
-    sequence main {
+    sequence main() {
         rate := i64 ns(100ms)
         stage s {
             time.interval(rate) -> %tick%
@@ -144,16 +144,16 @@ const std::string TIMER_VAR_SRC = R"(import time
             }
         }
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 const std::string TIMER_CONST_SRC = R"(import time
-    sequence main {
+    sequence main() {
         stage s {
             time.interval(100ms) -> %tick%
             time.wait(1s) -> %tick%
         }
     }
-    %start_cmd% => main)";
+    %start_cmd% => main())";
 
 /// @brief triggers the sequence, then measures steady-state ticks. Elapsed
 /// advances every iteration so timer nodes reach their deadlines instead of

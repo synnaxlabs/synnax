@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/menu/ClipboardItems";
+export * from "@/schematic/menu/ContainerItems";
 export {
   Context,
   type ContextValue,

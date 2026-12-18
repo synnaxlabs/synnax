@@ -141,9 +141,9 @@ var _ = Describe("Drop races", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 		), nil))
 		MustSucceed2(o.w.Commit(ctx, nil))
-		Expect(o.w.Close()).To(Succeed())
+		Expect(o.w.Close(ctx)).To(Succeed())
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(dirsOf(fs, key)).To(BeEmpty())
 		db = mustOpenDBOnFS(ctx, fs)
 		Expect(db.RetrieveChannel(ctx, key)).Error().
@@ -170,7 +170,7 @@ var _ = Describe("Drop races", func() {
 			Eventually(s.entered).Should(Receive())
 			Expect(stop()).To(Succeed())
 			dbClosed := make(chan error, 1)
-			go func() { dbClosed <- db.Close() }()
+			go func() { dbClosed <- db.Close(ctx) }()
 			Consistently(dbClosed).ShouldNot(Receive())
 			s.release()
 			Eventually(iterClosed).Should(Receive(BeNil()))

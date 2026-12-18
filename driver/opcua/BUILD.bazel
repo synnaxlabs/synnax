@@ -28,6 +28,7 @@ cc_library(
         "//client/cpp/errors",
         "//client/cpp/opcua",
         "//client/cpp/opcua/server",
+        "//client/cpp/rack",
         "//client/cpp/secret",
         "//client/cpp/task",
         "//driver/common",

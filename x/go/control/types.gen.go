@@ -47,7 +47,7 @@ type Subject struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Subject) Validate() error {
-	v := validate.New("Subject")
+	v := validate.New()
 	v.NotEmptyString("key", s.Key)
 	v.NotEmptyString("name", s.Name)
 	return v.Error()

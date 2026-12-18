@@ -33,12 +33,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// dispatchCalculation applies req through the dispatch of the calculation API, bound
-// as the API layer binds it, as the subject of ctx.
-func dispatchCalculation(
-	ctx context.Context,
-	req apicalculation.DispatchRequest,
-) (apicalculation.DispatchResponse, error) {
+// calculationAPI returns the calculation API and a binder configured as the API layer
+// configures them.
+func calculationAPI() (*apicalculation.Service, *bind.Service) {
 	GinkgoHelper()
 	svc := MustSucceed(apicalculation.NewService(apicalculation.ServiceConfig{
 		Calculation: layer.Calculation,
@@ -54,7 +51,51 @@ func dispatchCalculation(
 		Holders:           layer.TaskHolders,
 		IdempotencySecret: []byte("secret"),
 	}))
+	return svc, binder
+}
+
+// dispatchCalculation applies req through the dispatch of the calculation API, bound as
+// the API layer binds it, as the subject of ctx.
+func dispatchCalculation(
+	ctx context.Context,
+	req apicalculation.DispatchRequest,
+) (apicalculation.DispatchResponse, error) {
+	GinkgoHelper()
+	svc, binder := calculationAPI()
 	return bind.WriteRetrievable(binder, svc.Dispatch)(ctx, req)
+}
+
+// createCalculations creates req through the calculation API, bound as the API layer
+// binds it, as the subject of ctx.
+func createCalculations(
+	ctx context.Context,
+	req apicalculation.CreateRequest,
+) (apicalculation.CreateResponse, error) {
+	GinkgoHelper()
+	svc, binder := calculationAPI()
+	return bind.WriteRetrievable(binder, svc.Create)(ctx, req)
+}
+
+// retrieveCalculations retrieves req through the calculation API, bound as the API
+// layer binds it, as the subject of ctx.
+func retrieveCalculations(
+	ctx context.Context,
+	req apicalculation.RetrieveRequest,
+) (apicalculation.RetrieveResponse, error) {
+	GinkgoHelper()
+	svc, binder := calculationAPI()
+	return bind.Read(binder, svc.Retrieve)(ctx, req)
+}
+
+// calculationOf returns the stored calculation that writes output.
+func calculationOf(ctx context.Context, output channel.Key) calculation.Calculation {
+	GinkgoHelper()
+	var c calculation.Calculation
+	Expect(layer.Calculation.NewRetrieve().
+		Where(calculation.MatchOutputs(output)).
+		Entry(&c).
+		Exec(ctx, db)).To(Succeed())
+	return c
 }
 
 var _ = Describe("Dispatch access check", func() {
@@ -124,7 +165,7 @@ var _ = Describe("Dispatch access check", func() {
 		}
 		Expect(edit(public.Name)).To(Succeed())
 		Expect(edit(stored.Name)).To(MatchError(access.ErrDenied))
-		Expect(expressionOf(ctx, calc.Key())).
+		Expect(calculationOf(ctx, calc.Key()).Expression).
 			To(Equal(fmt.Sprintf("return %s * 3", public.Name)))
 	})
 })

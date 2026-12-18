@@ -52,10 +52,7 @@ runs:
             '.[] | select(.key != $key and (.key | sub($suffix; "")) == $kind) | .id' |
           tr -d '\r' |
           while read -r id; do
-            if ! error=$(gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" 2>&1)
-            then
-              grep -q "HTTP 404" <<< "$error" || { echo "$error"; exit 1; }
-            fi
+            .github/scripts/gh_delete.sh "repos/$GH_REPO/actions/caches/$id"
           done
 
     - name: Save the cache

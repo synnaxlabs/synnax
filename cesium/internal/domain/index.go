@@ -159,9 +159,9 @@ func (idx *index) revealPublished(start telem.TimeStamp) historyChange {
 	return change
 }
 
-func (idx *index) report(change historyChange) {
-	if change.ctx != nil {
-		idx.notifyHistoryChange(change.ctx, change.tr)
+func (idx *index) report(ctx context.Context, change historyChange) {
+	if !change.tr.IsZero() {
+		idx.notifyHistoryChange(ctx, change.tr)
 	}
 }
 
@@ -267,7 +267,7 @@ func (idx *index) insert(
 	var change historyChange
 	// The live stream carries domains added at the end.
 	if !appended {
-		change = historyChange{ctx: ctx, tr: p.TimeRange}
+		change = historyChange{tr: p.TimeRange}
 	}
 	change = idx.unprotectedStage(p, nil, g, change)
 	idx.totalSize.Add(int64(p.size))
@@ -277,7 +277,7 @@ func (idx *index) insert(
 		write = idx.indexPersist.prepare(idx.persistHead)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	idx.report(ctx, change)
 	return write, nil
 }
 
@@ -428,7 +428,7 @@ func (idx *index) update(
 	var change historyChange
 	// The live stream carries commits to the last domain.
 	if updateAt != lastI {
-		change = historyChange{ctx: ctx, tr: oldP.End.Range(p.End)}
+		change = historyChange{tr: oldP.End.Range(p.End)}
 	}
 	change = idx.unprotectedStage(p, &oldP, g, change)
 
@@ -438,7 +438,7 @@ func (idx *index) update(
 		write = idx.indexPersist.prepare(idx.persistHead)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	idx.report(ctx, change)
 	return write, nil
 }
 

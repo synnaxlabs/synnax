@@ -18,10 +18,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -111,5 +114,31 @@ var _ = Describe("Encryption key", func() {
 			Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, missing)).Error().
 				To(MatchError(os.ErrNotExist))
 		})
+	})
+})
+
+var _ = Describe("CheckEncryptionKey", func() {
+	var (
+		db *gorp.DB
+		k  secret.EncryptionKey
+	)
+	BeforeEach(func() {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		k = secret.NewEncryptionKey()
+	})
+	It("Should accept any key on a DB with no secrets", func(ctx SpecContext) {
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
+	})
+	It("Should reject a key that did not encrypt the stored secrets", func(
+		ctx SpecContext,
+	) {
+		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
+		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
+			To(MatchError(ContainSubstring(
+				"the secrets key does not match the key that encrypted",
+			)))
+		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
 })

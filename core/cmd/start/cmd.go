@@ -71,7 +71,7 @@ func NewCmd(opts Options) *cobra.Command {
 }
 
 // start is the entrypoint for starting a Synnax Core. It handles stop requests and
-// delegates to BootupCore for the actual startup. It logs the error that ends the Core,
+// delegates to Core.Run for the actual startup. It logs the error that ends the Core,
 // writes it to stderr as one line for a supervising process to read, and returns it.
 func start(cmd *cobra.Command, opts Options) error {
 	err := run(cmd, opts)
@@ -83,11 +83,11 @@ func start(cmd *cobra.Command, opts Options) error {
 	return err
 }
 
-// stopCore cancels the Core, then exits at once if signalsToForce more stop signals
+// stopCore stops core, then exits at once if signalsToForce more stop signals
 // arrive on sigC before the shutdown completes.
 func stopCore(
 	ins alamos.Instrumentation,
-	cancel context.CancelFunc,
+	core *Core,
 	forceCtx xsignal.Context,
 	sigC <-chan os.Signal,
 	signalsToForce int,
@@ -95,7 +95,7 @@ func stopCore(
 	ins.L.Info(
 		"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
 	)
-	cancel()
+	core.Stop()
 	forceCtx.Go(func(ctx context.Context) error {
 		for range signalsToForce {
 			select {
@@ -112,14 +112,16 @@ func stopCore(
 func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ctx := cmd.Context()
 	ins := instrumentation.Configure()
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
-	sCtx, cancel := xsignal.WithCancel(ctx, xsignal.WithInstrumentation(ins))
+	sCtx, cancel := xsignal.WithCancel(
+		cmd.Context(),
+		xsignal.WithInstrumentation(ins),
+	)
 	defer cancel()
 
 	// Listen for a custom stop keyword that can be used in place of a Ctrl+C signal.
@@ -137,21 +139,24 @@ func run(cmd *cobra.Command, opts Options) error {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
 	}
+	core, err := New(cfg, opts.coreConfig())
+	if err != nil {
+		ins.L.Error("invalid configuration", zap.Error(err))
+		return err
+	}
 
-	sCtx.Go(func(stop context.Context) error {
-		return BootupCore(ctx, stop, nil, cfg, opts.coreConfig())
-	}, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
+	sCtx.Go(core.Run, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
 
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
 	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
 
 	select {
 	case <-sigC:
-		stopCore(ins, cancel, forceCtx, sigC, 1)
+		stopCore(ins, core, forceCtx, sigC, 1)
 	case <-stdinC:
 		// Stdin requests never count toward a forced exit: the Desktop supervisor
 		// sends the stop keyword, then closes stdin.
-		stopCore(ins, cancel, forceCtx, sigC, 2)
+		stopCore(ins, core, forceCtx, sigC, 2)
 	case <-sCtx.Stopped():
 	}
 

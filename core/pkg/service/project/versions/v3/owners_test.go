@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
@@ -55,10 +56,17 @@ func visID(k uuid.UUID) resource.ID {
 	return resource.ID{Type: resource.TypeSchematic, Key: k.String()}
 }
 
-func retrieveAll[K gorp.Key, E gorp.Entry[K]](ctx context.Context, db *gorp.DB) []E {
+func retrieveAll[
+	K gorp.Key,
+	T any,
+	E interface {
+		*T
+		gorp.Entry[K]
+	},
+](ctx context.Context, db *gorp.DB) []T {
 	GinkgoHelper()
-	var out []E
-	Expect(gorp.NewRetrieve[K, E]().Entries(&out).Exec(ctx, db)).
+	var out []T
+	Expect(gorp.BindValues(gorp.NewRetrieve[K, E](), &out).Exec(ctx, db)).
 		To(Or(Succeed(), MatchError(query.ErrNotFound)))
 	return out
 }
@@ -99,7 +107,10 @@ var _ = Describe("OwnersMigration", func() {
 			{Key: lost, Name: "Lost"},
 			{Key: orphan, Name: "Orphan"},
 		}
-		Expect(gorp.NewCreate[uuid.UUID, vis]().Entries(&entries).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[uuid.UUID, *vis]().Entries(new(lo.ToSlicePtr(entries))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		rels := []ontology.Relationship{
 			parentOf(projID, visID(owned)),
@@ -114,24 +125,24 @@ var _ = Describe("OwnersMigration", func() {
 			parentOf(visID(orphan), logID),
 			parentOf(projID, logID),
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
-			Entries(&rels).
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
+			Entries(new(lo.ToSlicePtr(rels))).
 			Exec(ctx, db)).To(Succeed())
 		resources := []ontology.Resource{{ID: visID(owned)}, {ID: visID(orphan)}}
-		Expect(gorp.NewCreate[string, ontology.Resource]().
-			Entries(&resources).
+		Expect(gorp.NewCreate[string, *ontology.Resource]().
+			Entries(new(lo.ToSlicePtr(resources))).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[v3.Key, v3.Project]().
+		Expect(gorp.NewCreate[v3.Key, *v3.Project]().
 			Entry(&v3.Project{Key: proj, Name: "Project"}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[rangerv2.Key, rangerv2.Range]().
+		Expect(gorp.NewCreate[rangerv2.Key, *rangerv2.Range]().
 			Entry(&rangerv2.Range{
 				Key:   rng,
 				Name:  "Range",
 				Color: &colorv0.Color{R: 1, A: 0.5},
 			}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[ranger.Key, ranger.Range]().
+		Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
 			Entry(&ranger.Range{
 				Key:  current,
 				Name: "Current Range",
@@ -150,11 +161,11 @@ var _ = Describe("OwnersMigration", func() {
 			DB:              db,
 			Namespace:       "vis",
 			Migrations: []gorp.Migration{
-				v3.NewOwnersMigration(v3.OwnersConfig[uuid.UUID, vis]{
+				v3.NewOwnersMigration(v3.OwnersConfig[uuid.UUID, *vis]{
 					Name:   "owners",
 					Type:   resource.TypeSchematic,
-					Owned:  func(v vis) bool { return v.Project != nil || v.Range != nil },
-					NameOf: func(v vis) string { return v.Name },
+					Owned:  func(v *vis) bool { return v.Project != nil || v.Range != nil },
+					NameOf: func(v *vis) string { return v.Name },
 					SetOwner: func(v *vis, p, r *uuid.UUID) {
 						v.Project, v.Range = p, r
 					},

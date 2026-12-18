@@ -134,13 +134,13 @@ func (ps *ProgramState) Flush(
 func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeStamp) {
 	clear(ps.writers)
 	for _, key := range ps.activeWriteKeys {
-		if idx := ps.indexes[key]; idx != 0 && idx != key {
+		if idx := ps.indexOf(key); idx != 0 {
 			ps.writers[idx]++
 		}
 	}
 	for _, key := range ps.activeWriteKeys {
-		idx := ps.indexes[key]
-		if idx == 0 || idx == key {
+		idx := ps.indexOf(key)
+		if idx == 0 {
 			continue
 		}
 		var last telem.TimeStamp
@@ -394,10 +394,19 @@ func (ps *ProgramState) TakeWriteError() error {
 // bodyWrites returns the buffer that body writes to key go into. Writes to an indexed
 // channel wait in unstamped until Flush gives them timestamps.
 func (ps *ProgramState) bodyWrites(key uint32) map[uint32]telem.Series {
-	if idx := ps.indexes[key]; idx != 0 && idx != key {
+	if ps.indexOf(key) != 0 {
 		return ps.unstamped
 	}
 	return ps.writes
+}
+
+// indexOf returns the index that stamps the writes to key, or zero when key has no
+// index or is an index.
+func (ps *ProgramState) indexOf(key uint32) uint32 {
+	if idx := ps.indexes[key]; idx != key {
+		return idx
+	}
+	return 0
 }
 
 // activate records key as written this cycle, unless it already is.
@@ -463,7 +472,7 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 	if err != nil {
 		return err
 	}
-	idx := ps.indexes[key]
+	idx := ps.indexOf(key)
 	if idx != 0 {
 		ps.markPosition(key, idx)
 	}

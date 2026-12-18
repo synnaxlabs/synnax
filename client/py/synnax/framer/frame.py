@@ -575,3 +575,18 @@ def is_dataframe(value: object) -> TypeIs[DataFrame]:
     """Returns whether value is a pandas DataFrame, without loading pandas."""
     # A value cannot be a DataFrame while pandas is not loaded.
     return "pandas" in sys.modules and isinstance(value, DataFrame)
+
+
+def columns_of[C: channel.Key | str | channel.Payload](
+    data: channel.Params | CrudeFrame[C],
+) -> channel.Params:
+    """Returns the channels that a write of data names."""
+    if isinstance(data, Mapping):
+        return list(data.keys())
+    if isinstance(data, Frame):
+        return data.channels
+    if isinstance(data, FramePayload):
+        return data.keys
+    if is_dataframe(data):
+        return list(data.columns)
+    return data

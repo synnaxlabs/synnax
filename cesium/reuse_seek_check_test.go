@@ -54,15 +54,15 @@ var _ = Describe("Reused iterator seek", func() {
 			}
 			want := result{moved: true, series: 1}
 			first := open()
-			Expect(first.SeekFirst()).To(BeTrue())
-			Expect(closed(first, first.Next(span))).To(Equal(want))
+			Expect(first.SeekFirst(ctx)).To(BeTrue())
+			Expect(closed(first, first.Next(ctx, span))).To(Equal(want))
 			iter := open()
 			if reused {
-				Expect(iter.SeekFirst()).To(BeTrue())
-				Expect(iter.Next(span)).To(BeTrue())
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				Expect(iter.Next(ctx, span)).To(BeTrue())
 			}
-			Expect(iter.SeekGE(25 * telem.SecondTS)).To(BeFalse())
-			Expect(closed(iter, iter.Prev(span))).To(Equal(want))
+			Expect(iter.SeekGE(ctx, 25*telem.SecondTS)).To(BeFalse())
+			Expect(closed(iter, iter.Prev(ctx, span))).To(Equal(want))
 		},
 		Entry("on a fresh iterator on the old layout", nil, false),
 		Entry("on a reused iterator on the old layout", nil, true),

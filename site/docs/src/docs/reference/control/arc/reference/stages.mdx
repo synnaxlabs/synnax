@@ -20,7 +20,7 @@ stage = "stage" name? ("(" params ")")? "{" item* "}"
 ```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor"
 import time
 
-sequence press {
+sequence press() {
     stage pressurize {
         abort_cmd => abort
         tank_pt > 500 => abort
@@ -45,7 +45,7 @@ stage monitor(pressure chan f32, limit f32, alarm chan bool) {
     pressure > limit -> alarm
 }
 
-start_cmd => press
+start_cmd => press()
 start_cmd => monitor(tank_pt, 450, tank_alarm)
 ```
 
@@ -70,28 +70,28 @@ true in the same cycle, the first one in the code wins. See
 
 ## Transitions
 
-| Transition | Effect                                                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `=> next`  | Moves to the next step, or completes the sequence from its last step.                                                                   |
-| `=> name`  | Moves to the named step of the same sequence, also an earlier step.                                                                     |
-| `=> a`     | Starts `a`, a [named instance](/reference/control/arc/reference/flow#named-instances) that the stage declares. The stage keeps running. |
+| Transition   | Effect                                                                |
+| ------------ | --------------------------------------------------------------------- |
+| `=> next`    | Moves to the next step, or completes the sequence from its last step. |
+| `=> name`    | Moves to the named step of the same sequence, also an earlier step.   |
+| `=> other()` | Runs the sequence or stage `other` in this stage, which stays active. |
 
 A stage of a different sequence is not a valid target: `undefined symbol: name`. A
 `=> next` in the last stage completes the sequence, in the same way as a last write,
 wait, or gate. Moving a stage to the end of its sequence changes what its `=> next`
 does.
 
-A flow from inside a stage to a top-level sequence or stage fails with
-`invalid transition target: 'other' is not a member of sequence 'main'`. To run it
-inside this stage, write its name or a call alone on a line, or declare a named instance
-and go to it. It then stops when this stage stops.
+`other` stops when this stage stops. To leave the stage for `other`, make it a step of
+the sequence, such as `a := other()`, and write `=> a`. The same declaration in a stage
+fails with `invalid assignment: a variable in a stage cannot hold a sequence`.
 
 <Divider.Divider x />
 
 ## Top-level stages
 
-A named top-level stage runs only after a `=> name` starts it. A stage with no name at
-the top level runs for as long as the automation runs. A named top-level stage can take
+A named top-level stage has `()` after its name and runs only after a `=> name()` starts
+it. A stage with no name at the top level runs for as long as the automation runs. A
+named top-level stage can take
 [parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
 
 ```arc channels="tank_pt, alarm_cmd" bodies="alarm"

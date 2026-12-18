@@ -95,6 +95,7 @@ cc_library(
         ":ports",
         ":serial",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/serial",
         "//client/cpp/serial/port",
         "//client/cpp/status",

@@ -495,6 +495,28 @@ describe("Persist.open", () => {
       expect(await store.keys()).toContain(`window.c1.p1.${WINDOW}.slot`);
     });
 
+    it("should delete a closed window's partition after the write that closed it fails", async () => {
+      const store = new FailingKV();
+      const onError = vi.fn<(error: Error) => void>();
+      const driver = await createDriver(store, { onError });
+      await enter(driver, CTX);
+      await editView(driver, WINDOW, "left");
+      await editView(driver, "w2", "right");
+      store.failOn = /^project\./;
+      driver.dispatch(
+        { type: "window/closed" },
+        {
+          ...driver.getState(),
+          work: { value: "16.3.0" },
+          windows: [WINDOW],
+        },
+      );
+      await vi.waitFor(() => expect(onError).toHaveBeenCalled());
+      store.failOn = null;
+      await edit(driver, "16.4.0");
+      expect((await store.keys()).filter((key) => key.includes("w2"))).toHaveLength(0);
+    });
+
     it("should leave a window with no entry in a slice alone across sessions", async () => {
       const store = new CountingKV();
       const driver = await createDriver(store);

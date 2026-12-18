@@ -184,6 +184,31 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return group_by_key(locations);
     }
 
+    /// @brief returns a field error on out when the DAQmx task does not hold expected
+    /// channels. A write gives DAQmx one value for each output, and DAQmx reads one
+    /// value for each of its channels, so the two counts must match.
+    [[nodiscard]] static x::errors::Error check_channel_count(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle task_handle,
+        const channel::Output &out,
+        const std::size_t expected
+    ) {
+        auto count = static_cast<uInt32>(expected);
+        if (const auto err = dmx->GetTaskAttributeUInt32(
+                task_handle,
+                DAQmx_Task_NumChans,
+                &count
+            ))
+            return err;
+        if (count == expected) return x::errors::NIL;
+        return channel::field_err(
+            out.path,
+            "the device " + out.dev_loc +
+                " names more than one physical channel. Give the device an NI-MAX "
+                "alias with no comma, colon, or slash"
+        );
+    }
+
     /// @brief applies the outputs at positions to the DAQmx task, and the sample clock
     /// of a clocked task, then verifies the task. A value that DAQmx rejects comes
     /// back as a field error.
@@ -198,6 +223,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         for (const auto i: positions) {
             if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
             applied.push_back(outs[i]);
+            if (const auto err = check_channel_count(
+                    dmx,
+                    task_handle,
+                    *outs[i],
+                    applied.size()
+                ))
+                return err;
         }
         if (this->clocked())
             if (const auto err = channel::at_task(

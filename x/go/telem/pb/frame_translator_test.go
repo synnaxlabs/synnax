@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Frame Translator", func() {
@@ -113,5 +114,17 @@ var _ = Describe("Frame Translator", func() {
 			result := MustSucceed(telempb.FrameFromPB[uint32](pb))
 			Expect(result.Empty()).To(BeTrue())
 		})
+
+		It(
+			"Should return a validation error when the key and series counts differ",
+			func() {
+				pb := &telempb.Frame{
+					Keys:   []uint32{1, 2},
+					Series: []*telempb.Series{{DataType: string(telem.Int64T)}},
+				}
+				Expect(telempb.FrameFromPB[uint32](pb)).Error().
+					To(MatchError(validate.ErrValidation))
+			},
+		)
 	})
 })

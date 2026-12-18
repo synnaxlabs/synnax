@@ -59,6 +59,6 @@ func keyOf(u user.Key) Key {
 // Delete removes the invites with the given keys. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Invite](keys...)).
+		Where(gorp.MatchKeys[Key, *Invite](keys...)).
 		Exec(ctx, w.tx)
 }

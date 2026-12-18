@@ -1257,10 +1257,55 @@ var _ = Describe("Plugin", func() {
 				resp := MustSucceed(p.Generate(req))
 				content := string(resp.Files[0].Content)
 				// Should have wrapper message and use it
-				Expect(content).To(ContainSubstring("message ArrayWrapper"))
+				Expect(content).To(ContainSubstring("message Float64ArrayWrapper"))
 				Expect(content).To(ContainSubstring("repeated double values = 1;"))
-				Expect(content).To(ContainSubstring("repeated ArrayWrapper rows = 1;"))
+				Expect(
+					content,
+				).To(ContainSubstring("repeated Float64ArrayWrapper rows = 1;"))
 			})
+
+			It(
+				"Should give nested arrays of different elements their own wrappers",
+				func() {
+					nested := func(elem string) resolution.TypeRef {
+						return resolution.TypeRef{
+							Name: "Array",
+							TypeArgs: []resolution.TypeRef{{
+								Name:     "Array",
+								TypeArgs: []resolution.TypeRef{{Name: elem}},
+							}},
+						}
+					}
+					table := resolution.NewTable()
+					Expect(table.Add(resolution.Type{
+						Name:          "Grid",
+						Namespace:     "math",
+						QualifiedName: "math.Grid",
+						Form: resolution.StructForm{
+							Fields: []resolution.Field{
+								{Name: "values", Type: nested("float64")},
+								{Name: "labels", Type: nested("string")},
+							},
+						},
+						Domains: pbDomains("core/pkg/api/grpc/v1"),
+					})).To(Succeed())
+					req := &plugin.Request{Resolutions: table, RepoRoot: "/tmp/test"}
+					resp := MustSucceed(p.Generate(req))
+					content := string(resp.Files[0].Content)
+					Expect(content).To(ContainSubstring(
+						"message Float64ArrayWrapper {\n  repeated double values = 1;\n}",
+					))
+					Expect(content).To(ContainSubstring(
+						"message StringArrayWrapper {\n  repeated string values = 1;\n}",
+					))
+					Expect(content).To(ContainSubstring(
+						"repeated Float64ArrayWrapper values = 1;",
+					))
+					Expect(content).To(ContainSubstring(
+						"repeated StringArrayWrapper labels = 2;",
+					))
+				},
+			)
 		})
 
 		Context("optional fields", func() {

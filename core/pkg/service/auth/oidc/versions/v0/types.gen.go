@@ -41,7 +41,7 @@ type Link struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Link) Validate() error {
-	v := validate.New("Link")
+	v := validate.New()
 	v.NotEmptyString("issuer", l.Issuer)
 	v.NotEmptyString("account", l.Account)
 	return v.Error()

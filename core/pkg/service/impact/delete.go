@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -36,6 +37,8 @@ type planned struct {
 	// them: a batch that removes a holder of a record of another batch comes first, and
 	// otherwise the order that the types first appear in the delete.
 	batches []batch
+	// kept holds the records that Kept counts.
+	kept set.Set[resource.ID]
 }
 
 // batch is the delete of the records of one type.
@@ -55,12 +58,14 @@ func CompareEntries(a, b Entry) int {
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
 // type. With listed false, it skips the Entries of each Deleter, whose entries offer no
-// choice and so change no write.
+// choice and so change no write. Kept counts only the records that allowed accepts, or
+// each record when allowed is nil.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
 	listed bool,
+	allowed func(resource.ID) (bool, error),
 ) (planned, error) {
 	var p planned
 	for t, ids := range byType(records) {
@@ -94,7 +99,9 @@ func (s *Service) planDelete(
 			return planned{}, err
 		}
 	}
-	s.addEntries(&p, removed)
+	if err := s.addEntries(&p, removed, allowed); err != nil {
+		return planned{}, err
+	}
 	added := false
 	for _, b := range p.batches {
 		if !listed || b.deleter.Entries == nil {
@@ -172,11 +179,28 @@ func (s *Service) orderBatches(p *planned, removed map[resource.ID]int) error {
 
 // addEntries gives each record that holds a record of p.batches one entry, for the
 // first of its effects in the order restrict, cascade, detach, and counts in p.Kept
-// each other record that keeps a weak link. A holder in removed gets neither, since p
-// deletes it. A restrict entry offers cancel; drop when Drops holds the type of its
-// record and each of its links to a removed record can drop; and delete only when the
-// service has a Deleter for that type.
-func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
+// each other record that keeps a weak link and that allowed accepts. A holder in
+// removed gets neither, since p deletes it.
+func (s *Service) addEntries(
+	p *planned,
+	removed map[resource.ID]int,
+	allowed func(resource.ID) (bool, error),
+) error {
+	effectOf := s.addEffectEntries(p, removed)
+	if err := s.countKept(p, removed, effectOf, allowed); err != nil {
+		return err
+	}
+	slices.SortFunc(p.Entries, CompareEntries)
+	return nil
+}
+
+// addEffectEntries gives each holder of a record of p.batches that is not in removed
+// one entry, for the first of its effects in the order restrict, cascade, detach. It
+// returns the effect of each record that gets an entry.
+func (s *Service) addEffectEntries(
+	p *planned,
+	removed map[resource.ID]int,
+) map[resource.ID]Effect {
 	var restricts, cascades, detaches int
 	for _, b := range p.batches {
 		restricts += len(b.effects.Restricts)
@@ -187,8 +211,6 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 	if n := restricts + cascades + detaches; n > 0 {
 		p.Entries = make([]Entry, 0, n)
 	}
-	// effectOf holds the effect of each record with an entry, and no effect for each
-	// record that keeps a weak link.
 	effectOf := make(map[resource.ID]Effect, restricts+detaches)
 	add := func(e gorp.DeleteEffect, effect Effect) (resource.ID, bool) {
 		record := s.cfg.RecordOf(e.Holder)
@@ -196,18 +218,7 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 			return record, false
 		}
 		effectOf[record] = effect
-		entry := Entry{Record: record, Effect: effect}
-		if effect == EffectRestrict {
-			entry.Choices = []Effect{EffectCancel}
-			if s.droppable(p.batches, record) {
-				entry.Choices = append(entry.Choices, EffectDrop)
-			}
-			if _, ok := s.cfg.Deleters[record.Type]; ok {
-				entry.Choices = append(entry.Choices, EffectDelete)
-			}
-			entry.Default = new(EffectCancel)
-		}
-		p.Entries = append(p.Entries, entry)
+		p.Entries = append(p.Entries, s.newEntry(p, record, effect))
 		return record, true
 	}
 	for _, b := range p.batches {
@@ -232,16 +243,60 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 			add(e, EffectDetach)
 		}
 	}
+	return effectOf
+}
+
+// newEntry returns the entry of record for effect. A restrict entry offers cancel; drop
+// when Drops holds the type of record and each of its links to a removed record can
+// drop; and delete only when the service has a Deleter for that type.
+func (s *Service) newEntry(p *planned, record resource.ID, effect Effect) Entry {
+	entry := Entry{Record: record, Effect: effect}
+	if effect != EffectRestrict {
+		return entry
+	}
+	entry.Choices = []Effect{EffectCancel}
+	if s.droppable(p.batches, record) {
+		entry.Choices = append(entry.Choices, EffectDrop)
+	}
+	if _, ok := s.cfg.Deleters[record.Type]; ok {
+		entry.Choices = append(entry.Choices, EffectDelete)
+	}
+	entry.Default = new(EffectCancel)
+	return entry
+}
+
+// countKept counts in p.Kept each holder of a weak link of p.batches that has no entry
+// in effectOf, that is not in removed, and that allowed accepts. A nil allowed accepts
+// each holder. It adds each holder it checks to effectOf with no effect, so it checks a
+// holder once.
+func (s *Service) countKept(
+	p *planned,
+	removed map[resource.ID]int,
+	effectOf map[resource.ID]Effect,
+	allowed func(resource.ID) (bool, error),
+) error {
+	p.kept = make(set.Set[resource.ID])
 	for _, b := range p.batches {
 		for _, e := range b.effects.Weak {
 			record := s.cfg.RecordOf(e.Holder)
-			if !hasKey(effectOf, record) && !hasKey(removed, record) {
-				effectOf[record] = ""
-				p.Kept++
+			if hasKey(effectOf, record) || hasKey(removed, record) {
+				continue
 			}
+			effectOf[record] = ""
+			if allowed != nil {
+				ok, err := allowed(record)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
+				}
+			}
+			p.kept.Add(record)
+			p.Kept++
 		}
 	}
-	slices.SortFunc(p.Entries, CompareEntries)
+	return nil
 }
 
 // foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
@@ -251,7 +306,8 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 func (s *Service) foldNotes(p *planned, e Entry) bool {
 	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
 	if i < 0 {
-		if s.keepsWeak(p, e.Record) {
+		if p.kept.Contains(e.Record) {
+			p.kept.Remove(e.Record)
 			p.Kept--
 		}
 		return false
@@ -260,18 +316,6 @@ func (s *Service) foldNotes(p *planned, e Entry) bool {
 	slices.Sort(notes)
 	p.Entries[i].Notes = slices.Compact(notes)
 	return true
-}
-
-// keepsWeak reports whether record holds a weak link to a record of p.batches.
-func (s *Service) keepsWeak(p *planned, record resource.ID) bool {
-	for _, b := range p.batches {
-		for _, e := range b.effects.Weak {
-			if s.cfg.RecordOf(e.Holder) == record {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // removes reports whether p deletes record, as a record of a batch or by a cascade.

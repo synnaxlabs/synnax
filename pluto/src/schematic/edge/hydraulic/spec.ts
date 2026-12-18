@@ -9,8 +9,9 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import { Lines } from "@/schematic/edge/common/lines";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import type { Spec } from "@/schematic/edge/spec";
 
 export const spec: Spec<"hydraulic", schematic.HydraulicEdgeConfig> =
-  Segmented.createSpec("hydraulic", "Hydraulic signal", { glyph: "foot" });
+  Segmented.createSpec("hydraulic", "Hydraulic signal", "hydraulic", Lines.tubeWidth);

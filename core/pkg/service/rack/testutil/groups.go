@@ -29,6 +29,8 @@ type Groups[K, A any] struct {
 	Tx gorp.Tx
 	// Racks creates the rack that the specs move entries to.
 	Racks *rack.Service
+	// Integrations are the integrations of the rack that the specs move entries to.
+	Integrations []rack.Integration
 	// Create creates an entry in the group g, or in no group when g is nil, and returns
 	// its key and its rack. It returns zero values with an error.
 	Create func(ctx context.Context, g *group.Key) (K, rack.Key, error)
@@ -71,7 +73,7 @@ func (g Groups[K, A]) keepUnderRack(ctx context.Context) {
 func (g Groups[K, A]) leaveOnRackMove(ctx context.Context) {
 	ginkgo.GinkgoHelper()
 	key, r := testutil.MustSucceed2(g.Create(ctx, nil))
-	other := rack.Rack{Name: "Other"}
+	other := rack.Rack{Name: "Other", Integrations: g.Integrations}
 	gomega.Expect(g.Racks.NewWriter(g.Tx).Create(ctx, &other)).To(gomega.Succeed())
 	pumps := g.createGroup(ctx, "Pumps", new(r.ResourceID()))
 	valves := g.createGroup(ctx, "Valves", new(other.ResourceID()))
@@ -100,7 +102,7 @@ func (g Groups[K, A]) createGroup(
 		Parent: parent,
 		Scope:  resource.TypeDevice,
 	}
-	gomega.Expect(gorp.NewCreate[group.Key, group.Group]().
+	gomega.Expect(gorp.NewCreate[group.Key, *group.Group]().
 		Entry(&gr).
 		Exec(ctx, g.Tx)).To(gomega.Succeed())
 	return gr.Key

@@ -59,7 +59,7 @@ type ActionConfig[K gorp.Key, A any] struct {
 
 // Validate checks that the required fields of c are set.
 func (c ActionConfig[K, A]) Validate() error {
-	v := validate.New("signals.action_config")
+	v := validate.New()
 	v.NotEmptyString("name", c.Name)
 	v.NotNil("actions", c.Actions)
 	v.NotNil("resource", c.Resource)

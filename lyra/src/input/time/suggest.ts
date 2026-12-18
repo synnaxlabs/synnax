@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  errors,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
 import {
@@ -16,6 +23,7 @@ import {
   parseTimeStamp,
   type Reading,
 } from "@/input/time/grammar";
+import { Text as TelemText } from "@/telem/text";
 
 const createLanguage = async () => {
   const [nlp, dates] = await Promise.all([
@@ -332,18 +340,22 @@ const unitName = (unit: TimeSpan): string => {
 export const suggestTimeSpans = (
   text: string,
   language: Language | null,
-  unit: TimeSpan = TimeSpan.SECOND,
+  unit: CrudeTimeSpan = TimeSpan.SECOND,
 ): Suggestion<TimeSpan>[] => {
+  const unitSpan = new TimeSpan(unit);
   const out: Suggestion<TimeSpan>[] = [];
   const trimmed = text.trim();
   if (trimmed.length === 0) return [];
-  const exact = parseTimeSpan(trimmed, unit);
+  const exact = parseTimeSpan(trimmed, unitSpan);
   if (exact != null) {
-    const reading = exact.kind === "number" ? unitName(unit) : "duration";
+    const reading = exact.kind === "number" ? unitName(unitSpan) : "duration";
     out.push({ key: exact.value.valueOf().toString(), value: exact.value, reading });
   }
   const phrase = normalizeDurationWords(expandAbbreviations(trimmed));
-  const normalized = parseTimeSpan(phrase.replace(/\s*(and|,)\s*/g, " "), unit)?.value;
+  const normalized = parseTimeSpan(
+    phrase.replace(/\s*(and|,)\s*/g, " "),
+    unitSpan,
+  )?.value;
   if (normalized != null)
     out.push({
       key: normalized.valueOf().toString(),
@@ -518,8 +530,9 @@ const RANGE_FORMS: RangeForm[] = [readFor, readSince, readBetween, readWhole];
 export const suggestTimeRange = (
   text: string,
   language: Language,
-  now: TimeStamp,
+  crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
+  const now = TelemText.toLocal(crudeNow);
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {
     const range = read(trimmed, language, now);

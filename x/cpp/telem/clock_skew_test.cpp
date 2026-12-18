@@ -32,6 +32,7 @@ TEST(ClockSkewCalculatorTest, SingleMeasurement) {
 
     // Verify skew.
     EXPECT_EQ(calc.skew().nanoseconds(), 2);
+    EXPECT_EQ(calc.round_trip().nanoseconds(), 10);
     // Check "exceeds()" logic for a threshold of 1 and 3 ns.
     EXPECT_TRUE(calc.exceeds(TimeSpan(1)));
     EXPECT_FALSE(calc.exceeds(TimeSpan(3)));

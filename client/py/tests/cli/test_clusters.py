@@ -16,7 +16,13 @@ from keyring.errors import KeyringError
 
 import synnax as sy
 from synnax.cli import connect
-from synnax.config import KEYCHAIN_UNAVAILABLE_MSG, Cluster, Clusters, File
+from synnax.config import (
+    KEYCHAIN_UNAVAILABLE_MSG,
+    Cluster,
+    Clusters,
+    File,
+    PartialOptions,
+)
 from synnax.exceptions import ConfigurationError
 from synnax.options import Options
 from tests.cli.scripted import Scripted
@@ -132,6 +138,32 @@ class TestClustersConfig:
         assert got is not None
         assert got.options == Options(host="h", port=1, api_key="syk_secret")
 
+    @pytest.mark.parametrize("created", [uuid4(), None])
+    def test_set_saves_the_created_key_id(
+        self, clusters: Clusters, tmp_path: Path, created: UUID | None
+    ) -> None:
+        """Should read back the id of the key that the login created from disk."""
+        cluster = Cluster(
+            options=Options(host="h", port=1, api_key="syk_k"),
+            created_api_key_id=created,
+        )
+        clusters.set(cluster)
+        reloaded = Clusters(File(config_dir=tmp_path), clusters.keyring)
+        assert reloaded.get() == cluster
+
+    def test_get_a_login_with_no_created_key_id(
+        self, clusters: Clusters, keyring: MemoryKeyring
+    ) -> None:
+        """Should read a login that Synnax 0.62 saved, with no created key."""
+        clusters.internal.set(
+            "clusters.default", {"options": {"host": "h", "port": 1, "insecure": True}}
+        )
+        keyring.set_password("synnax.api_key", "default@h:1", "syk_k")
+        saved = clusters.get()
+        assert saved is not None
+        assert saved.options.api_key == "syk_k"
+        assert saved.created_api_key_id is None
+
     def test_set_deletes_password(
         self, clusters: Clusters, keyring: MemoryKeyring
     ) -> None:
@@ -192,7 +224,7 @@ class TestClustersConfig:
         assert keyring.values == {("synnax", "default"): "p"}
         got = clusters.get()
         assert got is not None
-        assert got.options == opts
+        assert got.options == Options(host="h", port=1)
 
     @pytest.mark.parametrize("insecure", [True, False])
     def test_set_saves_both_tls_fields(
@@ -215,15 +247,15 @@ class TestClustersConfig:
         assert got is not None
         assert got.options == opts
 
-    def test_get_legacy_password(
+    def test_get_ignores_legacy_password(
         self, clusters: Clusters, keyring: MemoryKeyring
     ) -> None:
-        """Should read a password an older CLI saved."""
+        """Should read no credentials from a password that a CLI before 0.61 saved."""
         opts = Options(host="h", port=1, username="u", password="p")
         save_legacy_password(clusters, keyring, opts)
         got = clusters.get()
         assert got is not None
-        assert got.options == opts
+        assert got.options == Options(host="h", port=1)
 
 
 def delete_new_keys(client: sy.Synnax, before: set[UUID]) -> None:
@@ -295,6 +327,120 @@ class TestLogin:
         remaining = {k.key for k in client.auth.api_keys.retrieve()} - before
         assert remaining == {sy.auth.api_key_id(second.options.api_key)}
         delete_new_keys(client, before)
+
+    def test_saves_a_given_key(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should save the given key, ask nothing, and create no key."""
+        host, port, _, _ = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        token, key = client.auth.api_keys.create("given")
+        given = PartialOptions(host=host, port=port, insecure=True, api_key=token)
+        user = Scripted()
+        assert connect.log_in(user.prompt, clusters, given)
+        assert user.questions == []
+        saved = clusters.get()
+        assert saved is not None
+        assert saved.options.api_key == token
+        assert {k.key for k in client.auth.api_keys.retrieve()} == before | {key.key}
+        delete_new_keys(client, before)
+
+    def test_never_deletes_a_given_key(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep a given key on the Core when the same key, and then a created
+        key, replaces it, and when the save fails.
+        """
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        token, key = client.auth.api_keys.create("given")
+        given = PartialOptions(host=host, port=port, insecure=True, api_key=token)
+        for _ in range(2):
+            assert connect.log_in(Scripted().prompt, clusters, given)
+            assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        block_config_writes(clusters)
+        user = Scripted()
+        assert not connect.log_in(user.prompt, clusters, given)
+        assert user.err.getvalue().startswith("Cannot save the API key:")
+        assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        delete_new_keys(client, before)
+
+    def test_keeps_a_given_key_that_an_overlapping_login_saved(
+        self,
+        clusters: Clusters,
+        tmp_path: Path,
+        keyring: MemoryKeyring,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep a given key that another login saved after this one read the
+        config file."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        overlapping = Clusters(File(config_dir=tmp_path), keyring)
+        token, key = client.auth.api_keys.create("given")
+        given = PartialOptions(host=host, port=port, insecure=True, api_key=token)
+        assert connect.log_in(Scripted().prompt, overlapping, given)
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        delete_new_keys(client, before)
+
+    def test_keeps_the_key_of_a_login_with_no_created_key_id(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep the key of a login that Synnax 0.62 saved."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        token, key = client.auth.api_keys.create("old")
+        old = Options(host=host, port=port, insecure=True, api_key=token)
+        clusters.set(Cluster(options=old))
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        delete_new_keys(client, before)
+
+    def test_given_key_replaces_a_created_key(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should delete the key an earlier login created when a given key of the same
+        account replaces it."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        token, key = client.auth.api_keys.create("given")
+        given = PartialOptions(host=host, port=port, insecure=True, api_key=token)
+        assert connect.log_in(Scripted().prompt, clusters, given)
+        assert {k.key for k in client.auth.api_keys.retrieve()} == before | {key.key}
+        delete_new_keys(client, before)
+
+    def test_rejects_an_invalid_key(
+        self, clusters: Clusters, login_info: tuple[str, int, str, str]
+    ) -> None:
+        """Should fail, say why, and save nothing when the given key is wrong."""
+        host, port, _, _ = login_info
+        given = PartialOptions(host=host, port=port, insecure=True, api_key="syk_no")
+        user = Scripted()
+        assert not connect.log_in(user.prompt, clusters, given)
+        assert user.err.getvalue() == "Invalid credentials\n"
+        assert clusters.get() is None
 
     def test_keeps_another_accounts_key(
         self,
@@ -383,7 +529,7 @@ class TestLogin:
         assert not connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().splitlines()[-1] == (
             f"The Core at {host}:{port} does not use TLS. If it runs with --insecure, "
-            'answer y to "Connect without TLS?".'
+            "run `sy login` again with --insecure."
         )
         assert clusters.get() is None
 
@@ -432,7 +578,7 @@ class TestLogin:
         scripted = Scripted(host, port, username, password, "y")
         assert connect.log_in(scripted.prompt, clusters)
         assert scripted.err.getvalue().startswith(
-            "Saved the API key, but cannot delete the old password: locked"
+            "Saved the API key, but cannot delete the old login: locked"
         )
         saved = clusters.get()
         assert saved is not None

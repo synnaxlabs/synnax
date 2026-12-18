@@ -63,18 +63,28 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: read
     timeout-minutes: 10
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       - name: Delete older browser caches
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           gh cache list --ref refs/heads/main --key browsers- --limit 100 \
             --json id,key,createdAt --jq '
               group_by(.key | sub("-[^-]+-[0-9]{4}-[0-9]{2}-[0-9]{2}$"; ""))
               | .[] | sort_by(.createdAt) | reverse | .[1:][].id' |
-            xargs -r -n1 gh cache delete
+            while read -r id; do
+              .github/scripts/gh_delete.sh "repos/$GH_REPO/actions/caches/$id"
+            done
 
   relay-failure:
     name: Relay the failure

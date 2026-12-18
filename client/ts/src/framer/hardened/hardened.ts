@@ -26,6 +26,7 @@ import {
 import type { channel } from "@/channel";
 import {
   AuthError,
+  BusyError,
   ExpiredTokenError,
   InvalidTokenError,
   LicenseError,
@@ -184,14 +185,16 @@ export class HardenedStreamer implements Streamer {
         if (this.closed) break;
         const err = errors.fromUnknown(e);
         // Retrying only fixes connectivity. Token errors are not definitive: the auth
-        // middleware logs in again. Rejected credentials last until new ones are given,
-        // and a license refusal until activation.
+        // middleware logs in again, and a busy Core checks the login later. Rejected
+        // credentials last until new ones are given, and a license refusal until
+        // activation.
         if (
           isDefinitive(err) ||
           (AuthError.matches(err) &&
             !InvalidTokenError.matches(err) &&
             !ExpiredTokenError.matches(err) &&
-            !SessionEndedError.matches(err)) ||
+            !SessionEndedError.matches(err) &&
+            !BusyError.matches(err)) ||
           LicenseError.matches(err)
         )
           throw err;

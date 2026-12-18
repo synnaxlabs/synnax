@@ -751,6 +751,15 @@ var _ = Describe("Codec", func() {
 			}).To(PanicWith("dynamic codec was not updated for first call to Encode"))
 		})
 
+		It("Should return an error when decoding before the codec has keys", func() {
+			codec := codec.NewDynamic(nil)
+			Expect(codec.Decode([]byte{0, 0, 0, 0, 0})).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("before the codec had keys")),
+				))
+		})
+
 		Describe("UpdateDecodeOnly", func() {
 			fr := frame.NewMulti(
 				channel.Keys{dataCh, idxCh},
@@ -1953,6 +1962,43 @@ func BenchmarkEncodeShapes(b *testing.B) {
 	for _, sh := range gateShapes {
 		b.Run(fmt.Sprintf("%dx%d", sh[0], sh[1]), func(b *testing.B) {
 			cd, fr := shapeOf(sh[0], sh[1])
+			steadyFrame(b, cd, fr)
+			w := bytes.NewBuffer(nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cd.EncodeStream(b.Context(), w, fr); err != nil {
+					b.Fatal(err)
+				}
+				w.Reset()
+			}
+		})
+	}
+}
+
+// BenchmarkEncodeClocks encodes a steady frame of float32 series, each on its own
+// clock, beside the time series of each clock.
+func BenchmarkEncodeClocks(b *testing.B) {
+	for _, n := range []int{4, 1_000} {
+		b.Run(fmt.Sprintf("clocks=%d", n), func(b *testing.B) {
+			var (
+				keys      = make(channel.Keys, n)
+				dataTypes = make([]telem.DataType, n)
+				frKeys    = make(channel.Keys, 0, 2*n)
+				series    = make([]telem.Series, 0, 2*n)
+			)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+				dataTypes[i] = telem.Float32T
+				clock := uint32(n + i + 1)
+				frKeys = append(frKeys, keys[i], channel.Key(clock))
+				series = append(
+					series,
+					clocked(telem.NewSeriesV[float32](1), clock),
+					clocked(telem.NewSeriesSecondsTSV(1), clock),
+				)
+			}
+			cd := codec.NewStatic(keys, dataTypes)
+			fr := frame.NewMulti(frKeys, series)
 			steadyFrame(b, cd, fr)
 			w := bytes.NewBuffer(nil)
 			b.ReportAllocs()

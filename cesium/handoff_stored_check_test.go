@@ -58,7 +58,7 @@ var _ = It(
 		}
 		other := MustSucceed(db.OpenWriter(ctx, open(30)))
 		write(other, 30, 31)
-		Expect(other.Close()).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, open(10)))
 		write(w, 10, 11, 12)
 		// The writer to hand w's keys to would start inside the data of the other
@@ -71,6 +71,6 @@ var _ = It(
 			MatchError(ContainSubstring("write conflict")),
 		))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	},
 )

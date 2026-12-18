@@ -24,12 +24,12 @@ import {
   newIndexedPair,
 } from "@synnaxlabs/client/testutil";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
-import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
@@ -59,20 +59,10 @@ const renderSearchItem = async (item: resource.Resource, as = client) =>
 const focusLog = async (store: TestStore): Promise<log.Key> => {
   const proj = await client.projects.create({ name: uniqueName("proj") });
   const doc = await client.logs.create({ project: proj.key, name: uniqueName("log") });
-  const tabKey = uuid.create();
-  const pan = await client.panels.create({
-    name: uniqueName("panel"),
-    project: proj.key,
-    root: {
-      variant: "leaf",
-      tabs: [{ variant: "resource", key: tabKey, resource: log.resourceID(doc.key) }],
-    },
-  });
   store.dispatch(Session.Project.select(proj.key));
-  store.dispatch(Session.Panel.select({ key: pan.key }));
-  store.dispatch(
-    Session.Panel.internalSelectTab({ key: pan.key, tabKey, otherTabKeys: [tabKey] }),
-  );
+  await act(async () => {
+    await focusResource(client, store, log.resourceID(doc.key));
+  });
   return doc.key;
 };
 
@@ -166,26 +156,10 @@ describe("channel/search", () => {
     const store = await renderSearchItem(
       createResource(channelClient.resourceID(ch.key), ch.name),
     );
-    const tabKey = uuid.create();
-    const pan = await client.panels.create({
-      name: uniqueName("panel"),
-      project: proj.key,
-      root: {
-        variant: "leaf",
-        tabs: [
-          { variant: "resource", key: tabKey, resource: lineplot.resourceID(plot.key) },
-        ],
-      },
-    });
     store.dispatch(Session.Project.select(proj.key));
-    store.dispatch(Session.Panel.select({ key: pan.key }));
-    store.dispatch(
-      Session.Panel.internalSelectTab({
-        key: pan.key,
-        tabKey,
-        otherTabKeys: [tabKey],
-      }),
-    );
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key));
+    });
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     await waitFor(async () => {
       const { channels } = await client.lineplots.retrieve(plot.key);
@@ -193,7 +167,7 @@ describe("channel/search", () => {
     });
   });
 
-  it("creates a log for a virtual channel without an expression", async () => {
+  it("creates a log for a virtual channel that no calculation writes", async () => {
     const ch = await createChannel({ isIndex: false, virtual: true });
     const proj = await client.projects.create({
       name: uniqueName("proj"),
@@ -223,24 +197,10 @@ describe("channel/search", () => {
     const store = await renderSearchItem(
       createResource(channelClient.resourceID(ch.key), ch.name),
     );
-    const tabKey = uuid.create();
-    const pan = await client.panels.create({
-      name: uniqueName("panel"),
-      project: proj.key,
-      root: {
-        variant: "leaf",
-        tabs: [{ variant: "resource", key: tabKey, resource: log.resourceID(doc.key) }],
-      },
-    });
     store.dispatch(Session.Project.select(proj.key));
-    store.dispatch(Session.Panel.select({ key: pan.key }));
-    store.dispatch(
-      Session.Panel.internalSelectTab({
-        key: pan.key,
-        tabKey,
-        otherTabKeys: [tabKey],
-      }),
-    );
+    await act(async () => {
+      await focusResource(client, store, log.resourceID(doc.key));
+    });
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     await waitFor(async () => {
       const { channels } = await client.logs.retrieve(doc.key);
@@ -293,11 +253,7 @@ describe("channel/search", () => {
   });
 
   it("creates a line plot for a calculated channel", async () => {
-    const ch = await createChannel({
-      isIndex: false,
-      virtual: true,
-      expression: "return 1",
-    });
+    const ch = await createTestCalculatedChannel(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });

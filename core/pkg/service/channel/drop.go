@@ -12,53 +12,35 @@ package channel
 import (
 	"context"
 	"sync"
-
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/signal"
 )
 
 // drop is the storage delete of one committed delete, with the release of its delete
 // claim.
 type drop struct {
-	ctx     context.Context
 	pending PendingDrop
 	release func()
 }
 
-// drops runs the storage deletes of committed channel deletes in commit order on one
-// routine. A commit hook only queues a delete, since a hook must not commit and a
-// failed delete commits its error status.
+// drops runs the storage deletes of committed channel deletes in commit order. A commit
+// hook only queues a delete, since a hook must not commit and a failed delete commits
+// its error status.
 type drops struct {
-	run func(context.Context, PendingDrop)
-	// wake holds a signal when mu.pending holds a drop.
-	wake   chan struct{}
-	sCtx   signal.Context
-	cancel context.CancelFunc
-	mu     struct {
+	exec func(context.Context, PendingDrop)
+	wake chan struct{}
+	mu   struct {
 		sync.Mutex
 		pending []drop
 		closed  bool
 	}
 }
 
-// openDrops starts the routine that runs each queued storage delete with run, then
-// releases its claim.
-func openDrops(
-	ins alamos.Instrumentation,
-	run func(context.Context, PendingDrop),
-) *drops {
-	d := &drops{run: run, wake: make(chan struct{}, 1)}
-	d.sCtx, d.cancel = signal.Isolated(signal.WithInstrumentation(ins))
-	d.sCtx.Go(func(context.Context) error {
-		d.loop()
-		return nil
-	})
-	return d
+func newDrops(exec func(context.Context, PendingDrop)) *drops {
+	return &drops{exec: exec, wake: make(chan struct{}, 1)}
 }
 
-// push queues the storage delete of pending and the release of its claim. After Close,
-// push releases the claim and deletes nothing, so the next start deletes the storage.
-func (d *drops) push(ctx context.Context, pending PendingDrop, release func()) {
+// push queues the storage delete of pending. After Close, it releases the claim at
+// once, and the delete runs at the next start.
+func (d *drops) push(pending PendingDrop, release func()) {
 	d.mu.Lock()
 	if d.mu.closed {
 		d.mu.Unlock()
@@ -66,40 +48,53 @@ func (d *drops) push(ctx context.Context, pending PendingDrop, release func()) {
 		return
 	}
 	defer d.mu.Unlock()
-	d.mu.pending = append(d.mu.pending, drop{
-		ctx:     context.WithoutCancel(ctx),
-		pending: pending,
-		release: release,
-	})
+	d.mu.pending = append(d.mu.pending, drop{pending: pending, release: release})
 	select {
 	case d.wake <- struct{}{}:
 	default:
 	}
 }
 
-func (d *drops) loop() {
-	for range d.wake {
-		for {
-			d.mu.Lock()
-			if len(d.mu.pending) == 0 {
-				d.mu.Unlock()
+// run runs the queued storage deletes in commit order until ctx ends.
+func (d *drops) run(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.wake:
+		}
+		for ctx.Err() == nil {
+			next, ok := d.next()
+			if !ok {
 				break
 			}
-			next := d.mu.pending[0]
-			d.mu.pending = d.mu.pending[1:]
-			d.mu.Unlock()
-			d.run(next.ctx, next.pending)
+			d.exec(ctx, next.pending)
 			next.release()
 		}
 	}
 }
 
-// Close runs the queued storage deletes, then stops the routine.
+func (d *drops) next() (drop, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.mu.pending) == 0 {
+		return drop{}, false
+	}
+	next := d.mu.pending[0]
+	d.mu.pending = d.mu.pending[1:]
+	return next, true
+}
+
+// Close releases the claims of the deletes that did not run. They run at the next
+// start.
 func (d *drops) Close() error {
 	d.mu.Lock()
 	d.mu.closed = true
-	close(d.wake)
+	left := d.mu.pending
+	d.mu.pending = nil
 	d.mu.Unlock()
-	defer d.cancel()
-	return d.sCtx.Wait()
+	for _, l := range left {
+		l.release()
+	}
+	return nil
 }

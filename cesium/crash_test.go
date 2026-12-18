@@ -126,7 +126,7 @@ func openCrashEngine(
 				err = db.CreateChannel(ctx, ch)
 			}
 			if err != nil {
-				return nil, errors.Combine(err, e.Close())
+				return nil, errors.Combine(err, e.Close(ctx))
 			}
 		}
 		return e, nil
@@ -208,7 +208,9 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	return records, nil
 }
 
-func (e *crashEngine) Close() error { return errors.Combine(e.stop(), e.db.Close()) }
+func (e *crashEngine) Close(ctx context.Context) error {
+	return errors.Combine(e.stop(), e.db.Close(ctx))
+}
 
 // skipped reports if err is the error of a retrieve of a key whose directory Open
 // skipped, which a damaged meta file or index causes.
@@ -385,7 +387,7 @@ var _ = Describe("Crash adapter", func() {
 	DescribeTable("Should return no payload for a commit whose channels do not agree",
 		func(ctx SpecContext, keys []cesium.ChannelKey) {
 			e := open(ctx)
-			defer func() { Expect(e.Close()).To(Succeed()) }()
+			defer func() { Expect(e.Close(ctx)).To(Succeed()) }()
 			payload := []byte("tacocat burrito")
 			testutil.MustSucceed(
 				e.Commit(ctx, crash.Record{ID: 1, Payload: payload}, crash.Durable),
@@ -404,7 +406,7 @@ var _ = Describe("Crash adapter", func() {
 	It("Should return no payload for a commit whose clock is longer than its data",
 		func(ctx SpecContext) {
 			e := open(ctx)
-			defer func() { Expect(e.Close()).To(Succeed()) }()
+			defer func() { Expect(e.Close(ctx)).To(Succeed()) }()
 			payload := []byte("tacocat burrito")
 			testutil.MustSucceed(
 				e.Commit(ctx, crash.Record{ID: 2, Payload: payload}, crash.Durable),
@@ -440,7 +442,7 @@ var _ = Describe("Crash adapter", func() {
 					),
 				)
 			}
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			image := testutil.MustSucceed(disk.Crash(fault.CrashConfig{
 				DataSurvivalRate:  1,
 				EntrySurvivalRate: 1,
@@ -449,7 +451,7 @@ var _ = Describe("Crash adapter", func() {
 			Expect(change(f, testutil.MustSucceed(f.Stat()).Size())).To(Succeed())
 			Expect(f.Close()).To(Succeed())
 			e = testutil.MustSucceed(open(ctx, image))
-			defer func() { Expect(e.Close()).To(Succeed()) }()
+			defer func() { Expect(e.Close(ctx)).To(Succeed()) }()
 			records := testutil.MustSucceed(e.Recovered(ctx))
 			Expect(records).To(HaveLen(2))
 			Expect(records[0]).To(Equal(crash.Record{ID: 1, Payload: payload}))
@@ -490,5 +492,5 @@ func commitFrame(
 	if _, _, err = w.Write(ctx, fr, nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }

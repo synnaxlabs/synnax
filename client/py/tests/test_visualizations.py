@@ -146,6 +146,11 @@ class TestClient:
         res = c.retrieve(or_=[{"key": a.key}, {"key": [b.key]}])
         assert {r.key for r in res} == {a.key, b.key}
 
+    def test_dispatch_missing(self, kind: Kind, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no visualization has the key."""
+        with pytest.raises(NotFoundError):
+            kind.client(client).rename(uuid4(), "Missing")
+
     def test_rename(self, kind: Kind, client: sy.Synnax, project: sy.Project) -> None:
         """Should rename a visualization."""
         c = kind.client(client)

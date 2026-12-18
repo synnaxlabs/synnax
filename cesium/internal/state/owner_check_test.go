@@ -92,12 +92,13 @@ var _ = Describe("State owner check", func() {
 		ic := MustSucceed(clock.NewSegment(9))
 		n := MustSucceed(clock.NewAlignment())
 		cc := commit(2, n, 0, 10, 100, slot(ic, 16))
-		Expect(clock.Commit(cc)).To(Succeed())
+		Expect(clock.Commit(nil, cc)).Error().To(Succeed())
 		ia, ib := MustSucceed(first.NewSegment(5)), MustSucceed(second.NewSegment(5))
 		ca := commit(1, n, 1, 100, 100, slot(ia, 8))
 		cb := commit(1, n, 0, 10, 10, slot(ib, 8))
-		Expect(first.Commit(ca)).To(Succeed())
-		Expect(second.Commit(cb)).To(Succeed())
+		Expect(first.Commit(nil, ca)).Error().To(Succeed())
+		Expect(MustSucceed(second.Commit(nil, cb))).
+			To(Equal([]state.Backfill{{Key: 5}}))
 		Expect(a.durable([]log.Record{
 			&log.Create{Segment: ic, Key: 9, Clock: 9, Version: 1, DataType: 4},
 			cc,

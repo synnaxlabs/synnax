@@ -110,9 +110,10 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 	tombstoned := func(ctx SpecContext, key channel.Key) bool {
 		GinkgoHelper()
 		var out []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Entries(&out).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &out).
+				Exec(ctx, db),
+		).To(Succeed())
 		for _, t := range out {
 			if t.Key == key {
 				return true

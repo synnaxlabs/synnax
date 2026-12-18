@@ -83,7 +83,7 @@ var _ = Describe("Check: the close of a promised commit in a region that another
 					}
 					if closes {
 						By("Closing the writer of the promised commit")
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					} else {
 						By("Committing the writer of the promised commit again")
 						MustSucceed2(w.Commit(ctx, nil))
@@ -99,11 +99,11 @@ var _ = Describe("Check: the close of a promised commit in a region that another
 						stampClock(11*telem.SecondTS, 12*telem.SecondTS)
 					}
 					MustSucceed2(v.Commit(ctx, nil))
-					Expect(v.Close()).To(Succeed())
+					Expect(v.Close(ctx)).To(Succeed())
 					if !closes {
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
-					Expect(clock.Close()).To(Succeed())
+					Expect(clock.Close(ctx)).To(Succeed())
 					By("Reading each sample at its own stamp")
 					for i, value := range []int64{1, 2, 3} {
 						start := telem.TimeStamp(10+i) * telem.SecondTS

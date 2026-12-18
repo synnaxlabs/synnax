@@ -161,6 +161,7 @@ void Writer::wait() {
             break;
         }
         std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->skip(res)) continue;
         if (this->pending->command == res.command()) {
             this->pending->res = res;
             this->pending->cv.notify_all();
@@ -177,6 +178,9 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         std::lock_guard ack_lock(this->pending->mu);
         this->pending->command = req.command();
         this->pending->res.reset();
+    } else if (req.command() == command(WriterCommand::SetAuthority)) {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->unacked++;
     }
     x::defer::defer clear([this, ack] {
         if (!ack) return;
@@ -215,6 +219,10 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         if (auto err = x::errors::Error(res.error())) {
             read_lock.unlock();
             return {res, this->close(err)};
+        }
+        {
+            std::lock_guard ack_lock(this->pending->mu);
+            if (this->pending->skip(res)) continue;
         }
         if (res.command() == req.command()) return {res, x::errors::NIL};
     }

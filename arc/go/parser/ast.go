@@ -412,6 +412,31 @@ type Declaration interface {
 	Body() IBodyContext
 }
 
+// BodyVariable returns the variable that declares the stage or sequence decl, or nil.
+func BodyVariable(decl antlr.ParserRuleContext) ILocalVariableContext {
+	if decl == nil {
+		return nil
+	}
+	value, ok := decl.GetParent().(IVariableBodyContext)
+	if !ok {
+		return nil
+	}
+	local, _ := value.GetParent().(ILocalVariableContext)
+	return local
+}
+
+// VariableBody returns the stage or sequence that the variable declaration v declares.
+func VariableBody(v IVariableDeclarationContext) Declaration {
+	if v == nil || v.LocalVariable() == nil || v.LocalVariable().VariableBody() == nil {
+		return nil
+	}
+	body := v.LocalVariable().VariableBody()
+	if stage := body.StageDeclaration(); stage != nil {
+		return stage
+	}
+	return body.SequenceDeclaration()
+}
+
 // DeclarationOf returns the stage or sequence that node declares, or nil.
 func DeclarationOf(node interface {
 	StageDeclaration() IStageDeclarationContext
@@ -435,13 +460,30 @@ func BodyItems(body IBodyContext) []IBodyItemContext {
 	return body.AllBodyItem()
 }
 
-// PlacedName returns the name that item holds alone on its line, or the zero Name.
-func PlacedName(item IBodyItemContext) Name {
-	single := item.SingleInvocation()
-	if single == nil || single.Expression() == nil {
-		return Name{}
+// InSequence reports whether the nearest stage or sequence that holds node is a
+// sequence, so that node is a step or a part of one.
+func InSequence(node antlr.Tree) bool {
+	_, ok := holder(node).(ISequenceDeclarationContext)
+	return ok
+}
+
+// InStage reports whether the nearest stage or sequence that holds node is a stage.
+func InStage(node antlr.Tree) bool {
+	_, ok := holder(node).(IStageDeclarationContext)
+	return ok
+}
+
+// holder returns the nearest stage or sequence that holds node, or nil.
+func holder(node antlr.Tree) Declaration {
+	for n := node.GetParent(); n != nil; n = n.GetParent() {
+		switch decl := n.(type) {
+		case IStageDeclarationContext:
+			return decl
+		case ISequenceDeclarationContext:
+			return decl
+		}
 	}
-	return ExpressionName(single.Expression())
+	return nil
 }
 
 // QualifiedNameParts returns the first segment of a qualified identifier and the rest,
@@ -471,6 +513,19 @@ func FunctionNameParts(fn IFunctionContext) (head, tail string) {
 		return QualifiedNameParts(qid)
 	}
 	return fn.IDENTIFIER().GetText(), ""
+}
+
+// MemberPathName returns the dotted path that follows a call, or "" for no path.
+func MemberPathName(path IMemberPathContext) string {
+	if path == nil {
+		return ""
+	}
+	ids := path.AllIDENTIFIER()
+	segments := make([]string, len(ids))
+	for i, id := range ids {
+		segments[i] = id.GetText()
+	}
+	return strings.Join(segments, ".")
 }
 
 // FunctionName extracts the joined name from a function context. For

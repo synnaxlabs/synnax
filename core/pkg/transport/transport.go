@@ -50,7 +50,7 @@ var _ config.Config[LayerConfig] = LayerConfig{}
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("transport")
+	v := validate.New()
 	v.NotNil("api", c.API)
 	v.NotNil("router", c.Router)
 	return v.Error()

@@ -267,6 +267,24 @@ var _ = Describe("Entries", func() {
 			Expect(p.Kept).To(BeZero())
 		})
 
+		It("Should not take a hidden weak holder off Kept when a note lists it", func(
+			ctx SpecContext,
+		) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Weak: []gorp.DeleteEffect{e}}
+			}
+			p := MustSucceed(noteSvc.Plan(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.PlanOptions{
+					Allowed: func(resource.ID) (bool, error) { return false, nil },
+				},
+			))
+			Expect(p.Entries).To(Equal([]impact.Entry{note}))
+			Expect(p.Kept).To(BeZero())
+		})
+
 		It("Should leave the notes off the entry of a record that a pick deletes", func(
 			ctx SpecContext,
 		) {

@@ -129,7 +129,7 @@ export const Parent = ({ ranges }: ParentProps): ReactElement => {
       ...(started.length > 0 ? started : ranges).map((r) => r.timeRange),
     );
     if (name !== "") return create({ name, timeRange, parent: current ?? undefined });
-    void openCreate({ timeRange: timeRange.numeric, parent: current ?? "" }).then(
+    void openCreate({ timeRange: timeRange.string, parent: current ?? "" }).then(
       (key) => {
         if (key != null) move(key);
       },

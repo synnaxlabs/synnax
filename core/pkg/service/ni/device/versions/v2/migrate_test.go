@@ -26,9 +26,9 @@ var _ = Describe("Migration", func() {
 	It("Should make an empty serial and identifier absent", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Device]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Device]{DB: db}))
 		old := v1.Device{Key: uuid.New(), Name: "Simulated", ResourceName: "{GUID}"}
-		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -36,9 +36,8 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var got v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-			Where(gorp.MatchKeys[v2.Key, v2.Device](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Device](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Serial).To(BeNil())
 		Expect(got.Identifier).To(BeNil())
@@ -49,7 +48,7 @@ var _ = Describe("Migration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Device]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Device]{DB: db}))
 		old := v1.Device{
 			Key:          uuid.New(),
 			Rack:         1,
@@ -81,7 +80,7 @@ var _ = Describe("Migration", func() {
 				},
 			},
 		}
-		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -89,9 +88,8 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var got v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-			Where(gorp.MatchKeys[v2.Key, v2.Device](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Device](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Hardware).To(BeNil())
 		Expect(got.Serial).To(Equal(new("01A")))

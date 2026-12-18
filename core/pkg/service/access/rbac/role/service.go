@@ -44,7 +44,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("policy")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -52,7 +52,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Role]
+	table   *gorp.Table[Key, *Role]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -74,7 +74,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Role]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Role]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -86,7 +86,7 @@ func OpenService(
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(
 			ctx,
-			signals.TableConfig[Key, Role]{
+			signals.TableConfig[Key, *Role]{
 				Changes:  s.table.Changes,
 				Resource: ResourceID,
 			},

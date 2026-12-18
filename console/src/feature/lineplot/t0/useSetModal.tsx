@@ -33,7 +33,7 @@ const SetT0 = ({
   value: initial,
   close,
 }: Modals.ContentProps<SetParams, number>) => {
-  const [value, setValue] = useState(initial);
+  const [value, setValue] = useState(() => String(initial));
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Time />}>{`Set T0 of ${name}`}</Modal.Header>
@@ -45,7 +45,7 @@ const SetT0 = ({
           <Input.DateTime
             value={value}
             onChange={setValue}
-            anchors={{ parent: timeRange.numeric }}
+            anchors={{ parent: timeRange.string }}
           />
         </Input.Item>
       </Modal.Body>
@@ -61,7 +61,7 @@ const SetT0 = ({
           <Button.Button
             status="success"
             variant="filled"
-            onClick={() => close(value)}
+            onClick={() => close(Number(value))}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >

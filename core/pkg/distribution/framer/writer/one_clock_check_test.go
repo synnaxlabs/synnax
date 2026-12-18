@@ -34,20 +34,7 @@ var _ = Describe("One clock check", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, FileSystems["memFS"]())
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      idx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    idx,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		idx, data = db.createIndexed(ctx, telem.Int64T)
 		keys = []cesium.ChannelKey{idx, data}
 	})
 	fr := func(stamps []telem.TimeStamp, values ...int64) cesium.Frame {
@@ -81,7 +68,7 @@ var _ = Describe("One clock check", func() {
 		})
 		Expect(w.Write(frame.NewFromStorage(fr(secs(10, 11, 12, 13), 1, 2, 3, 4)))).
 			To(BeTrue())
-		<-db.writes.Outlet()
+		Eventually(db.writes.Outlet()).Should(Receive())
 		end, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(end).To(Equal(13*telem.SecondTS + 1))

@@ -64,7 +64,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate validates the factory configuration.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("pagerduty.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)

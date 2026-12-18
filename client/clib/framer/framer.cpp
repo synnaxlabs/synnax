@@ -25,11 +25,15 @@ synnax::framer::WriterMode mode_from_int(const int32_t m) {
             return synnax::framer::PersistOnly;
         case SYNNAX_WRITER_MODE_STREAM:
             return synnax::framer::StreamOnly;
-        default: // DEFAULT (0) and PERSIST_STREAM (1)
+        default:
             return synnax::framer::PersistStream;
     }
 }
 }
+
+struct SynnaxWriterOptions {
+    synnax::framer::WriterConfig config;
+};
 
 struct SynnaxWriter {
     synnax::framer::Writer writer;
@@ -37,49 +41,157 @@ struct SynnaxWriter {
     explicit SynnaxWriter(synnax::framer::Writer &&w): writer(std::move(w)) {}
 };
 
-int32_t synnax_writer_open(
-    SynnaxClient *client,
-    const int64_t start,
+SynnaxWriterOptions *synnax_writer_options_new(void) {
+    try {
+        return new SynnaxWriterOptions();
+    } catch (...) { return nullptr; }
+}
+
+void synnax_writer_options_free(SynnaxWriterOptions *options) {
+    delete options;
+}
+
+int32_t synnax_writer_options_set_channels(
+    SynnaxWriterOptions *options,
     const uint32_t *channels,
     const size_t channel_count,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        if (channels == nullptr && channel_count > 0)
+            return validation_err(err, "null channels with a nonzero channel_count");
+        if (channels == nullptr)
+            o.config.channels.clear();
+        else
+            o.config.channels.assign(channels, channels + channel_count);
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_start(
+    SynnaxWriterOptions *options,
+    const int64_t start,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.start = x::telem::Timestamp(start);
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_authorities(
+    SynnaxWriterOptions *options,
     const uint8_t *authorities,
     const size_t authority_count,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        if (authorities == nullptr && authority_count > 0)
+            return validation_err(
+                err,
+                "null authorities with a nonzero authority_count"
+            );
+        if (authorities == nullptr)
+            o.config.authorities.clear();
+        else
+            o.config.authorities.assign(authorities, authorities + authority_count);
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_subject_name(
+    SynnaxWriterOptions *options,
     const char *subject_name,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.subject.name = str_or(subject_name, "");
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_subject_group(
+    SynnaxWriterOptions *options,
     const uint32_t subject_group,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.subject.group = subject_group;
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_mode(
+    SynnaxWriterOptions *options,
     const int32_t mode,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        if (mode < SYNNAX_WRITER_MODE_DEFAULT || mode > SYNNAX_WRITER_MODE_STREAM)
+            return validation_err(err, "unknown writer mode " + std::to_string(mode));
+        o.config.mode = mode_from_int(mode);
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_err_on_unauthorized(
+    SynnaxWriterOptions *options,
     const int32_t err_on_unauthorized,
-    const int32_t enable_auto_commit,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.err_on_unauthorized = err_on_unauthorized != 0;
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_auto_commit(
+    SynnaxWriterOptions *options,
+    const int32_t auto_commit,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.enable_auto_commit = auto_commit != 0;
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_auto_index_persist_interval(
+    SynnaxWriterOptions *options,
     const int64_t auto_index_persist_interval,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.auto_index_persist_interval = x::telem::TimeSpan(
+            auto_index_persist_interval
+        );
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_auto_index(
+    SynnaxWriterOptions *options,
     const int32_t auto_index,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.auto_index = auto_index != 0;
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_open(
+    const SynnaxClient *client,
+    const SynnaxWriterOptions *options,
     SynnaxWriter **out_writer,
     SynnaxError *err
 ) {
     clear_err(err);
-    if (client == nullptr || out_writer == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null client or out_writer");
-        return CODE_INTERNAL;
-    }
+    if (client == nullptr || options == nullptr || out_writer == nullptr)
+        return validation_err(err, "null client, options, or out_writer");
     try {
-        synnax::framer::WriterConfig wc;
-        if (channels != nullptr) wc.channels.assign(channels, channels + channel_count);
-        if (authorities != nullptr && authority_count > 0)
-            wc.authorities.assign(authorities, authorities + authority_count);
-        wc.start = x::telem::Timestamp(start);
-        wc.subject = x::control::Subject{
-            .key = x::uuid::create().to_string(),
-            .name = str_or(subject_name, ""),
-            .group = subject_group,
-        };
-        wc.mode = mode_from_int(mode);
-        wc.err_on_unauthorized = err_on_unauthorized != 0;
-        wc.enable_auto_commit = enable_auto_commit != 0;
-        wc.auto_index_persist_interval = auto_index_persist_interval > 0
-                                           ? x::telem::TimeSpan(
-                                                 auto_index_persist_interval
-                                             )
-                                           : x::telem::TimeSpan(x::telem::SECOND);
-        wc.auto_index = auto_index != 0;
-
+        synnax::framer::WriterConfig wc = options->config;
+        wc.subject.key = x::uuid::create().to_string();
         auto [writer, w_err] = client->client.telem.open_writer(wc);
         if (!w_err.ok()) {
             set_err(err, CODE_ERROR, w_err.type(), w_err.data());
@@ -109,34 +221,21 @@ int32_t synnax_writer_write(
     SynnaxError *err
 ) {
     clear_err(err);
-    if (writer == nullptr || channels == nullptr || data == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null writer, channels, or data");
-        return CODE_INTERNAL;
-    }
+    if (writer == nullptr || channels == nullptr || data == nullptr)
+        return validation_err(err, "null writer, channels, or data");
     try {
         const std::string dt_name = str_or(data_type, "");
         const x::telem::DataType dt{dt_name};
-        if (dt.density() == 0) {
-            set_err(
+        if (dt.density() == 0)
+            return validation_err(err, "unknown data type \"" + dt_name + "\"");
+        if (data_size != channel_count * sample_count * dt.density())
+            return validation_err(
                 err,
-                CODE_INTERNAL,
-                "sy.validation",
-                "unknown data type \"" + dt_name + "\""
-            );
-            return CODE_INTERNAL;
-        }
-        if (data_size != channel_count * sample_count * dt.density()) {
-            set_err(
-                err,
-                CODE_INTERNAL,
-                "sy.validation",
                 "data buffer size " + std::to_string(data_size) +
                     " does not match expected " +
                     std::to_string(channel_count * sample_count * dt.density()) +
                     " (channel_count * sample_count * density)"
             );
-            return CODE_INTERNAL;
-        }
         const bool has_index = index_channel != 0 && timestamps != nullptr;
         x::telem::Frame frame(channel_count + (has_index ? 1 : 0));
         if (has_index)
@@ -181,10 +280,8 @@ int32_t synnax_writer_write_strings(
     SynnaxError *err
 ) {
     clear_err(err);
-    if (writer == nullptr || channels == nullptr || data == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null writer, channels, or data");
-        return CODE_INTERNAL;
-    }
+    if (writer == nullptr || channels == nullptr || data == nullptr)
+        return validation_err(err, "null writer, channels, or data");
     try {
         const bool has_index = index_channel != 0 && timestamps != nullptr;
         x::telem::Frame frame(channel_count + (has_index ? 1 : 0));
@@ -202,41 +299,23 @@ int32_t synnax_writer_write_strings(
         std::vector<std::string> all;
         all.reserve(channel_count * sample_count);
         for (size_t i = 0; i < channel_count * sample_count; i++) {
-            if (offset + 4 > data_size) {
-                set_err(
-                    err,
-                    CODE_INTERNAL,
-                    "sy.validation",
-                    "string buffer too small for length prefix"
-                );
-                return CODE_INTERNAL;
-            }
+            if (offset + 4 > data_size)
+                return validation_err(err, "string buffer too small for length prefix");
             const uint32_t len = static_cast<uint32_t>(bytes[offset]) |
                                  static_cast<uint32_t>(bytes[offset + 1]) << 8 |
                                  static_cast<uint32_t>(bytes[offset + 2]) << 16 |
                                  static_cast<uint32_t>(bytes[offset + 3]) << 24;
             offset += 4;
-            if (offset + len > data_size) {
-                set_err(
-                    err,
-                    CODE_INTERNAL,
-                    "sy.validation",
-                    "string buffer too small for payload"
-                );
-                return CODE_INTERNAL;
-            }
+            if (offset + len > data_size)
+                return validation_err(err, "string buffer too small for payload");
             all.emplace_back(reinterpret_cast<const char *>(bytes + offset), len);
             offset += len;
         }
-        if (offset != data_size) {
-            set_err(
+        if (offset != data_size)
+            return validation_err(
                 err,
-                CODE_INTERNAL,
-                "sy.validation",
                 "string buffer has trailing bytes after the declared samples"
             );
-            return CODE_INTERNAL;
-        }
         for (size_t i = 0; i < channel_count; i++)
             frame.emplace(
                 channels[i],
@@ -266,10 +345,7 @@ int32_t synnax_writer_write_strings(
 int32_t
 synnax_writer_commit(SynnaxWriter *writer, int64_t *out_end_ts, SynnaxError *err) {
     clear_err(err);
-    if (writer == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null writer");
-        return CODE_INTERNAL;
-    }
+    if (writer == nullptr) return validation_err(err, "null writer");
     try {
         auto [ts, c_err] = writer->writer.commit();
         if (!c_err.ok()) {

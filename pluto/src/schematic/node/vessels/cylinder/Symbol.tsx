@@ -36,6 +36,7 @@ export const Symbol = ({
       nodeKey={nodeKey}
       orientation={orientation}
       onRotate={onConfigChange}
+      resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
       <Label.Label config={label} onChange={onConfigChange} />

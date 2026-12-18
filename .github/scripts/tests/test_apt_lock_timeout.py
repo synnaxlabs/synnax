@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_lock_timeout.sh"
 SETTING = 'DPkg::Lock::Timeout "600";\n'
@@ -27,10 +28,7 @@ class Harness:
     """A stub sudo first on PATH, and an apt config file in a temporary directory."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "sudo").write_text(SUDO)
-        (bin_dir / "sudo").chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"sudo": SUDO})
         self.conf = path / "90-lock-timeout"
         self.sudo_log = path / "sudo.log"
         self.env = {

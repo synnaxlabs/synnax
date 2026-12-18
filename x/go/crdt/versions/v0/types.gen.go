@@ -45,7 +45,7 @@ type Insert struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Insert) Validate() error {
-	v := validate.New("Insert")
+	v := validate.New()
 	v.Ternaryf("side", !i.Side.IsValid(), "invalid side: %v", i.Side)
 	return v.Error()
 }

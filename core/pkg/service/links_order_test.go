@@ -86,7 +86,9 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).Set(ctx, sch)
+			return gorp.WrapWriter[schematic.Key, *schematic.Schematic](
+				tx,
+			).Set(ctx, &sch)
 		})).To(Succeed())
 		firstOpen = false
 		Expect(first.Close(ctx)).To(Succeed())

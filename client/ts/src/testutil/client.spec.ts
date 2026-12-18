@@ -133,6 +133,17 @@ describe("rejectRequests", () => {
   });
 });
 
+describe("waitForCacheCurrent", () => {
+  it("should throw when the client closes first", async () => {
+    const client = createTestClient({ cache: false });
+    const waiting = expect(waitForCacheCurrent(client)).rejects.toThrow(
+      "the client closed before its cache was current",
+    );
+    await client.close();
+    await waiting;
+  });
+});
+
 describe("countRequests", () => {
   it(
     "should return the requests to a target that the client sent during the count",

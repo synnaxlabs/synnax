@@ -22,8 +22,11 @@ var _ = Describe("Ticker", func() {
 		It("Should scale the duration between ticks", func() {
 			t := xtime.NewScaledTicker(1*time.Millisecond, 2)
 			defer t.Stop()
-			Expect(<-t.C).To(Equal(2 * time.Millisecond))
-			Expect(<-t.C).To(Equal(4 * time.Millisecond))
+			var d time.Duration
+			Eventually(t.C).Should(Receive(&d))
+			Expect(d).To(Equal(2 * time.Millisecond))
+			Eventually(t.C).Should(Receive(&d))
+			Expect(d).To(Equal(4 * time.Millisecond))
 		})
 	})
 })

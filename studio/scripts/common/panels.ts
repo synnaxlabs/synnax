@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { panel } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -172,5 +173,31 @@ export const isolateTab = async (
     await tab.hover();
     await session.click(tab.locator(".lyra-tabs__close").first(), { zoom: false });
     await session.settle(300);
+  }
+};
+
+/** Each TPC panel's icon, and its color when it does not use the theme's. */
+const ICONS: Record<string, { icon: string; color?: string }> = {
+  Automations: { icon: "arc", color: "#A855F7" },
+  Fuel: { icon: "flame", color: "#FF9B42" },
+  Hardware: { icon: "rack" },
+  Operations: { icon: "rocket", color: "#3774D0" },
+  Oxidizer: { icon: "snowflake", color: "#0FA3A3" },
+  Pressurant: { icon: "gas-cylinder", color: "#F4CA25" },
+  Review: { icon: "line-plot", color: "#50C878" },
+};
+
+/** styleStand gives each panel of the TPC stand its own icon and color. */
+export const styleStand = async (
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  for (const { key, name } of await client.panels.retrieve({})) {
+    const look = ICONS[name];
+    if (look == null) continue;
+    const actions = [panel.setIcon({ icon: look.icon })];
+    if (look.color != null)
+      actions.push(panel.setColor({ color: { type: "fixed", value: look.color } }));
+    if (!(await client.panels.dispatch(key, actions)))
+      throw new Error(`the ${name} panel is not cached`);
   }
 };

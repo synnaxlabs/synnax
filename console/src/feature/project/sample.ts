@@ -13,6 +13,7 @@ import {
   DataType,
   lineplot,
   NotFoundError,
+  rack,
   schematic,
   status,
   type Synnax,
@@ -212,7 +213,7 @@ const createLinePlot = (ch: Channels): lineplot.New => ({
 
 const deploy = async (client: Synnax, key: arc.Key): Promise<void> => {
   const racks = await client.racks.retrieve({
-    integrations: "arc",
+    integrations: rack.integrationZ.enum.arc,
     embedded: true,
   });
   if (racks.length === 0) throw new NotFoundError("No Driver can run Arc programs");

@@ -24,9 +24,9 @@ import (
 )
 
 // readConfigReferences returns the references of ReadConfig.
-func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
-	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, broker.Key]{
+func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
+	return []gorp.Reference[uuid.UUID, *ReadConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, broker.Key]{
 			Name:     "device",
 			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
@@ -57,7 +57,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, icd.Key]{
 			Name:     "entries.icd",
 			Table:    "icd",
 			OnDelete: gorp.Restrict,
@@ -126,7 +126,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "entries.messages.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -219,7 +219,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "entries.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -295,9 +295,9 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 }
 
 // writeConfigReferences returns the references of WriteConfig.
-func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
-	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, broker.Key]{
+func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
+	return []gorp.Reference[uuid.UUID, *WriteConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, broker.Key]{
 			Name:     "device",
 			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
@@ -328,7 +328,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, icd.Key]{
 			Name:     "targets.icd",
 			Table:    "icd",
 			OnDelete: gorp.Restrict,
@@ -397,7 +397,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "targets.message.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -497,7 +497,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, channel.Key]{
 			Name:     "targets.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -573,9 +573,9 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 }
 
 // edgeConfigReferences returns the references of EdgeConfig.
-func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
-	return []gorp.Reference[uuid.UUID, EdgeConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, broker.Key]{
+func edgeConfigReferences() []gorp.Reference[uuid.UUID, *EdgeConfig] {
+	return []gorp.Reference[uuid.UUID, *EdgeConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *EdgeConfig, broker.Key]{
 			Name:     "device",
 			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
@@ -606,7 +606,7 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *EdgeConfig, channel.Key]{
 			Name:     "tags.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -661,7 +661,7 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *EdgeConfig, channel.Key]{
 			Name:     "tags.command_channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,

@@ -78,7 +78,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			telem.NewSeriesV[int64](3, 4),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 		// Keys lists a deleted key until its removal ends, after its directory goes.
 		Eventually(func() []cesium.ChannelKey { return stored(db) }).
@@ -113,7 +113,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 		Eventually(fs.Exists).WithArguments(dir(index)).Should(BeFalse())
 		Eventually(func() []cesium.ChannelKey { return stored(db) }).Should(BeEmpty())
@@ -148,7 +148,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 	},
 		Entry("on the old layout"),
@@ -183,7 +183,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 				disk.Exists(dir(data)),
 			).To(BeTrue(), "the files of a key a writer holds")
 			image := MustSucceed(disk.Crash(crash))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			re := mustOpenDBOnFS(ctx, image, opts...)
 			Expect(re.RetrieveChannel(ctx, data)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))

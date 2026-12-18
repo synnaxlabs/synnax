@@ -13,3 +13,10 @@ Status text: @../docs/agents/status.md
 
 - Website copy MAY use a bolder voice: confident and short, with the product category
   first.
+
+## Docs pages
+
+- An options table SHOULD name each field once, in snake case, with its default value:
+  `Field | Default | Notes`. Default is blank for a required field, and for an optional
+  field with no default, whose Notes say what happens when it is unset. It has no
+  Console label column and no camel case note.

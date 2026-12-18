@@ -4,18 +4,20 @@
 
 # Synnax TypeScript client library
 
-The Synnax TypeScript client library is used for interacting with a Synnax cluster. The
-client library can be used in both node and browser environments. The
-[Synnax documentation website](https://docs.synnaxlabs.com/reference/client/quick-start)
-contains more information about using the TypeScript client.
+The Synnax TypeScript client library connects your own code to a Synnax Core. It runs in
+Node.js, browsers, dedicated web workers, Deno, Bun, and Electron. The
+[client documentation](https://docs.synnaxlabs.com/reference/client#typescript-client-support)
+lists the supported versions, and the
+[quick start](https://docs.synnaxlabs.com/reference/client/quick-start) shows how to use
+the client.
 
 ## Installation
 
-If you want to install the client library, please install it via a package manager such
-as npm or yarn:
+Install the client with a package manager, such as npm. Use a client with the same major
+and minor version as your Core. Replace `X.Y` with that version:
 
 ```bash
-npm install @synnaxlabs/client
+npm install @synnaxlabs/client@~X.Y.0
 ```
 
 ## Examples

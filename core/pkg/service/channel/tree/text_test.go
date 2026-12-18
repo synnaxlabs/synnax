@@ -789,10 +789,10 @@ var _ = Describe("Text pass", Ordered, func() {
 			u := createFolder(ctx, spaced(), nil)
 			ch, a := keep(ctx, u)
 			groups := []group.Key{u.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
 			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyUngroup(ctx, tx, groups, nil, planned.Token)
+				return svc.ApplyUngroup(ctx, tx, groups, nil, nil, planned.Token)
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
 			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
@@ -818,6 +818,38 @@ var _ = Describe("Text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
 		})
+
+		// The Kelvin sign is not ASCII, so Arc cannot read it, but its NFC is "K".
+		It("Should edit the text below a renamed folder to the name it stores in NFC",
+			func(ctx SpecContext) {
+				f := createFolder(ctx, UniqueChannelName(), nil)
+				ch := createIn(ctx, &f)
+				a := createArc(ctx, fn(f.Name+"."+ch.Name))
+				name := "\u212A" + UniqueChannelName()
+				planned := renameFolder(ctx, f, name)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(arcText(ctx, a)).
+					To(Equal(fn("K" + name[len("\u212A"):] + "." + ch.Name)))
+			},
+		)
+
+		It("Should edit the text below a folder that a dispatch renames to the name "+
+			"it stores in NFC", func(ctx SpecContext) {
+			f := createFolder(ctx, UniqueChannelName(), nil)
+			ch := createIn(ctx, &f)
+			a := createArc(ctx, fn(f.Name+"."+ch.Name))
+			name := "\u212A" + UniqueChannelName()
+			act := group.NewSetAction(group.SetPayload{
+				Path:  []string{"name"},
+				Value: name,
+			})
+			pass := MustSucceed(svc.PrepareDispatchGroup(ctx, f.Key, act))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.DispatchGroup(ctx, tx, "dk", f.Key, pass, act)
+			})).To(Succeed())
+			Expect(arcText(ctx, a)).
+				To(Equal(fn("K" + name[len("\u212A"):] + "." + ch.Name)))
+		})
 	})
 
 	It("Should list no text entry for a folder delete, even when text names a "+
@@ -839,13 +871,13 @@ var _ = Describe("Text pass", Ordered, func() {
 		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+dead.Name))
 		keys := []group.Key{f.Key}
 		pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
-		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass))
+		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass, nil))
 		Expect(planned.Entries).To(ContainElement(impact.Entry{
 			Record: a,
 			Effect: impact.EffectUpdateText,
 		}))
 		Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-			return svc.ApplyUngroup(ctx, tx, keys, pass, planned.Token)
+			return svc.ApplyUngroup(ctx, tx, keys, pass, nil, planned.Token)
 		})).To(Succeed())
 		Expect(
 			arcText(ctx, a),
@@ -949,7 +981,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		higher := createIn(ctx, &g)
 		// A v0.62 Core can store one name twice.
 		higher.Name = lower.Name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &higher)).
 			To(Succeed())
 		Expect(MustSucceed(layer.Impact.Plan(
 			ctx,

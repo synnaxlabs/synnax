@@ -30,7 +30,7 @@ var _ = bustestutil.DescribeService(
 	func(
 		ctx context.Context,
 		s bustestutil.Services,
-	) *bus.Service[websocket.ReadConfig, websocket.WriteConfig] {
+	) *bus.Service[websocket.ReadConfig, websocket.WriteConfig, *websocket.ReadConfig, *websocket.WriteConfig] {
 		secrets := secrettestutil.OpenService(
 			ctx,
 			s.DB,

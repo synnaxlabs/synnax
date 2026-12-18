@@ -58,7 +58,11 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 			errs  hookErrs
 			goExe = func(f func()) { go f() }
 		)
+		// The state stops after the log, so the entries that the log writes as it stops
+		// reach the state.
+		logDone := make(chan struct{})
 		cfg := config(&appended{})
+		cfg.After = logDone
 		cfg.Append = func(e *log.Entry) { l.Append(e) }
 		cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
 		st := MustSucceed(state.Open(cfg, head(1, 1)))
@@ -89,11 +93,12 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		var wg sync.WaitGroup
-		wg.Go(func() { errs.add(errors.Skip(st.Run(ctx), context.Canceled)) })
-		wg.Go(func() { errs.add(errors.Skip(l.Run(ctx), context.Canceled)) })
+		wg.Go(func() { errs.add(st.Run(ctx)) })
+		wg.Go(func() {
+			errs.add(l.Run(ctx))
+			close(logDone)
+		})
 		DeferCleanup(func() {
-			Expect(l.Close()).To(Succeed())
-			Expect(st.Close()).To(Succeed())
 			cancel()
 			wg.Wait()
 			Expect(errs.err()).To(Succeed())

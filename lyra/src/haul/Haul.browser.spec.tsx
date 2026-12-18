@@ -279,6 +279,57 @@ describe("Haul.useDropTarget", () => {
   });
 });
 
+describe("Haul.useDropTarget with an OS file", () => {
+  // Starts the file haul in the capture phase of dragenter, as the Console window does.
+  const FileWindow = ({ children }: { children: ReactNode }): ReactElement => {
+    const ctx = Haul.useContext();
+    const dragging = Haul.useDraggingRef();
+    return (
+      <div
+        onDragEnterCapture={(event) => {
+          if (Haul.isFileDrag(event, dragging.current))
+            ctx?.start(Haul.ZERO_ITEM, [Haul.FILE]);
+        }}
+      >
+        {children}
+      </div>
+    );
+  };
+
+  const FileTarget = (): ReactElement => {
+    const props = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType(Haul.FILE_TYPE),
+      onDrop: ({ items }) => items,
+    });
+    return <div data-testid="target" style={{ width: 100, height: 100 }} {...props} />;
+  };
+
+  // A browser ignores a write to effectAllowed outside dragstart. The spec defines it.
+  const fileDrag = (): { dataTransfer: DataTransfer } => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["{}"], "export.json"));
+    Object.defineProperty(dataTransfer, "effectAllowed", { value: "all" });
+    return { dataTransfer };
+  };
+
+  it("should highlight a target strongly when a file enters the window on it", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <FileWindow>
+          <FileTarget />
+        </FileWindow>
+      </Haul.Provider>,
+    );
+    const target = screen.getByTestId("target");
+    const drag = fileDrag();
+    fireEvent.dragEnter(target, drag);
+    fireEvent.dragOver(target, drag);
+    await waitFor(() => expect(target.hasAttribute("data-drag-over")).toBe(true));
+    expect(dropHighlight(target)).toBe("strong");
+  });
+});
+
 describe("Haul.Preview", () => {
   it("should draw the facts and the count with proportional digits", async () => {
     await renderThemed(<Haul.Preview name="pressure" facts={["float64"]} count={12} />);

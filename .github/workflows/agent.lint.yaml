@@ -111,12 +111,15 @@ jobs:
       - name: Post the report to Slack
         if: steps.last.outputs.last == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           REPORT: ${{ needs.agent.outputs.report }}
           RESULT: ${{ needs.agent.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
           if [ "$RESULT" != success ] || [ -z "$REPORT" ]; then
             REPORT="The weekly lint pass did not finish ($RESULT)."
+            REPORT+=" $(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID")" ||
+              true
           fi
           printf '*Weekly lint pass*\n%s\n<%s|Run>\n' "$REPORT" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |

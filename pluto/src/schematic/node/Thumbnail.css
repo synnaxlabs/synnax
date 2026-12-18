@@ -26,12 +26,23 @@
         max-height: 2.5rem;
     }
 
+    /* A drawing scales down to fit, and its strokes keep this width. */
     & :is(path, rect, circle, ellipse, line, polyline, polygon) {
         /* stylelint-disable-next-line declaration-no-important -- ties symbol rules */
         stroke-width: 1.25px !important;
+        vector-effect: non-scaling-stroke;
     }
 
     & text {
         display: none;
     }
+}
+
+.pluto-symbol-thumbnail__outline {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--pluto-gray-l10);
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }

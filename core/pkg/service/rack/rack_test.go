@@ -162,7 +162,7 @@ var _ = Describe("Driver role", func() {
 		driver := s.driverRole
 		Expect(s.Close()).To(Succeed())
 		stored := rack.Rack{Key: rack.NewKey(1, 10), Name: "stored"}
-		Expect(gorp.WrapWriter[rack.Key, rack.Rack](db).Set(ctx, stored)).
+		Expect(gorp.WrapWriter[rack.Key, *rack.Rack](db).Set(ctx, &stored)).
 			To(Succeed())
 		Expect(db.Delete(ctx, []byte("gorp.migration.rack.roles"))).To(Succeed())
 		s = DeferClose(openStack(ctx, db, rack.ServiceConfig{DriverRole: driver}))
@@ -237,7 +237,7 @@ var _ = Describe("Dependents", func() {
 				return err
 			}
 			t.Rack = used.Key
-			return gorp.WrapWriter[task.Key, task.Task](tx).Set(ctx, t)
+			return gorp.WrapWriter[task.Key, *task.Task](tx).Set(ctx, &t)
 		})).To(Succeed())
 		isStatus := HaveField("Type", resource.TypeStatus)
 		Expect(s.rack.Dependents(ctx, db, used.Key)).
@@ -275,7 +275,7 @@ var _ = Describe("Rack", Ordered, func() {
 		svc, stat = s.rack, s.status
 		DeferClose(MustSucceed(gorp.OpenTable(
 			ctx,
-			gorp.TableConfig[task.Key, task.Task]{DB: db, Name: "task"},
+			gorp.TableConfig[task.Key, *task.Task]{DB: db, Name: "task"},
 		)))
 	})
 	BeforeEach(func() { frozenNow.Store(0) })
@@ -993,7 +993,7 @@ var _ = Describe("Rack", Ordered, func() {
 			refusal := errors.New("refused")
 			Expect(writer.Delete(
 				ctx,
-				func(_ gorp.Context, _ rack.Rack) error { return refusal },
+				func(_ gorp.Context, _ *rack.Rack) error { return refusal },
 				r.Key,
 			)).To(MatchError(refusal))
 			Expect(svc.NewRetrieve().
@@ -1359,7 +1359,7 @@ var _ = Describe("Rack", Ordered, func() {
 				var writes atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
 					_ context.Context,
-					t gorp.TxReader[status.Key, status.Status[any]],
+					t gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range t {
 						if o := ch.Value.Owner; o != nil && *o == r.ResourceID() {
@@ -1449,7 +1449,7 @@ var _ = Describe("Rack", Ordered, func() {
 				var writes, alerts atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
 					_ context.Context,
-					t gorp.TxReader[status.Key, status.Status[any]],
+					t gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range t {
 						if ch.Value.Name == name &&
@@ -1512,7 +1512,7 @@ var _ = Describe("Rack", Ordered, func() {
 			var writes, alerts atomic.Int32
 			DeferCleanup(stat.Observe().OnChange(func(
 				_ context.Context,
-				t gorp.TxReader[status.Key, status.Status[any]],
+				t gorp.TxReader[status.Key, *status.Status[any]],
 			) {
 				for ch := range t {
 					if ch.Value.Name == name &&
@@ -1628,7 +1628,7 @@ var _ = Describe("Rack", Ordered, func() {
 			createTask := func(ctx context.Context, r rack.Key) task.Task {
 				GinkgoHelper()
 				t := task.Task{Key: uuid.New(), Rack: r, Name: "reported task"}
-				Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 					To(Succeed())
 				return t
 			}
@@ -1655,7 +1655,7 @@ var _ = Describe("Rack", Ordered, func() {
 				var writes atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
 					_ context.Context,
-					t gorp.TxReader[status.Key, status.Status[any]],
+					t gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range t {
 						if ch.Value.Name == name &&
@@ -1849,7 +1849,7 @@ var _ = Describe("Rack", Ordered, func() {
 					StartRun(restartDB.Run)
 					DeferClose(MustSucceed(gorp.OpenTable(
 						ctx,
-						gorp.TableConfig[task.Key, task.Task]{
+						gorp.TableConfig[task.Key, *task.Task]{
 							DB:   restartDB,
 							Name: "task",
 						},
@@ -1860,7 +1860,7 @@ var _ = Describe("Rack", Ordered, func() {
 						return before.rack.NewWriter(tx).Create(ctx, &r)
 					})).To(Succeed())
 					t := task.Task{Key: uuid.New(), Rack: r.Key, Name: "restarted task"}
-					Expect(gorp.NewCreate[task.Key, task.Task]().
+					Expect(gorp.NewCreate[task.Key, *task.Task]().
 						Entry(&t).
 						Exec(ctx, restartDB)).To(Succeed())
 					stored := status.Status[any]{
@@ -2040,7 +2040,7 @@ var _ = Describe("Rack", Ordered, func() {
 					Exec(ctx, restartDB)).To(Succeed())
 				Expect(before.Close()).To(Succeed())
 				// Migrations do not run again, so the status stays in this encoding.
-				Expect(gorp.NewCreate[status.Key, status.Status[any]]().
+				Expect(gorp.NewCreate[status.Key, *status.Status[any]]().
 					Entry(&status.Status[any]{
 						Key:     held.Key,
 						Owner:   &owner,

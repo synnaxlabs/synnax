@@ -26,14 +26,14 @@ var _ = Describe("Migration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Rack]{DB: db}))
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Rack]{DB: db}))
 		old := v2.Rack{
 			Key:          v2.Key(0x0001_0002),
 			Name:         "Node 1",
 			Embedded:     true,
 			Integrations: []string{"ni", "opc"},
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.Rack]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Rack]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -41,9 +41,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v3.Migration},
 		})).To(Succeed())
 		var got v3.Rack
-		Expect(gorp.NewRetrieve[v3.Key, v3.Rack]().
-			Where(gorp.MatchKeys[v3.Key, v3.Rack](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v3.Key, *v3.Rack]().
+			Where(gorp.MatchKeys[v3.Key, *v3.Rack](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v3.Rack{
 			Key:          old.Key,
 			Name:         "Node 1",
@@ -55,9 +55,9 @@ var _ = Describe("Migration", func() {
 	It("Should drop an integration that no member has", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Rack]{DB: db}))
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Rack]{DB: db}))
 		old := v2.Rack{Key: v2.Key(0x0001_0003), Integrations: []string{"ni", "future"}}
-		Expect(gorp.NewCreate[v2.Key, v2.Rack]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Rack]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -65,9 +65,11 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v3.Migration},
 		})).To(Succeed())
 		var got v3.Rack
-		Expect(gorp.NewRetrieve[v3.Key, v3.Rack]().
-			Where(gorp.MatchKeys[v3.Key, v3.Rack](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(
+			gorp.NewRetrieve[v3.Key, *v3.Rack]().
+				Where(gorp.MatchKeys[v3.Key, *v3.Rack](old.Key)),
+			&got,
+		).Exec(ctx, db)).To(Succeed())
 		Expect(got.Integrations).To(Equal([]v3.Integration{v3.IntegrationNI}))
 	})
 })

@@ -42,7 +42,11 @@ def frame(stamps: np.ndarray) -> dict[str, np.ndarray]:
 
 def main(port: int, history: bool) -> None:
     client = sy.Synnax(
-        host="localhost", port=port, username="synnax", password="seldon", insecure=True
+        host="localhost",
+        port=port,
+        username="synnax",
+        password="synnax-test-password",
+        insecure=True,
     )
     index = client.channels.create(
         name="qa_time",

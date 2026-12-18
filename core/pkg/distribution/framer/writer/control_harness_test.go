@@ -156,7 +156,7 @@ func openTestDBOn(
 			cesium.WithLogFileSize(logFileSize),
 		)
 	}
-	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
+	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:                db,
@@ -231,6 +231,22 @@ func (db *testDB) CreateChannel(ctx context.Context, chs ...cesium.Channel) erro
 		return nil
 	}
 	return db.DB.CreateChannel(ctx, stored...)
+}
+
+// createIndexed creates an index channel and a data channel of dataType on it, and
+// returns their keys.
+func (db *testDB) createIndexed(
+	ctx context.Context,
+	dataType telem.DataType,
+) (index, data cesium.ChannelKey) {
+	GinkgoHelper()
+	index, data = GenerateChannelKey(), GenerateChannelKey()
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: data, Index: index, DataType: dataType},
+	)).To(Succeed())
+	return index, data
 }
 
 // dropRecord removes the record of the virtual channel key, as a committed delete does.

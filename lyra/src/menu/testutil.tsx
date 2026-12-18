@@ -56,3 +56,50 @@ export const Labels = ({
     </Select.Frame>
   </Menu.Sub>
 );
+
+export interface ChooseProps {
+  /** Called with the element that holds focus when an item is clicked. */
+  onChoose: (focused: Element | null) => void;
+}
+
+/** MoveSub is a submenu whose one item reports the element that holds focus. */
+export const MoveSub = ({ onChoose }: ChooseProps): ReactElement => (
+  <Menu.Sub itemKey="move" textValue="Move">
+    <Menu.SubTrigger>Move</Menu.SubTrigger>
+    <Menu.Dialog aria-label="Move">
+      <Menu.Menu>
+        <Menu.Item itemKey="up" onClick={() => onChoose(document.activeElement)}>
+          Up
+        </Menu.Item>
+      </Menu.Menu>
+    </Menu.Dialog>
+  </Menu.Sub>
+);
+
+export interface ChooseMenuProps extends ChooseProps {
+  /** Whether the menu holds a {@link MoveSub} below its item. */
+  sub?: boolean;
+}
+
+/** ChooseMenu is a context menu, opened from a button, whose items report focus. */
+export const ChooseMenu = ({
+  onChoose,
+  sub = false,
+}: ChooseMenuProps): ReactElement => {
+  const ctx = Menu.useContextMenu();
+  return (
+    <Menu.ContextMenu
+      menu={() => (
+        <Menu.Menu>
+          <Menu.Item itemKey="edit" onClick={() => onChoose(document.activeElement)}>
+            Edit
+          </Menu.Item>
+          {sub && <MoveSub onChoose={onChoose} />}
+        </Menu.Menu>
+      )}
+      {...ctx}
+    >
+      <button onContextMenu={ctx.open}>Opener</button>
+    </Menu.ContextMenu>
+  );
+};

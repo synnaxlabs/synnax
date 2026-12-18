@@ -107,7 +107,7 @@ var _ = Describe("Writer commit while another holder writes", func() {
 			Eventually(committed).Should(Receive(Equal(2*telem.SecondTS + 1)))
 			Eventually(wrote).Should(BeClosed())
 			if closeOther {
-				Expect(others[unheld].Close()).To(Succeed())
+				Expect(others[unheld].Close(ctx)).To(Succeed())
 			}
 			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, unheld)).Get(unheld)
 			values := make([]int64, 0, series.Len())
@@ -116,10 +116,10 @@ var _ = Describe("Writer commit while another holder writes", func() {
 			}
 			Expect(values).To(Equal([]int64{1, 2}))
 			if !closeOther {
-				Expect(others[unheld].Close()).To(Succeed())
+				Expect(others[unheld].Close(ctx)).To(Succeed())
 			}
-			Expect(others[held].Close()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(others[held].Close(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		},
 		Entry("while the other holder stays open", false),
 		Entry("after the other holder closes with no commit", true),

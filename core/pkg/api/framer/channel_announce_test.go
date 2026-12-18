@@ -26,7 +26,6 @@ import (
 	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -59,7 +58,6 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			DB:          db,
 			RBAC:        svc.RBAC,
 			Channel:     svc.Channel,
-			Status:      svc.Status,
 			Calculation: svc.Calculation,
 			Holders:     svc.TaskHolders,
 			Impact:      svc.Impact,
@@ -111,18 +109,6 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		)
 		open(ctx, u)
 		return u
-	}
-	// streamAsDriver opens a stream of the channel action channel as a new user with
-	// the Driver role.
-	streamAsDriver := func(ctx SpecContext) {
-		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
-			Name: "api-framer-driver-" + uuid.New().String(),
-		}))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return userSvc.NewWriter(tx).SetRole(ctx, rbacSvc.Builtin.DriverKey, u.Key)
-		})).To(Succeed())
-		open(ctx, u)
 	}
 	// until returns the batches that the stream receives up to and with the first
 	// rename of witness. The stream can receive the batches of a commit from before it
@@ -190,26 +176,32 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				Rename(ctx, witness.Key(), UniqueChannelName(), false)
 		})).To(Succeed())
 	}
-	// dispatch applies acts through the calculation API, as root, to the calculation
-	// that writes output.
-	dispatch := func(ctx SpecContext, output channel.Key, acts ...calculation.Action) {
+	// calculationOf returns the key of the calculation that writes output.
+	calculationOf := func(ctx SpecContext, output channel.Key) uuid.UUID {
 		GinkgoHelper()
 		var c calculation.Calculation
 		Expect(svc.Calculation.NewRetrieve().
 			Where(calculation.MatchOutputs(output)).
 			Entry(&c).
 			Exec(ctx, db)).To(Succeed())
+		return c.Key
+	}
+	// dispatch applies acts through the calculation API, as root, to the calculation
+	// that writes output.
+	dispatch := func(ctx SpecContext, output channel.Key, acts ...calculation.Action) {
+		GinkgoHelper()
+		key := calculationOf(ctx, output)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := calcAPI.Dispatch(
 				rootCtx(ctx),
 				tx,
 				nil,
-				apicalculation.DispatchRequest{Key: c.Key, Actions: acts},
+				apicalculation.DispatchRequest{Key: key, Actions: acts},
 			)
 			return err
 		})).To(Succeed())
 	}
-	// retrieveAs returns the old API form of the channel with key, as u retrieves it.
+	// retrieveAs returns the API form of the channel with key, as u retrieves it.
 	retrieveAs := func(
 		ctx SpecContext,
 		u user.User,
@@ -228,8 +220,8 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	calcType := resource.ID{Type: resource.TypeCalculation}
 
 	It(
-		"Should send the expression with the operations to a subject that an "+
-			"operations edit lets read the calculation",
+		"Should send the calculation to a subject that an operations edit lets read "+
+			"the calculation",
 		func(ctx SpecContext) {
 			in := virtual(ctx, telem.Float32T)
 			secret := virtual(ctx, telem.BooleanT)
@@ -249,28 +241,29 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				channel.ResourceID(output.Key()),
 				channel.ResourceID(witness.Key()),
 			)
-			before := retrieveAs(ctx, reader, output.Key())
-			Expect(before.Calculated).To(BeTrue())
-			Expect(before.Expression).To(BeEmpty())
+			Expect(retrieveAs(ctx, reader, output.Key())).To(SatisfyAll(
+				HaveField("Calculated", BeTrue()),
+				HaveField("Calculation", BeNil()),
+			))
 			rename(ctx, witness)
 			until(witness.Key())
 			dispatch(ctx, output.Key(), calculation.NewSetAction(calculation.SetPayload{
 				Path:  []string{"operations"},
 				Value: []calculation.Operation{},
 			}))
-			Expect(retrieveAs(ctx, reader, output.Key()).Expression).
-				To(Equal(double(in)))
+			Expect(retrieveAs(ctx, reader, output.Key()).Calculation).
+				To(HaveValue(Equal(calculationOf(ctx, output.Key()))))
 			rename(ctx, witness)
 			announced := onKey(until(witness.Key()), output.Key())
 			Expect(announced).ToNot(BeEmpty())
-			Expect(announced).To(ContainElement(Satisfy(setsPath("expression"))))
+			Expect(announced).To(ContainElement(Satisfy(setsPath("calculation"))))
 		},
 		SpecTimeout(30*time.Second),
 	)
 
 	It(
-		"Should send the operations with the expression to a subject that an "+
-			"expression edit lets read the calculation",
+		"Should send the calculation to a subject that an expression edit lets read "+
+			"the calculation",
 		func(ctx SpecContext) {
 			in, secret, witness := virtual(ctx, telem.Float32T),
 				virtual(ctx, telem.Float32T),
@@ -290,65 +283,19 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				channel.ResourceID(output.Key()),
 				channel.ResourceID(witness.Key()),
 			)
-			Expect(retrieveAs(ctx, reader, output.Key()).Operations).To(BeEmpty())
+			Expect(retrieveAs(ctx, reader, output.Key()).Calculation).To(BeNil())
 			rename(ctx, witness)
 			until(witness.Key())
 			dispatch(ctx, output.Key(), calculation.NewSetExpressionAction(
 				calculation.SetExpressionPayload{Expression: double(in)},
 			))
-			Expect(retrieveAs(ctx, reader, output.Key()).Operations).To(HaveLen(1))
+			Expect(retrieveAs(ctx, reader, output.Key()).Calculation).
+				To(HaveValue(Equal(calculationOf(ctx, output.Key()))))
 			rename(ctx, witness)
 			announced := onKey(until(witness.Key()), output.Key())
 			Expect(announced).ToNot(BeEmpty())
-			Expect(announced).To(ContainElement(Satisfy(setsPath("operations"))))
+			Expect(announced).To(ContainElement(Satisfy(setsPath("calculation"))))
 		},
 		SpecTimeout(30*time.Second),
-	)
-
-	DescribeTable(
-		"Should send the new expression of the output after a calculation API "+
-			"expression edit",
-		func(ctx SpecContext, driver bool) {
-			in, next, witness := virtual(ctx, telem.Float32T),
-				virtual(ctx, telem.Float32T),
-				virtual(ctx, telem.Float32T)
-			output := createOutput(ctx, calculation.Calculation{Expression: double(in)})
-			if driver {
-				streamAsDriver(ctx)
-			} else {
-				stream(
-					ctx,
-					calcType,
-					channel.ResourceID(in.Key()),
-					channel.ResourceID(next.Key()),
-					channel.ResourceID(output.Key()),
-					channel.ResourceID(witness.Key()),
-				)
-			}
-			rename(ctx, witness)
-			until(witness.Key())
-			dispatch(
-				ctx,
-				output.Key(),
-				calculation.NewSetExpressionAction(
-					calculation.SetExpressionPayload{Expression: double(next)},
-				),
-			)
-			rename(ctx, witness)
-			announced := onKey(until(witness.Key()), output.Key())
-			Expect(announced).To(ContainElement(Satisfy(func(b batch) bool {
-				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
-					return a.Set != nil &&
-						slices.Equal(a.Set.Path, []string{"expression"}) &&
-						a.Set.Value == double(next)
-				})
-			})))
-		},
-		Entry(
-			"to a subject who reads the calculation",
-			false,
-			SpecTimeout(30*time.Second),
-		),
-		Entry("to a subject with the Driver role", true, SpecTimeout(30*time.Second)),
 	)
 })

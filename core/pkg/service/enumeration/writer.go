@@ -24,7 +24,7 @@ import (
 // Writer creates, changes, and deletes enumerations in a transaction.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Enumeration]
+	table      *gorp.Table[Key, *Enumeration]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -98,16 +98,16 @@ func (w Writer) CreateMany(ctx context.Context, enumerations []Enumeration) erro
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, Enumeration](key)).
-		ChangeErr(func(_ gorp.Context, e Enumeration) (Enumeration, error) {
-			next, err := Reduce(e, acts...)
+		Where(gorp.MatchKeys[Key, *Enumeration](key)).
+		ChangeErr(func(_ gorp.Context, e *Enumeration) (*Enumeration, error) {
+			next, err := Reduce(*e, acts...)
 			if err != nil {
-				return Enumeration{}, err
+				return nil, err
 			}
 			if err = check(next); err != nil {
-				return Enumeration{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -132,8 +132,8 @@ func (w Writer) Replace(ctx context.Context, from, to Key) error {
 // enumeration or one that a record uses, and then deletes none of them.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Enumeration](keys...)).
-		Guard(func(_ gorp.Context, e Enumeration) error {
+		Where(gorp.MatchKeys[Key, *Enumeration](keys...)).
+		Guard(func(_ gorp.Context, e *Enumeration) error {
 			if isBuiltin(e.Key) {
 				return errors.Wrapf(
 					validate.ErrValidation,

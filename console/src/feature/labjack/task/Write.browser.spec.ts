@@ -81,6 +81,22 @@ const createDraft = async (
   config: z.infer<LabJack.Task.WriteSchemas["config"]>,
 ) => await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.WRITE_SCHEMAS);
 
+/**
+ * Deploys config from the form of a new draft. Returns the draft, the deployed task,
+ * and the unmount of the form.
+ */
+const deploy = async (config: z.infer<LabJack.Task.WriteSchemas["config"]>) => {
+  const draft = await createDraft(client, config);
+  const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
+  const task = await deployAndAwaitTask(
+    client,
+    container,
+    draft.key,
+    LabJack.Task.WRITE_SCHEMAS,
+  );
+  return { draft, task, unmount };
+};
+
 const savedPorts = async (key: string) => {
   const saved = await client.tasks.retrieve({
     key,
@@ -336,19 +352,11 @@ describe("Write", () => {
 
   it("should create command and state channels, update the device, and save the task", async () => {
     const dev = await createLabJackDevice(client);
-    const draft = await createDraft(
-      client,
+    const { task: created } = await deploy(
       createConfig(dev.key, [
         createDigitalWriteChannel("DIO4"),
         createAnalogWriteChannel("DAC0"),
       ]),
-    );
-    const { container } = await renderWrite({ client, taskKey: draft.key });
-    const created = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      LabJack.Task.WRITE_SCHEMAS,
     );
     expect(created.type).toBe(LabJack.Task.WRITE_TYPE);
     expect(created.rack).toBe(dev.rack);
@@ -390,21 +398,13 @@ describe("Write", () => {
     const dev = await createLabJackDevice(client);
     const cmdName = uniqueName("lj_cmd");
     const stateName = uniqueName("lj_state");
-    const draft = await createDraft(
-      client,
+    const { task: created } = await deploy(
       createConfig(dev.key, [
         createDigitalWriteChannel("DIO4", {
           cmdChannelName: cmdName,
           stateChannelName: stateName,
         }),
       ]),
-    );
-    const { container } = await renderWrite({ client, taskKey: draft.key });
-    const created = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      LabJack.Task.WRITE_SCHEMAS,
     );
     const [ch] = created.config.channels;
     const cmd = await client.channels.retrieve(ch.cmdChannel);
@@ -418,16 +418,11 @@ describe("Write", () => {
   it("should bind a new entry to the channels the device already maps", async () => {
     const dev = await createLabJackDevice(client);
     const config = createConfig(dev.key, [createDigitalWriteChannel("DIO4")]);
-    const firstDraft = await createDraft(client, config);
-    const first = await renderWrite({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      LabJack.Task.WRITE_SCHEMAS,
-    );
+    const first = await deploy(config);
     first.unmount();
-    const cmd = await client.channels.retrieve(firstTask.config.channels[0].cmdChannel);
+    const cmd = await client.channels.retrieve(
+      first.task.config.channels[0].cmdChannel,
+    );
     const secondDraft = await createDraft(client, config);
     await renderWrite({ client, taskKey: secondDraft.key });
     await screen.findByText(cmd.name);
@@ -438,7 +433,7 @@ describe("Write", () => {
       });
       expect(saved.config.channels[0].cmdChannel).toBe(cmd.key);
       expect(saved.config.channels[0].stateChannel).toBe(
-        firstTask.config.channels[0].stateChannel,
+        first.task.config.channels[0].stateChannel,
       );
     });
   });
@@ -446,29 +441,15 @@ describe("Write", () => {
   it("should reuse existing command and state channels when redeployed", async () => {
     const dev = await createLabJackDevice(client);
     const config = createConfig(dev.key, [createDigitalWriteChannel("DIO4")]);
-    const firstDraft = await createDraft(client, config);
-    const first = await renderWrite({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      LabJack.Task.WRITE_SCHEMAS,
-    );
+    const first = await deploy(config);
     first.unmount();
 
-    const secondDraft = await createDraft(client, config);
-    const second = await renderWrite({ client, taskKey: secondDraft.key });
-    const secondTask = await deployAndAwaitTask(
-      client,
-      second.container,
-      secondDraft.key,
-      LabJack.Task.WRITE_SCHEMAS,
+    const second = await deploy(config);
+    expect(second.task.config.channels[0].cmdChannel).toBe(
+      first.task.config.channels[0].cmdChannel,
     );
-    expect(secondTask.config.channels[0].cmdChannel).toBe(
-      firstTask.config.channels[0].cmdChannel,
-    );
-    expect(secondTask.config.channels[0].stateChannel).toBe(
-      firstTask.config.channels[0].stateChannel,
+    expect(second.task.config.channels[0].stateChannel).toBe(
+      first.task.config.channels[0].stateChannel,
     );
   });
 
@@ -477,18 +458,11 @@ describe("Write", () => {
   it("should keep the command channels when the state index is recreated", async () => {
     const dev = await createLabJackDevice(client);
     const config = createConfig(dev.key, [createDigitalWriteChannel("DIO4")]);
-    const firstDraft = await createDraft(client, config);
-    const first = await renderWrite({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      LabJack.Task.WRITE_SCHEMAS,
-    );
+    const first = await deploy(config);
     first.unmount();
-    const [original] = firstTask.config.channels;
+    const [original] = first.task.config.channels;
     const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
-    await client.tasks.delete(firstDraft.key);
+    await client.tasks.delete(first.draft.key);
     // The Core refuses to delete a channel that the device holds, so clear it first.
     await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
       ...deployed.properties,
@@ -498,16 +472,9 @@ describe("Write", () => {
     await client.channels.delete(original.stateChannel);
     await client.channels.delete(deployed.properties.writeStateIndex);
 
-    const secondDraft = await createDraft(client, config);
-    const second = await renderWrite({ client, taskKey: secondDraft.key });
-    const secondTask = await deployAndAwaitTask(
-      client,
-      second.container,
-      secondDraft.key,
-      LabJack.Task.WRITE_SCHEMAS,
-    );
-    expect(secondTask.config.channels[0].cmdChannel).toBe(original.cmdChannel);
-    expect(secondTask.config.channels[0].stateChannel).not.toBe(original.stateChannel);
+    const second = await deploy(config);
+    expect(second.task.config.channels[0].cmdChannel).toBe(original.cmdChannel);
+    expect(second.task.config.channels[0].stateChannel).not.toBe(original.stateChannel);
   });
 
   it("should reuse the channels a device maps with no state index", async () => {
@@ -536,16 +503,8 @@ describe("Write", () => {
         DO: { channels: { DIO4: { command: cmd.key, state: state.key } } },
       },
     });
-    const draft = await createDraft(
-      client,
+    const { task: created } = await deploy(
       createConfig(dev.key, [createDigitalWriteChannel("DIO4")]),
-    );
-    const { container } = await renderWrite({ client, taskKey: draft.key });
-    const created = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      LabJack.Task.WRITE_SCHEMAS,
     );
     expect(created.config.channels[0].cmdChannel).toBe(cmd.key);
     expect(created.config.channels[0].stateChannel).toBe(state.key);
@@ -608,25 +567,16 @@ describe("Write disabled channels", () => {
 
   it("should deploy and redeploy a disabled channel on a port another channel uses", async () => {
     const dev = await createLabJackDevice(client);
-    const firstDraft = await createDraft(
-      client,
+    const first = await deploy(
       createConfig(dev.key, [
         createAnalogWriteChannel("DAC0", { disabled: true }),
         createAnalogWriteChannel("DAC0"),
       ]),
     );
-    const first = await renderWrite({ client, taskKey: firstDraft.key });
-    const { config } = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      LabJack.Task.WRITE_SCHEMAS,
-    );
+    const { config } = first.task;
     expect(config.channels[1].cmdChannel).toBe(config.channels[0].cmdChannel);
     expect(config.channels[1].stateChannel).toBe(config.channels[0].stateChannel);
     first.unmount();
-    const secondDraft = await createDraft(client, config);
-    const second = await renderWrite({ client, taskKey: secondDraft.key });
-    await deployAndAwaitTask(client, second.container, secondDraft.key);
+    await deploy(config);
   });
 });

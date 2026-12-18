@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, group, type Synnax, view } from "@synnaxlabs/client";
+import { channel, DataType, group, panel, type Synnax, view } from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
@@ -16,11 +16,12 @@ import {
   holdResponses,
 } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createVirtualChannel } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -28,6 +29,7 @@ import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
   commitTextEdit,
+  createTestClientWithGrants,
   renderLazy,
   uniqueToken,
 } from "@/testutil";
@@ -58,7 +60,8 @@ const renderExplorer = async (
   { width, viewer = client }: RenderOptions = {},
 ): Promise<void> => {
   const { wrapper } = await createTabWrapper({
-    client: viewer,
+    client,
+    as: viewer,
     tab:
       shown == null
         ? { variant: "view", type: Channel.Explorer.TAB_TYPE }
@@ -116,6 +119,41 @@ const createView = async (
   });
   onTestFinished(async () => await client.views.delete(created.key));
   return created;
+};
+
+/**
+ * Creates a calculation whose input is deleted, and waits for the error status that
+ * the Core then writes to it.
+ * @returns the output channel of the calculation and the description of its status.
+ */
+const createFailedCalculation = async (): Promise<{
+  output: channel.Channel;
+  description: string;
+}> => {
+  const source = await createVirtualChannel(client);
+  const calc = await client.calculations.create({
+    name: uniqueName("calc"),
+    expression: `return ${source.name} * 2`,
+  });
+  await client.channels.delete(source.key);
+  const description = await waitFor(async () => {
+    const { status } = await client.calculations.retrieve({
+      key: calc.key,
+      includeStatus: true,
+    });
+    expect(status?.variant).toEqual("error");
+    expect(status?.description).toBeTruthy();
+    return status?.description ?? "";
+  });
+  return { output: await client.channels.retrieve(calc.output), description };
+};
+
+/** Searches the explorer for the channel, and returns its line. */
+const findLine = async (ch: channel.Channel): Promise<HTMLElement> => {
+  fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+    target: { value: ch.name },
+  });
+  return await screen.findByRole("listitem", { name: ch.name });
 };
 
 /** @returns whether the element a comes before the element b in the document. */
@@ -381,6 +419,46 @@ describe("channel explorer", () => {
       await screen.findByText("Failed to list channels");
       expect(screen.getByText("channel read failed")).toBeTruthy();
       expect(screen.queryByRole("listitem", { name: alpha.name })).toBeNull();
+    });
+  });
+
+  describe("status", () => {
+    it("should show the message and description of a calculation's status", async () => {
+      const { output, description } = await createFailedCalculation();
+      await renderExplorer(await createView("list"));
+      await findLine(output);
+      const indicator = await waitFor(() => {
+        const icon = screen
+          .getByRole("listitem", { name: output.name })
+          .querySelector(".lyra-icon--status-concentric");
+        assertDefined(icon);
+        return icon;
+      });
+      fireEvent.pointerOver(indicator, { pointerType: "mouse" });
+      const tooltip = await screen.findByRole("tooltip");
+      await waitFor(() => {
+        expect(tooltip.textContent).toContain("Failed to compile calculation");
+        expect(tooltip.textContent).toContain(description);
+      });
+    });
+
+    it("should show a calculated channel with no status to a reader that cannot read the calculation", async () => {
+      const { output } = await createFailedCalculation();
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [
+          channel.TYPE_RESOURCE_ID,
+          view.TYPE_RESOURCE_ID,
+          panel.TYPE_RESOURCE_ID,
+        ],
+      });
+      const read = await reader.channels.retrieve(output.key);
+      expect(read.payload.calculation).toBeUndefined();
+      await renderExplorer(await createView("list"), { viewer: reader });
+      const line = await findLine(output);
+      await waitFor(() =>
+        expect(line.querySelector(".lyra-icon--calculation")).not.toBeNull(),
+      );
+      expect(line.querySelector(".lyra-icon--status-concentric")).toBeNull();
     });
   });
 

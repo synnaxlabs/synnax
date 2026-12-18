@@ -105,6 +105,14 @@ class TestNIDeviceClient:
                 uuid4(), ni.device.set(ni.device.SetPayload(path=["name"], value="R"))
             )
 
+    def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should rename a device and keep its other fields."""
+        dev = _create_device(client, rack)
+        client.ni.devices.rename(dev.key, "Renamed")
+        got = client.ni.devices.retrieve(dev.key)
+        assert got.name == "Renamed"
+        assert got.resource_name == dev.resource_name
+
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a device."""
         dev = _create_device(client, rack)
@@ -233,6 +241,14 @@ class TestNIChassisClient:
                 uuid4(),
                 ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
             )
+
+    def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should rename a chassis and keep its other fields."""
+        chassis = _create_chassis(client, rack)
+        client.ni.chassis.rename(chassis.key, "Renamed")
+        got = client.ni.chassis.retrieve(chassis.key)
+        assert got.name == "Renamed"
+        assert got.resource_name == chassis.resource_name
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a chassis."""

@@ -28,7 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Slave]
+	table      *gorp.Table[Key, *Slave]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -164,19 +164,19 @@ func (w Writer) update(
 ) error {
 	var prev, next Slave
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Slave](key)).
-		ChangeErr(func(_ gorp.Context, s Slave) (Slave, error) {
-			prev = s
-			updated, err := change(s)
+		Where(gorp.MatchKeys[Key, *Slave](key)).
+		ChangeErr(func(_ gorp.Context, s *Slave) (*Slave, error) {
+			prev = *s
+			updated, err := change(*s)
 			if err != nil {
-				return Slave{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = validateSlave(updated); err != nil {
-				return Slave{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -191,6 +191,6 @@ func (w Writer) update(
 // the keys in its bus order until the next scan rewrites it. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Slave](keys...)).
+		Where(gorp.MatchKeys[Key, *Slave](keys...)).
 		Exec(ctx, w.tx)
 }

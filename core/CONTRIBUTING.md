@@ -11,13 +11,14 @@ The easiest way to develop with synnax is to start an insecure, memory-backed se
 Run the following command in the `core` directory of the repository:
 
 ```bash
-go run main.go start --listen localhost:9090 --verbose --insecure --mem
+go run main.go start --listen localhost:9090 --verbose --insecure --mem \
+  --password synnax-test-password
 ```
 
 As a shorthand, you can also run
 
 ```bash
-go run main.go start -vmi
+go run main.go start -vmi --password synnax-test-password
 ```
 
 ## Running the test suite

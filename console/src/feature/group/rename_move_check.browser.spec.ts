@@ -25,7 +25,7 @@ import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -160,16 +160,6 @@ const renameRow = async (from: string, to: string): Promise<void> => {
   commitTextEdit(await awaitTextEditingElement(), to);
 };
 
-const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
-  let button: HTMLButtonElement | null = null;
-  await waitFor(() => {
-    button = findLastButton(verb);
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-  });
-  assertDefined(button);
-  return button;
-};
-
 /**
  * Waits until the dialog titled title shows. A new modal can draw nothing for its first
  * 300 ms, and a role query skips it then, so the next press reaches a dialog that the
@@ -241,7 +231,7 @@ describe("channel folder rename and move checks", () => {
     const theirs = uniqueName("theirs");
     await renameRow(folder.name, mine);
     await findDialog(`Rename group ${folder.name} to ${mine}`);
-    await findEnabled("Rename");
+    await findLastEnabledButton("Rename");
     await renameFromOther(folder, theirs);
     fireEvent.click(findLastButton("Cancel"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -261,17 +251,17 @@ describe("channel folder rename and move checks", () => {
     const theirs = uniqueName("theirs");
     await renameRow(folder.name, mine);
     await findDialog(`Rename group ${folder.name} to ${mine}`);
-    await findEnabled("Rename");
+    await findLastEnabledButton("Rename");
     await renameFromOther(folder, theirs);
     await waitFor(async () =>
       expect(await textOf(program)).toBe(
         programText(pathOf(top.name, theirs, ch.name)),
       ),
     );
-    fireEvent.click(await findEnabled("Rename"));
+    fireEvent.click(await findLastEnabledButton("Rename"));
     await screen.findByText(STALE);
     expect(await nameOf(folder, createTestClient())).toBe(theirs);
-    fireEvent.click(await findEnabled("Rename"));
+    fireEvent.click(await findLastEnabledButton("Rename"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(async () => expect(await nameOf(folder)).toBe(mine));
     await waitFor(async () =>
@@ -298,9 +288,9 @@ describe("channel folder rename and move checks", () => {
     fireEvent.click(getTreeRow(ch.name), { ctrlKey: true });
     dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
     await findDialog(`Move group ${folder.name} to ${pathOf(top.name, to.name)}`);
-    fireEvent.click(await findEnabled("Move"));
+    fireEvent.click(await findLastEnabledButton("Move"));
     await findDialog(`Move channel ${ch.name} to ${pathOf(top.name, to.name)}`);
-    fireEvent.click(await findEnabled("Move"));
+    fireEvent.click(await findLastEnabledButton("Move"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(async () =>
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual([
@@ -336,7 +326,7 @@ describe("channel folder rename and move checks", () => {
       name: "Text edited to the new paths",
     });
     await within(edited).findByText(program.name);
-    fireEvent.click(await findEnabled("Ungroup"));
+    fireEvent.click(await findLastEnabledButton("Ungroup"));
     await waitFor(async () =>
       expect(await textOf(program)).toBe(
         programText(pathOf(parent.name, sub.name, ch.name)),
@@ -362,7 +352,7 @@ describe("channel folder rename and move checks", () => {
     expect(reconnect).toHaveProperty("checked", true);
     fireEvent.click(reconnect);
     await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
-    fireEvent.click(await findEnabled("Rename"));
+    fireEvent.click(await findLastEnabledButton("Rename"));
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).name).toBe(name),
     );
@@ -386,7 +376,7 @@ describe("channel folder rename and move checks", () => {
     });
     await within(edited).findByText(program.name);
     expect(within(edited).queryByText("Bare name")).toBeNull();
-    fireEvent.click(await findEnabled("Ungroup"));
+    fireEvent.click(await findLastEnabledButton("Ungroup"));
     await waitFor(async () =>
       expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
     );

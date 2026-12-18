@@ -21,7 +21,7 @@ import { CSS } from "@/platform/css";
 const SEARCH_QUERY: Channel.ListQuery = {
   where: {
     not: { dataType: { in: LinePlot.UNPLOTTABLE_DATA_TYPES } },
-    virtual: false,
+    or: [{ virtual: false }, { calculated: true }],
   },
 };
 

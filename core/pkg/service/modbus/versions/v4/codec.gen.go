@@ -106,7 +106,6 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
-	w.Bool(wc.DataSavingDisabled)
 	if wc.Device != nil {
 		w.Bool(true)
 		w.Write((*wc.Device)[:])
@@ -132,9 +131,6 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if wc.AutoStart, err = r.Bool(); err != nil {
-		return err
-	}
-	if wc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
 	{

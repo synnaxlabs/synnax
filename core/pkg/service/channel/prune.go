@@ -28,11 +28,10 @@ func (s *Service) UntypedDeleteMigration() gorp.Migration {
 		"v63_delete_untyped_channels",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var untyped []Channel
-			if err := s.table.NewRetrieve().
+			if err := gorp.BindValues(s.table.NewRetrieve().
 				Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
 					return c.DataType == "", nil
-				})).
-				Entries(&untyped).
+				})), &untyped).
 				Exec(ctx, tx); err != nil {
 				return err
 			}

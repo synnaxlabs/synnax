@@ -12,11 +12,11 @@ package iterator_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,9 +35,7 @@ var _ = Describe("Time filter", func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, idx)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channelSvc, idx)
 			timed := &channel.Channel{
 				Name:       "filter_timed",
 				DataType:   telem.Float32T,
@@ -49,9 +47,7 @@ var _ = Describe("Time filter", func() {
 				LocalIndex: idx.LocalKey,
 			}
 			for _, ch := range []*channel.Channel{timed, untimed} {
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			}
 			// The timed channel holds samples at 1 to 3 seconds, and the untimed one at
 			// 10 to 12 seconds.

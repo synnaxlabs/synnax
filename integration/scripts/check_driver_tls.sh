@@ -42,6 +42,7 @@ EOF
 echo "Starting Synnax with TLS on localhost:$PORT..."
 "$BINARY" start \
     -m \
+    --password synnax-test-password \
     -d "$WORK/data" \
     -c "$WORK/config.yaml" \
     --certs-dir "$WORK/certs" \

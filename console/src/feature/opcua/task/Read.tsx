@@ -126,7 +126,6 @@ const TaskForm: FC = createForm<ReadChannel>({
 
 interface IndexChannel {
   key: channel.Key;
-  /** True when the index channel is new. */
   created: boolean;
 }
 

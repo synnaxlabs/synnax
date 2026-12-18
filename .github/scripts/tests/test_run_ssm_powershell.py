@@ -12,6 +12,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from scripts_common import write_stubs
+
 SCRIPT = Path(__file__).resolve().parents[1] / "run_ssm_powershell.sh"
 
 POWERSHELL = "Write-Output 'done'\n"
@@ -58,12 +60,7 @@ def run(
     timeout: int = 900,
     variables: tuple[str, ...] = (),
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("aws", AWS), ("sleep", SLEEP)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"aws": AWS, "sleep": SLEEP})
     statuses_file = tmp_path / "statuses"
     statuses_file.write_text("".join(f"{status}\n" for status in statuses))
     log = tmp_path / "log"

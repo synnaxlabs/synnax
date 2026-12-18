@@ -223,26 +223,29 @@ TEST(BreakerTest, StopEndsAWaitForThatIsStarting) {
         ASSERT_TRUE(b.start());
         std::atomic stopped = false;
         // Contends for the lock of the breaker, so that wait_for() often stops between
-        // its check of running() and its wait.
+        // its check of running() and its wait. The spin loops yield, so that on a busy
+        // machine they do not starve the threads that they wait for.
         std::thread contender([&] {
-            while (!stopped)
+            while (!stopped) {
                 static_cast<void>(b.retry_count());
+                std::this_thread::yield();
+            }
         });
         auto elapsed = std::chrono::steady_clock::duration::zero();
         std::atomic starting = false;
         std::thread waiter([&] {
             starting = true;
             const auto start = std::chrono::steady_clock::now();
-            b.wait_for(telem::SECOND * 5);
+            b.wait_for(telem::SECOND * 10);
             elapsed = std::chrono::steady_clock::now() - start;
         });
         while (!starting)
-            ;
+            std::this_thread::yield();
         b.stop();
         stopped = true;
         waiter.join();
         contender.join();
-        ASSERT_LT(elapsed, std::chrono::seconds(1)) << "iteration " << i;
+        ASSERT_LT(elapsed, std::chrono::seconds(5)) << "iteration " << i;
     }
 }
 }

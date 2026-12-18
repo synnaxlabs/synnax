@@ -9,6 +9,7 @@
 
 import type { ranger, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -62,12 +63,15 @@ describe("Range.useCreateModal", () => {
   });
 
   it("should prefill the form from the initial params", async () => {
-    await openModal({ name: "Prefilled Range", timeRange: { start: 1000, end: 2000 } });
+    await openModal({
+      name: "Prefilled Range",
+      timeRange: { start: "1000", end: "2000" },
+    });
     expect(screen.getByDisplayValue("Prefilled Range")).toBeTruthy();
   });
 
   it("should keep the modal open when the name is empty", async () => {
-    await openModal({ timeRange: { start: 1000, end: 2000 } }, { client });
+    await openModal({ timeRange: { start: "1000", end: "2000" } }, { client });
     await clickWhenEnabled("Create");
     expect(isOpen()).toBe(true);
   });
@@ -75,7 +79,7 @@ describe("Range.useCreateModal", () => {
   it("should create the range on the Core without adding it to the favorites", async () => {
     const name = createTestRangeName(client, "persisted");
     const { store } = await openModal(
-      { name, timeRange: { start: 1, end: 2 } },
+      { name, timeRange: { start: "1", end: "2" } },
       { client },
     );
     await clickWhenEnabled("Create");
@@ -99,7 +103,7 @@ describe("Range.useCreateModal", () => {
       group: palette.key,
     });
     const name = createTestRangeName(client, "colored");
-    await openModal({ name, timeRange: { start: 1, end: 2 } }, { client });
+    await openModal({ name, timeRange: { start: "1", end: "2" } }, { client });
     fireEvent.click(screen.getByRole("button", { name: "Color" }));
     const swatch = await screen.findByRole("button", { name: named.name });
     fireEvent.click(swatch);
@@ -111,10 +115,23 @@ describe("Range.useCreateModal", () => {
     });
   });
 
+  it("should create the range with every nanosecond of its time range", async () => {
+    const name = createTestRangeName(client, "exact");
+    // A float64 cannot hold these bounds to the nanosecond.
+    const timeRange = TimeStamp.now()
+      .add(TimeSpan.nanoseconds(1))
+      .spanRange(TimeSpan.minutes(5));
+    await openModal({ name, timeRange: timeRange.string }, { client });
+    await clickWhenEnabled("Create");
+    await waitFor(async () =>
+      expect((await client.ranges.retrieve(name)).timeRange).toEqual(timeRange),
+    );
+  });
+
   it("should resolve with the key of the range it creates", async () => {
     const name = createTestRangeName(client, "prompted");
     const { result } = await openModal(
-      { name, timeRange: { start: 1, end: 2 } },
+      { name, timeRange: { start: "1", end: "2" } },
       { client },
     );
     await clickWhenEnabled("Create");
@@ -127,7 +144,7 @@ describe("Range.useCreateModal", () => {
     await openModal(
       {
         name: createTestRangeName(client, "reported"),
-        timeRange: { start: 1, end: 2 },
+        timeRange: { start: "1", end: "2" },
       },
       { client, analytics },
     );
@@ -143,7 +160,7 @@ describe("Range.useCreateModal", () => {
     await openModal(
       {
         name,
-        timeRange: { start: 1000, end: 2000 },
+        timeRange: { start: "1000", end: "2000" },
         parent: parent.key,
       },
       { client },
@@ -166,7 +183,7 @@ describe("Range.useCreateModal", () => {
     await openModal(
       {
         name: childName,
-        timeRange: { start: 1, end: 2 },
+        timeRange: { start: "1", end: "2" },
         parent: parent.key,
         labels: [label.key],
       },

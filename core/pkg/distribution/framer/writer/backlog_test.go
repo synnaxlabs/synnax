@@ -40,7 +40,7 @@ var _ = Describe("Backlog writer", func() {
 		task   = control.Subject{Key: "task", Name: "task"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
 		Expect(db.CreateChannel(ctx, dataChannel(data, idx))).To(Succeed())

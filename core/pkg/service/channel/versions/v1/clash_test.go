@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -62,9 +63,17 @@ var _ = Describe("NewClashMigration", func() {
 		folders ...groupv1.Group,
 	) (map[v1.LocalKey]string, map[uuid.UUID]string) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+		Expect(
+			gorp.WrapWriter[v1.Key, *v1.Channel](
+				db,
+			).Set(ctx, lo.ToSlicePtr(channels)...),
+		).
 			To(Succeed())
-		Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](db).Set(ctx, folders...)).
+		Expect(
+			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+				db,
+			).Set(ctx, lo.ToSlicePtr(folders)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -72,17 +81,19 @@ var _ = Describe("NewClashMigration", func() {
 			Migrations: chain,
 		})).To(Succeed())
 		var storedChannels []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Entries(&storedChannels).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &storedChannels).
+				Exec(ctx, db),
+		).To(Succeed())
 		channelNames := make(map[v1.LocalKey]string, len(storedChannels))
 		for _, c := range storedChannels {
 			channelNames[c.LocalKey] = c.Name
 		}
 		var storedFolders []groupv1.Group
-		Expect(gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
-			Entries(&storedFolders).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &storedFolders).
+				Exec(ctx, db),
+		).To(Succeed())
 		folderNames := make(map[uuid.UUID]string, len(storedFolders))
 		for _, f := range storedFolders {
 			folderNames[f.Key] = f.Name
@@ -251,9 +262,9 @@ var _ = Describe("NewClashMigration", func() {
 		expressionOf := func(ctx context.Context, local v1.LocalKey) string {
 			GinkgoHelper()
 			var c v1.Channel
-			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-				Where(gorp.MatchKeys[v1.Key, v1.Channel](channel(local, "", nil).Key())).
-				Entry(&c).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](channel(local, "", nil).Key())),
+				&c).
 				Exec(ctx, db)).To(Succeed())
 			return c.Expression
 		}

@@ -138,6 +138,38 @@ var _ = Describe("TS Actions Plugin", func() {
 			})
 		})
 
+		Context("payload defaults", func() {
+			It("Should import the enum that a payload default names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Mode enum {
+						a = 1
+						b = 2
+					}
+
+					Inner struct {
+						mode Mode
+					}
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							mode  Mode  = b
+							inner Inner = { mode = a }
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").ToContain(
+					`import { Counter, Mode, innerZ, keyZ, modeZ } from "@/counter/types.gen";`,
+					"mode: modeZ.default(Mode.b)",
+					"inner: innerZ.prefault({ mode: Mode.a })",
+				)
+			})
+		})
+
 		Context("unions with actions", func() {
 			It("Should emit actions whose handlers take the union", func() {
 				source := `

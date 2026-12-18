@@ -49,7 +49,7 @@ var _ = Describe("Virtual channel directories", func() {
 			db := openDBOnFS(ctx, mem)
 			Expect(db.RetrieveChannel(ctx, key)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(xfs.ReadFile(mem, metaPath())).To(Equal(before))
 		},
 	)

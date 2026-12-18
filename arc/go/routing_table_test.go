@@ -363,14 +363,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				    level = 0
 				}
 
-				sequence alarm {
+				sequence alarm() {
 				    stage active {
 				        1 -> vlv_cmd
 				    }
 				}
 
 				sensor -> gate() -> {
-				    level: true => alarm
+				    level: true => alarm()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -559,14 +559,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				sequence alarm {
+				sequence alarm() {
 				    stage active {
 				        1 -> vlv_cmd
 				    }
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: alarm
+				    high: alarm()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -619,14 +619,14 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				sequence alarm {
+				sequence alarm() {
 				    stage active {
 				        1 -> vlv_cmd
 				    }
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: alarm
+				    high: alarm()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -663,21 +663,21 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				sequence open_valve {
+				sequence open_valve() {
 				    stage active {
 				        1 -> open_cmd
 				    }
 				}
 
-				sequence log_event {
+				sequence log_event() {
 				    stage active {
 				        1 -> log_cmd
 				    }
 				}
 
 				sensor -> classify(threshold=100.0) -> {
-				    above: open_valve,
-				    below: log_event
+				    above: open_valve(),
+				    below: log_event()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -733,7 +733,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				    return p > 100
 				}
 
-				sequence pressurize {
+				sequence pressurize() {
 				    stage fill {
 				        1 -> vlv_cmd
 				        press_pt -> check_pressure() => next
@@ -744,7 +744,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				}
 
 				sensor -> demux(threshold=50.0) -> {
-				    high: pressurize
+				    high: pressurize()
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Float64T},
 					channels.Digest{Key: 101, DataType: telem.Float32T},
@@ -798,17 +798,17 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				flag -> select() -> {
-				    true: open_valve,
-				    false: shut_valve
+				    true: open_valve(),
+				    false: shut_valve()
 				}
 
-				sequence open_valve {
+				sequence open_valve() {
 				    stage active {
 				        1 -> open_cmd
 				    }
 				}
 
-				sequence shut_valve {
+				sequence shut_valve() {
 				    stage active {
 				        1 -> shut_cmd
 				    }
@@ -867,17 +867,17 @@ var _ = Describe("Routing Table Runtime", func() {
 			})
 			h := newRuntimeHarness(ctx, `
 				flag -> select() -> {
-					true: open_valve,
-					false: shut_valve
+					true: open_valve(),
+					false: shut_valve()
 				}
 
-				sequence open_valve {
+				sequence open_valve() {
 					stage active {
 						1 -> open_cmd
 					}
 				}
 
-				sequence shut_valve {
+				sequence shut_valve() {
 					stage active {
 						1 -> shut_cmd
 					}
@@ -1011,9 +1011,9 @@ var _ = Describe("Routing Table Runtime", func() {
 				    }
 				}
 
-				trigger => main
+				trigger => main()
 
-				sequence main {
+				sequence main() {
 				    stage first {
 				        sensor -> demux(threshold=50.0) -> {
 				            high: pressurize,
@@ -1070,9 +1070,9 @@ var _ = Describe("Routing Table Runtime", func() {
 				    high = p > 100.0
 				}
 
-				trigger => main
+				trigger => main()
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        pressure -> evaluate() -> {
 				            low: press,

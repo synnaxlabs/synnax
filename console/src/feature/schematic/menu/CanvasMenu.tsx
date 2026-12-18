@@ -35,6 +35,7 @@ export const CanvasMenu = (): ReactElement => {
       <Menu.Divider />
       <ArrangeItems />
       <Schematic.Menu.GroupItems />
+      <Schematic.Menu.ContainerItems />
       <Schematic.Menu.LockItems />
       <SymbolMenuItems />
       <Schematic.Menu.LineItems />

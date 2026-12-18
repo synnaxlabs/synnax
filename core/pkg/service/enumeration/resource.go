@@ -12,8 +12,8 @@ package enumeration
 import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of enumerations.
-func (s *Service) Resources() *resource.TableProvider[Key, Enumeration] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Enumeration]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Enumeration] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Enumeration]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

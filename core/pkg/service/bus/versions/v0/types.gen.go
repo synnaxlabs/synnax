@@ -58,7 +58,7 @@ func (p *Poll) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Poll) Validate() error {
-	v := validate.New("Poll")
+	v := validate.New()
 	v.MinBytes("query", p.Query, 1)
 	v.GreaterThan("rate", p.Rate, 0)
 	v.LessThanEq("rate", p.Rate, 1000000000)
@@ -88,7 +88,7 @@ type ReadEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadEntry) Validate() error {
-	v := validate.New("ReadEntry")
+	v := validate.New()
 	if r.Poll != nil {
 		v.Exec(func() error { return validate.PathedError(r.Poll.Validate(), "poll") })
 	}
@@ -113,7 +113,7 @@ type WriteTarget struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	if w.Period != nil {
 		v.GreaterThan("period", *w.Period, 0)
 	}

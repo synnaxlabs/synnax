@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of Kafka clusters.
-func (s *Service) Resources() *resource.TableProvider[Key, Cluster] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Cluster]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Cluster] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Cluster]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

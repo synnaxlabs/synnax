@@ -9,6 +9,7 @@
 
 import type { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Labels } from "@/schematic/edge/common/lines/labels";
+import type { walls } from "@/schematic/edge/common/lines/walls";
 
 export {
   Context,
@@ -23,6 +24,7 @@ export {
   type DrawingProps,
   Layer,
   type LayerProps,
+  Paths,
 } from "@/schematic/edge/common/lines/Layer";
 export {
   type Body,
@@ -43,5 +45,7 @@ export {
 } from "@/schematic/edge/common/lines/store";
 
 export type Bridge = Crossings.Bridge;
+export type Wall = walls.Wall;
+export type WallCrossing = walls.Crossing;
 export type Label = Labels.Label;
 export const { alongOf, belowOf, spanOf } = Labels;

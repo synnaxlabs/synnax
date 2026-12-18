@@ -147,7 +147,7 @@ const masterZSchema = z.object({
   /** status is the current operational status of the master. */
   status: statusZ.optional(),
   /** group is the group the master sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type MasterZSchema = typeof masterZSchema;
 export interface MasterZ extends MasterZSchema {}

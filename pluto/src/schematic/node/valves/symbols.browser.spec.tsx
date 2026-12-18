@@ -11,8 +11,8 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { type location, xy } from "@synnaxlabs/x";
+import { computed, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { location, xy } from "@synnaxlabs/x";
 import {
   type Edge,
   type EdgeProps,
@@ -69,6 +69,7 @@ const renderSymbol = async ({ name, handle, orientation, scale }: RenderProps) =
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
+    label: { label: "" },
     orientation,
     scale,
   });
@@ -150,6 +151,7 @@ const LINE_PORTS: Array<[name: string, handle: string]> = [
 
 /** STEM_PORTS are valves and the keys of their ports on top of the stem. */
 const STEM_PORTS: Array<[name: string, handle: string]> = [
+  ["globe_valve_piston", "4"],
   ["regulator", "3"],
   ["regulator_manual", "1"],
   ["solenoid_valve", "4"],
@@ -193,7 +195,7 @@ describe("Valve symbols", () => {
     });
   });
 
-  it("should put a check valve's outlet at its seat", async () => {
+  it("should put a check valve's outlet and the tip of its triangle at the seat", async () => {
     const { container, end, origin } = await renderSymbol({
       name: "check_valve",
       handle: "2",
@@ -203,6 +205,38 @@ describe("Valve symbols", () => {
     const center = bodyCenter(container, origin);
     expect(Math.abs(end.x - center.x)).toBeLessThan(EDGE);
     expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
+    const triangle = container.querySelector<SVGPathElement>(
+      `.${CSS.BE("valve", "body")}`,
+    );
+    assert(triangle != null);
+    const seat = triangle.nextElementSibling;
+    assert(seat instanceof SVGPathElement);
+    const half = parseFloat(computed(seat, "stroke-width")) / 2;
+    const beyond = new DOMPoint((half * 1.2) / center.unit, 0);
+    expect(triangle.isPointInStroke(new DOMPoint(0, 0))).toBe(true);
+    expect(seat.isPointInStroke(beyond)).toBe(false);
+    expect(triangle.isPointInStroke(beyond)).toBe(false);
+  });
+
+  it("should pass a press above the inlet of a vertical check valve through", async () => {
+    const { container } = await renderSymbol({
+      name: "check_valve",
+      handle: "1",
+      orientation: "bottom",
+      scale: 2,
+    });
+    const node = container.querySelector(".react-flow__node-symbol");
+    const svg = node?.querySelector(`.${CSS.BE("symbol", "drawing")}`);
+    const arm = svg?.querySelector(`.${CSS.BE("valve", "body")}`);
+    assert(arm != null && svg != null && node != null);
+    const box = svg.getBoundingClientRect();
+    const body = arm.getBoundingClientRect();
+    const hit = (y: number) =>
+      document
+        .elementFromPoint(body.x + body.width / 2, y)
+        ?.closest(".react-flow__node");
+    expect(hit(body.top + body.height / 2)).toBe(node);
+    expect(hit((body.top + box.top) / 2)).toBeNull();
   });
 
   describe.each([
@@ -355,12 +389,13 @@ describe("Valve symbols", () => {
       const label = await vi.waitUntil(() =>
         node.querySelector<HTMLElement>(`.${CSS.BE("symbol", "label")}`),
       );
+      const bounds = node.querySelector(`.${CSS.BE("grid", "bounds")}`);
       return {
         node,
         svg,
         box: {
           node: node.getBoundingClientRect(),
-          drawing: svg.getBoundingClientRect(),
+          drawing: (bounds ?? svg).getBoundingClientRect(),
           label: label.getBoundingClientRect(),
         },
       };
@@ -395,16 +430,30 @@ describe("Valve symbols", () => {
       },
     );
 
-    it("should ring and fill a selected framed drawing, not its box", async () => {
-      const { node, svg, box } = await drawn("solenoid_valve", "top", true);
-      expect(box.drawing.height).toBeLessThan(box.node.height - 10);
-      expect(getComputedStyle(node).outlineStyle).toBe("none");
-      expect(getComputedStyle(svg).outlineStyle).toBe("solid");
-      expect(getComputedStyle(svg).boxShadow).not.toBe("none");
-      const primitive = svg.closest(".pluto-symbol-primitive");
-      assert(primitive != null);
-      expect(getComputedStyle(primitive).boxShadow).toBe("none");
-    });
+    it.each(["solenoid_valve", "check_valve", "ball_valve_proportional"])(
+      "should ring and fill just the visible drawing of %s",
+      async (name) => {
+        const { node, svg, box } = await drawn(name, "top", true);
+        expect(box.drawing.width).toBeLessThan(box.node.width - 10);
+        expect(getComputedStyle(node).outlineStyle).toBe("none");
+        const bounds = node.querySelector(`.${CSS.BE("grid", "bounds")}`);
+        assert(bounds != null);
+        const shapes = svg.querySelector("g");
+        const body = svg.querySelector(`.${CSS.BE("valve", "body")}`);
+        assert(shapes != null && body != null);
+        const rect = shapes.getBoundingClientRect();
+        const half = parseFloat(computed(body, "stroke-width")) / 2;
+        for (const side of location.OUTER_LOCATIONS) {
+          const sign = side === "left" || side === "top" ? -1 : 1;
+          expect(box.drawing[side]).toBeCloseTo(rect[side] + sign * half, 0);
+        }
+        expect(getComputedStyle(bounds).outlineStyle).toBe("solid");
+        expect(getComputedStyle(bounds).boxShadow).not.toBe("none");
+        const primitive = svg.closest(".pluto-symbol-primitive");
+        assert(primitive != null);
+        expect(getComputedStyle(primitive).boxShadow).toBe("none");
+      },
+    );
   });
 
   describe("on a pipe", () => {
@@ -438,7 +487,7 @@ describe("Valve symbols", () => {
           key: "p",
           source: { node: "v", param: "1" },
           target: { node: "x", param: "1" },
-          tube: { width: tube, wall: 1.5 },
+          tube: { width: tube },
         },
       ]);
       const { container } = await renderThemed(
@@ -554,5 +603,51 @@ describe("Valve symbols", () => {
         }
       });
     });
+  });
+});
+
+interface PistonProps {
+  open?: number;
+}
+
+/** Piston draws a globe valve with a piston actuator at the state open, or with no
+ * state when open is absent. */
+const Piston = ({ open }: PistonProps): ReactElement => {
+  const spec = Node.BUILTINS.get("globe_valve_piston");
+  if (spec == null) throw new Error("expected the piston valve");
+  const value = new Map(open == null ? [] : [["active", open]]);
+  const paints = Node.Custom.usePaints(spec, value, { builtin: true });
+  return (
+    <Node.Primitive.Div>
+      <Node.Custom.Drawing spec={spec} builtin paints={paints} />
+    </Node.Primitive.Div>
+  );
+};
+
+describe("Piston actuator", () => {
+  const head = async (open?: number): Promise<number> => {
+    const { container } = await renderThemed(
+      <SynnaxWrapper>
+        <Piston open={open} />
+      </SynnaxWrapper>,
+    );
+    const [shown, other] = open === 1 ? ["open", "shut"] : ["shut", "open"];
+    const hidden = await vi.waitUntil(() =>
+      container.querySelector(`.pluto-valve__${other}`),
+    );
+    await vi.waitFor(() => expect(computed(hidden, "display")).toBe("none"));
+    const piston = container.querySelector(`.pluto-valve__${shown}`);
+    assert(piston != null);
+    expect(computed(piston, "display")).not.toBe("none");
+    return piston.getBoundingClientRect().top;
+  };
+
+  it("should ride high in its barrel while open and low while shut", async () => {
+    expect(await head(1)).toBeLessThan(await head(0));
+  });
+
+  it("should show only the shut piston on a valve with no state", async () => {
+    // head waits for the open piston to hide and finds the shut piston shown.
+    await head();
   });
 });

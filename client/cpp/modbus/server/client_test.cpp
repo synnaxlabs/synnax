@@ -65,10 +65,11 @@ TEST(Client, CreatesServerWithWrites) {
     BitWriteValue value;
     value.bit = 3;
     loc.value = value;
-    srv.writes.push_back(Write{.location = loc, .channel = ch.key});
+    srv.writes.push_back(Write{.key = "valve", .location = loc, .channel = ch.key});
     ASSERT_NIL(client.modbus.servers.create(srv));
     const auto got = ASSERT_NIL_P(client.modbus.servers.retrieve(srv.key));
     ASSERT_EQ(got.writes.size(), 1);
+    ASSERT_EQ(got.writes[0].key, "valve");
     ASSERT_EQ(got.writes[0].channel, ch.key);
     const auto &got_loc = std::get<HoldingRegisterWriteLocation>(
         got.writes[0].location

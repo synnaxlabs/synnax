@@ -115,7 +115,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 	)
 	BeforeEach(func(ctx SpecContext) {
 		p = newPark(idxA)
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"db",
 			cesium.WithFS(parkFS{FS: xfs.NewMem(), park: p}),

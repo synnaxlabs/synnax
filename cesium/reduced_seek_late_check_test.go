@@ -75,11 +75,11 @@ var _ = Describe("Reduced read after a failed seek", func() {
 					Reduction: reduction,
 				}))
 				if reused {
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(span)).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					Expect(iter.Next(ctx, span)).To(BeTrue())
 				}
-				Expect(iter.SeekLE(10500 * telem.MillisecondTS)).To(BeTrue())
-				Expect(iter.Next(span)).To(BeTrue())
+				Expect(iter.SeekLE(ctx, 10500*telem.MillisecondTS)).To(BeTrue())
+				Expect(iter.Next(ctx, span)).To(BeTrue())
 				fr := iter.Value()
 				Expect(iter.Close()).To(Succeed())
 				return fr

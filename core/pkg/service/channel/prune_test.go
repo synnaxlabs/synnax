@@ -63,12 +63,12 @@ var _ = Describe("Untyped channel deletion", func() {
 				},
 			}))
 			computing := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, taggedHolder]{
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *taggedHolder]{
 					DB:   db,
 					Name: "computing_holder",
-					References: []gorp.Reference[string, taggedHolder]{
+					References: []gorp.Reference[string, *taggedHolder]{
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[string, taggedHolder, channel.Key]{
+							gorp.KeyReferenceConfig[string, *taggedHolder, channel.Key]{
 								Name:     "channel",
 								Table:    "channel",
 								OnDelete: gorp.Cascade,
@@ -95,9 +95,10 @@ var _ = Describe("Untyped channel deletion", func() {
 				return svc.UntypedDeleteMigration().Run(ctx, tx, ins)
 			})).To(Succeed())
 			var stored []channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Entries(&stored).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &stored).
+					Exec(ctx, db),
+			).To(Succeed())
 			keys := channel.KeysFromChannels(stored)
 			Expect(keys).To(ContainElements(
 				typed.Key(), calculated.Key(), restricted.Key(), holder.Key(),

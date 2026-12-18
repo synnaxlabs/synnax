@@ -21,11 +21,7 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -65,15 +61,3 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
-
-func grant(
-	ctx SpecContext,
-	u user.User,
-	actions []access.Action,
-	objects ...resource.ID,
-) {
-	GinkgoHelper()
-	MustSucceed(
-		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
-	)
-}

@@ -16,6 +16,7 @@
 
 #include "open62541/types.h"
 
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/opcua/certificate/store.h"
@@ -24,7 +25,7 @@
 #include "driver/task/task.h"
 
 namespace driver::opcua {
-const std::string INTEGRATION_NAME = "opc";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_OPC;
 const std::string SCAN_TASK_TYPE = "opc_scan";
 const std::string WRITE_TASK_TYPE = "opc_write";
 const std::string READ_TASK_TYPE = "opc_read";

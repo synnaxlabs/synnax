@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -36,9 +37,7 @@ var _ = Describe("Iterator breaker", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &index)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channelSvc, &index)
 		sensor := channel.Channel{
 			Name:       "brk_sensor",
 			DataType:   telem.Float32T,

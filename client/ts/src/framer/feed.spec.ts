@@ -27,7 +27,7 @@ import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { UnexpectedError, UnsupportedError } from "@/index";
-import { createTestClient, SyntheticCore } from "@/testutil";
+import { createTestClient, newCalculatedChannel, SyntheticCore } from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
@@ -346,12 +346,7 @@ describe("Feed", () => {
       dataType: "float64",
       index: time.key,
     });
-    const calc = await client.channels.create({
-      name: id.create(),
-      dataType: "float64",
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await client.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
@@ -372,12 +367,10 @@ describe("Feed", () => {
     const a = await createChannels();
     const b = await createChannels();
     // With no stored samples, a is the primary: the first input of the expression.
-    const calc = await client.channels.create({
-      name: id.create(),
-      dataType: "float32",
-      virtual: true,
-      expression: `return ${a.data.name} + ${b.data.name}`,
-    });
+    const calc = await newCalculatedChannel(
+      client,
+      `return ${a.data.name} + ${b.data.name}`,
+    );
     // From 3 s past a raw block boundary, the commit point has passed the boundary. A
     // window no wider than two raw blocks draws only raw samples, and a 120 s window
     // holds the block before the boundary for 50 s past the latest start.

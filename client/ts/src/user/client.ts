@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, type observe, zod } from "@synnaxlabs/x";
+import { array, type observe, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { role } from "@/access/role";
@@ -48,13 +48,11 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/user/where.gen";
+import { util } from "@/util";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 const keyRetrieveRequestZ = z

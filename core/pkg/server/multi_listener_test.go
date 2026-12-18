@@ -232,7 +232,6 @@ var _ = Describe("MultiListener", func() {
 			}))
 			src := MustSucceed(auto.NewSource(ca, "localhost:0"))
 			r := MustSucceed(fhttp.NewRouter(
-				ctx,
 				fhttp.RouterConfig{Errors: errors.NewCodec()},
 			))
 			r.NewUnaryServer[int, int]("/api/basic").

@@ -327,7 +327,7 @@ var _ = Describe("RetrieveBuiltins", func() {
 	) {
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))
 		Expect(res.Enumerations).To(Equal(enumeration.Builtins()))
-		Expect(res.Enumerations).To(HaveLen(5))
+		Expect(res.Enumerations).To(HaveLen(6))
 	})
 })
 
@@ -358,11 +358,11 @@ func (h *holder) DecodeOrc(r *orc.Reader) (err error) {
 // after the spec.
 func createHolders(ctx SpecContext, e enumeration.Key, keys ...string) {
 	GinkgoHelper()
-	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, holder]{
+	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *holder]{
 		DB:   db,
 		Name: string(resource.TypeFramer),
-		References: []gorp.Reference[string, holder]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, holder, enumeration.Key]{
+		References: []gorp.Reference[string, *holder]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *holder, enumeration.Key]{
 				Name:     "enumeration",
 				Table:    "enumeration",
 				OnDelete: gorp.Restrict,
@@ -389,12 +389,12 @@ func createHolders(ctx SpecContext, e enumeration.Key, keys ...string) {
 		entries[i] = holder{Key: k, Enumeration: e}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return holders.NewCreate().Entries(&entries).Exec(ctx, tx)
+		return holders.NewCreate().Entries(new(lo.ToSlicePtr(entries))).Exec(ctx, tx)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return holders.NewDelete().
-				Where(gorp.MatchKeys[string, holder](keys...)).
+				Where(gorp.MatchKeys[string, *holder](keys...)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 	})
@@ -409,9 +409,8 @@ func holderID(key string) resource.ID {
 func retrieveHolder(ctx SpecContext, key string) enumeration.Key {
 	GinkgoHelper()
 	var h holder
-	Expect(gorp.NewRetrieve[string, holder]().
-		Where(gorp.MatchKeys[string, holder](key)).
-		Entry(&h).
+	Expect(gorp.BindValue(gorp.NewRetrieve[string, *holder]().
+		Where(gorp.MatchKeys[string, *holder](key)), &h).
 		Exec(ctx, db)).To(Succeed())
 	return h.Enumeration
 }

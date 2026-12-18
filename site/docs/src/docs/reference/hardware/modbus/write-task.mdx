@@ -128,15 +128,13 @@ await task.start();
 </Client.Tabs>
 
 The task has the option **Auto start**. See
-[task options](/reference/hardware/tasks#task-options). The task tab also shows **Data
-saving**, but a Modbus write task has no state channels, so it has no effect.
+[task options](/reference/hardware/tasks#task-options).
 
 <Divider.Divider x />
 
 ## Channel reference
 
 Each channel has an `address`, from 0 to 65535, and a `channel`, the command channel.
-Each table shows the Console label of a setting, with its Python field under it.
 
 The Console also accepts a six-digit Modicon address, such as 400001 for holding
 register 0. The first digit is the table: 0 for coils and 4 for holding registers. The
@@ -162,10 +160,10 @@ Writes a coil. A command of 0 turns the coil off. Any other value turns it on.
 
 Writes a number to one or more holding registers.
 
-| Setting                                                    | Default     | Notes                                                                                           |
-| ---------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| Data type <small>`data_type`</small>                       | `uint16`    | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| Byte order <small>`bytes_swapped`, `words_swapped`</small> | From device | See [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).            |
+| Field                            | Default    | Notes                                                                                                              |
+| -------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `data_type`                      | `"uint16"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`.                    |
+| `bytes_swapped`, `words_swapped` |            | Absent uses the server order. See [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order). |
 
 </Channel.Type>
 
@@ -179,9 +177,9 @@ Writes one bit of a holding register. A command of 0 clears the bit. Any other v
 sets it. Channels can write different bits of one register, but a bit channel cannot use
 a register that a holding register channel writes.
 
-| Setting                  | Default | Notes                             |
-| ------------------------ | ------- | --------------------------------- |
-| Bit <small>`bit`</small> | `0`     | From 0 (least significant) to 15. |
+| Field | Default | Notes                             |
+| ----- | ------- | --------------------------------- |
+| `bit` | `0`     | From 0 (least significant) to 15. |
 
 </Channel.Type>
 

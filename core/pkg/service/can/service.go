@@ -80,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("can.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -92,7 +92,7 @@ func (c ServiceConfig) Validate() error {
 // types.
 type Service struct {
 	// Service stores can_read and can_write task configuration records.
-	*bus.Service[ReadConfig, WriteConfig]
+	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Buses stores CAN buses.
 	Buses  *canbus.Service
 	closer xio.MultiCloser
@@ -128,24 +128,30 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	c := checker{icds: cfg.ICD, buses: s.Buses}
-	if s.Service, err = bus.OpenService(ctx, bus.ServiceConfig[ReadConfig, WriteConfig]{
-		DB:              cfg.DB,
-		Channels:        icd.ReadChannels(cfg.Channel),
-		ICD:             cfg.ICD,
-		Make:            deviceMake,
-		ReadLadder:      versions.ReadConfigLadder,
-		WriteLadder:     versions.WriteConfigLadder,
-		ReadReferences:  readConfigReferences(),
-		WriteReferences: writeConfigReferences(),
-		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
-		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-		CheckRead:       c.read,
-		CheckWrite:      c.write,
-		CheckReadStart:  c.readStart,
-		CheckWriteStart: c.writeStart,
-		Unframed:        true,
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Service) {
+	if s.Service, err = bus.OpenService(
+		ctx,
+		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+			DB:              cfg.DB,
+			Channels:        icd.ReadChannels(cfg.Channel),
+			ICD:             cfg.ICD,
+			Make:            deviceMake,
+			ReadLadder:      versions.ReadConfigLadder,
+			WriteLadder:     versions.WriteConfigLadder,
+			ReadReferences:  readConfigReferences(),
+			WriteReferences: writeConfigReferences(),
+			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+			CheckRead:       c.read,
+			CheckWrite:      c.write,
+			CheckReadStart:  c.readStart,
+			CheckWriteStart: c.writeStart,
+			Unframed:        true,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(
+		err,
+		s.Service,
+	) {
 		return nil, err
 	}
 	return s, nil

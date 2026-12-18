@@ -73,7 +73,7 @@ var _ = Describe("Switch", func() {
 				hook   *durables
 				calls  *switches
 				clock  *timetestutil.Clock
-				// closed matches the error of the Close of l.
+				// closed matches the error that Run returns as l stops.
 				closed types.GomegaMatcher
 			)
 
@@ -107,9 +107,8 @@ var _ = Describe("Switch", func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(func() {
-					Expect(l.Close()).To(closed)
-					Eventually(ran).Should(Receive(BeNil()))
 					cancel()
+					Eventually(ran).Should(Receive(closed))
 					answers.Wait()
 				})
 			}

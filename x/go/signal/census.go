@@ -11,8 +11,7 @@ package signal
 
 // Census allows the caller to examine the state of the signal context.
 type Census interface {
-	// Routines returns a slice of RoutineInfo for all routines forked by the
-	// context.
+	// Routines returns a slice of RoutineInfo for all routines forked by the context.
 	Routines() []RoutineInfo
 }
 

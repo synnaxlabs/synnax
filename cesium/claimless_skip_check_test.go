@@ -58,7 +58,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 		}
 		written, skipped, writeErr := next.Write(ctx, frame(20, 21), skip)
 		_, _, commitErr := next.Commit(ctx, nil)
-		closeErr := next.Close()
+		closeErr := next.Close(ctx)
 		outcome := []any{
 			"write: %v, skipped %v, clock samples %d, data samples %d; commit: %v; " +
 				"close: %v",
@@ -72,7 +72,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 		Expect(writeErr != nil || skipped).To(BeTrue(), outcome...)
 		MustSucceed2(holder.Write(ctx, frame(12), nil))
 		MustSucceed2(holder.Commit(ctx, nil))
-		Expect(holder.Close()).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock, data))
 		stamps := make([]telem.TimeStamp, 0, fr.Get(clock).Len())
 		for _, s := range fr.Get(clock).Series {
@@ -101,7 +101,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 			), nil))
 			MustSucceed2(stamper.Commit(ctx, nil))
-			Expect(stamper.Close()).To(Succeed())
+			Expect(stamper.Close(ctx)).To(Succeed())
 			// The holder writes the data on the stored stamps, so it claims the data
 			// and not the clock.
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -138,7 +138,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 				},
 			), skip)
 			_, _, commitErr := next.Commit(ctx, nil)
-			closeErr := next.Close()
+			closeErr := next.Close(ctx)
 			outcome := []any{
 				"write: %v, skipped %v, clock samples %d, data samples %d; commit: %v; " +
 					"close: %v",
@@ -155,7 +155,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 			Expect(written.Get(data).Len()).To(BeZero(), outcome...)
 			Expect(commitErr).ToNot(HaveOccurred(), outcome...)
 			Expect(closeErr).ToNot(HaveOccurred(), outcome...)
-			Expect(holder.Close()).To(Succeed())
+			Expect(holder.Close(ctx)).To(Succeed())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock, data))
 			stamps := make([]telem.TimeStamp, 0, fr.Get(clock).Len())
 			for _, s := range fr.Get(clock).Series {

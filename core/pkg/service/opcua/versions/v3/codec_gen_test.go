@@ -101,35 +101,32 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v3.WriteConfig{
-				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				AutoStart:          false,
-				DataSavingDisabled: true,
-				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart: false,
+				Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Channels: []v3.WriteChannel{
 					{
-						Key:        "test_6",
-						Name:       "test_7",
-						Disabled:   false,
-						NodeID:     "test_9",
-						NodeName:   "test_10",
-						DataType:   telem.DataType("test_11"),
-						CmdChannel: channel.Key(13),
+						Key:        "test_5",
+						Name:       "test_6",
+						Disabled:   true,
+						NodeID:     "test_8",
+						NodeName:   "test_9",
+						DataType:   telem.DataType("test_10"),
+						CmdChannel: channel.Key(12),
 					},
 				},
 			}),
 			Entry("zero values", v3.WriteConfig{
-				Key:                uuid.Nil(),
-				AutoStart:          false,
-				DataSavingDisabled: false,
-				Device:             nil,
-				Channels:           []v3.WriteChannel{},
+				Key:       uuid.Nil(),
+				AutoStart: false,
+				Device:    nil,
+				Channels:  []v3.WriteChannel{},
 			}),
 			Entry("empty collections", v3.WriteConfig{
-				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				AutoStart:          false,
-				DataSavingDisabled: true,
-				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-				Channels:           []v3.WriteChannel{},
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart: false,
+				Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Channels:  []v3.WriteChannel{},
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -180,19 +177,18 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 
 func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v3.WriteConfig{
-		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		AutoStart:          false,
-		DataSavingDisabled: true,
-		Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		AutoStart: false,
+		Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Channels: []v3.WriteChannel{
 			{
-				Key:        "test_6",
-				Name:       "test_7",
-				Disabled:   false,
-				NodeID:     "test_9",
-				NodeName:   "test_10",
-				DataType:   telem.DataType("test_11"),
-				CmdChannel: channel.Key(13),
+				Key:        "test_5",
+				Name:       "test_6",
+				Disabled:   true,
+				NodeID:     "test_8",
+				NodeName:   "test_9",
+				DataType:   telem.DataType("test_10"),
+				CmdChannel: channel.Key(12),
 			},
 		},
 	}
@@ -303,19 +299,18 @@ func FuzzDecodeReadConfig(f *testing.F) {
 func FuzzDecodeWriteConfig(f *testing.F) {
 	{
 		seed := v3.WriteConfig{
-			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			AutoStart:          false,
-			DataSavingDisabled: true,
-			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart: false,
+			Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Channels: []v3.WriteChannel{
 				{
-					Key:        "test_6",
-					Name:       "test_7",
-					Disabled:   false,
-					NodeID:     "test_9",
-					NodeName:   "test_10",
-					DataType:   telem.DataType("test_11"),
-					CmdChannel: channel.Key(13),
+					Key:        "test_5",
+					Name:       "test_6",
+					Disabled:   true,
+					NodeID:     "test_8",
+					NodeName:   "test_9",
+					DataType:   telem.DataType("test_10"),
+					CmdChannel: channel.Key(12),
 				},
 			},
 		}
@@ -327,11 +322,10 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 	}
 	{
 		seed := v3.WriteConfig{
-			Key:                uuid.Nil(),
-			AutoStart:          false,
-			DataSavingDisabled: false,
-			Device:             nil,
-			Channels:           []v3.WriteChannel{},
+			Key:       uuid.Nil(),
+			AutoStart: false,
+			Device:    nil,
+			Channels:  []v3.WriteChannel{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -341,11 +335,10 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 	}
 	{
 		seed := v3.WriteConfig{
-			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			AutoStart:          false,
-			DataSavingDisabled: true,
-			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-			Channels:           []v3.WriteChannel{},
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart: false,
+			Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Channels:  []v3.WriteChannel{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

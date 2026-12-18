@@ -29,11 +29,11 @@ type ReferenceConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// none.
 	//
 	// [REQUIRED]
-	Targets func(e *E) []Key
+	Targets func(e E) []Key
 	// Rack returns the rack that reads the certificates of e.
 	//
 	// [REQUIRED]
-	Rack func(e *E) rack.Key
+	Rack func(e E) rack.Key
 }
 
 // NewReference returns a reference from an entry to the certificates that it names. A
@@ -50,7 +50,7 @@ func NewReference[K gorp.Key, E gorp.Entry[K]](
 		OnDelete: gorp.Restrict,
 		Kind:     gorp.Use,
 		Targets:  cfg.Targets,
-		Check: func(ctx context.Context, tx gorp.Tx, e *E, target Key) error {
+		Check: func(ctx context.Context, tx gorp.Tx, e E, target Key) error {
 			var c Certificate
 			if err := certs.NewRetrieve().
 				Where(MatchKeys(target)).

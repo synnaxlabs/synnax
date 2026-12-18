@@ -11,10 +11,16 @@
 
 # Checks out every submodule at the commit its superproject records. A job cancelled
 # during a clone or checkout can leave an unfinished submodule on a self-hosted runner,
-# and a plain git submodule update fails on it. The script repairs those first.
-# Usage: update_submodules.sh
+# and a plain git submodule update fails on it. The script repairs those first. With
+# --initialized, it leaves a submodule that no earlier job set up empty.
+# Usage: update_submodules.sh [--initialized]
 
 set -euo pipefail
+
+init=(--init)
+if [ "${1:-}" = --initialized ]; then
+    init=()
+fi
 
 # The scan cannot see a half-deleted submodule, so the deletes go through a journal. A
 # job cancelled during them leaves the journal, and the next run finishes them first.
@@ -46,4 +52,4 @@ if [ -n "$unfinished" ]; then
     delete_unfinished
 fi
 # --force checks out with -f, which overwrites the files a killed checkout left behind.
-git submodule update --init --recursive --force
+git submodule update ${init[@]+"${init[@]}"} --recursive --force

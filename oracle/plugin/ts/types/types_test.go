@@ -634,19 +634,42 @@ var _ = Describe("TS Types Plugin", func() {
 				source := `
 				@ts output "out"
 
-				Rate float64 {
+				Gain float64 {
 					@ts hand
-					@ts include "out/rate"
+					@ts include "out/gain"
 					@validate max 100
 				}
 
 				Config struct {
-					rate Rate
+					gain Gain
 				}
 			`
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
-					ToContain("rate: rateZ.check(z.lte(100))")
+					ToContain("gain: gainZ.check(z.lte(100))")
+			},
+		)
+
+		It(
+			"Should join the gt and max rules of a hand-written type in one check",
+			func() {
+				source := `
+				@ts output "out"
+
+				Gain float64 {
+					@ts hand
+					@ts include "out/gain"
+					@validate gt 0
+					@validate max 100
+				}
+
+				Config struct {
+					gain Gain
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("gain: gainZ.check(z.gt(0), z.lte(100))")
 			},
 		)
 
@@ -3448,6 +3471,125 @@ var _ = Describe("TS Types Plugin", func() {
 			)
 		})
 
+		Context("optional fields that a path action can clear", func() {
+			const source = `
+				import "schemas/x/patch"
+
+				@ts output "out"
+
+				Bind struct {
+					host string?
+					port uint16?
+				}
+
+				TLS struct {
+					cert string?
+				}
+
+				Transport union on type {
+					plain {}
+					tls extends TLS {}
+				}
+
+				Doc struct {
+					bind      Bind {
+						@patch
+					}
+					binds     Bind[] {
+						@patch
+					}
+					transport Transport {
+						@patch
+					}
+					group     string? {
+						@patch
+					}
+					note      string?
+
+					action Set = patch.Set
+				}
+
+				RetrieveRequest struct {
+					search string?
+				}
+			`
+
+			BeforeEach(func() {
+				loader.Add("schemas/x/patch", "Set struct {\n\tpath string[]\n}")
+			})
+
+			It("Should parse null as absent in each type that a @patch field holds",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"host: zod.nullToUndefined(z.string()),",
+						"port: zod.nullToUndefined(zod.uint16),",
+						"cert: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should parse null as absent in an optional @patch field of a document",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"group: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should find a document whose Set action extends patch.Set", func() {
+				resp := MustGenerate(`
+					import "schemas/x/patch"
+
+					@ts output "out"
+
+					Doc struct {
+						group string? {
+							@patch
+						}
+
+						action Set extends patch.Set {}
+					}
+				`, "doc", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").ToContain(
+					"group: zod.nullToUndefined(z.string()),",
+				)
+			})
+
+			It("Should parse null as absent in a struct with @patch on the type",
+				func() {
+					resp := MustGenerate(`
+						@ts output "out"
+
+						BaseConfig struct {
+							device string?
+						}
+
+						ReadConfig struct extends BaseConfig {
+							index string?
+
+							@patch
+						}
+					`, "config", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"device: zod.nullToUndefined(z.string()),",
+						"index: zod.nullToUndefined(z.string()),",
+					)
+				},
+			)
+
+			It("Should refuse null in an optional field that no path action edits",
+				func() {
+					resp := MustGenerate(source, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"note: z.string().optional(),",
+						"search: z.string().optional(),",
+					)
+				},
+			)
+		})
+
 		Context("struct with map field", func() {
 			It("Should generate record type for map field", func() {
 				source := `
@@ -3820,6 +3962,34 @@ var _ = Describe("TS Types Plugin", func() {
 						ToContain(`sampleRate: z.number().default(10)`)
 				},
 			)
+
+			It("Should compare the value of a telem instance with its bounds", func() {
+				source := `
+					import "schemas/telem"
+
+					@ts output "out"
+
+					Config struct {
+						period telem.TimeSpan? {
+							@validate gt 0
+						}
+						rate   telem.Rate {
+							@validate min 1
+							@validate max 10
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain(
+						`period: telem.timeSpanZ.refine((v) => v.valueOf() > 0, `+
+							`"must be greater than 0").optional()`,
+						`rate: telem.rateZ.refine((v) => v.valueOf() >= 1, `+
+							`"must be at least 1").refine((v) => v.valueOf() <= 10, `+
+							`"must be at most 10")`,
+					).
+					ToNotContain("z.gt(", "z.gte(", "z.lte(")
+			})
 		})
 
 		Context("enum variant defaults", func() {

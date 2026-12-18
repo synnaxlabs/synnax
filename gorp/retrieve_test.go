@@ -149,7 +149,7 @@ var _ = Describe("Retrieve", func() {
 			It("Should return false when a filter narrows the keys", func() {
 				q := gorp.NewRetrieve[int32, *entry]().
 					Where(gorp.MatchKeys[int32, *entry](1, 2)).
-					Where(gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+					Where(gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 						return true, nil
 					}))
 				Expect(q.IsBareKeys()).To(BeFalse())
@@ -248,7 +248,7 @@ var _ = Describe("Retrieve", func() {
 					func(ctx SpecContext) {
 						reshaped := &reshapedEntry{ID: 555555, Data: []float64{1}}
 						Expect(gorp.NewCreate[int32, *reshapedEntry]().
-							Entry(&reshaped).
+							Entry(reshaped).
 							Exec(ctx, tx)).To(Succeed())
 						var res *entry
 						Expect(gorp.NewRetrieve[int32, *entry]().
@@ -284,7 +284,7 @@ var _ = Describe("Retrieve", func() {
 					func() gorp.Retrieve[int32, *entry] {
 						return gorp.NewRetrieve[int32, *entry]().
 							Where(gorp.MatchKeys[int32, *entry](entries[0].GorpKey(), entries[1].GorpKey(), 444444)).
-							Where(gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) { return true, nil }))
+							Where(gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) { return true, nil }))
 					},
 					[]int{0, 1},
 				),
@@ -293,7 +293,7 @@ var _ = Describe("Retrieve", func() {
 					func() gorp.Retrieve[int32, *entry] {
 						return gorp.NewRetrieve[int32, *entry]().
 							Where(gorp.MatchKeys[int32, *entry](entries[0].GorpKey(), entries[1].GorpKey(), 444444)).
-							Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == entries[1].ID, nil }))
+							Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID == entries[1].ID, nil }))
 					},
 					[]int{1},
 				),
@@ -313,7 +313,7 @@ var _ = Describe("Retrieve", func() {
 				func(ctx SpecContext) {
 					Expect(gorp.NewRetrieve[int32, *entry]().
 						Where(gorp.MatchKeys[int32, *entry](entries[0].GorpKey(), 444444)).
-						Where(gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) { return false, nil })).
+						Where(gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) { return false, nil })).
 						Entry(new(&entry{})).
 						Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 				},
@@ -417,7 +417,7 @@ var _ = Describe("Retrieve", func() {
 				"Should return a query.ErrNotFound error if the where clause matches no entry",
 				func(ctx SpecContext) {
 					Expect(gorp.NewRetrieve[int32, *entry]().
-						Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 241241, nil })).
+						Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 241241, nil })).
 						Entry(new(&entry{})).
 						Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 				},
@@ -449,10 +449,10 @@ var _ = Describe("Retrieve", func() {
 				r := &prefixEntry{ID: 123, Data: "data"}
 				r2 := &prefixEntry{ID: 456, Data: "data"}
 				Expect(
-					gorp.NewCreate[string, *prefixEntry]().Entry(&r).Exec(ctx, tx),
+					gorp.NewCreate[string, *prefixEntry]().Entry(r).Exec(ctx, tx),
 				).To(Succeed())
 				Expect(
-					gorp.NewCreate[string, *prefixEntry]().Entry(&r2).Exec(ctx, tx),
+					gorp.NewCreate[string, *prefixEntry]().Entry(r2).Exec(ctx, tx),
 				).To(Succeed())
 				var res []*prefixEntry
 				Expect(gorp.NewRetrieve[string, *prefixEntry]().
@@ -470,13 +470,13 @@ var _ = Describe("Retrieve", func() {
 					r2 := &prefixEntry{ID: 101, Data: "second"}
 					r3 := &prefixEntry{ID: 200, Data: "third"}
 					Expect(
-						gorp.NewCreate[string, *prefixEntry]().Entry(&r1).Exec(ctx, tx),
+						gorp.NewCreate[string, *prefixEntry]().Entry(r1).Exec(ctx, tx),
 					).To(Succeed())
 					Expect(
-						gorp.NewCreate[string, *prefixEntry]().Entry(&r2).Exec(ctx, tx),
+						gorp.NewCreate[string, *prefixEntry]().Entry(r2).Exec(ctx, tx),
 					).To(Succeed())
 					Expect(
-						gorp.NewCreate[string, *prefixEntry]().Entry(&r3).Exec(ctx, tx),
+						gorp.NewCreate[string, *prefixEntry]().Entry(r3).Exec(ctx, tx),
 					).To(Succeed())
 					var res []*prefixEntry
 					Expect(gorp.NewRetrieve[string, *prefixEntry]().
@@ -493,7 +493,7 @@ var _ = Describe("Retrieve", func() {
 				func(ctx SpecContext) {
 					r := &prefixEntry{ID: 123, Data: "data"}
 					Expect(
-						gorp.NewCreate[string, *prefixEntry]().Entry(&r).Exec(ctx, tx),
+						gorp.NewCreate[string, *prefixEntry]().Entry(r).Exec(ctx, tx),
 					).To(Succeed())
 					var res []*prefixEntry
 					Expect(gorp.NewRetrieve[string, *prefixEntry]().
@@ -511,10 +511,10 @@ var _ = Describe("Retrieve", func() {
 					r1 := &prefixEntry{ID: 1, Data: "one"}
 					r2 := &prefixEntry{ID: 2, Data: "two"}
 					Expect(
-						gorp.NewCreate[string, *prefixEntry]().Entry(&r1).Exec(ctx, tx),
+						gorp.NewCreate[string, *prefixEntry]().Entry(r1).Exec(ctx, tx),
 					).To(Succeed())
 					Expect(
-						gorp.NewCreate[string, *prefixEntry]().Entry(&r2).Exec(ctx, tx),
+						gorp.NewCreate[string, *prefixEntry]().Entry(r2).Exec(ctx, tx),
 					).To(Succeed())
 					var res []*prefixEntry
 					Expect(gorp.NewRetrieve[string, *prefixEntry]().
@@ -552,7 +552,7 @@ var _ = Describe("Retrieve", func() {
 			var res []*entry
 			Expect(gorp.NewRetrieve[int32, *entry]().
 				Entries(&res).
-				Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == entries[1].ID, nil })).
+				Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID == entries[1].ID, nil })).
 				Exec(ctx, tx),
 			).To(Succeed())
 			Expect(res).To(Equal([]*entry{entries[1]}))
@@ -561,8 +561,8 @@ var _ = Describe("Retrieve", func() {
 			var res []*entry
 			Expect(gorp.NewRetrieve[int32, *entry]().
 				Entries(&res).
-				Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID < 5, nil })).
-				Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID > 2, nil })).
+				Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID < 5, nil })).
+				Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID > 2, nil })).
 				Exec(ctx, tx),
 			).To(Succeed())
 			Expect(res).To(Equal([]*entry{entries[3], entries[4]}))
@@ -573,10 +573,10 @@ var _ = Describe("Retrieve", func() {
 				Entries(&res).
 				Where(gorp.Or(
 					gorp.Match(
-						func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == entries[1].ID, nil },
+						func(_ gorp.Context, e *entry) (bool, error) { return e.ID == entries[1].ID, nil },
 					),
 					gorp.Match(
-						func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == entries[2].ID, nil },
+						func(_ gorp.Context, e *entry) (bool, error) { return e.ID == entries[2].ID, nil },
 					),
 				)).
 				Exec(ctx, tx),
@@ -589,7 +589,7 @@ var _ = Describe("Retrieve", func() {
 				Entries(&res).
 				Where(gorp.Not(
 					gorp.Match(
-						func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID >= 5, nil },
+						func(_ gorp.Context, e *entry) (bool, error) { return e.ID >= 5, nil },
 					),
 				)).
 				Exec(ctx, tx),
@@ -606,24 +606,24 @@ var _ = Describe("Retrieve", func() {
 				Where(gorp.And(
 					gorp.Or(
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 1, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 1, nil },
 						),
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 2, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 2, nil },
 						),
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 3, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 3, nil },
 						),
 					),
 					gorp.Or(
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 2, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 2, nil },
 						),
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 3, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 3, nil },
 						),
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 4, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 4, nil },
 						),
 					),
 				)).
@@ -637,7 +637,7 @@ var _ = Describe("Retrieve", func() {
 				var res []*entry
 				Expect(gorp.NewRetrieve[int32, *entry]().
 					Entries(&res).
-					Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 444444, nil })).
+					Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 444444, nil })).
 					Exec(ctx, tx),
 				).To(Succeed())
 				Expect(res).To(BeEmpty())
@@ -648,10 +648,10 @@ var _ = Describe("Retrieve", func() {
 				Expect(gorp.NewRetrieve[int32, *entry]().
 					Where(gorp.Or(
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == entries[1].ID, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == entries[1].ID, nil },
 						),
 						gorp.Match(
-							func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 44444, nil },
+							func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 44444, nil },
 						),
 					)).
 					Exists(ctx, tx)).To(BeTrue())
@@ -659,7 +659,7 @@ var _ = Describe("Retrieve", func() {
 			It("Should stop scanning at the first match", func(ctx SpecContext) {
 				matched := 0
 				Expect(gorp.NewRetrieve[int32, *entry]().
-					Where(gorp.Match(func(gorp.Context, **entry) (bool, error) {
+					Where(gorp.Match(func(gorp.Context, *entry) (bool, error) {
 						matched++
 						return true, nil
 					})).
@@ -672,10 +672,10 @@ var _ = Describe("Retrieve", func() {
 					Expect(gorp.NewRetrieve[int32, *entry]().
 						Where(gorp.Or(
 							gorp.Match(
-								func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 444444, nil },
+								func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 444444, nil },
 							),
 							gorp.Match(
-								func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID == 44444, nil },
+								func(_ gorp.Context, e *entry) (bool, error) { return e.ID == 44444, nil },
 							),
 						)).
 						Exists(ctx, tx)).To(BeFalse())
@@ -705,7 +705,7 @@ var _ = Describe("Retrieve", func() {
 				var res []*entry
 				Expect(gorp.NewRetrieve[int32, *entry]().
 					Entries(&res).
-					Where(gorp.Match(func(gorp.Context, **entry) (bool, error) {
+					Where(gorp.Match(func(gorp.Context, *entry) (bool, error) {
 						matched++
 						return true, nil
 					})).
@@ -799,8 +799,8 @@ var _ = Describe("Retrieve", func() {
 					Entries(&res).
 					Where(gorp.And(
 						gorp.MatchKeys[int32, *entry](1005, 1001, 1003, 1002),
-						gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-							return (*e).ID != 1003, nil
+						gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+							return e.ID != 1003, nil
 						}),
 					)).
 					After(1001).
@@ -956,8 +956,8 @@ var _ = Describe("Retrieve", func() {
 	Describe("Failing filter", func() {
 		var failing gorp.Filter[int32, *entry]
 		BeforeEach(func() {
-			failing = gorp.Match[int32](func(_ gorp.Context, e **entry) (bool, error) {
-				if (*e).ID == entries[1].ID {
+			failing = gorp.Match[int32](func(_ gorp.Context, e *entry) (bool, error) {
+				if e.ID == entries[1].ID {
 					return false, query.ErrNotFound
 				}
 				return true, nil
@@ -971,7 +971,7 @@ var _ = Describe("Retrieve", func() {
 		}
 		It("Should return the filter error from Exists", func(ctx SpecContext) {
 			Expect(gorp.NewRetrieve[int32, *entry]().
-				Where(gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+				Where(gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 					return false, query.ErrNotFound
 				})).
 				Exists(ctx, tx)).Error().To(MatchError(query.ErrNotFound))
@@ -1007,20 +1007,20 @@ var _ = Describe("Retrieve", func() {
 		Context("Where", func() {
 			It("Should count entries matching a filter", func(ctx SpecContext) {
 				Expect(gorp.NewRetrieve[int32, *entry]().
-					Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID < 5, nil })).
+					Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID < 5, nil })).
 					Count(ctx, tx)).To(Equal(5))
 			})
 
 			It("Should return zero for non-matching filters", func(ctx SpecContext) {
 				Expect(gorp.NewRetrieve[int32, *entry]().
-					Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID > 100, nil })).
+					Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID > 100, nil })).
 					Count(ctx, tx)).To(Equal(0))
 			})
 
 			It("Should AND multiple Where calls", func(ctx SpecContext) {
 				Expect(gorp.NewRetrieve[int32, *entry]().
-					Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID < 5, nil })).
-					Where(gorp.Match(func(_ gorp.Context, e **entry) (bool, error) { return (*e).ID > 2, nil })).
+					Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID < 5, nil })).
+					Where(gorp.Match(func(_ gorp.Context, e *entry) (bool, error) { return e.ID > 2, nil })).
 					Count(ctx, tx)).To(Equal(2))
 			})
 
@@ -1029,7 +1029,7 @@ var _ = Describe("Retrieve", func() {
 				func(ctx SpecContext) {
 					callCount := 0
 					Expect(gorp.NewRetrieve[int32, *entry]().
-						Where(gorp.Match(func(gCtx gorp.Context, _ **entry) (bool, error) {
+						Where(gorp.Match(func(gCtx gorp.Context, _ *entry) (bool, error) {
 							callCount++
 							Expect(gCtx.Context).To(BeIdenticalTo(ctx))
 							Expect(gCtx.Snapshot).To(BeIdenticalTo(tx))
@@ -1052,11 +1052,11 @@ var _ = Describe("Retrieve", func() {
 			})
 			BeforeEach(func(ctx SpecContext) {
 				Expect(gorp.NewCreate[string, *prefixEntry]().
-					Entry(&r1).
+					Entry(r1).
 					Exec(ctx, tx)).
 					To(Succeed())
 				Expect(gorp.NewCreate[string, *prefixEntry]().
-					Entry(&r2).
+					Entry(r2).
 					Exec(ctx, tx)).
 					To(Succeed())
 			})

@@ -42,7 +42,7 @@ var _ = Describe("ErrorProvider", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		_, err := db.OpenWriter(ctx, cfg)
 		Expect(err).To(MatchError(validate.ErrValidation))
 		pld := codec.Encode(err, false)

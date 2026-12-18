@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -72,18 +74,18 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 			Channels: []cesium.ChannelKey{data},
 			Bounds:   telem.TimeRangeMax,
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(span)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, span)).To(BeTrue())
 		iter.SetBounds(bounds)
 		return iter
 	}
 	// read reads one span from the view, back when prev is true, and closes iter.
-	read := func(iter *cesium.Iterator, found, prev bool) result {
+	read := func(ctx context.Context, iter *cesium.Iterator, found, prev bool) result {
 		GinkgoHelper()
 		if prev {
-			iter.Prev(span)
+			iter.Prev(ctx, span)
 		} else {
-			iter.Next(span)
+			iter.Next(ctx, span)
 		}
 		series := iter.Value().Get(data)
 		out := make([]int64, 0, series.Len())
@@ -123,8 +125,8 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 		"Should not find a sample at or before a stamp before the bounds",
 		func(ctx SpecContext, opts []cesium.Option, reused, split bool) {
 			iter := open(ctx, opts, reused, split, (3 * s).Range(20*s))
-			found := iter.SeekLE(2500 * ms)
-			Expect(read(iter, found, false)).To(Equal(result{
+			found := iter.SeekLE(ctx, 2500*ms)
+			Expect(read(ctx, iter, found, false)).To(Equal(result{
 				values: []int64{3, 4, 10, 11},
 			}))
 		},
@@ -135,8 +137,10 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 		"Should not find a sample at or after a stamp past the bounds",
 		func(ctx SpecContext, opts []cesium.Option, reused, split bool) {
 			iter := open(ctx, opts, reused, split, (1 * s).Range(2500*ms))
-			found := iter.SeekGE(3 * s)
-			Expect(read(iter, found, true)).To(Equal(result{values: []int64{1, 2}}))
+			found := iter.SeekGE(ctx, 3*s)
+			Expect(
+				read(ctx, iter, found, true),
+			).To(Equal(result{values: []int64{1, 2}}))
 		},
 		edges,
 	)
@@ -146,12 +150,12 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 		func(ctx SpecContext, opts []cesium.Option, reused, split bool) {
 			iter := open(ctx, opts, reused, split, (3 * s).Range(3*s))
 			found := []bool{
-				iter.SeekFirst(),
-				iter.SeekLast(),
-				iter.SeekLE(5 * s),
-				iter.SeekGE(1 * s),
+				iter.SeekFirst(ctx),
+				iter.SeekLast(ctx),
+				iter.SeekLE(ctx, 5*s),
+				iter.SeekGE(ctx, 1*s),
 			}
-			Expect(read(iter, false, false).values).To(BeEmpty())
+			Expect(read(ctx, iter, false, false).values).To(BeEmpty())
 			Expect(found).To(Equal([]bool{false, false, false, false}))
 		},
 		entry(false, false, false),

@@ -23,6 +23,22 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+
+export const GRAY_ROLES = [
+  "ground",
+  "box",
+  "wall",
+  "quiet",
+  "line",
+  "rest",
+  "text",
+  "key",
+] as const;
+const grayRoleZSchema = z.enum(GRAY_ROLES);
+type GrayRoleZSchema = typeof grayRoleZSchema;
+export interface GrayRoleZ extends GrayRoleZSchema {}
+export const grayRoleZ: GrayRoleZ = grayRoleZSchema;
+export type GrayRole = z.infer<typeof grayRoleZ>;
 const handleZSchema = z.object({
   /** key is the handle identifier. */
   key: z.string(),
@@ -292,7 +308,18 @@ export interface ColorPaintZ extends ColorPaintZSchema {}
 export const colorPaintZ: ColorPaintZ = colorPaintZSchema;
 export interface ColorPaint extends z.infer<typeof colorPaintZ> {}
 
-export const PAINT_TYPES = ["entry", "contrast", "node", "color"] as const;
+const themePaintZSchema = z.object({
+  type: z.literal("theme"),
+  /** role is the gray of the theme, named by its use. */
+  role: grayRoleZ,
+});
+type ThemePaintZSchema = typeof themePaintZSchema;
+export interface ThemePaintZ extends ThemePaintZSchema {}
+/** ThemePaint is a gray of the theme, so the paint follows the theme. */
+export const themePaintZ: ThemePaintZ = themePaintZSchema;
+export interface ThemePaint extends z.infer<typeof themePaintZ> {}
+
+export const PAINT_TYPES = ["entry", "contrast", "node", "color", "theme"] as const;
 const paintTypeZSchema = z.enum(PAINT_TYPES);
 type PaintTypeZSchema = typeof paintTypeZSchema;
 export interface PaintTypeZ extends PaintTypeZSchema {}
@@ -304,12 +331,13 @@ const paintZSchema = z.discriminatedUnion("type", [
   contrastPaintZ,
   nodePaintZ,
   colorPaintZ,
+  themePaintZ,
 ]);
 type PaintZSchema = typeof paintZSchema;
 export interface PaintZ extends PaintZSchema {}
 /** Paint is the color of a fill or stroke. */
 export const paintZ: PaintZ = paintZSchema;
-export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint;
+export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint | ThemePaint;
 
 export const PAINT_SCHEMAS: {
   [K in PaintType]: z.ZodType<Extract<Paint, { type: K }>>;
@@ -318,6 +346,7 @@ export const PAINT_SCHEMAS: {
   contrast: contrastPaintZ,
   node: nodePaintZ,
   color: colorPaintZ,
+  theme: themePaintZ,
 };
 
 const spinMotionZSchema = z.object({

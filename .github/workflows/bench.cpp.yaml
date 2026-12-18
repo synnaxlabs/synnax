@@ -224,7 +224,8 @@ jobs:
           docker run --detach --name "$NAME" --cpuset-cpus 0-1 \
             --health-interval 2s --env SYNNAX_LICENSE_KEY \
             --env SYNNAX_INSECURE=true --env SYNNAX_MEM=true \
-            --env SYNNAX_LISTEN=localhost:9090 "$IMAGE"
+            --env SYNNAX_LISTEN=localhost:9090 \
+            --env SYNNAX_PASSWORD=synnax-test-password "$IMAGE"
           for _ in $(seq 60); do
             status=$(docker inspect --format '{{.State.Health.Status}}' "$NAME")
             if [ "$status" = healthy ]; then

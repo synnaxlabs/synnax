@@ -103,8 +103,7 @@ const (
 type layerEngine struct {
 	fs    xfs.FS
 	layer *storage.Layer
-	// close stops Run and closes the layer.
-	close func() error
+	stop  func() error
 }
 
 func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, error) {
@@ -118,10 +117,7 @@ func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, e
 	if err != nil {
 		return nil, err
 	}
-	stop := GoRun(ctx, layer.Run)
-	e := &layerEngine{fs: fs, layer: layer, close: func() error {
-		return errors.Join(stop(), layer.Close(ctx))
-	}}
+	e := &layerEngine{fs: fs, layer: layer, stop: GoRun(ctx, layer.Run)}
 	// A crash in the first create can keep the index without the data channel, so the
 	// open creates each channel that the disk lacks.
 	var missing []cesium.Channel
@@ -134,11 +130,11 @@ func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, e
 		case errors.Is(err, cesium.ErrChannelNotFound):
 			missing = append(missing, ch)
 		case err != nil:
-			return nil, errors.Join(err, e.Close())
+			return nil, errors.Join(err, e.Close(ctx))
 		}
 	}
 	if err = layer.TS.CreateChannel(ctx, missing...); err != nil {
-		return nil, errors.Join(err, e.Close())
+		return nil, errors.Join(err, e.Close(ctx))
 	}
 	return e, nil
 }
@@ -165,7 +161,7 @@ func (e *layerEngine) write(
 	if _, _, err = w.Write(ctx, fr, nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 func (e *layerEngine) Commit(
@@ -224,7 +220,9 @@ func (e *layerEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	return records, nil
 }
 
-func (e *layerEngine) Close() error { return e.close() }
+func (e *layerEngine) Close(ctx context.Context) error {
+	return errors.Join(e.stop(), e.layer.Close(ctx))
+}
 
 var _ = Describe("Crash harness on the storage layer", func() {
 	It("Should count the writes of the key-value store and of Cesium on one disk",

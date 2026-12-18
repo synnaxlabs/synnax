@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Metrics", func() {
@@ -438,6 +439,53 @@ var _ = Describe("Metrics", func() {
 					To(BeEquivalentTo(count))
 			},
 		)
+		It("Should return while ctx is live after the writer failed", func(
+			ctx SpecContext,
+		) {
+			ticks := make(chan time.Time)
+			svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+				Group:       groupSvc,
+				Framer:      framerSvc,
+				HostKey:     dist.Identity.HostKey,
+				DB:          dist.DB,
+				Storage:     dist.Storage,
+				Status:      statusSvc,
+				NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+					return ticks, func() {}
+				},
+			}))
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB)).To(Succeed())
+			// The writer stamps each frame with the current time, which this stored
+			// domain covers, so its first write fails.
+			tr := telem.Now().SpanRange(telem.Hour)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Start:          tr.Start,
+				Keys:           channel.Keys{idx.Key()},
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(
+				idx.Key(), telem.NewSeriesV(tr.Start, tr.End-1),
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(framerSvc.DeleteTimeRange(ctx, channel.Keys{idx.Key()}, tr)).
+					To(Succeed())
+			})
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			By("Collecting more frames than the pipeline can buffer")
+			for range 100 {
+				Eventually(ticks).Should(BeSent(time.Time{}))
+			}
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(MatchError(validate.ErrValidation)))
+		})
 	})
 	Describe("Writer Control Subject", func() {
 		var (

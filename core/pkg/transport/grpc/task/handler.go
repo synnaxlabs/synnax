@@ -13,7 +13,6 @@ package task
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,10 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/task/pb"
 	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -190,15 +189,9 @@ func (dispatchRequestTranslator) Backward(
 	if err != nil {
 		return task.DispatchRequest{}, err
 	}
-	acts := make([]svctask.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return task.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svctask.Action](req.Actions)
+	if err != nil {
+		return task.DispatchRequest{}, err
 	}
 	return task.DispatchRequest{
 		Key:         key,

@@ -65,7 +65,7 @@ var _ = Describe(
 					Clock:    clock,
 					Start:    10 * telem.SecondTS,
 				}
-				from := MustOpen(db.OpenWriter(ctx, config))
+				from := MustOpenContext(db.OpenWriter(ctx, config))
 				config.Start, config.Inheriting = 20*telem.SecondTS, true
 				live := from
 
@@ -80,7 +80,7 @@ var _ = Describe(
 						return
 					}
 					if d == nil {
-						d = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+						d = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{other},
 							Clock:    clock,
 							Start:    10 * telem.SecondTS,
@@ -101,7 +101,7 @@ var _ = Describe(
 				MustSucceed2(from.Commit(ctx, skipping(own)))
 				follow("before the refused handoff", 2)
 
-				to := MustOpen(db.OpenWriter(ctx, config))
+				to := MustOpenContext(db.OpenWriter(ctx, config))
 				Expect(db.Handoff(ctx, from, to)).To(SatisfyAll(
 					beMarked(cesium.ErrHandoffRefused),
 					MatchError(ContainSubstring("does not move uncommitted samples")),

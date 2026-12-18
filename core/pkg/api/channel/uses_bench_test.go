@@ -73,6 +73,33 @@ func BenchmarkRetrieveUses(b *testing.B) {
 	}
 	b.Run("page", func(b *testing.B) { run(b, false) })
 	b.Run("page_uses", func(b *testing.B) { run(b, true) })
+	for _, tc := range []struct {
+		name  string
+		where channel.Where
+	}{
+		{"key", channel.Where{Key: &filter.Set[channel.Key]{Eq: &keys[0]}}},
+		{"name", channel.Where{Name: &filter.String{Eq: new("bench_used_0")}}},
+	} {
+		for _, uses := range []bool{false, true} {
+			name := tc.name
+			if uses {
+				name += "_uses"
+			}
+			b.Run(name, func(b *testing.B) {
+				req := apichannel.RetrieveRequest{Where: &tc.where, IncludeUses: uses}
+				b.ReportAllocs()
+				for b.Loop() {
+					res, err := retrieve(subject, req)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(res.Channels) != 1 || res.Channels[0].Key != keys[0] {
+						b.Fatal("expected the first channel")
+					}
+				}
+			})
+		}
+	}
 }
 
 // benchRetrieve returns the retrieve route as the API layer binds it.
@@ -86,7 +113,6 @@ func benchRetrieve(
 		DB:          db,
 		RBAC:        layer.RBAC,
 		Channel:     layer.Channel,
-		Status:      layer.Status,
 		Calculation: layer.Calculation,
 		Holders:     layer.TaskHolders,
 		Impact:      layer.Impact,

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,32 +26,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: a writer commit that the closing state refuses", func() {
-	// stateClosing is true once a goroutine waits in the Close of the state, which
-	// refuses each later call.
-	stateClosing := func() bool {
-		buf := make([]byte, 1<<20)
-		buf = buf[:runtime.Stack(buf, true)]
-		for g := range strings.SplitSeq(string(buf), "\n\n") {
-			lines := strings.SplitN(g, "\n", 3)
-			if len(lines) >= 2 &&
-				strings.Contains(lines[0], "[chan receive") &&
-				strings.Contains(lines[1], "internal/state.(*State).Close(") {
-				return true
-			}
-		}
-		return false
-	}
+var _ = Describe("Check: a synced entry whose state step runs after the stop of Run "+
+	"starts", func() {
 	isStateStep := func(f func()) bool {
 		name := runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name()
 		return strings.HasSuffix(name, "internal/state.(*State).run-fm")
 	}
 
-	DescribeTable("Should keep the records of a synced entry until the state applies "+
-		"them, close with no error, and read the entry at the next Open", func(
-		ctx SpecContext,
-		before bool,
-	) {
+	It("Should keep the records of the entry until the state applies them, stop with "+
+		"no error, and read the entry at the next Open", func(ctx SpecContext) {
 		var (
 			mu    sync.Mutex
 			armed bool
@@ -84,18 +68,10 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
 		}))
-		write := func(seconds ...telem.TimeStamp) {
-			GinkgoHelper()
-			values := make([]int64, len(seconds))
-			for i, s := range seconds {
-				values[i] = int64(s)
-			}
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(values),
-			}), nil))
-		}
-		write(10, 11, 12)
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeries([]int64{10, 11, 12}),
+		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		mu.Lock()
 		armed = true
@@ -114,31 +90,20 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 			defer close(stopped)
 			stop()
 		}()
-		Eventually(stateClosing).Should(BeTrue())
-		write(20, 21, 22)
-		if before {
-			release()
-		}
-		Expect(w.Commit(ctx, nil)).Error().
-			To(MatchError(ContainSubstring("state is closed")))
-		if !before {
-			release()
-		}
+		Consistently(stopped).WithTimeout(50 * time.Millisecond).ShouldNot(BeClosed())
+		release()
 		Eventually(stopped).Should(BeClosed())
-		Expect(w.Close()).To(MatchError(ContainSubstring("state is closed")))
-		Expect(db.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+		Expect(db.Close(ctx)).To(Succeed())
 
 		re := openDBOnFS(ctx, fs, cesium.WithPointerLog())
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, data))
 		Expect(fr.Get(data).Series).To(HaveLen(1))
 		Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
-	},
-		Entry("when the state applies the entry after the refusal", false),
-		Entry("when the state applies the entry while the writer commits", true),
-	)
+	})
 })

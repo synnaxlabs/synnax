@@ -63,7 +63,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	if file != "" {
-		_, err = fmt.Println(file)
+		_, err = fmt.Fprintln(os.Stdout, file)
 	}
 	return err
 }

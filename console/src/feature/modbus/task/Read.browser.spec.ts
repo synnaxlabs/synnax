@@ -143,6 +143,7 @@ describe("Read", () => {
     expect(index.isIndex).toBe(true);
     const updated = await client.modbus.servers.retrieve({ key: dev.key });
     expect(updated.reads).toContainEqual({
+      key: expect.any(String),
       location: { table: "coil", address: 0 },
       index: index.key,
       channel: coil.channel,

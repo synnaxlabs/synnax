@@ -11,7 +11,8 @@
 # the scaler misses queued jobs and they get cancelled. Also fails when an agent seat's
 # CLI is signed out, so its jobs fail, when a shared Claude login needs a new token,
 # when every shared Claude login is at a usage limit, when most control runners are
-# offline, and when the scaler stays switched off.
+# offline, and when the scaler stays switched off. When only a few shared Claude logins
+# are usable, it warns in Slack and passes.
 
 name: Check - Runners
 
@@ -315,12 +316,21 @@ jobs:
             echo "outage=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          if [ "$code" = 4 ]; then
+            echo "low=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           exit "$code"
 
       # login_check.py finds the last outage by this step's name and conclusion.
       - name: Fail while every login is at a usage limit
         if: steps.usage.outputs.outage == 'true'
         run: exit 1
+
+      # login_check.py finds the last low check by this step's name and conclusion.
+      - name: Note that few logins are usable
+        if: steps.usage.outputs.low == 'true'
+        run: cat "$RUNNER_TEMP/usage.txt"
 
       - name: Post the failure to Slack
         if: >-
@@ -338,6 +348,40 @@ jobs:
           if [ -z "$out" ]; then
             text="Claude login usage check could not run. $RUN_URL"
           fi
+          jq --null-input --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+      # The count can cross the threshold many times a day as limits reset, so the warning
+      # posts only after a day with no low check and no outage. When the lookup fails,
+      # warned stays empty, so the warning still posts.
+      - name: Find a warning of the last day
+        id: warned
+        if: github.event_name == 'schedule' && steps.usage.outputs.low == 'true'
+        continue-on-error: true
+        shell: bash
+        working-directory: scripts/runners
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          warned=$(uv run --locked --no-dev login_check.py --warned)
+          echo "warned=$warned" >> "$GITHUB_OUTPUT"
+
+      # This step is last, so its own failure does not post that the check could not run,
+      # and the next check posts the warning again.
+      - name: Post the warning to Slack
+        if: >-
+          github.event_name == 'schedule' && steps.usage.outputs.low == 'true' &&
+          steps.warned.outputs.warned != 'true'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          out=$(grep 'only' "$RUNNER_TEMP/usage.txt")
+          text="Claude logins are running out: ${out//$'\n'/; }. Reviews and agent"
+          text+=" jobs stop when none is left. $RUN_URL"
           jq --null-input --arg text "$text" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"

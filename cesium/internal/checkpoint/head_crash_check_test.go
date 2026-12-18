@@ -143,7 +143,7 @@ var _ = Describe("Check: a crash in the switch of a head", func() {
 				breakSecond(disk)
 				fs := &stopFS{FS: disk, at: at}
 				wrote := checkpoint.Write(fs, db, 3, snapshot(30)) == nil
-				done := wrote && checkpoint.Clean(fs, 3) == nil
+				done := wrote && cleanAgainst(fs, 3) == nil
 				for key := range uint64(8) {
 					image := MustSucceed(disk.Crash(fault.CrashConfig{
 						RunKey:            key,

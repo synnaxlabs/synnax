@@ -12,6 +12,7 @@ package lsp
 import (
 	"context"
 
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
 	"go.lsp.dev/protocol"
@@ -26,17 +27,21 @@ func (s *Server) FoldingRanges(
 		return []protocol.FoldingRange{}, nil
 	}
 	var ranges []protocol.FoldingRange
-	collectFoldingRanges(doc.IR.Symbols, &ranges)
+	collectFoldingRanges(doc, doc.IR.Symbols, &ranges)
 	return ranges, nil
 }
 
-func collectFoldingRanges(scope *symbol.Symbol, ranges *[]protocol.FoldingRange) {
-	if scope.AST != nil && isFoldableKind(scope.Kind) {
+func collectFoldingRanges(
+	doc *document,
+	scope *symbol.Symbol,
+	ranges *[]protocol.FoldingRange,
+) {
+	if scope.AST != nil && isFoldableKind(scope.Kind) && !isBlockBody(scope) {
 		start := scope.AST.GetStart()
 		stop := scope.AST.GetStop()
 		if start != nil && stop != nil {
-			startPos := diagnostics.TokenStart(start)
-			endPos := diagnostics.TokenEnd(stop)
+			startPos := doc.toDocPosition(diagnostics.TokenStart(start))
+			endPos := doc.toDocPosition(diagnostics.TokenEnd(stop))
 			if endPos.Line > startPos.Line {
 				*ranges = append(*ranges, protocol.FoldingRange{
 					StartLine:      startPos.Line,
@@ -53,8 +58,15 @@ func collectFoldingRanges(scope *symbol.Symbol, ranges *[]protocol.FoldingRange)
 		return
 	}
 	for _, child := range scope.Children() {
-		collectFoldingRanges(child, ranges)
+		collectFoldingRanges(doc, child, ranges)
 	}
+}
+
+// isBlockBody reports whether scope is the function that holds the text of a block
+// document. Its braces are not in the text.
+func isBlockBody(scope *symbol.Symbol) bool {
+	_, body := scope.AST.(parser.IBlockContext)
+	return body && scope.Kind == symbol.KindFunction
 }
 
 func isFoldableKind(kind symbol.Kind) bool {

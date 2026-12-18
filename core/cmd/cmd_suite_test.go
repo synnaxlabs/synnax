@@ -10,13 +10,29 @@
 package cmd_test
 
 import (
+	"os"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// runMainEnv makes the test binary run cmd.RunMain instead of the specs.
+const runMainEnv = "SYNNAX_CMD_TEST_RUN_MAIN"
+
+// TestMain runs cmd.RunMain when runMainEnv is set, so a spec can run it in a child
+// process with its own arguments and output.
+func TestMain(m *testing.M) {
+	if os.Getenv(runMainEnv) != "" {
+		cmd.RunMain(start.Options{})
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 func TestCmd(t *testing.T) {
 	RegisterFailHandler(Fail)

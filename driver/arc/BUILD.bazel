@@ -34,6 +34,7 @@ cc_library(
         "//client/cpp/arc",
         "//client/cpp/arc/task",
         "//client/cpp/errors",
+        "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/arc/program",
         "//driver/arc/ranges",
@@ -87,7 +88,6 @@ cc_test(
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
         "//x/cpp/uuid",
-        "@cpp-httplib//:cpp-httplib",
         "@googletest//:gtest_main",
     ],
 )

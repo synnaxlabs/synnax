@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  binary,
   disposable,
   scheduler,
   type Size,
@@ -288,8 +289,10 @@ export class Feed {
       this.signals = this.streamer.demand([payload.key], (frame) => {
         frame.get(payload.key)?.forEach((s) =>
           s
-            .parseJSON(historyChangeZ.array())
-            .flat()
+            .toStrings()
+            .flatMap((str) =>
+              binary.JSON_CODEC.decodeString(str, historyChangeZ.array()),
+            )
             .forEach(({ key, timeRange }) =>
               this.joiner.wake(this.joins.invalidate(key, timeRange)),
             ),

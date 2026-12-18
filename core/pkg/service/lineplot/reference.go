@@ -23,8 +23,8 @@ const channelTable = string(resource.TypeChannel)
 // channelsReference returns the reference from a line plot to the channels on its axes.
 // Deleting a channel removes it from every axis and drops its lines. Deleting the x
 // channel plots the lines against time and keeps their styles.
-func channelsReference() *gorp.KeyReference[Key, LinePlot, channel.Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, channel.Key]{
+func channelsReference() *gorp.KeyReference[Key, *LinePlot, channel.Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, channel.Key]{
 		Name:     "channels",
 		Table:    channelTable,
 		OnDelete: gorp.Detach,

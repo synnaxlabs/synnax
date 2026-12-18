@@ -60,7 +60,9 @@ func createUser(ctx context.Context, username, pwd string, root bool) user.User 
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		if root {
 			u = user.User{Key: uuid.New(), Name: username, RootUser: true, Role: owner}
-			if err := gorp.WrapWriter[user.Key, user.User](tx).Set(ctx, u); err != nil {
+			if err := gorp.WrapWriter[user.Key, *user.User](
+				tx,
+			).Set(ctx, &u); err != nil {
 				return err
 			}
 		} else {
@@ -113,7 +115,7 @@ func purgeUsers(ctx context.Context) {
 	for i, u := range users {
 		keys[i] = u.Key
 	}
-	Expect(gorp.WrapWriter[user.Key, user.User](db).Delete(ctx, keys...)).
+	Expect(gorp.WrapWriter[user.Key, *user.User](db).Delete(ctx, keys...)).
 		To(Succeed())
 	var passwords []password.Password
 	Expect(passwordSvc.NewRetrieve().Entries(&passwords).Exec(ctx, db)).To(Succeed())
@@ -121,7 +123,9 @@ func purgeUsers(ctx context.Context) {
 	for i, p := range passwords {
 		pwKeys[i] = p.Key
 	}
-	Expect(gorp.WrapWriter[password.Key, password.Password](db).Delete(ctx, pwKeys...)).
+	Expect(
+		gorp.WrapWriter[password.Key, *password.Password](db).Delete(ctx, pwKeys...),
+	).
 		To(Succeed())
 }
 

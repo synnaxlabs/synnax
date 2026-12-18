@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -43,28 +44,29 @@ var _ = Describe("Moves", Ordered, func() {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
-	moves := func() testutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
-		return testutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
+	moves := func() testutil.Moves[log.Key, *log.Log, log.Action, log.Writer] {
+		return testutil.Moves[log.Key, *log.Log, log.Action, log.Writer]{
 			DB:        db,
 			Groups:    layer.Group,
 			Projects:  layer.Project,
 			Project:   proj.Key,
 			NewWriter: layer.Log.NewWriter,
-			New: func(name string, p project.Key) log.Log {
-				return defaults.Fill(log.Log{Name: name, Project: &p})
+			New: func(name string, p project.Key) *log.Log {
+				return new(defaults.Fill(log.Log{Name: name, Project: &p}))
 			},
 			Retrieve: func(
 				ctx context.Context,
 				snap gorp.Snapshot,
 				key log.Key,
-			) (l log.Log, err error) {
+			) (l *log.Log, err error) {
+				l = new(log.Log)
 				err = layer.Log.NewRetrieve().
 					Where(log.MatchKeys(key)).
-					Entry(&l).
+					Entry(l).
 					Exec(ctx, snap)
 				return l, err
 			},
-			Location: func(l log.Log) (*group.Key, *project.Key) {
+			Location: func(l *log.Log) (*group.Key, *project.Key) {
 				return l.Group, l.Project
 			},
 			SetGroup: func(g group.Key) log.Action {
@@ -88,13 +90,14 @@ var _ = Describe("Moves", Ordered, func() {
 				snap gorp.Snapshot,
 				keys []log.Key,
 				grouped bool,
-			) (logs []log.Log, err error) {
-				err = layer.Log.NewRetrieve().
+			) ([]*log.Log, error) {
+				var logs []log.Log
+				err := layer.Log.NewRetrieve().
 					Where(log.MatchKeys(keys...)).
 					Where(log.MatchHasGroup(grouped)).
 					Entries(&logs).
 					Exec(ctx, snap)
-				return logs, err
+				return lo.ToSlicePtr(logs), err
 			},
 			OnAction:    layer.Log.OnAction,
 			MoveGroups:  layer.Log.MoveGroups,

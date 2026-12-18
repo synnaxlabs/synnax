@@ -51,10 +51,7 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
-		))
+		groups = channeltestutil.OpenGroups(ctx, node.DB)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
@@ -103,7 +100,7 @@ var _ = Describe("Cutover", func() {
 			d.Model = "NI 9205"
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &d)
 		})
 		return d
 	}
@@ -135,7 +132,7 @@ var _ = Describe("Cutover", func() {
 		GinkgoHelper()
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[legacy.Key, legacy.Device](key)).
+			Where(gorp.MatchKeys[legacy.Key, *legacy.Device](key)).
 			Exists(ctx, node.DB)).To(BeFalse())
 	}
 
@@ -246,7 +243,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewMigrationWriter(tx).Set(ctx, s.ToAny())
+			return stat.NewMigrationWriter(tx).Set(ctx, new(s.ToAny()))
 		})
 		svc := openNI(ctx)
 		typed := retrieveDevice(ctx, svc, d.Key)
@@ -274,7 +271,7 @@ var _ = Describe("Cutover", func() {
 		})
 		inTx(ctx, func(tx gorp.Tx) error {
 			d.Group = &g.Key
-			return gorp.WrapWriter[legacy.Key, legacy.Device](tx).Set(ctx, d)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &d)
 		})
 		Expect(retrieveDevice(ctx, openNI(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
@@ -426,7 +423,7 @@ var _ = Describe("Cutover", func() {
 		})
 		openNI(ctx)
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[legacy.Key, legacy.Device]("lj")).
+			Where(gorp.MatchKeys[legacy.Key, *legacy.Device]("lj")).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 
@@ -481,7 +478,7 @@ var _ = Describe("Cutover", func() {
 		})
 		openNI(ctx)
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[legacy.Key, legacy.Device]("01BB4F2B")).
+			Where(gorp.MatchKeys[legacy.Key, *legacy.Device]("01BB4F2B")).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 	It("Should match the make without regard to case", func(ctx SpecContext) {
@@ -514,7 +511,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewMigrationWriter(tx).Set(ctx, s.ToAny())
+			return stat.NewMigrationWriter(tx).Set(ctx, new(s.ToAny()))
 		})
 		openNI(ctx)
 		var got chassis.Status
@@ -718,10 +715,10 @@ var _ = Describe("Cutover", func() {
 		}
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
-			v2.DigitalWriteConfig,
+			*v2.DigitalWriteConfig,
 		]{DB: node.DB, Name: config.TableName("ni_digital_write")}))
-		Expect(gorp.NewCreate[uuid.UUID, v2.DigitalWriteConfig]().
-			Entries(&[]v2.DigitalWriteConfig{moved, gone}).
+		Expect(gorp.NewCreate[uuid.UUID, *v2.DigitalWriteConfig]().
+			Entries(&[]*v2.DigitalWriteConfig{&moved, &gone}).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(stored.Close()).To(Succeed())
 		svc := openNI(ctx)

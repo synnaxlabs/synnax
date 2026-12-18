@@ -77,7 +77,7 @@ var _ = Describe("Check: an Open on a disk that fails the truncation of channels
 					Expect(filesEnding(disk, key, ".tmp")).To(BeEmpty())
 					Expect(filesEnding(disk, key, ".truncated")).To(BeEmpty())
 				}
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 			failingOpen()
 			failingOpen()
@@ -100,7 +100,7 @@ var _ = Describe("Check: an Open on a disk that fails the truncation of channels
 					strconv.Itoa(int(key))+"/"+quarantined[0],
 				)).To(Equal(telem.NewSeriesV[int64](13, 14, 15).Data))
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("on a full disk", func(disk *fault.FS) { disk.Fill(0) }, syscall.ENOSPC),
 		Entry("on a disk whose syncs fail", func(disk *fault.FS) {

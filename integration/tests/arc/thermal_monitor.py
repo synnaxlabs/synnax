@@ -51,15 +51,14 @@ func calc_temp_error(setpoint f32) {measured f32} f32 {
     return measured - setpoint
 }
 
-start_monitor_cmd => monitor
-abort_cmd => abort
+start_monitor_cmd => monitor()
+abort_cmd => abort()
 
 heater_cmd -> count_heater_cycles() -> cycle_count
 temp_sensor -> track_peak_temp() -> peak_temp
 temp_sensor -> calc_temp_error(50.0) -> temp_error
 
-sequence monitor {
-    a := abort
+sequence monitor() {
     stage heating {
         1 -> heater_cmd
         temp_sensor > 80 => a
@@ -70,9 +69,10 @@ sequence monitor {
         temp_sensor > 80 => a
         temp_sensor < 50 => heating
     }
+    a := abort()
 }
 
-sequence abort {
+sequence abort() {
     stage safed {
         0 -> heater_cmd
         1 -> alarm_active

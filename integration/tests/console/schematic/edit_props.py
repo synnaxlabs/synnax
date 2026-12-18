@@ -25,6 +25,8 @@ EDGE_VARIANTS = [
     "Jacketed",
     "Connection",
     "Capillary",
+    "Vacuum",
+    "Power",
     "Electric signal",
     "Pneumatic signal",
     "Hydraulic signal",

@@ -48,7 +48,7 @@ var _ = Describe("NI cut", func() {
 		Expect(d.Name).To(Equal("Module"))
 		Expect(d.ResourceName).To(Equal("Dev1"))
 		Expect(layer.Device.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device]("01BB4F2A")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("01BB4F2A")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

@@ -97,6 +97,13 @@
     }
 }
 
+/* A floating dialog's width does not depend on its left edge, so content that widens
+   after the frame places it, as when a font loads, takes one move and does not wrap. A
+   component rule's width wins. */
+:where(.lyra-dialog__dialog.lyra--floating) {
+    width: max-content;
+}
+
 /* Every floating dialog shares one fill. A shade prop or a component rule wins. */
 :where(.lyra-dialog__dialog:not(.lyra--modal)) {
     background-color: var(--pluto-gray-l1-l2);

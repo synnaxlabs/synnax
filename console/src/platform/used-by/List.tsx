@@ -81,14 +81,21 @@ const USE_ORDER = compare.chain<ResolvedUse>(
   compare.by(({ resource: r }) => r.id.key),
 );
 
-interface EntryProps {
-  resource: resource.Resource;
-  select?: (key: string) => void;
-  onSelect?: () => void;
+type Open = (record: resource.Resource) => void;
+
+interface RowsProps extends Pick<ListProps, "selects"> {
+  rows: readonly ResolvedUse[];
+  /** Returns the click handler for a row, or undefined for a plain name. */
+  action: (row: ResolvedUse, open?: Open) => (() => void) | undefined;
+}
+
+interface EntryProps extends Pick<RowsProps, "action" | "selects"> {
+  row: ResolvedUse;
 }
 
 /** A use of the item. A click opens it as a double click on its tree item does. */
-const Entry = ({ resource: r, select, onSelect }: EntryProps): ReactElement => {
+const Entry = ({ row, action, selects }: EntryProps): ReactElement => {
+  const { resource: r } = row;
   const Item = Tree.useItems()[r.id.type] ?? Tree.DefaultItem;
   const content = (
     <>
@@ -117,13 +124,9 @@ const Entry = ({ resource: r, select, onSelect }: EntryProps): ReactElement => {
       {content}
     </Button.Button>
   );
-  if (select != null)
-    return renderButton(() => {
-      onSelect?.();
-      select(r.id.key);
-    });
-  // A use that nothing opens is plain text, so it promises no action.
-  if (!Item.selectable)
+  const render = (open?: Open) => {
+    const click = action(row, open);
+    if (click != null) return renderButton(click);
     return (
       <Text.Text
         el="div"
@@ -136,16 +139,10 @@ const Entry = ({ resource: r, select, onSelect }: EntryProps): ReactElement => {
         {content}
       </Text.Text>
     );
-  return (
-    <Item.OnSelect>
-      {(open) =>
-        renderButton(() => {
-          onSelect?.();
-          open(r);
-        })
-      }
-    </Item.OnSelect>
-  );
+  };
+  const select = selects?.[r.id.type];
+  if (select != null) return render(({ id }) => select(id.key));
+  return Item.selectable ? <Item.OnSelect>{render}</Item.OnSelect> : render();
 };
 
 interface SectionProps extends PropsWithChildren {
@@ -269,24 +266,40 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
     return r == null ? [] : [{ resource: r, direction }];
   });
   if (resolved.length === 0) return <Unused kind={kind} />;
-  const groups = group(resolved.toSorted(USE_ORDER), ({ direction }) => direction);
   return (
-    <>
-      {groups.map(({ title, items }) => (
+    <Rows
+      rows={resolved}
+      selects={selects}
+      action={({ resource: r }, open) => {
+        if (open == null) return;
+        return () => {
+          onSelect?.();
+          open(r);
+        };
+      }}
+    />
+  );
+};
+
+/** Groups already resolved uses without starting another resource lookup. */
+export const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
+  <>
+    {group(rows.toSorted(USE_ORDER), ({ direction }) => direction).map(
+      ({ title, items }) => (
         <Section key={title ?? ""} title={title} count={items.length}>
-          {items.map(({ resource: r }) => (
+          {items.map((row) => (
             <Entry
-              key={resource.idToString(r.id)}
-              resource={r}
-              select={selects?.[r.id.type]}
-              onSelect={onSelect}
+              key={resource.idToString(row.resource.id)}
+              row={row}
+              selects={selects}
+              action={action}
             />
           ))}
         </Section>
-      ))}
-    </>
-  );
-};
+      ),
+    )}
+  </>
+);
 
 export interface ListProps {
   /** The kind of the item, such as "secret". */

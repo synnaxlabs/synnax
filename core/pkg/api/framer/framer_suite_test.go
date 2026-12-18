@@ -79,7 +79,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
-		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS)))),
+		TS: DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
+		),
 	}
 	StartRun(store.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
@@ -121,6 +123,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		APIKey:      svc.APIKey,
 		Password:    svc.Password,
 		Rack:        svc.Rack,
+		Task:        svc.Task,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).

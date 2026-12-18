@@ -171,7 +171,7 @@ type burstClient struct {
 // clients publish burst messages to topic as they subscribe to it.
 func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+	return runFactory(mqtt.FactoryConfig{
 		Brokers:     mqttSvc.Brokers,
 		Secret:      secretSvc,
 		Certificate: certSvc,
@@ -192,7 +192,7 @@ func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 			c.Client = paho.NewClient(opts)
 			return c
 		},
-	}))
+	})
 }
 
 // Subscribe implements paho.Client. It does not call GinkgoHelper: its caller is the
@@ -1042,7 +1042,9 @@ var _ = Describe("Read task", func() {
 			cfg["auto_start"] = true
 			t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 			configured := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(configured.Stop(ctx)).To(Succeed()) },
+			)
 			StartRun(configured.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})

@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -17,6 +21,8 @@
 
 #include "gtest/gtest.h"
 #include <grpcpp/security/server_credentials.h>
+#include <grpcpp/security/tls_certificate_verifier.h>
+#include <grpcpp/security/tls_credentials_options.h>
 #include <grpcpp/server.h>
 #include <grpcpp/server_builder.h>
 #include <grpcpp/server_context.h>
@@ -361,6 +367,75 @@ TEST(testGRPC, testPoolChannelReuse) {
         << "Pool should maintain only one channel for the same host:port";
 }
 
+/// @brief the times at which a channel reached its server.
+struct Dials {
+    std::mutex mu;
+    std::vector<std::chrono::steady_clock::time_point> times;
+
+    std::size_t count() {
+        std::lock_guard lock(this->mu);
+        return this->times.size();
+    }
+
+    /// @brief returns the time between dial i and the one after it.
+    std::chrono::steady_clock::duration gap(const std::size_t i) {
+        std::lock_guard lock(this->mu);
+        return this->times.at(i + 1) - this->times.at(i);
+    }
+};
+
+/// @brief refuses the certificate of each server and records the dial, so no try of a
+/// channel to connect succeeds.
+class RefusingVerifier final
+    : public ::grpc::experimental::ExternalCertificateVerifier {
+    std::shared_ptr<Dials> dials;
+
+public:
+    explicit RefusingVerifier(std::shared_ptr<Dials> dials): dials(std::move(dials)) {}
+
+    bool Verify(
+        ::grpc::experimental::TlsCustomVerificationCheckRequest *,
+        std::function<void(::grpc::Status)>,
+        ::grpc::Status *sync_status
+    ) override {
+        std::lock_guard lock(this->dials->mu);
+        this->dials->times.push_back(std::chrono::steady_clock::now());
+        *sync_status = {::grpc::StatusCode::UNAUTHENTICATED, "refused"};
+        return true;
+    }
+
+    void Cancel(::grpc::experimental::TlsCustomVerificationCheckRequest *) override {}
+};
+
+/// @brief it should not wait longer between its tries to connect as an outage goes on.
+TEST(testGRPC, testKeepsPaceOfReconnects) {
+    const testutil::Server server(
+        testutil::tls_credentials(
+            "freighter/cpp/grpc/testutil/test_cert.pem",
+            "freighter/cpp/grpc/testutil/test_key.pem"
+        )
+    );
+    const auto dials = std::make_shared<Dials>();
+    ::grpc::experimental::TlsChannelCredentialsOptions opts;
+    opts.set_verify_server_certs(false);
+    opts.set_certificate_verifier(
+        ::grpc::experimental::ExternalCertificateVerifier::Create<RefusingVerifier>(
+            dials
+        )
+    );
+    Pool pool(::grpc::experimental::TlsCredentials(opts));
+    const auto channel = ASSERT_NIL_P(pool.get_channel(x::url::URL(server.target)));
+    channel->GetState(true);
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        dials->count(),
+        5,
+        std::chrono::seconds(60),
+        std::chrono::milliseconds(10)
+    );
+    // The least of two gaps, so one late thread does not fail the spec.
+    EXPECT_LT(std::min(dials->gap(2), dials->gap(3)), std::chrono::seconds(2));
+}
+
 /// @brief it should not crash when calling close_send on a dead connection.
 TEST(testGRPC, testCloseSendOnDeadConnection) {
     auto pool = std::make_shared<Pool>();
@@ -392,6 +467,12 @@ public:
     std::size_t failures = 0;
     std::mutex mu;
     std::vector<std::chrono::system_clock::duration> remaining;
+
+    /// @brief returns the number of calls that arrived.
+    std::size_t calls() {
+        std::lock_guard lock(this->mu);
+        return this->remaining.size();
+    }
 
     ::grpc::Status Exec(
         ::grpc::ServerContext *context,
@@ -511,6 +592,71 @@ TEST_F(DeadlineTest, UnaryFailsAtCallerDeadline) {
     const auto err = sent.get().second;
     EXPECT_EQ(status, std::future_status::ready);
     ASSERT_OCCURRED_AS(err, TIMEOUT);
+}
+
+/// @brief it should end a unary call in flight, and refuse a later one, once the
+/// canceler of the pool cancels.
+TEST_F(DeadlineTest, PoolCancelerEndsUnaryCalls) {
+    this->service.delay = std::chrono::seconds(10);
+    const auto canceler = std::make_shared<Canceler>();
+    const auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        UNARY_TIMEOUT,
+        canceler
+    );
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto sent = std::async(std::launch::async, [&client] {
+        auto mes = test::Message();
+        return client.send("", mes);
+    });
+    ASSERT_EVENTUALLY_EQ(this->service.calls(), 1);
+    canceler->cancel();
+    const auto status = sent.wait_for(std::chrono::seconds(5));
+    // Ends a call that the canceler did not end.
+    this->server->Shutdown(std::chrono::system_clock::now());
+    EXPECT_EQ(status, std::future_status::ready);
+    ASSERT_OCCURRED_AS_P(sent.get(), x::errors::CANCELLED);
+    auto mes = test::Message();
+    ASSERT_OCCURRED_AS_P(client.send("", mes), x::errors::CANCELLED);
+    EXPECT_EQ(this->service.calls(), 1);
+}
+
+/// @brief it should send a call that has a canceler of its own after the canceler of
+/// the pool cancels.
+TEST_F(DeadlineTest, OwnCancelerReplacesPoolCanceler) {
+    const auto canceler = std::make_shared<Canceler>();
+    canceler->cancel();
+    const auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        UNARY_TIMEOUT,
+        canceler
+    );
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, this->target);
+    auto mes = test::Message();
+    ASSERT_NIL_P(client.send_cancellable("", mes, std::make_shared<Canceler>()));
+}
+
+/// @brief it should end an open stream that waits on the server once the canceler of
+/// the pool cancels.
+TEST(testGRPC, testPoolCancelerEndsStream) {
+    const testutil::Server server;
+    const auto canceler = std::make_shared<Canceler>();
+    auto pool = std::make_shared<Pool>(
+        ::grpc::InsecureChannelCredentials(),
+        Keepalive{},
+        UNARY_TIMEOUT,
+        canceler
+    );
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    auto received = std::async(std::launch::async, [&] {
+        return stream->receive().second;
+    });
+    canceler->cancel();
+    ASSERT_OCCURRED_AS(received.get(), x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS_P(client.stream(""), x::errors::CANCELLED);
 }
 
 /// @brief it should give each attempt of a retried unary call the full unary timeout

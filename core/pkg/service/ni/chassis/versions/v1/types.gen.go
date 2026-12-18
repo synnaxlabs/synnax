@@ -57,7 +57,7 @@ type Chassis struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Chassis) Validate() error {
-	v := validate.New("Chassis")
+	v := validate.New()
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("resource_name", c.ResourceName)
 	v.NotEmptyString("model", c.Model)

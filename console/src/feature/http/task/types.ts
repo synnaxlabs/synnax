@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, type task } from "@synnaxlabs/client";
+import { http, rack, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Device } from "@/feature/http/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "http";
+export const PREFIX = rack.integrationZ.enum.http;
 
 type Request = Pick<http.ReadEndpoint, "disabled" | "headers">;
 

@@ -56,7 +56,7 @@ var _ = Describe("NewPendingMigration", func() {
 				Message: message,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewMigrationWriter(tx).Set(ctx, stored)
+				return statuses.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,

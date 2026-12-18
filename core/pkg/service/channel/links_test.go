@@ -538,9 +538,9 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 		// Other channels hold the keys that "2024" and "007" would read as, so a reader
 		// that took them as keys would bind the wrong channel.
 		for _, local := range []channel.LocalKey{2024, 7} {
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(
 				ctx,
-				channel.Channel{
+				&channel.Channel{
 					LocalKey: local,
 					Name:     "key_" + channel.Key(local).String(),
 					DataType: telem.Float32T,

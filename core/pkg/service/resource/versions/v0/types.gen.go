@@ -132,7 +132,7 @@ type ID struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ID) Validate() error {
-	v := validate.New("ID")
+	v := validate.New()
 	v.Ternaryf("type", !i.Type.IsValid(), "invalid type: %v", i.Type)
 	return v.Error()
 }

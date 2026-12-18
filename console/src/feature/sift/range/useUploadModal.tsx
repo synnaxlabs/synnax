@@ -15,8 +15,7 @@ import {
   type ranger,
   type sift,
   type status,
-  TimeRange,
-  TimeSpan,
+  UploadRejectedError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -30,7 +29,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
-import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
+import { type CrudeTimeRange, deep, errors } from "@synnaxlabs/x";
 import { useState } from "react";
 import * as z from "zod";
 
@@ -39,8 +38,6 @@ import { Environment } from "@/feature/sift/environment";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
-
-const UPLOAD_TIMEOUT = TimeSpan.seconds(15);
 
 // The environment select sets rack, which the upload does not read.
 const formSchema = z.object({
@@ -63,25 +60,22 @@ export interface UploadModalParams {
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, builtin: { eq: false } },
+  where: {
+    virtual: false,
+    isIndex: { eq: false },
+    builtin: { eq: false },
+  },
 };
-
-// The query keeps calculated channels, which the Core does not store.
-const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
 
 const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to upload",
 };
 
-// Case conversion drops the JSON form of a TimeRange, so the span goes as bare values.
-const encodeTimeRange = (tr: CrudeTimeRange) => {
-  const { start, end } = new TimeRange(tr);
-  return { start: start.valueOf(), end: end.valueOf() };
-};
+type Rejection = Pick<status.Status, "message" | "description">;
 
 interface UploadButtonProps extends UploadModalParams {
   onUploaded: () => void;
-  onRejection: (rejection: status.Status | null) => void;
+  onRejection: (rejection: Rejection | null) => void;
 }
 
 const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonProps) => {
@@ -98,24 +92,16 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
       async () => {
         if (client == null) throw new DisconnectedError();
         const { device, asset, channels } = get(path.config).value;
-        const data =
-          typeof source === "string"
-            ? { range: source }
-            : { timeRange: encodeTimeRange(source) };
+        const from =
+          typeof source === "string" ? { rangeKey: source } : { timeRange: source };
         const env = await client.sift.environments.retrieve({ key: device });
-        const scanTask = await client.tasks.retrieve({
-          type: Environment.SCAN_TYPE,
-          rack: env.rack,
-          one: true,
-          schemas: Environment.SCAN_SCHEMAS,
-        });
-        const res = await scanTask.executeCommandSync({
-          type: Environment.UPLOAD_COMMAND_TYPE,
-          timeout: UPLOAD_TIMEOUT,
-          args: { environment: device, channels, asset, ...data },
-        });
-        // The reply of the scan task notifies a rejection on its own.
-        if (res.variant === "error") return onRejection(res);
+        try {
+          await client.sift.upload(env, { asset, channels, ...from });
+        } catch (e) {
+          // The reply of the scan task notifies a rejection on its own.
+          if (e instanceof UploadRejectedError) return onRejection(e.toStatus());
+          throw errors.fromUnknown(e);
+        }
         addStatus({
           variant: "success",
           name,
@@ -149,7 +135,7 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
     schema: formSchema,
     values: { rack: 0, config: { device, asset: "", channels: [] } },
   });
-  const [rejection, setRejection] = useState<status.Status | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
   return (
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("sift-upload")}>
@@ -178,7 +164,6 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
                 value={value}
                 onChange={onChange}
                 query={CHANNEL_QUERY}
-                filter={isStored}
                 triggerProps={CHANNEL_TRIGGER_PROPS}
                 full="x"
               />

@@ -81,8 +81,8 @@ class ValueCellConfig(BaseModel):
 
     variant: Literal["value"] = "value"
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=2147483647)
-    precision: int | None = Field(default=None, ge=-2147483648, le=2147483647)
+    rolling_average: int = Field(default=1, ge=1, le=65535)
+    precision: int | None = Field(default=None, ge=0, le=17)
     notation: notation_.Notation = "standard"
     redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
     fill_color: color.Ref | None = None

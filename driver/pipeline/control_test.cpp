@@ -635,9 +635,12 @@ TEST(ControlPipeline, StopsWhenStopComesAsStreamerOpens) {
     ASSERT_NIL(sink->stop_err);
 }
 
-/// @brief it should not cancel a streamer that is open when the pipeline stops.
-TEST(ControlPipeline, KeepsOpenStreamerOnStop) {
-    const auto factory = std::make_shared<CancelerStreamerFactory>();
+/// @brief it should cancel a streamer that is open when the pipeline stops, so the stop
+/// does not wait for a silent Core, and report no error.
+TEST(ControlPipeline, CancelsOpenStreamerOnStop) {
+    const auto factory = std::make_shared<CancelerStreamerFactory>(
+        x::errors::CANCELLED
+    );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(
         factory,
@@ -649,7 +652,7 @@ TEST(ControlPipeline, KeepsOpenStreamerOnStop) {
     ASSERT_EVENTUALLY_GE(sink->opens.load(), 1);
     control.stop();
     ASSERT_NIL(sink->stop_err);
-    ASSERT_FALSE(factory->canceler()->is_cancelled());
+    ASSERT_TRUE(factory->canceler()->is_cancelled());
 }
 
 /// @brief it should tell the sink about each wait for the Core before a reopen.

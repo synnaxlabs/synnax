@@ -43,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_slave_delete";
 
 type Stored = Omit<Slave, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -83,7 +79,6 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...slave }: Slave): Stored => slave,
       request: {
         list: { cursor, compare: compareCursors },
         matches: (d, req) => matches(d, req.where),

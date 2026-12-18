@@ -76,7 +76,7 @@ var _ = Describe("Create durability", func() {
 			m.take(fmt.Sprintf("return of write %d", i+1))
 		}
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		m.take("return of Close")
 		Expect(m.err).ToNot(HaveOccurred())
 		Expect(m.images).ToNot(BeEmpty())

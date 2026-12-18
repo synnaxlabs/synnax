@@ -19,10 +19,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, type location, primitive } from "@synnaxlabs/x";
+import { bounds, deep, type location, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { useHasCoil } from "@/schematic/assembly/coilHosts";
+import { COIL_MIN_HEIGHT, coilMinWidth } from "@/schematic/assembly/geometry";
 import { Ends } from "@/schematic/ends";
 import { Border } from "@/schematic/node/common/border";
 import { Form } from "@/schematic/node/common/form";
@@ -50,14 +52,12 @@ const BoxBorderRadiusNumeric = ({
 
 const BoxBorderRadiusInput = Component.renderProp(BoxBorderRadiusNumeric);
 
-/** SHAPES holds the name the Console shows for each shape of a vessel. */
 const SHAPES: Record<schematic.VesselShape, string> = {
   vertical: "Vertical",
   horizontal: "Horizontal",
   sphere: "Sphere",
 };
 
-/** HEADS holds the name the Console shows for each head of a vessel. */
 const HEADS: Record<schematic.VesselHeads, string> = {
   flat: "Flat",
   dished: "Dished",
@@ -65,7 +65,6 @@ const HEADS: Record<schematic.VesselHeads, string> = {
   cone: "Cone",
 };
 
-/** SUPPORTS holds the name the Console shows for each support of a vessel. */
 const SUPPORTS: Record<schematic.VesselSupports, string> = {
   legs: "Legs",
   skirt: "Skirt",
@@ -317,12 +316,27 @@ const FillForm = (): ReactElement => {
 };
 
 export const TankForm = ({
+  nodeKey,
+  accessories,
   tab,
   onTabChange,
   showBorderRadius = false,
   showStrokeWidth = false,
   showFillTab = false,
 }: TankFormProps): ReactElement => {
+  const hasCoil = useHasCoil(nodeKey);
+  const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
+  const sizeProps = (lower: number) =>
+    hasCoil
+      ? {
+          ...Form.DIMENSIONS_INPUT_PROPS,
+          bounds: {
+            ...bounds.construct(Form.DIMENSIONS_INPUT_PROPS.bounds ?? bounds.INFINITE),
+            lower,
+          },
+        }
+      : Form.DIMENSIONS_INPUT_PROPS;
+  const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
   const label = (
     <Base.Section title="Label">
       <Label.Form path={path.label} />
@@ -339,23 +353,38 @@ export const TankForm = ({
             {BoxBorderRadiusInput}
           </Base.Field>
         ) : (
-          <VesselFields />
+          !jacket && <VesselFields />
         )}
         {showStrokeWidth && <Form.StrokeWidthField />}
         {!showBorderRadius && <Form.EndsField />}
       </Base.Section>
-      <Base.Section title="Dimensions">
-        <Base.NumericField
-          path={path.dimensions.width}
-          label="Width"
-          inputProps={Form.DIMENSIONS_INPUT_PROPS}
-        />
-        <Base.NumericField
-          path={path.dimensions.height}
-          label="Height"
-          inputProps={Form.DIMENSIONS_INPUT_PROPS}
-        />
-      </Base.Section>
+      {jacket ? (
+        <Base.Section title="Jacket">
+          <Base.NumericField
+            path={path.jacketCoverage}
+            label="Coverage"
+            inputProps={{
+              bounds: { lower: 10, upper: 100 },
+              endContent: "%",
+              integer: true,
+            }}
+          />
+        </Base.Section>
+      ) : (
+        <Base.Section title="Dimensions">
+          <Base.NumericField
+            path={path.dimensions.width}
+            label="Width"
+            inputProps={sizeProps(coilMinWidth(shape))}
+          />
+          <Base.NumericField
+            path={path.dimensions.height}
+            label="Height"
+            inputProps={sizeProps(COIL_MIN_HEIGHT)}
+          />
+        </Base.Section>
+      )}
+      {showFillTab && !jacket && accessories}
       {!showBorderRadius && <NozzlesSection />}
     </>
   );

@@ -51,7 +51,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.panel")
+	v := validate.New()
 	v.NotNil("panel", c.Panel)
 	return v.Error()
 }
@@ -165,9 +165,6 @@ func (s *Service) Retrieve(
 }
 
 // DispatchRequest carries an action sequence to apply to a single panel.
-// DispatchKey is a client-generated identifier for the batch, registered as
-// outstanding by the client before the request so it can recognize and skip
-// its own broadcast echo.
 type DispatchRequest = actions.DispatchRequest[panel.Key, panel.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

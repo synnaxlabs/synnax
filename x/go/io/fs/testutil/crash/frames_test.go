@@ -149,7 +149,7 @@ func (l *frameLog) Recovered(context.Context) ([]crash.Record, error) {
 	return l.records, nil
 }
 
-func (l *frameLog) Close() error { return l.f.Close() }
+func (l *frameLog) Close(context.Context) error { return l.f.Close() }
 
 var _ = DescribeTable(
 	"Should pass a log that reads the header and the body of a frame in two calls",

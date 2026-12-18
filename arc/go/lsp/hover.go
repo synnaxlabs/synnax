@@ -212,7 +212,7 @@ var operatorDocs = map[string]string{
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence main {\n    stage first {\n        if ready => second\n    }\n    stage second {}\n}",
+			"sequence main() {\n    stage first {\n        if ready => second\n    }\n    stage second {}\n}",
 		),
 		doc.Divider(),
 		doc.Paragraph(
@@ -296,7 +296,7 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence name {\n    stage stageName {\n        // body\n    }\n}",
+			"sequence name() {\n    stage stageName {\n        // body\n    }\n}",
 		),
 	).Render(),
 	parser.LiteralSEQUENCE: doc.New(
@@ -305,7 +305,7 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence name {\n    stage first {\n        // initial stage\n    }\n}",
+			"sequence name() {\n    stage first {\n        // initial stage\n    }\n}",
 		),
 	).Render(),
 	parser.LiteralIF: doc.New(
@@ -331,7 +331,7 @@ var keywordDocs = map[string]string{
 				"sequence from its last stage or step.",
 		),
 		doc.Divider(),
-		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
+		doc.Code("arc", "stage first() {\n    pressure > 500 => next\n}"),
 	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
@@ -763,7 +763,7 @@ func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		kind = "Sequence"
 	}
 	d := doc.New(doc.TitleWithKind(displayName, kind))
-	if sym.IsParameterized() {
+	if sym.IsTemplate() {
 		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
 	}
 	if sym.Kind != symbol.KindSequence {

@@ -56,7 +56,7 @@ type listUploadsArgs struct {
 
 // validate rejects a zero range, which names no range.
 func (a listUploadsArgs) validate() error {
-	v := validate.New("sift.list_uploads")
+	v := validate.New()
 	v.Ternary("range", a.Range == uuid.Nil(), "required")
 	return v.Error()
 }

@@ -45,7 +45,7 @@ var _ = Describe("Orphan pass", func() {
 			DataType: telem.TimestampT,
 		})).To(Succeed())
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		// A channel file that fails its check leaves key 1, with no segment, torn.
 		damageChannelFile(disk, 1)
 		gate := rootListGateFS{
@@ -70,7 +70,7 @@ var _ = Describe("Orphan pass", func() {
 		Eventually(deleted).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 		Eventually(disk.Exists).WithArguments("1").Should(BeFalse())
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
 

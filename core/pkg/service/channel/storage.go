@@ -62,7 +62,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}
 	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := s.pendingDrops.NewDelete().
-			Where(gorp.MatchKeys[uuid.UUID, PendingDrop](d.Key)).
+			Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](d.Key)).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
@@ -79,8 +79,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 // or create runs.
 func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	var pending []PendingDrop
-	if err := s.pendingDrops.NewRetrieve().
-		Entries(&pending).
+	if err := gorp.BindValues(s.pendingDrops.NewRetrieve(), &pending).
 		Exec(ctx, s.db); err != nil {
 		return err
 	}

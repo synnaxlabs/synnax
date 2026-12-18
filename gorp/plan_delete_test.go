@@ -58,7 +58,7 @@ const pdTaskTag uint8 = 3
 func pdChannelRef[E gorp.Entry[string]](
 	name string,
 	onDelete gorp.OnDelete,
-	targets func(e *E) []uint32,
+	targets func(e E) []uint32,
 	tag uint8,
 ) gorp.Reference[string, E] {
 	cfg := gorp.KeyReferenceConfig[string, E, uint32]{
@@ -67,7 +67,7 @@ func pdChannelRef[E gorp.Entry[string]](
 		OnDelete: onDelete,
 		Kind:     gorp.Use,
 		Tag:      tag,
-		Targets: func(e *E) []uint32 {
+		Targets: func(e E) []uint32 {
 			return slices.DeleteFunc(targets(e), func(k uint32) bool { return k == 0 })
 		},
 	}
@@ -77,15 +77,15 @@ func pdChannelRef[E gorp.Entry[string]](
 // pdDetachRef returns a Detach reference to the channels in the list at field.
 func pdDetachRef[E gorp.Entry[string]](
 	name string,
-	field func(e *E) *[]uint32,
+	field func(e E) *[]uint32,
 ) gorp.Reference[string, E] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, uint32]{
 		Name:     name,
 		Table:    "channel",
 		OnDelete: gorp.Detach,
 		Kind:     gorp.Use,
-		Targets:  func(e *E) []uint32 { return slices.Clone(*field(e)) },
-		Detach: func(e *E, t uint32) {
+		Targets:  func(e E) []uint32 { return slices.Clone(*field(e)) },
+		Detach: func(e E, t uint32) {
 			*field(e) = slices.DeleteFunc(
 				*field(e),
 				func(k uint32) bool { return k == t },
@@ -111,8 +111,8 @@ func openPDCalcs(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *pdCalc] {
 		DB:   db,
 		Name: "calc",
 		References: []gorp.Reference[string, *pdCalc]{
-			pdChannelRef("output", gorp.Cascade, func(c **pdCalc) []uint32 {
-				return []uint32{(*c).Output}
+			pdChannelRef("output", gorp.Cascade, func(c *pdCalc) []uint32 {
+				return []uint32{c.Output}
 			}, 0),
 		},
 	}))
@@ -128,13 +128,13 @@ func openPDHolders(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *pdHolder] 
 		References: []gorp.Reference[string, *pdHolder]{
 			pdDetachRef(
 				"plotted",
-				func(h **pdHolder) *[]uint32 { return &(*h).Plotted },
+				func(h *pdHolder) *[]uint32 { return &h.Plotted },
 			),
-			pdChannelRef("tasks", gorp.Restrict, func(h **pdHolder) []uint32 {
-				return slices.Clone((*h).Tasks)
+			pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
+				return slices.Clone(h.Tasks)
 			}, pdTaskTag),
-			pdChannelRef("symbol", gorp.Weak, func(h **pdHolder) []uint32 {
-				return []uint32{(*h).Symbol}
+			pdChannelRef("symbol", gorp.Weak, func(h *pdHolder) []uint32 {
+				return []uint32{h.Symbol}
 			}, 0),
 		},
 	}))
@@ -166,18 +166,18 @@ var _ = Describe("PlanDelete", func() {
 							Table:    "calc",
 							OnDelete: gorp.Cascade,
 							Kind:     gorp.Place,
-							Targets:  func(w **pdWidget) []string { return []string{(*w).Calc} },
+							Targets:  func(w *pdWidget) []string { return []string{w.Calc} },
 						},
 					),
-					pdChannelRef("channel", gorp.Restrict, func(w **pdWidget) []uint32 {
-						return []uint32{(*w).Channel}
+					pdChannelRef("channel", gorp.Restrict, func(w *pdWidget) []uint32 {
+						return []uint32{w.Channel}
 					}, 0),
 				},
 			}))
 			holders = openPDHolders(ctx, db)
 			for k := uint32(1); k <= 3; k++ {
 				Expect(
-					channels.NewCreate().Entry(new(&pdChannel{Key: k})).Exec(ctx, db),
+					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
 				).
 					To(Succeed())
 			}
@@ -187,11 +187,11 @@ var _ = Describe("PlanDelete", func() {
 			for _, e := range entries {
 				switch e := e.(type) {
 				case *pdCalc:
-					Expect(calcs.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
+					Expect(calcs.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 				case *pdWidget:
-					Expect(widgets.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
+					Expect(widgets.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 				case *pdHolder:
-					Expect(holders.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
+					Expect(holders.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 				default:
 					Fail(fmt.Sprintf("no table holds %T", e))
 				}
@@ -216,7 +216,7 @@ var _ = Describe("PlanDelete", func() {
 		kvs := DeferClose(memkv.New())
 		pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
 		Expect(gorp.NewCreate[uint32, *pdChannel]().
-			Entry(new(&pdChannel{Key: 1})).
+			Entry(&pdChannel{Key: 1}).
 			Exec(ctx, pre)).To(Succeed())
 		failing := gorp.Wrap(
 			&failOnceDB{DB: kvs, err: errors.New("populate failed")},
@@ -227,8 +227,8 @@ var _ = Describe("PlanDelete", func() {
 			DB:   failing,
 			Name: "calc",
 			References: []gorp.Reference[string, *pdCalc]{
-				pdChannelRef("output", gorp.Cascade, func(c **pdCalc) []uint32 {
-					return []uint32{(*c).Output}
+				pdChannelRef("output", gorp.Cascade, func(c *pdCalc) []uint32 {
+					return []uint32{c.Output}
 				}, 0),
 			},
 		}))
@@ -418,31 +418,31 @@ var _ = Describe("Planned delete", func() {
 					Table:    "channel",
 					OnDelete: gorp.Detach,
 					Kind:     gorp.Use,
-					Targets:  func(h **pdHolder) []uint32 { return (*h).Plotted },
-					Detach: func(h **pdHolder, t uint32) {
-						(*h).Plotted = slices.DeleteFunc(
-							(*h).Plotted,
+					Targets:  func(h *pdHolder) []uint32 { return h.Plotted },
+					Detach: func(h *pdHolder, t uint32) {
+						h.Plotted = slices.DeleteFunc(
+							h.Plotted,
 							func(k uint32) bool {
 								return k == t
 							},
 						)
 					},
 				}),
-				pdChannelRef("tasks", gorp.Restrict, func(h **pdHolder) []uint32 {
-					return slices.Clone((*h).Tasks)
+				pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
+					return slices.Clone(h.Tasks)
 				}, 0),
 			},
 		}))
 		for k := uint32(1); k <= 2; k++ {
-			Expect(channels.NewCreate().Entry(new(&pdChannel{Key: k})).Exec(ctx, db)).
+			Expect(channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db)).
 				To(Succeed())
 		}
 		Expect(
-			calcs.NewCreate().Entry(new(&pdCalc{Key: "c", Output: 1})).Exec(ctx, db),
+			calcs.NewCreate().Entry(&pdCalc{Key: "c", Output: 1}).Exec(ctx, db),
 		).
 			To(Succeed())
 		Expect(holders.NewCreate().
-			Entry(new(&pdHolder{Key: "p", Plotted: []uint32{1, 2}})).
+			Entry(&pdHolder{Key: "p", Plotted: []uint32{1, 2}}).
 			Exec(ctx, db)).To(Succeed())
 	})
 	deletePlanned := func(ctx SpecContext, tx gorp.Tx, effects gorp.DeleteEffects) error {
@@ -494,7 +494,7 @@ var _ = Describe("Planned delete", func() {
 		ctx SpecContext,
 	) {
 		Expect(holders.NewCreate().
-			Entry(new(&pdHolder{Key: "t", Tasks: []uint32{1}})).
+			Entry(&pdHolder{Key: "t", Tasks: []uint32{1}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			effects, err := channels.PlanDelete(ctx, tx, []uint32{1})
@@ -516,7 +516,7 @@ var _ = Describe("Planned delete", func() {
 		ctx SpecContext,
 	) {
 		Expect(holders.NewCreate().
-			Entry(new(&pdHolder{Key: "t", Tasks: []uint32{1}})).
+			Entry(&pdHolder{Key: "t", Tasks: []uint32{1}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			effects, err := channels.PlanDelete(ctx, tx, []uint32{1})

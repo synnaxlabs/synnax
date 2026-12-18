@@ -84,9 +84,9 @@ class _TestConductor:
         else:
             self.name = validate_and_sanitize_name(str(name).lower())
 
-        # Establish the run directory before anything else writes artifacts.
-        # Capture the server log's current size so that the run-scoped slice
-        # at exit doesn't include lines from prior server sessions.
+        # Establish the run directory before anything else writes artifacts. Capture the
+        # server log's current size so that the run-scoped slice at exit doesn't include
+        # lines from prior server sessions.
         self.run_dir = run_dir.create(self.name)
         self.started_at = time.time()
         self._server_log_path = server_log_path

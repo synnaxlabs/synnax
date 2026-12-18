@@ -70,7 +70,7 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 				telem.NewSeriesV(1.0, 2.0, 3.0),
 			}), nil))
 			MustSucceed2(first.Commit(ctx, nil))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			written := segments()
 			Expect(written).ToNot(BeEmpty())
 			// The next writer takes over the open segments of the first, which a delete
@@ -80,23 +80,23 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 				To(Succeed())
 			Expect(values()).To(BeEmpty())
 			if !failSync {
-				Expect(next.Close()).To(Succeed())
+				Expect(next.Close(ctx)).To(Succeed())
 			} else {
 				MustSucceed2(next.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(20, 21),
 					telem.NewSeriesV(4.0, 5.0),
 				}), nil))
 				Expect(fs.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
-				Expect(next.Close()).To(MatchError(syscall.EIO))
+				Expect(next.Close(ctx)).To(MatchError(syscall.EIO))
 			}
 			Eventually(segments).
 				ShouldNot(ContainElement(BeElementOf(written)))
 			Expect(values()).To(BeEmpty())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
 			Expect(values()).To(BeEmpty())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("when the next writer writes nothing", false),
 		Entry(

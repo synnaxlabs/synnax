@@ -28,12 +28,7 @@ var _ = Describe("Stored writer behind a stream-only commit on the old layout", 
 	setup := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		idx, data = db.createIndexed(ctx, telem.Int64T)
 	}
 	open := func(
 		ctx SpecContext,

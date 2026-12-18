@@ -11,9 +11,9 @@ import { xy } from "@synnaxlabs/x";
 
 import type { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Path } from "@/schematic/edge/common/path";
+import { Tube } from "@/schematic/tube";
 
-/** WALL is the stroke of a tube wall or a jacket, in diagram units. */
-export const WALL = 1.5;
+const { WALL } = Tube;
 
 /** FILLET is the radius of the inside corners where a branch meets its main. */
 const FILLET = 3;
@@ -158,13 +158,15 @@ const fillet = (
   const sweep = cross(a.u, b.u) > 0 ? 0 : 1;
   const [ox, oy] = [wb - c + r, wa - c + r];
   const [outer, inner] = [round(r + c), round(r - c)];
+  const [x, y] = [wb - WALL, wa - WALL];
   return {
     wall:
       `M${p(ox, wa - 2 * c)}A${outer},${outer} 0 0 ${sweep} ${p(wb - 2 * c, oy)}` +
       `L${p(wb, oy)}A${inner},${inner} 0 0 ${1 - sweep} ${p(ox, wa)}Z`,
+    // Overlap the two bores by half a wall so antialiasing leaves no seam.
     bore:
-      `M${p(wb - 2 * c, wa - 2 * c)}L${p(ox, wa - 2 * c)}` +
-      `A${outer},${outer} 0 0 ${sweep} ${p(wb - 2 * c, oy)}Z`,
+      `M${p(x - c, y - c)}L${p(ox, y - c)}L${p(ox, y)}` +
+      `A${outer},${outer} 0 0 ${sweep} ${p(x, oy)}L${p(x - c, oy)}Z`,
     jacket,
   };
 };

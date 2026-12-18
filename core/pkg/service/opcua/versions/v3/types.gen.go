@@ -98,7 +98,16 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(r.Sampling.Validate(), "sampling") })
 	return v.Error()
@@ -106,7 +115,7 @@ func (r ReadConfig) Validate() error {
 
 // WriteConfig configures an OPC UA write task.
 type WriteConfig struct {
-	task.PersistConfig
+	task.StartConfig
 	// Device is the key of the OPC UA server the task writes to, if any.
 	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the OPC UA nodes the task drives.

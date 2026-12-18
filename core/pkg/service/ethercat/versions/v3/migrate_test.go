@@ -115,11 +115,11 @@ var _ = Describe("Migrate", func() {
 					PDO:             "Repeated",
 				}},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v2.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v2.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			Expect(
-				retrieve[v3.ReadConfig](ctx, db, old.Key, v3.ReadMigration),
-			).To(Equal(v3.ReadConfig{
+				retrieve[*v3.ReadConfig](ctx, db, old.Key, v3.ReadMigration),
+			).To(Equal(&v3.ReadConfig{
 				ReadConfig: old.ReadConfig,
 				Channels: []v3.ReadChannel{
 					{Variant: v3.EntryReadChannel{
@@ -143,14 +143,14 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase,
 				PDO:             "Value",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrations := []gorp.Migration{
 				v2.NewReadMigration(findSlaves),
 				v3.ReadMigration,
 			}
 			Expect(
-				retrieve[v3.ReadConfig](ctx, db, old.Key, migrations...).Channels,
+				retrieve[*v3.ReadConfig](ctx, db, old.Key, migrations...).Channels,
 			).To(Equal(
 				[]v3.ReadChannel{{Variant: v3.EntryReadChannel{
 					BaseReadChannel: readBase,
@@ -212,11 +212,11 @@ var _ = Describe("Migrate", func() {
 						PDO:              "Repeated",
 					}},
 				}
-				Expect(gorp.WrapWriter[uuid.UUID, v2.WriteConfig](db).Set(ctx, old)).
+				Expect(gorp.WrapWriter[uuid.UUID, *v2.WriteConfig](db).Set(ctx, &old)).
 					To(Succeed())
 				Expect(
-					retrieve[v3.WriteConfig](ctx, db, old.Key, v3.WriteMigration),
-				).To(Equal(v3.WriteConfig{
+					retrieve[*v3.WriteConfig](ctx, db, old.Key, v3.WriteMigration),
+				).To(Equal(&v3.WriteConfig{
 					PersistConfig: old.PersistConfig,
 					StateRate:     50,
 					ExecutionRate: 500,
@@ -242,14 +242,14 @@ var _ = Describe("Migrate", func() {
 				BaseWriteChannel: writeBase,
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrations := []gorp.Migration{
 				v2.NewWriteMigration(findSlaves),
 				v3.WriteMigration,
 			}
 			Expect(
-				retrieve[v3.WriteConfig](ctx, db, old.Key, migrations...).Channels,
+				retrieve[*v3.WriteConfig](ctx, db, old.Key, migrations...).Channels,
 			).To(Equal(
 				[]v3.WriteChannel{{Variant: v3.EntryWriteChannel{
 					BaseWriteChannel: writeBase,

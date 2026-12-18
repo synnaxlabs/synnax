@@ -133,7 +133,7 @@ public:
     /// a page or a search could hide a key that exists.
     /// @param keys the keys of the channels.
     /// @param canceler ends the retrieve from another thread, which then returns
-    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the retrieve to synnax::Config::canceler.
     /// @returns the channels in the order of keys, and a NOT_FOUND error that names
     /// every key without a channel.
     [[nodiscard]] std::pair<std::vector<Channel>, x::errors::Error> retrieve(
@@ -155,7 +155,7 @@ public:
     /// channels.
     /// @param options the options of the retrieve.
     /// @param canceler ends the retrieve from another thread, which then returns
-    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the retrieve to synnax::Config::canceler.
     [[nodiscard]] std::pair<std::vector<Channel>, x::errors::Error> retrieve(
         const Where &where,
         const RetrieveOptions &options = {},

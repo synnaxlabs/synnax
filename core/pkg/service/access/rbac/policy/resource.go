@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of policies.
-func (s *Service) Resources() *resource.TableProvider[Key, Policy] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Policy]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Policy] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Policy]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

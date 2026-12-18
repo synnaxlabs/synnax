@@ -34,15 +34,15 @@ var _ = Describe("Crash adapter, kept data", func() {
 	BeforeEach(func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
 		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if e != nil {
-				Expect(e.Close()).To(Succeed())
+				Expect(e.Close(ctx)).To(Succeed())
 			}
 		})
 	})
 	restart := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		e = MustSucceed(openCrashEngine(ctx, disk))
 	}
 	// write creates the channel d<id> and writes payload as its samples at second id.
@@ -65,8 +65,8 @@ var _ = Describe("Crash adapter, kept data", func() {
 	loseRecord := func(ctx context.Context, ch channel.Channel) {
 		GinkgoHelper()
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+			return gorp.NewDelete[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](ch.Key())).
 				Exec(ctx, tx)
 		})).To(Succeed())
 	}
@@ -133,7 +133,7 @@ var _ = Describe("Crash adapter, kept data", func() {
 	It("Should give a new channel no key that storage keeps", func(ctx SpecContext) {
 		data := write(ctx, 1, []byte("taco"))
 		kept := []channel.Key{e.clock.Key(), data.Key()}
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		e = nil
 		// The metadata store comes back empty, as after an undo.
 		Expect(disk.Remove("kv")).To(Succeed())

@@ -19,7 +19,7 @@
 using namespace synnax::clib;
 
 int32_t synnax_channel_retrieve_keys(
-    SynnaxClient *client,
+    const SynnaxClient *client,
     const char *names,
     const size_t name_count,
     uint32_t *out_keys,
@@ -29,25 +29,19 @@ int32_t synnax_channel_retrieve_keys(
     SynnaxError *err
 ) {
     clear_err(err);
-    if (client == nullptr || names == nullptr || out_keys == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null client, names, or out_keys");
-        return CODE_INTERNAL;
-    }
+    if (client == nullptr || names == nullptr || out_keys == nullptr)
+        return validation_err(err, "null client, names, or out_keys");
     try {
         // LabVIEW's CLFN has no array-of-C-string-pointers type, so names arrives as a
         // single '\n'-delimited string (Array To Spreadsheet String); split it back
         // out.
         const std::vector<std::string> req = split_newlines(names);
-        if (req.size() != name_count) {
-            set_err(
+        if (req.size() != name_count)
+            return validation_err(
                 err,
-                CODE_INTERNAL,
-                "sy.validation",
                 "parsed " + std::to_string(req.size()) + " names but name_count is " +
                     std::to_string(name_count)
             );
-            return CODE_INTERNAL;
-        }
 
         auto [channels, c_err] = client->client.channels.retrieve(req);
         if (!c_err.ok()) {
@@ -79,16 +73,12 @@ int32_t synnax_channel_retrieve_keys(
             }
         }
         if (out_dtypes != nullptr) {
-            if (types.size() + 1 > out_dtypes_size) {
-                set_err(
+            if (types.size() + 1 > out_dtypes_size)
+                return validation_err(
                     err,
-                    CODE_INTERNAL,
-                    "sy.validation",
                     "out_dtypes too small: need " + std::to_string(types.size() + 1) +
                         " bytes, have " + std::to_string(out_dtypes_size)
                 );
-                return CODE_INTERNAL;
-            }
             copy_str(out_dtypes, out_dtypes_size, types);
         }
         if (!missing.empty()) {
@@ -107,7 +97,7 @@ int32_t synnax_channel_retrieve_keys(
 }
 
 int32_t synnax_channel_create(
-    SynnaxClient *client,
+    const SynnaxClient *client,
     const char *names,
     const char *data_types,
     const uint8_t *is_index,
@@ -118,33 +108,19 @@ int32_t synnax_channel_create(
     SynnaxError *err
 ) {
     clear_err(err);
-    if (client == nullptr || out_keys == nullptr) {
-        set_err(err, CODE_INTERNAL, "sy.validation", "null client or out_keys");
-        return CODE_INTERNAL;
-    }
-    if (count == 0) {
-        set_err(
-            err,
-            CODE_INTERNAL,
-            "sy.validation",
-            "create requires at least one channel"
-        );
-        return CODE_INTERNAL;
-    }
+    if (client == nullptr || out_keys == nullptr)
+        return validation_err(err, "null client or out_keys");
+    if (count == 0) return validation_err(err, "create requires at least one channel");
     try {
         const std::vector<std::string> name_list = split_newlines(names);
         const std::vector<std::string> dtype_list = split_newlines(data_types);
-        if (name_list.size() != count || dtype_list.size() != count) {
-            set_err(
+        if (name_list.size() != count || dtype_list.size() != count)
+            return validation_err(
                 err,
-                CODE_INTERNAL,
-                "sy.validation",
                 "parsed " + std::to_string(name_list.size()) + " names and " +
                     std::to_string(dtype_list.size()) + " data types but count is " +
                     std::to_string(count)
             );
-            return CODE_INTERNAL;
-        }
         std::vector<synnax::channel::Channel> chans;
         chans.reserve(count);
         for (size_t i = 0; i < count; i++) {

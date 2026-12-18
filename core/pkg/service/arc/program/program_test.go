@@ -101,11 +101,11 @@ var _ = Describe("program", func() {
 				"named arguments",
 				`done => program.exit(message="Burn complete", variant="error")`,
 			),
-			Entry("stage", `sequence main { stage s { done => program.exit() } }
-done => main`),
-			Entry("sequence step", `sequence main { stage s { done => next }
+			Entry("stage", `sequence main() { stage s { done => program.exit() } }
+done => main()`),
+			Entry("sequence step", `sequence main() { stage s { done => next }
 program.exit(message="Done") }
-done => main`),
+done => main()`),
 		)
 
 		It("Should reject program.exit without an import", func(ctx SpecContext) {
@@ -160,7 +160,7 @@ done => program.exit(message="x", variant="bogus")`,
 		It("Should show the doc of exit on hover", func(ctx SpecContext) {
 			server := open(
 				ctx,
-				"import program\n\nsequence main {\n    program.exit()\n}",
+				"import program\n\nsequence main() {\n    program.exit()\n}",
 			)
 			Expect(HoverContents(Hover(server, ctx, "file:///test.arc", 3, 13))).
 				To(ContainSubstring("Stops the task that runs the program"))

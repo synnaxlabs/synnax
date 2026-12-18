@@ -34,6 +34,23 @@ const DRAFT: Lines.Draft = {
 };
 
 describe("Lines.createStore", () => {
+  it("publishes unchanged commits separately and detaches each listener", () => {
+    const store = Lines.createStore();
+    const committed = vi.fn();
+    const changed = vi.fn();
+    const stop = store.subscribeCommit(committed);
+    const detach = store.subscribe(changed);
+    store.commit([line("a")]);
+    store.commit([line("a")]);
+    expect(committed).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenCalledTimes(1);
+    stop();
+    detach();
+    store.commit([]);
+    expect(committed).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   it("should keep the identity of a line that did not change", () => {
     const store = Lines.createStore();
     store.commit([line("a"), line("b")]);

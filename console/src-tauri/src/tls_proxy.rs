@@ -761,7 +761,7 @@ mod tests {
         let core = start_core(provider()).await;
         let base = start_proxy(CA);
         let mut sender = connect(&base).await;
-        let path = format!("/{CORE_HOST}/{}/api/v1/auth/login?a=1", core.port);
+        let path = format!("/{CORE_HOST}/{}/api/v1/auth/session/create?a=1", core.port);
         let res = sender
             .send_request(request(&base, &path, Some(CONSOLE), "hello"))
             .await
@@ -771,7 +771,7 @@ mod tests {
         assert_eq!(header("x-group"), "MLKEM1024");
         assert_eq!(header("x-suite"), "TLS13_AES_256_GCM_SHA384");
         assert_eq!(header("x-host"), format!("{CORE_HOST}:{}", core.port));
-        assert_eq!(header("x-path"), "/api/v1/auth/login?a=1");
+        assert_eq!(header("x-path"), "/api/v1/auth/session/create?a=1");
         assert_eq!(text(res).await, "hello");
     }
 

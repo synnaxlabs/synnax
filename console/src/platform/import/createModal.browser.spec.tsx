@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UploadBody } from "@synnaxlabs/freighter";
+import { TooLargeError } from "@synnaxlabs/client";
+import { RequestTooLarge, type UploadBody } from "@synnaxlabs/freighter";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -178,6 +179,42 @@ describe("Import.createModal", () => {
     expect(importFn.mock.calls[0][1]).toBe("my-widget");
     const entries = unzipSync(await bodyBytes(importFn.mock.calls[0][0]));
     expect(Object.keys(entries)).toEqual(["a.json"]);
+  });
+
+  it("reports an oversized bundle once and lets the user pick another", async () => {
+    const picker = interceptFilePicker();
+    const { statuses } = await renderModal();
+    const zone = screen.getByText(ZONE_TEXT);
+    importFn
+      .mockRejectedValueOnce(
+        new TooLargeError("too large", {
+          cause: new RequestTooLarge("[freighter] HTTP 413"),
+        }),
+      )
+      .mockResolvedValueOnce("Picked");
+    fireEvent.click(zone);
+    await waitFor(() => expect(picker.lastInput()).toBeDefined());
+    const first = picker.lastInput();
+    picker.selectFiles([fakePickedFile("large.zip")]);
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({
+          variant: "error",
+          name: "",
+          message: "Failed to import widget",
+          description: "The file is larger than the Core takes.",
+        }),
+      ]),
+    );
+    expect(importFn).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText(ZONE_TEXT));
+    await waitFor(() => expect(picker.lastInput()).not.toBe(first));
+    picker.selectFiles([fakePickedFile("small.zip")]);
+    await waitFor(() => expect(screen.queryByText(ZONE_TEXT)).toBeNull());
+    expect(importFn).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(statuses.map((s) => s.message)).toContain("Imported widget"),
+    );
   });
 
   it("reports a failed import and keeps the modal open", async () => {

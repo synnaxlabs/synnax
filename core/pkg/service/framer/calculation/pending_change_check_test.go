@@ -28,7 +28,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
@@ -56,19 +55,8 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: dist.DB,
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        dist.DB,
-			NameRules: NameRules(),
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: dist.Channel,
-			TS:      dist.Storage.TS,
-			Framer:  dist.Framer,
-			DB:      dist.DB,
-			HostKey: dist.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groups,
-		}))
+		groups := OpenGroups(ctx, dist.DB)
+		channelSvc = OpenService(ctx, dist, statusSvc, groups)
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      dist.DB,
 			Channel: channelSvc,

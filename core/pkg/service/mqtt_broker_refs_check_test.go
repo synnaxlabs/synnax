@@ -565,7 +565,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 		b.Reads = []broker.Read{plainRead(idx.Key(), data.Key())}
 		b.Writes = []broker.Write{plainWrite(dead.Key())}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[broker.Key, broker.Broker](tx).Set(ctx, b)
+			return gorp.WrapWriter[broker.Key, *broker.Broker](tx).Set(ctx, &b)
 		})).To(Succeed())
 
 		l := MustOpenContext(layer.Open(ctx, n))

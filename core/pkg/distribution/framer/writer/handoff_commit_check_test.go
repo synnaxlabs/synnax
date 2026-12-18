@@ -176,12 +176,12 @@ var _ = Describe("Handoff sync check", func() {
 		Expect(later.Close()).To(Succeed())
 		Expect(holder.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
 		Expect(storedStamps(ctx, e)).To(Equal([]telem.TimeStamp{at}))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		recovered := MustSucceed(openHandoffEngine(channels)(ctx, image))
 		r, ok := recovered.(*handoffEngine)
 		Expect(ok).To(BeTrue())
 		Expect(storedStamps(ctx, r)).To(BeEmpty())
-		Expect(recovered.Close()).To(Succeed())
+		Expect(recovered.Close(ctx)).To(Succeed())
 	})
 	DescribeTable("Should make the samples that the first write of the next holder "+
 		"commits durable at the next commit of the last holder, with no error of the "+
@@ -213,12 +213,12 @@ var _ = Describe("Handoff sync check", func() {
 		Expect(storedStamps(ctx, e)).To(Equal(held))
 		Expect(taker.Close()).To(Succeed())
 		Expect(holder.Close()).To(Succeed())
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		recovered := MustSucceed(openHandoffEngine(channels)(ctx, image))
 		r, ok := recovered.(*handoffEngine)
 		Expect(ok).To(BeTrue())
 		Expect(storedStamps(ctx, r)).To(Equal(held))
-		Expect(recovered.Close()).To(Succeed())
+		Expect(recovered.Close(ctx)).To(Succeed())
 	},
 		Entry("when the next holder writes the same keys", false, false),
 		Entry(
@@ -265,7 +265,7 @@ var _ = Describe("Handoff sync check", func() {
 		expectLost(holder)
 		Expect(taker.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
 		Expect(holder.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	},
 		// The samples span the 7 day bound of a segment, so the commit at the handoff
 		// syncs to seal the segment.
@@ -306,12 +306,12 @@ var _ = Describe("Handoff sync check", func() {
 		Expect(holder.Close()).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		Expect(taker.Close()).To(Succeed())
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		recovered := MustSucceed(openHandoffEngine(channels)(ctx, image))
 		r, ok := recovered.(*handoffEngine)
 		Expect(ok).To(BeTrue())
 		Expect(storedStamps(ctx, r)).To(Equal(stampsFrom(start, 4)))
-		Expect(recovered.Close()).To(Succeed())
+		Expect(recovered.Close(ctx)).To(Succeed())
 	})
 })
 
@@ -348,7 +348,7 @@ var _ = Describe("Leave transfer check", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(stamps).To(Equal(want))
 		Expect(data).To(Equal(payload))
-		Expect(recovered.Close()).To(Succeed())
+		Expect(recovered.Close(ctx)).To(Succeed())
 	}
 	start := 10 * telem.SecondTS
 	held := stampsFrom(start, 4)
@@ -381,7 +381,7 @@ var _ = Describe("Leave transfer check", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(stamps).To(Equal(append(slices.Clone(held), at)))
 		Expect(data).To(Equal([]byte{1, 2, 3, 4, 0xA5}))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		expectImage(ctx, channels, image, held, []byte{1, 2, 3, 4})
 	},
 		Entry("before the first write of the next holder", true, false),
@@ -415,7 +415,7 @@ var _ = Describe("Leave transfer check", func() {
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())
 		Expect(storedStamps(ctx, e)).To(Equal([]telem.TimeStamp{after}))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	},
 		// The samples span the 7 day bound of a segment, so the commit at the leave
 		// syncs to seal the segment.
@@ -446,7 +446,7 @@ var _ = Describe("Leave transfer check", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		want := slices.Concat(held, []telem.TimeStamp{at}, stampsFrom(later, 2))
 		Expect(storedStamps(ctx, e)).To(Equal(want))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		expectImage(ctx, channels, image, want, []byte{1, 2, 3, 4, 0xA5, 5, 6})
 	})
 
@@ -465,7 +465,7 @@ var _ = Describe("Leave transfer check", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		want := slices.Concat(held, stampsFrom(later, 2))
 		Expect(storedStamps(ctx, e)).To(Equal(want))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		expectImage(ctx, channels, image, want, []byte{1, 2, 3, 4, 5, 6})
 	})
 
@@ -484,7 +484,7 @@ var _ = Describe("Leave transfer check", func() {
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())
 		Expect(storedStamps(ctx, e)).To(Equal([]telem.TimeStamp{at}))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 
 	DescribeTable("Should keep the samples that a sync made durable when the first "+
@@ -514,7 +514,7 @@ var _ = Describe("Leave transfer check", func() {
 			Expect(holder.Close()).To(Succeed())
 		}
 		Expect(taker.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		expectImage(ctx, channels, image, held, []byte{1, 2, 3, 4})
 	},
 		Entry("when the last holder wrote nothing after its synced commit", false),

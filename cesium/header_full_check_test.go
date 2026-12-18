@@ -438,7 +438,7 @@ func commitHeaderClock(
 			acked(second)
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // storedSeconds returns the count of the stored samples of the clock, and an error when
@@ -479,7 +479,7 @@ func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 		e.wait()
 	})).To(Succeed())
 	lost := MustSucceed(disk.Crash(fault.CrashConfig{}))
-	Expect(errors.Join(stop(), db.Close())).To(Succeed())
+	Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 	if clean {
 		return disk
 	}
@@ -507,10 +507,10 @@ func goesOn(ctx context.Context, disk xfs.FS, acked int64) {
 	Expect(commitHeaderClock(ctx, db, acked+1, func() bool {
 		return acked == end
 	}, func(n int64) { acked = n })).To(Succeed())
-	Expect(errors.Join(stop(), db.Close())).To(Succeed())
+	Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 	db = MustSucceed(openHeaderDB(ctx, disk))
 	Expect(storedSeconds(ctx, db)).To(Equal(end))
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 }
 
 // failure returns why the DB on the image is wrong, or no text.
@@ -521,7 +521,7 @@ func (i headerImage) failure(ctx context.Context) string {
 		return fmt.Sprintf("%s: open: %v", i.name, err)
 	}
 	n, err := storedSeconds(ctx, db)
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 	if err != nil {
 		return fmt.Sprintf("%s: read: %v", i.name, err)
 	}
@@ -606,7 +606,7 @@ func (c headerCase) reopen(
 	im.armed = func() bool { return false }
 	im.mu.Unlock()
 	if err == nil {
-		Expect(errors.Join(stop(), db.Close())).To(Succeed())
+		Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 	}
 	return list
 }
@@ -661,7 +661,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	})
 	out.full = h.hasFailed()
 	// A dead process, or a log whose directory sync failed, closes with its error.
-	Expect(errors.Join(err, stop(), db.Close())).To(Or(
+	Expect(errors.Join(err, stop(), db.Close(ctx))).To(Or(
 		Succeed(),
 		MatchError(errKilled),
 		MatchError(log.ErrSyncFailed),
@@ -733,7 +733,7 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 				ctx, db, 1, func() bool { return acked == 10 }, ack,
 			)).To(Succeed())
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-			Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			f := MustSucceed(image.Open(
 				log.Name(2), os.O_CREATE|os.O_RDWR|os.O_TRUNC,
 			))
@@ -748,10 +748,10 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 				return acked > 1_000 || MustSucceed(image.Exists(log.Name(3)))
 			}, ack)).To(Succeed())
 			Expect(image.Exists(log.Name(3))).To(BeTrue(), "log 2 is live")
-			Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			db = MustSucceed(openHeaderDB(ctx, image))
 			Expect(storedSeconds(ctx, db)).To(Equal(acked))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("an empty file", 0),
 		Entry("a file of one byte", 1),
@@ -848,7 +848,7 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 				if err == nil {
 					Expect(d.full()).To(BeFalse(), "an open past a failed write")
 					d.makeRoom()
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 					break
 				}
 				Expect(err).To(MatchError(syscall.ENOSPC))

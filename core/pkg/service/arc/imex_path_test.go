@@ -12,11 +12,9 @@ package arc_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json/v2"
 	"strings"
 	"sync"
 	"time"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -45,27 +43,6 @@ import (
 )
 
 var _ = Describe("ImEx paths", func() {
-	// createIn creates a channel named name in the top-level folder named folder, or at
-	// the top level when folder is empty.
-	createIn := func(ctx context.Context, folder, name string) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:        name,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-		}
-		if folder != "" {
-			f := MustSucceed(
-				groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel),
-			)
-			ch.Group = &f.Key
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
 	// importText imports a file of version, with the file type fileType, that holds an
 	// Arc named name with the text raw, and returns the Arc that the Core stored.
 	importText := func(
@@ -74,33 +51,7 @@ var _ = Describe("ImEx paths", func() {
 		fileType, name, raw string,
 	) arc.Base {
 		GinkgoHelper()
-		file := MustSucceed(json.Marshal(map[string]any{
-			"version": version,
-			"type":    fileType,
-			"name":    name,
-			"source": map[string]any{
-				"mode": "text",
-				"text": map[string]any{"raw": raw},
-			},
-		}))
-		var env imex.Envelope
-		Expect(json.Unmarshal(file, &env)).To(Succeed())
-		var id resource.ID
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = imexSvc.Import(
-				ctx,
-				tx,
-				env,
-				imex.ImportOptions{Parent: testParent},
-			)
-			return err
-		})).To(Succeed())
-		key := MustSucceed(uuid.Parse(id.Key))
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := importArc(ctx, version, fileType, name, raw)
 		var a arc.Arc
 		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
 			To(Succeed())

@@ -70,7 +70,7 @@ var _ = Describe("File counter after a crash", func() {
 		return db, func() {
 			GinkgoHelper()
 			Expect(stop()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 	}
 	write := func(ctx SpecContext, db *cesium.DB, s telem.TimeStamp) {

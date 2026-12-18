@@ -44,8 +44,7 @@ struct ScanCommandArgs {
     device::RequestConfig requests;
 
     /// @brief Parses the arguments from their JSON object representation: the
-    /// server_connection and request_policy of a typed server, or else the connection
-    /// and requests of a legacy device.
+    /// server_connection and request_policy of a server.
     explicit ScanCommandArgs(x::json::Parser &parser);
 };
 

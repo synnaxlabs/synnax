@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 DEPLOY = Path(__file__).resolve().parents[3] / "deploy" / "preview"
 SCRIPT = DEPLOY / "install.sh"
@@ -44,16 +45,8 @@ esac
 
 @pytest.fixture
 def sent(tmp_path: Path) -> str:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (
-        ("terraform", FAKE_TERRAFORM),
-        ("aws", FAKE_AWS),
-        ("sleep", "#!/bin/sh\n"),
-    ):
-        fake = bin_dir / name
-        fake.write_text(body)
-        fake.chmod(0o755)
+    stubs = {"terraform": FAKE_TERRAFORM, "aws": FAKE_AWS, "sleep": "#!/bin/sh\n"}
+    bin_dir = write_stubs(tmp_path / "bin", stubs)
     env = {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",

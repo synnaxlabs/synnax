@@ -92,7 +92,7 @@ func runOwners(errs *ownerErrs, runs ...func(context.Context) error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	for _, run := range runs {
-		wg.Go(func() { errs.add(errors.Skip(run(ctx), context.Canceled)) })
+		wg.Go(func() { errs.add(run(ctx)) })
 	}
 	DeferCleanup(func() {
 		errs.stopping.Store(true)
@@ -100,6 +100,14 @@ func runOwners(errs *ownerErrs, runs ...func(context.Context) error) {
 		wg.Wait()
 		Expect(errs.err()).To(Succeed())
 	})
+}
+
+// runOf returns the Run of cp as an owner run for runOwners.
+func runOf(cp *checkpoint.Owner) func(context.Context) error {
+	return func(ctx context.Context) error {
+		cp.Run(ctx)
+		return nil
+	}
 }
 
 var _ = Describe("Check: executor", func() {
@@ -130,7 +138,7 @@ var _ = Describe("Check: executor", func() {
 			OnFailed:   func(_ uint64, err error) { errs.add(err) },
 			Executor:   ex,
 		}))
-		runOwners(errs, st.Run, cp.Run)
+		runOwners(errs, st.Run, runOf(cp))
 		Expect(st.Switch(2)).To(Succeed())
 		Eventually(func() error { return readErr(fs, 2) }).
 			Should(Succeed())
@@ -235,7 +243,7 @@ var _ = Describe("Check: executor", func() {
 		// executor.
 		runOwners(errs, l.Run)
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		runOwners(errs, cp.Run)
+		runOwners(errs, runOf(cp))
 		Eventually(ready).WithTimeout(10 * time.Second).
 			Should(Receive(Equal(uint64(2))))
 		var e log.Entry

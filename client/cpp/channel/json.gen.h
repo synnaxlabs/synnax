@@ -17,32 +17,11 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/node/types.gen.h"
-#include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/time_span.h"
 
 namespace synnax::channel {
-
-inline Operation Operation::parse(x::json::Parser parser) {
-    return Operation{
-        .type = parser.field<std::string>("type"),
-        .reset_channel = parser.field<Key>("reset_channel", Key(0)),
-        .duration = parser.field<::x::telem::TimeSpan>(
-            "duration",
-            ::x::telem::TimeSpan(0)
-        ),
-    };
-}
-
-inline x::json::json Operation::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["type"] = this->type;
-    j["reset_channel"] = this->reset_channel;
-    j["duration"] = this->duration.nanoseconds();
-    return j;
-}
 
 inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
     return CommandStatePair{
@@ -71,16 +50,10 @@ inline Channel Channel::parse(x::json::Parser parser) {
         .index = parser.field<Key>("index", Key(0)),
         .is_virtual = parser.field<bool>("virtual", false),
         .builtin = parser.field<bool>("builtin", false),
-        .expression = parser.field<std::string>("expression", ""),
-        .operations = parser.field<std::vector<Operation>>(
-            "operations",
-            std::vector<Operation>{}
-        ),
         .concurrency = parser.field<::x::control::Concurrency>(
             "concurrency",
             ::x::control::Concurrency::Exclusive
         ),
-        .status = parser.field<std::optional<Status>>("status"),
         .path = parser.field<std::optional<std::string>>("path"),
         .description = parser.field<std::string>("description", ""),
     };
@@ -100,10 +73,7 @@ inline x::json::json Channel::to_json() const {
     j["index"] = this->index;
     j["virtual"] = this->is_virtual;
     j["builtin"] = this->builtin;
-    j["expression"] = this->expression;
-    j["operations"] = x::json::to_array(this->operations);
     j["concurrency"] = this->concurrency;
-    if (this->status.has_value()) j["status"] = this->status->to_json();
     if (this->path.has_value()) j["path"] = *this->path;
     j["description"] = this->description;
     return j;
@@ -182,7 +152,6 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
-        .include_status = parser.field<bool>("include_status", false),
         .include_path = parser.field<bool>("include_path", false),
         .strict = parser.field<bool>("strict", false),
     };
@@ -195,7 +164,6 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
-    j["include_status"] = this->include_status;
     j["include_path"] = this->include_path;
     j["strict"] = this->strict;
     return j;

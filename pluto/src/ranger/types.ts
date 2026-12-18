@@ -9,14 +9,14 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import type { NumericTimeRange } from "@synnaxlabs/x";
+import type { StringTimeRange } from "@synnaxlabs/x";
 
 export const HAUL_TYPE = "range";
 
 export interface HaulData {
   key: ranger.Key;
   name: string;
-  timeRange: NumericTimeRange;
+  timeRange: StringTimeRange;
 }
 
 export type HaulItem = Haul.Item<typeof HAUL_TYPE, ranger.Key, HaulData>;
@@ -24,7 +24,7 @@ export type HaulItem = Haul.Item<typeof HAUL_TYPE, ranger.Key, HaulData>;
 export const createHaulItem = ({ key, name, timeRange }: ranger.Payload): HaulItem => ({
   type: HAUL_TYPE,
   key,
-  data: { key, name, timeRange: timeRange.numeric },
+  data: { key, name, timeRange: timeRange.string },
 });
 
 export const isHaulItem = (item: Haul.Item): item is HaulItem =>

@@ -13,6 +13,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -51,8 +52,7 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 		return err
 	}
 	var groups []groupv1.Group
-	if err = gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
-		Entries(&groups).
+	if err = gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &groups).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -78,11 +78,11 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 		return nil
 	}
 	deleted := s.deleteEmptied(groups, held)
-	if err = gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
-		Set(ctx, s.created...); err != nil {
+	if err = gorp.WrapWriter[groupv1.Key, *groupv1.Group](tx).
+		Set(ctx, lo.ToSlicePtr(s.created)...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
+	if err = gorp.WrapWriter[groupv1.Key, *groupv1.Group](tx).
 		Delete(ctx, deleted...); err != nil {
 		return err
 	}
@@ -92,13 +92,15 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 	if err = groupv1.StageRemovals(ctx, tx, s.rackless...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, s.replaced...)
+	return gorp.WrapWriter[string, *ontology.Relationship](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(s.replaced)...)
 }
 
 // deviceRacks maps each stored device key to the key of its rack.
 func deviceRacks(ctx context.Context, tx gorp.Tx) (map[string]rack.Key, error) {
 	var devices []Device
-	if err := gorp.NewRetrieve[Key, Device]().Entries(&devices).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Device](), &devices).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -116,8 +118,7 @@ func retrieveRacks(
 	tx gorp.Tx,
 ) (set.Set[rack.Key], set.Set[string], error) {
 	var rackRows []rackv3.Rack
-	if err := gorp.NewRetrieve[rackv3.Key, rackv3.Rack]().
-		Entries(&rackRows).
+	if err := gorp.BindValues(gorp.NewRetrieve[rackv3.Key, *rackv3.Rack](), &rackRows).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}

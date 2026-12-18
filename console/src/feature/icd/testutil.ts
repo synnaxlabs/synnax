@@ -77,7 +77,7 @@ export const createUsedICD = async (
  * Fails each lookup by c of the tasks that use an ICD until the test finishes. A frame
  * from another spec makes c fetch the task it names, and that fetch must not fail.
  */
-export const failTaskLookup = (c: Client): void =>
+export const failTaskLookup = (c: Client): { failed: () => number } =>
   failRequests(
     c,
     (target, req) =>

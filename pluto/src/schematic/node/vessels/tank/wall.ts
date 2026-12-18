@@ -10,6 +10,8 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type border, type dimensions, type location, xy } from "@synnaxlabs/x";
 
+import { JACKET_GAP } from "@/schematic/assembly/geometry";
+import { Sketch } from "@/schematic/node/common/sketch";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 
 /**
@@ -27,6 +29,7 @@ export interface Corners {
   topRight: Corner;
   bottomLeft: Corner;
   bottomRight: Corner;
+  vessel?: { corners: Corners; dimensions: dimensions.Dimensions; gap: number };
 }
 
 /** KNUCKLE is the radius of the corners of a flat head, in pixels. */
@@ -90,6 +93,7 @@ const fit = (a: Corner, b: Corner, length: number): [Corner, Corner] => {
 
 /** Outline is what sets the outline of a vessel. */
 export interface Outline {
+  jacketCoverage?: number;
   shape?: schematic.VesselShape;
   heads?: schematic.VesselHeads;
   /** borderRadius holds the corners, in percent of the size, of a vessel with no
@@ -105,9 +109,29 @@ export interface Outline {
  */
 export const corners = (
   dims: dimensions.Dimensions,
-  { shape, heads, borderRadius }: Outline,
+  { shape, heads, borderRadius, jacketCoverage }: Outline,
 ): Corners => {
   const { width, height } = dims;
+  if (jacketCoverage != null) {
+    const gap = Math.min(JACKET_GAP, (width - 1) / 2, height - 1);
+    const dimensions = {
+      width: width - 2 * gap,
+      height: ((height - gap) * 100) / jacketCoverage,
+    };
+    const inner = corners(dimensions, { shape, heads, borderRadius });
+    const offset = (c: Corner): Corner => ({
+      x: c.x + gap,
+      y: Math.min(c.y + gap, height),
+      cone: c.cone,
+    });
+    return {
+      topLeft: xy.ZERO,
+      topRight: xy.ZERO,
+      bottomLeft: offset(inner.bottomLeft),
+      bottomRight: offset(inner.bottomRight),
+      vessel: { corners: inner, dimensions, gap },
+    };
+  }
   if (shape === "sphere") {
     const c = { x: width / 2, y: height / 2 };
     return { topLeft: c, topRight: c, bottomLeft: c, bottomRight: c };
@@ -163,15 +187,55 @@ export const depth = ({ x, y, cone }: Corner, t: number): number => {
   return y * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
 };
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 /** corner draws a corner c that ends at x, y. A corner with one run of zero is a
  * straight line, and one with both of zero is the point it starts from. */
-const corner = (c: Corner, x: number, y: number): string => {
+const corner = (c: Corner, x: number, y: number, sweep = 1): string => {
   if (c.x > 0 && c.y > 0 && c.cone !== true)
-    return `A${n(c.x)},${n(c.y)} 0 0 1 ${n(x)},${n(y)}`;
+    return `A${n(c.x)},${n(c.y)} 0 0 ${sweep} ${n(x)},${n(y)}`;
   if (c.x > 0 || c.y > 0) return `L${n(x)},${n(y)}`;
   return "";
+};
+
+// The jacket shares the vessel wall. Traverse it in reverse from the left lip to
+// the right, including the partial arc when a lip meets a curved head.
+const inside = (
+  vessel: NonNullable<Corners["vessel"]>,
+  height: number,
+  by: number,
+  from: number,
+): string => {
+  // The vessel paints over the jacket. Meet it at the same inset within its wall
+  // so independently rounded fill and wall coordinates cannot leave a hairline gap.
+  const { corners, dimensions, gap } = vessel;
+  const overlap = Math.min(by, dimensions.width / 2, dimensions.height / 2);
+  const c = inset(corners, overlap);
+  const dims = {
+    width: dimensions.width - 2 * overlap,
+    height: dimensions.height - 2 * overlap,
+  };
+  const { topLeft: tl, topRight: tr, bottomLeft: bl, bottomRight: br } = c;
+  const left = gap + overlap - from;
+  const right = left + dims.width;
+  const bottom = height - gap - overlap - from;
+  const start = bottom - dims.height;
+  const y = by - from - start;
+  const x0 = left + sag(dims, c, "left", y);
+  const x1 = right - sag(dims, c, "right", y);
+  const top = by - from;
+  return [
+    `H${n(x0)}`,
+    y < tl.y ? corner(tl, left, start + tl.y, 0) : "",
+    y < dims.height - bl.y ? `V${n(bottom - bl.y)}` : "",
+    corner(bl, left + bl.x, bottom, 0),
+    `H${n(right - br.x)}`,
+    y < dims.height - br.y
+      ? corner(br, right, bottom - br.y, 0)
+      : corner(br, x1, top, 0),
+    y < dims.height - br.y ? `V${n(Math.max(top, start + tr.y))}` : "",
+    y < tr.y ? corner(tr, x1, top, 0) : "",
+  ].join("");
 };
 
 /**
@@ -189,6 +253,7 @@ const edge = (
   const { topLeft: tl, topRight: tr, bottomRight: br, bottomLeft: bl } = inset(c, by);
   return [
     `M${n(left + tl.x)},${n(top)}`,
+    c.vessel == null ? "" : inside(c.vessel, dims.height, by, from),
     `H${n(right - tr.x)}`,
     corner(tr, right, top + tr.y),
     `V${n(bottom - br.y)}`,

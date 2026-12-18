@@ -64,11 +64,9 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&wc.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
+		return patch.Value(&wc.StartConfig.KeyedConfig.Key, c.Next())
 	case "auto_start":
-		return patch.Value(&wc.PersistConfig.StartConfig.AutoStart, c.Next())
-	case "data_saving_disabled":
-		return patch.Value(&wc.PersistConfig.DataSavingDisabled, c.Next())
+		return patch.Value(&wc.StartConfig.AutoStart, c.Next())
 	case "device":
 		return patch.OptionalValue(&wc.Device, c.Next())
 	case "channels":
@@ -80,8 +78,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (wc *WriteConfig) HashContent(h *content.Hash) {
-	h.Bool(wc.PersistConfig.StartConfig.AutoStart)
-	h.Bool(wc.PersistConfig.DataSavingDisabled)
+	h.Bool(wc.StartConfig.AutoStart)
 	if wc.Device == nil {
 		h.Bool(false)
 	} else {

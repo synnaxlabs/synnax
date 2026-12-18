@@ -103,7 +103,7 @@ describe("Device.createStatusTreeItem", () => {
   });
 
   it("should show the location of the record in the format given", async () => {
-    const dev = await createTestDevice(client, { location: "opc.tcp://10.0.0.5:4840" });
+    const dev = await createTestDevice(client);
     await renderLiveTree({
       client,
       root: HOST_ID,
@@ -122,7 +122,7 @@ describe("Device.createStatusTreeItem", () => {
           useRetrieve: useTestDeviceResult,
           useDelete,
           location: {
-            value: ({ alias }) => alias,
+            value: () => "opc.tcp://10.0.0.5:4840",
             format: { shape: "address", hiddenSchemes: ["opc.tcp://"] },
           },
         }),

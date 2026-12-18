@@ -54,14 +54,14 @@ export interface CaptureOptions {
    */
   hideCaret?: boolean;
   /**
-   * Hides the notification feed (default true): environment noise like stale
-   * driver warnings must not pollute shots. Disable for scripts that
-   * demonstrate notifications.
+   * Hides the notification feed (default true): environment noise like stale driver
+   * warnings must not pollute shots. Disable for scripts that demonstrate
+   * notifications.
    */
   hideNotifications?: boolean;
   /**
-   * Port of the Core the capture runs against. Injected into the dev Console
-   * via its dev-connection port override before the app boots.
+   * Port of the Core the capture runs against. Injected into the dev Console via its
+   * dev-connection port override before the app boots.
    */
   corePort?: number;
   /**
@@ -105,7 +105,7 @@ const userAgent = (os: OS, chromeVersion: string): string =>
   `Chrome/${chromeVersion} Safari/537.36`;
 
 /** Credentials of the user every capture connects as: the capture core's defaults. */
-export const CREDENTIALS = { username: "synnax", password: "seldon" };
+export const CREDENTIALS = { username: "synnax", password: "synnax-test-password" };
 
 /** Mirrors DEV_PORT_KEY in console/src/platform/core/detectConnection.ts. */
 const DEV_PORT_KEY = "synnax-dev-connection-port";
@@ -208,9 +208,9 @@ interface StudioWorker {
 }
 
 /**
- * Pauses any newly discovered Web Animations (CSS transitions/animations, WAAPI)
- * and advances them manually per tick, so compositor-clocked motion steps in
- * lockstep with the captured virtual clock instead of wall time.
+ * Pauses any newly discovered Web Animations (CSS transitions/animations, WAAPI) and
+ * advances them manually per tick, so compositor-clocked motion steps in lockstep with
+ * the captured virtual clock instead of wall time.
  */
 const ANIMATION_STEPPER = `(() => {
   const elapsed = new WeakMap();
@@ -234,9 +234,9 @@ const ANIMATION_STEPPER = `(() => {
 })();`;
 
 /**
- * The virtual clock's performance shim records no entries, so Monaco reads
- * `undefined` back from its own measures and throws inside a timer, killing
- * the tick. An empty result becomes one zero-length entry.
+ * The virtual clock's performance shim records no entries, so Monaco reads `undefined`
+ * back from its own measures and throws inside a timer, killing the tick. An empty
+ * result becomes one zero-length entry.
  */
 const PERFORMANCE_ENTRIES = `(() => {
   const base = performance.getEntriesByName.bind(performance);
@@ -343,10 +343,10 @@ const bounds = (rects: Rect[]): Bounds => {
 };
 
 /**
- * CaptureSession drives the Console under a stepped virtual clock, saving one
- * lossless PNG per tick while recording and logging every synthetic input event
- * to the timeline. Actions dispatch real Playwright input; the on-screen cursor
- * is synthesized later by the director, so nothing cursor-shaped renders here.
+ * CaptureSession drives the Console under a stepped virtual clock, saving one lossless
+ * PNG per tick while recording and logging every synthetic input event to the timeline.
+ * Actions dispatch real Playwright input; the on-screen cursor is synthesized later by
+ * the director, so nothing cursor-shaped renders here.
  */
 export class CaptureSession {
   private readonly browser: Browser;
@@ -456,8 +456,8 @@ export class CaptureSession {
         ),
       );
     const hideRules = [
-      // The renderer blinks the caret on wall time, ~6x fast against the
-      // stepped virtual clock; a solid caret reads normally at any rate.
+      // The renderer blinks the caret on wall time, ~6x fast against the stepped
+      // virtual clock; a solid caret reads normally at any rate.
       "* { caret-animation: manual !important; }",
       ...(opts.hideCaret ? ["* { caret-color: transparent !important; }"] : []),
       ...(opts.hideNotifications
@@ -561,12 +561,11 @@ export class CaptureSession {
   }
 
   /**
-   * setSpeed changes the presentation speed of subsequent capture: each output
-   * frame represents `factor` frames of app time, so factor > 1 fast-forwards
-   * (e.g. speed through typing) and factor < 1 is smooth slow motion (each
-   * captured frame samples a smaller clock step; no interpolation involved).
-   * Durations passed to hold/type remain in app time, so a hold(1000) at speed
-   * 2 occupies half a second of video.
+   * setSpeed changes the presentation speed of subsequent capture: each output frame
+   * represents `factor` frames of app time, so factor > 1 fast-forwards (e.g. speed
+   * through typing) and factor < 1 is smooth slow motion (each captured frame samples a
+   * smaller clock step; no interpolation involved). Durations passed to hold/type
+   * remain in app time, so a hold(1000) at speed 2 occupies half a second of video.
    */
   setSpeed(factor: number): void {
     if (!(factor > 0)) throw new Error(`speed must be positive, got ${factor}`);
@@ -679,9 +678,9 @@ export class CaptureSession {
   }
 
   /**
-   * settleWall waits real time without advancing the virtual clock. Live
-   * telemetry streams and the Aether render loop run on wall time, so setup
-   * uses this to let a plot's stream buffer fill before recording starts.
+   * settleWall waits real time without advancing the virtual clock. Live telemetry
+   * streams and the Aether render loop run on wall time, so setup uses this to let a
+   * plot's stream buffer fill before recording starts.
    */
   async settleWall(ms: number): Promise<void> {
     await sleep.sleep(TimeSpan.milliseconds(ms));
@@ -724,8 +723,8 @@ export class CaptureSession {
     let box = await locator.boundingBox();
     if (box == null) throw new Error("capture target has no bounding box");
     if (text) {
-      // A text element can stretch far past its glyphs (flex-grown rows), so
-      // measure the rendered text itself and aim there.
+      // A text element can stretch far past its glyphs (flex-grown rows), so measure
+      // the rendered text itself and aim there.
       const glyphs = await locator
         .evaluate((el) => {
           const range = document.createRange();
@@ -827,10 +826,10 @@ export class CaptureSession {
   }
 
   /**
-   * click travels to the target, presses, and releases. Pass `zoom: false`
-   * when the click swaps out the whole view, so the camera does not punch
-   * into content that is about to disappear. Pass `text: true` to aim at the
-   * target's rendered text instead of its element box.
+   * click travels to the target, presses, and releases. Pass `zoom: false` when the
+   * click swaps out the whole view, so the camera does not punch into content that is
+   * about to disappear. Pass `text: true` to aim at the target's rendered text instead
+   * of its element box.
    */
   async click(
     target: Locator | Point,
@@ -840,8 +839,8 @@ export class CaptureSession {
   }
 
   /**
-   * doubleClick travels to the target and clicks twice. The browser pairs the
-   * clicks by click count, not timing, so the virtual clock cannot break them up.
+   * doubleClick travels to the target and clicks twice. The browser pairs the clicks by
+   * click count, not timing, so the virtual clock cannot break them up.
    */
   async doubleClick(
     target: Locator | Point,

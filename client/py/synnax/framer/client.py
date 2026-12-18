@@ -10,7 +10,7 @@
 import asyncio
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from typing import TypeAlias, overload
+from typing import Any, TypeAlias, overload, override
 
 import synnax.channel.payload as channel
 from alamos import NOOP, Instrumentation
@@ -24,11 +24,24 @@ from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
 from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
 from synnax.framer.deleter import Deleter
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
-from synnax.framer.iterator import AUTO_SPAN, Iterator
+from synnax.framer.frame import (
+    CrudeFrame,
+    Frame,
+    FramePayload,
+    K,
+    columns_of,
+    is_dataframe,
+)
+from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
-from synnax.framer.writer import CrudeWriterMode, Writer, WriterMode
+from synnax.framer.writer import (
+    AsyncWriter,
+    CrudeWriterMode,
+    Writer,
+    WriterMode,
+    open_config,
+)
 from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
@@ -93,6 +106,14 @@ class Client:
         )
         self.instrumentation = instrumentation
 
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        raise TypeError(
+            "cannot pickle an object that came from a Synnax client, because it holds "
+            "open connections. Pass its key or name, and retrieve it in the other "
+            "process."
+        )
+
     @deprecate_positional("authorities")
     def open_writer(
         self,
@@ -113,10 +134,12 @@ class Client:
     ) -> Writer:
         """Opens a new writer on the given channels.
 
-        :param start: Sets where the writer's control region begins. Defaults to the
-        time the writer opens on the Core. A writer fails to open when stored data on
-        any of its channels holds start. A writer that writes data channels without
-        their index needs a start, and it must be a sample of that index.
+        :param start: Sets where the time range that the writer claims begins. The claim
+        keeps late data and deletes of other callers out. With no start, the writer
+        claims no time until its first write, in every mode. A writer fails to open when
+        stored data on any of its channels holds start. A writer that writes data
+        channels without their index needs a start, and it must be a sample of that
+        index.
         :param channels: The channels to write to. This can be a single channel name, a
         list of channel names, a single channel key, or a list of channel keys.
         :param authorities: The control authority to set for each channel on the writer.
@@ -175,6 +198,58 @@ class Client:
             auto_index=auto_index,
         )
 
+    async def open_async_writer(
+        self,
+        start: CrudeTimestamp | None = None,
+        channels: channel.Params | None = None,
+        *,
+        authorities: CrudeAuthority | list[CrudeAuthority] = Authority.ABSOLUTE,
+        name: str = "",
+        group: int = 0,
+        strict: bool = False,
+        suppress_warnings: bool = True,
+        mode: CrudeWriterMode = WriterMode.PERSIST_STREAM,
+        err_on_unauthorized: bool = False,
+        enable_auto_commit: bool = True,
+        auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
+        auto_index: bool = False,
+        err_on_extra_chans: bool = True,
+    ) -> AsyncWriter:
+        """Opens a new writer for asyncio code on the given channels. The parameters are
+        those of open_writer.
+
+        :returns: An AsyncWriter on the given channels. See the AsyncWriter
+            documentation for more.
+        """
+        if channels is None:
+            raise ValidationError("open_async_writer requires channels")
+        adapter = WriteFrameAdapter(
+            retriever=self._channels,
+            err_on_extra_chans=err_on_extra_chans,
+            strict_data_types=strict,
+            suppress_warnings=suppress_warnings,
+        )
+        # The channel retrieve is a blocking request, so it runs off the event loop.
+        await asyncio.to_thread(adapter.update, channels)
+        w = AsyncWriter(
+            client=self._async_client, adapter=adapter, registry=self._registry
+        )
+        await w._open(
+            open_config(
+                keys=adapter.keys,
+                start=start,
+                name=name,
+                group=group,
+                authorities=authorities,
+                mode=mode,
+                err_on_unauthorized=err_on_unauthorized,
+                enable_auto_commit=enable_auto_commit,
+                auto_index_persist_interval=auto_index_persist_interval,
+                auto_index=auto_index,
+            )
+        )
+        return w
+
     @deprecate_positional("chunk_size", "reduction")
     def open_iterator(
         self,
@@ -219,6 +294,42 @@ class Client:
             untimed=untimed,
         )
 
+    async def open_async_iterator(
+        self,
+        tr: TimeRange,
+        channels: channel.Params,
+        *,
+        chunk_size: int = 100000,
+        reduction: Reduction | None = None,
+    ) -> AsyncIterator:
+        """Opens a new iterator for asyncio code over the given channels within the
+        provided time range.
+
+        :param tr: A time range to iterate over.
+        :param channels: The channels to iterate over. This can be a single channel
+            name, a list of channel names, a single channel key, or a list of channel
+            keys.
+        :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
+            Defaults to 100000.
+        :param reduction: How the Core reduces the samples of each channel. A
+            StrideReduction keeps every factor-th sample. A LimitReduction reduces each
+            channel to about point_limit points. Defaults to keeping every sample.
+        :returns: An AsyncIterator over the given channels within the provided time
+            range. See the AsyncIterator documentation for more.
+        """
+        adapter = ReadFrameAdapter(self._channels, reduction=reduction)
+        # The channel retrieve is a blocking request, so it runs off the event loop.
+        await asyncio.to_thread(adapter.update, channels)
+        i = AsyncIterator(
+            tr=tr,
+            adapter=adapter,
+            client=self._async_client,
+            chunk_size=chunk_size,
+            reduction=reduction,
+        )
+        await i._open()
+        return i
+
     @overload
     def write(
         self,
@@ -246,20 +357,9 @@ class Client:
         *,
         strict: bool = False,
     ) -> None:
-        parsed_channels: channel.Params
-        if isinstance(channels, Mapping):
-            parsed_channels = list(channels.keys())
-        elif isinstance(channels, Frame):
-            parsed_channels = channels.channels
-        elif isinstance(channels, FramePayload):
-            parsed_channels = channels.keys
-        elif is_dataframe(channels):
-            parsed_channels = list(channels.columns)
-        else:
-            parsed_channels = channels
         with self.open_writer(
             start=start,
-            channels=parsed_channels,
+            channels=columns_of(channels),
             strict=strict,
             mode=WriterMode.PERSIST,
             err_on_unauthorized=True,

@@ -48,11 +48,44 @@ export interface PaintContext {
    * shut valve or a stopped pump, when it has no color.
    */
   mutedEntryColor: color.Color;
+  /** gray returns the gray of the theme that `theme` paint of a role draws. */
+  gray: (role: schematic.symbol.GrayRole) => color.Color;
   /** defaulted holds the keys of the states whose node sets their default. */
   defaulted?: ReadonlySet<string>;
   /** stateless holds the keys of the states that the drawing shows no state for. */
   stateless?: ReadonlySet<string>;
 }
+
+/** GRAY_ROLE_NAMES holds the name that the Console shows for each gray role. */
+export const GRAY_ROLE_NAMES: Record<schematic.symbol.GrayRole, string> = {
+  ground: "Ground",
+  box: "Box",
+  wall: "Wall",
+  quiet: "Quiet",
+  line: "Line",
+  rest: "Rest",
+  text: "Text",
+  key: "Key",
+};
+
+// GRAY_STEPS maps each gray role to its step of the theme's gray scale.
+const GRAY_STEPS = {
+  ground: "l0",
+  box: "l1",
+  wall: "l6",
+  quiet: "l7",
+  line: "l8",
+  rest: "l9",
+  text: "l10",
+  key: "l11",
+} as const satisfies Record<
+  schematic.symbol.GrayRole,
+  keyof theme.Theme["colors"]["gray"]
+>;
+
+/** grayOf returns the gray of the theme that `theme` paint of the role draws. */
+export const grayOf = (role: schematic.symbol.GrayRole, t: theme.Theme): color.Color =>
+  t.colors.gray[GRAY_STEPS[role]];
 
 type Field = "stroke" | "fill";
 
@@ -63,13 +96,15 @@ interface Band {
 }
 
 // banded says whether a drawing shows a paint type on a field in the symbol band of the
-// theme. Every stroke bands. Only a built-in drawing bands its entry and node fills, as
-// the built-in CSS does.
+// theme. Every stroke bands. Only a built-in drawing bands its entry, node, and color
+// fills, as the built-in CSS does, so a white fill there is the theme's brightest ink.
 const banded = (
   field: Field,
   type: schematic.symbol.Paint["type"],
   builtin: boolean,
-): boolean => field === "stroke" || (builtin && (type === "entry" || type === "node"));
+): boolean =>
+  field === "stroke" ||
+  (builtin && (type === "entry" || type === "node" || type === "color"));
 
 /**
  * @returns the value of the state after its match. A number state with no value, or a
@@ -151,6 +186,8 @@ const baseColor = (
       return entryColor(states.get(paint.state), ctx);
     case "node":
       return ctx.nodeColor;
+    case "theme":
+      return ctx.gray(paint.role);
   }
 };
 
@@ -167,7 +204,8 @@ const resolvePaint = (
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
   // The line gray of equipment at rest is meant to recede, so the band never lifts it.
-  if (c === ctx.mutedEntryColor) return c;
+  // A gray of the theme is already the gray the theme gives its role.
+  if (c === ctx.mutedEntryColor || paint.type === "theme") return c;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
@@ -314,6 +352,7 @@ const usePaintContext = (
     nodeColor: node,
     defaultEntryColor: node ?? t.colors.gray.l11,
     mutedEntryColor: t.colors.gray.l8,
+    gray: (role) => grayOf(role, t),
   };
 };
 
@@ -357,8 +396,8 @@ export interface UsePaintsParams {
    */
   nodeColor?: color.Crude;
   /**
-   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills,
-   * and a valve with no source draws hollow unless its node sets its default.
+   * builtin marks a drawing that ships with Pluto. It bands its entry, node, and color
+   * fills, and a valve with no source draws hollow unless its node sets its default.
    */
   builtin?: boolean;
   /** defaulted holds the keys of the states whose node sets their default. */

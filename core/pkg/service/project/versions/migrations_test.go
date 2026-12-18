@@ -49,7 +49,7 @@ var _ = Describe("Pre-v0.54 workspace key normalization", func() {
 
 			table := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[versions.Key, versions.Project]{
+				gorp.TableConfig[versions.Key, *versions.Project]{
 					DB:         db,
 					Migrations: versions.Migrations,
 				},
@@ -57,9 +57,8 @@ var _ = Describe("Pre-v0.54 workspace key normalization", func() {
 
 			By("Lifting the workspace into a project without its layout")
 			var p versions.Project
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[versions.Key, versions.Project](wsKey)).
-				Entry(&p).
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[versions.Key, *versions.Project](wsKey)), &p).
 				Exec(ctx, db)).To(Succeed())
 			Expect(p).To(Equal(versions.Project{Key: wsKey, Name: "Ops"}))
 
@@ -84,13 +83,13 @@ var _ = Describe("Pre-v0.54 workspace key normalization", func() {
 			StartRun(db.Run)
 			table := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[versions.Key, versions.Project]{
+				gorp.TableConfig[versions.Key, *versions.Project]{
 					DB:         db,
 					Migrations: versions.Migrations,
 				},
 			))
 			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[versions.Key, versions.Project](uuid.New())).
+				Where(gorp.MatchKeys[versions.Key, *versions.Project](uuid.New())).
 				Exists(ctx, db)).To(BeFalse())
 		},
 	)

@@ -165,7 +165,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			err = write(filler, last)
 		}
 		Expect(err).To(MatchError(ContainSubstring("log file is full")))
-		Expect(filler.Close()).To(MatchError(ContainSubstring("log file is full")))
+		Expect(filler.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
 		segmentsFull.Store(true)
 		held := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
@@ -175,7 +175,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		// The full log refuses the Seals of the failed segment sync, so the state holds
 		// them until the delete logs them in the delete reserve.
 		Expect(write(held, last+1)).To(MatchError(syscall.ENOSPC))
-		Expect(held.Close()).To(MatchError(syscall.ENOSPC))
+		Expect(held.Close(ctx)).To(MatchError(syscall.ENOSPC))
 		Expect(db.DeleteTimeRange(ctx, keys[1:2], telem.TimeRangeMax)).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).Len()).
 			To(BeZero())
@@ -236,7 +236,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		keys := []cesium.ChannelKey{idx, data}
 		first := open(keys, 1)
 		Expect(write(keys, 1, first)).To(Succeed())
-		Expect(first.Close()).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
 		if logFull {
 			filler := open([]cesium.ChannelKey{other}, 1)
 			var err error
@@ -244,7 +244,7 @@ var _ = Describe("Deletes on a full disk", func() {
 				err = write([]cesium.ChannelKey{other}, i, filler)
 			}
 			Expect(err).To(failure)
-			Expect(filler.Close()).To(failure)
+			Expect(filler.Close(ctx)).To(failure)
 		} else {
 			segmentsFull.Store(true)
 		}
@@ -252,7 +252,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		// own entry, which the failure loses.
 		next := open(keys, 2)
 		Expect(write(keys, 2, next)).To(failure)
-		Expect(next.Close()).To(failure)
+		Expect(next.Close(ctx)).To(failure)
 		Expect(db.DeleteTimeRange(ctx, keys[1:], telem.TimeRangeMax)).To(Succeed())
 		Eventually(func() int {
 			segments := 0
@@ -294,7 +294,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		}
 		first := open(idx, 1)
 		Expect(writeSynced(ctx, first, idx, 1)).To(Succeed())
-		Expect(first.Close()).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
 		// next seals the segment of first that it takes over in its entry, which the
 		// failed segment sync and the failed log write lose. Its close syncs the
 		// segment again, which fails, and its entry reaches the log.
@@ -303,7 +303,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		logsFull.Store(true)
 		Expect(writeSynced(ctx, next, idx, 2)).To(MatchError(syscall.ENOSPC))
 		logsFull.Store(false)
-		Expect(next.Close()).To(MatchError(syscall.ENOSPC))
+		Expect(next.Close(ctx)).To(MatchError(syscall.ENOSPC))
 		segmentsFull.Store(false)
 		// The switch to log 2 logs each Seal that the state holds, and the log asks for
 		// log 3 after it.
@@ -315,7 +315,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		}
 		Expect(writeSynced(ctx, w, filler, i)).To(Succeed())
 		Expect(writeSynced(ctx, w, filler, i+1)).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	DescribeTable("Should free the file of a segment that a delete emptied while a "+
@@ -343,7 +343,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			}
 			first := open(idx, 1)
 			Expect(writeSynced(ctx, first, idx, 1)).To(Succeed())
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			w := open(filler, 1)
 			var err error
 			for i := 1; err == nil; i++ {
@@ -351,7 +351,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			}
 			full := MatchError(ContainSubstring("log file is full"))
 			Expect(err).To(full)
-			Expect(w.Close()).To(full)
+			Expect(w.Close(ctx)).To(full)
 			// next takes over the segment of first, which the delete then empties.
 			next := open(idx, 2)
 			Expect(db.DeleteTimeRange(
@@ -362,7 +362,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			if written {
 				Expect(writeSynced(ctx, next, idx, 2)).To(full)
 			}
-			Expect(next.Close()).To(full)
+			Expect(next.Close(ctx)).To(full)
 			Eventually(func() []string {
 				var segments []string
 				for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
@@ -418,10 +418,10 @@ var _ = Describe("Deletes on a full disk", func() {
 		}
 		full := MatchError(ContainSubstring("log file is full"))
 		Expect(err).To(full)
-		Expect(filler.Close()).To(full)
+		Expect(filler.Close(ctx)).To(full)
 		for i, w := range held {
 			Expect(writeSynced(ctx, w, keys[i], 2)).To(full)
-			Expect(w.Close()).To(full)
+			Expect(w.Close(ctx)).To(full)
 		}
 		Expect(db.DeleteTimeRange(ctx, keys[:1], telem.TimeRangeMax)).To(Succeed())
 		Eventually(func() []string {

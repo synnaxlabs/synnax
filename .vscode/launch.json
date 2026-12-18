@@ -22,7 +22,7 @@
       "request": "launch",
       "mode": "auto",
       "program": "${workspaceFolder}/core/main.go",
-      "args": ["start", "-i", "--mem"]
+      "args": ["start", "-i", "--mem", "--password", "synnax-test-password"]
     }
   ]
 }

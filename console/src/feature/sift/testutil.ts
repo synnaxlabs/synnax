@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, secret, sift, Synnax } from "@synnaxlabs/client";
+import { rack, type secret, type sift, type Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 /** Creates a stored secret that holds a Sift API key on the live Core. */
@@ -20,7 +20,10 @@ export const createAPIKey = async (client: Synnax): Promise<secret.Secret> =>
 
 /** Creates a rack that runs the Sift integration on the live Core. */
 export const createRack = async (client: Synnax): Promise<rack.Rack> =>
-  await client.racks.create({ name: uniqueName("sift_rack"), integrations: ["sift"] });
+  await client.racks.create({
+    name: uniqueName("sift_rack"),
+    integrations: [rack.integrationZ.enum.sift],
+  });
 
 /** Creates a Sift environment on the live Core, with a new API key. */
 export const createEnvironment = async (

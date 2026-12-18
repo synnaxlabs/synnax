@@ -76,7 +76,10 @@ test_command(const synnax::task::Task &t, const device::ConnectionConfig &cfg) {
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "rtu",
-        .args = {{"connection", cfg.to_json()}},
+        .args = {
+            {"server_connection",
+             ::synnax::modbus::server::to_json(testutil::to_server(cfg))},
+        },
     };
 }
 

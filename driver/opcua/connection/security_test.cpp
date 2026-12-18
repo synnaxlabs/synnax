@@ -370,6 +370,67 @@ TEST_F(SecurityTest, DriverCertificate) {
     ASSERT_TRUE(activated(client.get()));
 }
 
+/// @brief it should refuse a connection with no pinned server certificate without an
+/// attempt, so that no caller other than the pin's health check trusts the first one.
+TEST_F(SecurityTest, PoolRefusesUnpinnedServer) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(config(), LOG_PREFIX),
+        errors::SERVER_CERTIFICATE_UNPINNED
+    );
+    ASSERT_EQ(pool.size(), 0);
+}
+
+/// @brief it should trust the first server certificate for the health check that
+/// pins it.
+TEST_F(SecurityTest, PoolTrustsFirstCertificateForPin) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(config(), LOG_PREFIX));
+    ASSERT_TRUE(activated(conn.get()));
+    ASSERT_EQ(server_certificate(conn.get()), server_id.certificate);
+}
+
+/// @brief it should not give the idle connection of the pin's health check to a
+/// caller while no certificate is pinned.
+TEST_F(SecurityTest, PoolKeepsPinConnectionFromUnpinnedCaller) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    const auto cfg = config();
+    { const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX)); }
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(cfg, LOG_PREFIX),
+        errors::SERVER_CERTIFICATE_UNPINNED
+    );
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
+}
+
+/// @brief it should not let refused callers with no pin pause the health check that
+/// pins the certificate.
+TEST_F(SecurityTest, PoolUnpinnedRefusalsKeepBreakerClosed) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    const auto cfg = config();
+    for (int i = 0; i < 5; i++)
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(cfg, LOG_PREFIX),
+            errors::SERVER_CERTIFICATE_UNPINNED
+        );
+    const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
+    ASSERT_TRUE(activated(conn.get()));
+}
+
+/// @brief it should connect a caller with validation off and no pin.
+TEST_F(SecurityTest, PoolConnectsUnpinnedWithValidationDisabled) {
+    this->start_server(server_id);
+    Pool pool(this->store());
+    auto cfg = config();
+    cfg.certificate_validation_disabled = true;
+    const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+    ASSERT_TRUE(activated(conn.get()));
+}
+
 /// @brief it should serve a device with the connection that trusted the first
 /// certificate after the device pins that certificate.
 TEST_F(SecurityTest, PoolReusesConnectionAfterPin) {
@@ -378,7 +439,7 @@ TEST_F(SecurityTest, PoolReusesConnectionAfterPin) {
     auto cfg = config();
     UA_Client *first = nullptr;
     {
-        const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+        const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
         first = conn.get();
         ASSERT_EQ(server_certificate(first), server_id.certificate);
     }
@@ -396,7 +457,7 @@ TEST_F(SecurityTest, PoolSkipsUntrustedConnection) {
     const auto cfg = config();
     UA_Client *first = nullptr;
     {
-        const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+        const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
         first = conn.get();
     }
     auto pinned = cfg;
@@ -407,7 +468,7 @@ TEST_F(SecurityTest, PoolSkipsUntrustedConnection) {
     );
     ASSERT_EQ(pool.size(), 1);
     ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
-    const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+    const auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
     ASSERT_EQ(conn.get(), first);
 }
 
@@ -417,10 +478,11 @@ TEST_F(SecurityTest, PoolSeparatesLogins) {
     this->start_server(server_id, {}, 0, {{"a|b", "c"}});
     Pool pool(this->store());
     auto first = config();
+    first.server_certificate = server_id.certificate;
     first.username = "a|b";
     first.password = "c";
     { const auto conn = ASSERT_NIL_P(pool.acquire(first, LOG_PREFIX)); }
-    auto second = config();
+    auto second = first;
     second.username = "a";
     second.password = "b|c";
     ASSERT_OCCURRED_AS_P(pool.acquire(second, LOG_PREFIX), errors::SESSION_REJECTED);
@@ -588,7 +650,7 @@ TEST_F(SecurityTest, PoolRefreshKeepsTrustedServer) {
     const auto store = this->store();
     Pool pool(store);
     const auto cfg = config();
-    auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
+    auto conn = ASSERT_NIL_P(pool.acquire_for_pin(cfg, LOG_PREFIX));
     auto *const first = conn.get();
     ASSERT_NIL_P(store->regenerate());
     this->start_server(other_id);

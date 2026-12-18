@@ -15,6 +15,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -110,7 +111,9 @@ func StageRemovals(ctx context.Context, tx gorp.Tx, removals ...Removal) error {
 			To:   r.Member,
 		}
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, rels...)
+	return gorp.WrapWriter[string, *ontology.Relationship](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(rels)...)
 }
 
 func isReason(t ontology.RelationshipType) bool {

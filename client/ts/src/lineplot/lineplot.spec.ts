@@ -185,6 +185,7 @@ describe("store", () => {
       parent: project.resourceID(proj.key),
       name: "Line Plot",
     });
+    await waitForStreamLive(client.connection);
     await client.batch.send(client.lineplots.setGroupRequest(plot.key, g.key));
     await expect
       .poll(() => expectLive(client.lineplots.watch(plot.key).getCached()).group)
@@ -213,6 +214,7 @@ describe("store", () => {
   it("tombstones deletes from live delete signals", async () => {
     await client.connect();
     const plot = await seedPlot();
+    await waitForStreamLive(client.connection);
     await client.lineplots.delete(plot.key);
     await expect
       .poll(() => query.Deleted.matches(client.lineplots.watch(plot.key).getCached()))
@@ -229,6 +231,7 @@ describe("store", () => {
     try {
       await remote.connect();
       await client.connect();
+      await waitForStreamLive(remote.connection);
       const plot = await seedPlot();
       await expect
         .poll(() => query.isLive(remote.lineplots.watch(plot.key).getCached()))
@@ -254,6 +257,7 @@ describe("store", () => {
       channels: { y1: [ch.key] },
     });
     expect(plot.lines).toHaveLength(1);
+    await waitForStreamLive(client.connection);
     await client.channels.delete(ch.key);
     await expect
       .poll(() => expectLive(client.lineplots.watch(plot.key).getCached()).channels.y1)

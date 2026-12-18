@@ -20,13 +20,21 @@
 #include "driver/modbus/device/device.h"
 
 namespace driver::modbus::testutil {
+/// @returns the parity of a serial line as a stored server names it.
+inline std::string parity_name(const device::Serial &serial) {
+    namespace srv = ::synnax::modbus::server;
+    if (serial.parity == 'N') return srv::PARITY_NONE_;
+    if (serial.parity == 'O') return srv::PARITY_ODD_;
+    return srv::PARITY_EVEN_;
+}
+
 /// @returns the stored connection of a server that connects as conn does.
 inline ::synnax::modbus::server::Connection
 to_server(const device::ConnectionConfig &conn) {
     namespace srv = ::synnax::modbus::server;
     const auto base = [&conn](srv::BaseConnection &b) {
-        b.bytes_swapped = conn.swap_bytes;
-        b.words_swapped = conn.swap_words;
+        b.bytes_swapped = conn.bytes_swapped;
+        b.words_swapped = conn.words_swapped;
         b.timeout = conn.timeout;
         b.retries = static_cast<std::uint8_t>(conn.retries);
     };
@@ -35,7 +43,7 @@ to_server(const device::ConnectionConfig &conn) {
         base(rtu);
         rtu.serial_port = conn.serial.port;
         rtu.baud_rate = static_cast<srv::BaudRate>(conn.serial.baud_rate);
-        rtu.parity = conn.serial.parity_name();
+        rtu.parity = parity_name(conn.serial);
         rtu.stop_bits = static_cast<srv::StopBits>(conn.serial.stop_bits);
         rtu.unit_id = conn.unit_id;
         return rtu;

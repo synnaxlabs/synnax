@@ -32,15 +32,7 @@ TEST_F(SchedulerTest, ReRunsAnAlreadyVisitedNodeWhenALaterNodeWritesBackToIt) {
     b.on_next = [&b](node::Context &ctx) {
         if (b.next_called == 1) ctx.mark_changed(0);
     };
-    auto program = program_of(
-        {ir_node("A", {"output"}), ir_node("B", {"output"})},
-        {continuous_edge("A", "output", "B", "in"),
-         continuous_edge("B", "output", "A", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(cycle_program(continuous_edge("B", "output", "A", "in")));
     // B's backward write lands on already-visited A, forcing a second pass
     // within the same cycle.
     s->next(tick(x::telem::MICROSECOND));
@@ -58,15 +50,7 @@ TEST_F(SchedulerTest, DoesNotRePassWhenAConditionalBackwardEdgeStaysFalsy) {
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
     b.on_next = mark_on_next(0);
-    auto program = program_of(
-        {ir_node("A", {"output"}), ir_node("B", {"output"})},
-        {continuous_edge("A", "output", "B", "in"),
-         conditional_edge("B", "output", "A", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(cycle_program(conditional_edge("B", "output", "A", "in")));
     // B marks its falsy output each run; the gated backward edge never lands
     // the change, so each cycle stays a single pass.
     s->next(tick(x::telem::MICROSECOND));
@@ -97,15 +81,7 @@ TEST_F(SchedulerTest, BoundsSettlePassesForAMutuallyMarkingCycle) {
     auto &b = mock("B");
     a.on_next = mark_on_next(0);
     b.on_next = mark_on_next(0);
-    auto program = program_of(
-        {ir_node("A", {"output"}), ir_node("B", {"output"})},
-        {continuous_edge("A", "output", "B", "in"),
-         continuous_edge("B", "output", "A", "in")},
-        root_with_strata(
-            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(cycle_program(continuous_edge("B", "output", "A", "in")));
     s->next(tick(x::telem::MICROSECOND));
     // Every pass unsettles, so the cycle runs to the bound of node-count + 1
     // passes and stops.

@@ -20,8 +20,10 @@ variable "repository" {
 
 # A seat is one machine, named host-<pool>-<n>. Its runners are host-<pool>-<n>-r<k>. A
 # Claude seat runs on a shared login that the fleet controller gives it when it starts,
-# and a Codex seat holds its own ChatGPT login. A review seat's runners carry only the
-# `review` label, so agent jobs never land on them.
+# and a Codex seat holds its own ChatGPT login. The runners of a review seat carry only
+# the `review` label, and those of an issue seat only `issue`, so agent jobs never land
+# on them. An issue seat runs agents that read text from strangers. All jobs on a seat
+# share a user, so no job that can write to GitHub may ask for `issue`.
 variable "seats" {
   description = "Seats by name, one instance each"
   type = map(object({
@@ -31,6 +33,7 @@ variable "seats" {
   default = {
     host-agent-1  = { agent = "claude" }
     host-review-1 = { agent = "claude", pool = "review" }
+    host-issue-1  = { agent = "claude", pool = "issue" }
   }
   validation {
     condition = alltrue([
@@ -65,6 +68,10 @@ variable "pools" {
     # the wait for a stopped instance to boot.
     review = {
       instance_type = "m7i.xlarge", disk_gb = 100, idle_minutes = 60, runners = 12
+    }
+    # A maintainer starts each issue agent by hand, so few run at once.
+    issue = {
+      instance_type = "m7i.2xlarge", disk_gb = 200, idle_minutes = 20, runners = 2
     }
   }
   validation {

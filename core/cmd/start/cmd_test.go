@@ -121,6 +121,37 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			))
 		})
 
+		DescribeTable("Should reject a value that is no integration",
+			func(flag, field string) {
+				viper.Set(start.FlagInsecure, true)
+				viper.Set(flag, []string{"http", "nope"})
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+				)
+				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+					field + `: unknown integration "nope", must be one of arc, can, ` +
+						`ethercat, file, http, kafka, labjack, modbus, mqtt, ni, opc, ` +
+						`pagerduty, serial, sift, tcp, udp, websocket`,
+				)))
+			},
+			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
+			Entry("disabled", start.FlagDisableIntegrations, "disable_integrations"),
+		)
+
+		DescribeTable(
+			"Should accept an integration that the embedded Driver does not run",
+			func(flag, field string) {
+				viper.Set(start.FlagInsecure, true)
+				viper.Set(flag, []string{"kafka", "can", "ni"})
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+				)
+				Expect(cfg.Validate()).ToNot(MatchError(ContainSubstring(field)))
+			},
+			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
+			Entry("disabled", start.FlagDisableIntegrations, "disable_integrations"),
+		)
+
 		It("Should accept one integration flag", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagEnableIntegrations, []string{"http"})

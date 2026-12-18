@@ -51,7 +51,7 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 				intern: intern,
 				create: func(ctx context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()
-					return gorp.NewCreate[symbol.Key, symbol.Symbol]().
+					return gorp.NewCreate[symbol.Key, *symbol.Symbol]().
 						Entry(sym).
 						Exec(ctx, tx)
 				},

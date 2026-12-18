@@ -7,15 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, schematic } from "@synnaxlabs/client";
+import { type actions, query, schematic } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 
+import { placement } from "@/schematic/assembly/actions";
+import { Group } from "@/schematic/group";
+import { Order } from "@/schematic/order";
 import { type Land, useRegistry } from "@/schematic/placement/placement";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
+import { Synnax } from "@/synnax";
 import { Diagram } from "@/vis/diagram";
 
 /** GAP is the space between a node and one placed beside it. */
@@ -36,6 +40,8 @@ export interface PlacerProps {
 interface Landing {
   key: string;
   tx: actions.Transaction<schematic.Action>;
+  members: schematic.Node[];
+  findParent: boolean;
 }
 
 /** The last node landed, where it landed, and the row of nodes that it ends. */
@@ -58,6 +64,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
   const { beginTransaction } = useDispatch();
+  const client = Synnax.use();
   const { snap } = Diagram.useContext();
   const snapRef = useSyncedRef(snap);
   const onLandRef = useSyncedRef(onLand);
@@ -140,10 +147,38 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       while (landings.length > 0) {
         const node = nodeLookup.get(landings[0].key);
         if (node?.measured.width == null) return;
-        const { key: nodeKey, tx } = landings[0];
+        const { key: nodeKey, tx, members, findParent } = landings[0];
+        if (members.some((m) => nodeLookup.get(m.key)?.measured.width == null)) return;
         landings.shift();
         const { position, row } = landingOf(node);
-        tx.add(schematic.setNodePosition({ key: nodeKey, position }));
+        const moves: schematic.Action[] = [
+          schematic.setNodePosition({ key: nodeKey, position }),
+        ];
+        if (findParent) {
+          const current = client?.schematics.watch({ key }).getCached();
+          if (query.isLive(current)) {
+            const { width = 0, height = 0 } = node.measured;
+            const center = box.center(box.construct(position, { width, height }));
+            moves.push(
+              ...Group.settleActions({
+                nodes: current.nodes,
+                moved: [nodeKey],
+                centerOf: () => center,
+              }),
+            );
+          }
+        }
+        if (members.length > 0) {
+          const delta = xy.sub(position, node.position);
+          for (const m of members)
+            moves.push(
+              schematic.setNodePosition({
+                key: m.key,
+                position: xy.translate(m.position, delta),
+              }),
+            );
+        }
+        tx.add(moves);
         void tx.commit();
         landedRef.current = { key: nodeKey, position, row };
         // React Flow measures a node in a ResizeObserver callback. A selection there
@@ -157,9 +192,19 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
     };
 
     const land: Land = (node) => {
+      if (client == null) return;
+      const current = client.schematics.watch({ key }).getCached();
+      if (!query.isLive(current)) return;
+      const position = box.center(view());
+      const actions = Order.stackNew(current, placement({ ...node, position }));
+      const members = actions.flatMap((a) =>
+        a.type === "set_node" && a.setNode.node.parent === node.key
+          ? [a.setNode.node]
+          : [],
+      );
       const tx = beginTransaction({ key });
-      tx.add(schematic.setNode({ node: { ...node, position: box.center(view()) } }));
-      landings.push({ key: node.key, tx });
+      tx.add(actions);
+      landings.push({ key: node.key, tx, members, findParent: node.parent == null });
     };
 
     const unsubscribe = nodesStore.subscribe(check);
@@ -170,6 +215,15 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       landings.forEach(({ tx }) => tx.abort());
       frames.forEach(cancelAnimationFrame);
     };
-  }, [registry, key, nodesStore, viewportStore, beginTransaction, snapRef, onLandRef]);
+  }, [
+    registry,
+    key,
+    client,
+    nodesStore,
+    viewportStore,
+    beginTransaction,
+    snapRef,
+    onLandRef,
+  ]);
   return null;
 };

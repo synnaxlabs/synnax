@@ -111,7 +111,7 @@ func fillLog(
 			break
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // endsPast reports whether a write to log 1 ended past n.
@@ -139,7 +139,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			if MustSucceed(fs.Exists(log.Name(2))) {
 				b = MustSucceed(xfs.ReadFile(fs, log.Name(2)))
 			}
-			Expect(errors.Join(GoRun(ctx, db.Run)(), db.Close())).To(Succeed())
+			Expect(errors.Join(GoRun(ctx, db.Run)(), db.Close(ctx))).To(Succeed())
 			return b
 		}
 		// opened opens and runs a DB on a disk where log 2 cannot be made, so the DB
@@ -189,7 +189,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				}
 				Expect(err).To(full)
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				Expect(recovered(ctx, image)).To(BeNil())
 			},
 		)
@@ -201,11 +201,13 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 					fillLog(ctx, db, 1, endsPast(end, size/4*3+32*log.BlockSize)),
 				).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				Expect(log.Prepare(image, 2, size)).To(Succeed())
 				b := recovered(ctx, image)
 				Expect(b).To(HaveLen(int(size)))
 				// The switch writes the header of log 2.
 				Expect(b[:log.HeaderSize]).ToNot(Equal(make([]byte, log.HeaderSize)))
+				// The head of log 2 must not hold the Restart that log 2 holds.
+				Expect(recovered(ctx, image)).To(HaveLen(int(size)))
 			})
 	})

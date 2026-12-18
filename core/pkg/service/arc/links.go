@@ -47,7 +47,6 @@ func numberKey(v any) (uint32, bool) {
 	return graph.ChannelKey(v)
 }
 
-// isNumber reports whether kind is the kind of a Go number.
 func isNumber(kind reflect.Kind) bool {
 	switch kind {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,

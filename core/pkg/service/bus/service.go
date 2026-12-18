@@ -30,9 +30,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// taskConfig is a pointer to the stored config type of a read or write task.
-type taskConfig[C any] interface {
+// TaskConfig is a pointer to the stored config type of a read or write task.
+type TaskConfig[C any] interface {
 	*C
+	gorp.Entry[uuid.UUID]
 	SetKey(key uuid.UUID)
 	Patch(c patch.Cursor) error
 	HashContent(h *content.Hash)
@@ -40,8 +41,8 @@ type taskConfig[C any] interface {
 }
 
 // ServiceConfig is the configuration for opening a Service. R and W are the stored
-// config types of the read and write tasks of one make.
-type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
+// config types of the read and write tasks of one make, and PR and PW point to them.
+type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	// DB is the database config records are stored in.
 	//
 	// [REQUIRED]
@@ -71,19 +72,19 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	// their task. An ICD edit reaches a config only through its reference to the ICD.
 	//
 	// [REQUIRED]
-	ReadReferences []gorp.Reference[uuid.UUID, R]
+	ReadReferences []gorp.Reference[uuid.UUID, PR]
 	// WriteReferences is ReadReferences for write task configs.
 	//
 	// [REQUIRED]
-	WriteReferences []gorp.Reference[uuid.UUID, W]
+	WriteReferences []gorp.Reference[uuid.UUID, PW]
 	// Entries returns the read entries of a read task config.
 	//
 	// [REQUIRED]
-	Entries func(cfg *R) []ReadEntry
+	Entries func(cfg PR) []ReadEntry
 	// Targets returns the write targets of a write task config.
 	//
 	// [REQUIRED]
-	Targets func(cfg *W) []WriteTarget
+	Targets func(cfg PW) []WriteTarget
 	// CheckRead checks a read task config, read through snap, against the rules of the
 	// make, after the ICD check passes. It runs on each save and on each ICD edit that
 	// reaches the config, and returns a validation error at the path of the problem. It
@@ -93,7 +94,7 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	CheckRead func(
 		ctx context.Context,
 		snap gorp.Snapshot,
-		cfg *R,
+		cfg PR,
 		keep config.Keep,
 	) error
 	// CheckWrite is CheckRead for write task configs.
@@ -102,7 +103,7 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	CheckWrite func(
 		ctx context.Context,
 		snap gorp.Snapshot,
-		cfg *W,
+		cfg PW,
 		keep config.Keep,
 	) error
 	// CheckReadStart checks a read task config, read through snap, before the task
@@ -111,11 +112,11 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	// problem.
 	//
 	// [OPTIONAL]
-	CheckReadStart func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
+	CheckReadStart func(ctx context.Context, snap gorp.Snapshot, cfg PR) error
 	// CheckWriteStart is CheckReadStart for write task configs.
 	//
 	// [OPTIONAL]
-	CheckWriteStart func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
+	CheckWriteStart func(ctx context.Context, snap gorp.Snapshot, cfg PW) error
 	// Unframed is true when each message is a frame of its own, such as a CAN frame.
 	// The tasks then read no byte stream, so the framing of an ICD does not reach them.
 	//
@@ -125,7 +126,9 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 }
 
 // Override implements xconfig.Config.
-func (c ServiceConfig[R, W]) Override(other ServiceConfig[R, W]) ServiceConfig[R, W] {
+func (c ServiceConfig[R, W, PR, PW]) Override(
+	other ServiceConfig[R, W, PR, PW],
+) ServiceConfig[R, W, PR, PW] {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channels = override.Nil(c.Channels, other.Channels)
 	c.ICD = override.Nil(c.ICD, other.ICD)
@@ -154,8 +157,8 @@ func (c ServiceConfig[R, W]) Override(other ServiceConfig[R, W]) ServiceConfig[R
 }
 
 // Validate implements xconfig.Config.
-func (c ServiceConfig[R, W]) Validate() error {
-	v := validate.New("bus.service")
+func (c ServiceConfig[R, W, PR, PW]) Validate() error {
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channels", c.Channels)
 	v.NotNil("icd", c.ICD)
@@ -171,19 +174,19 @@ func (c ServiceConfig[R, W]) Validate() error {
 
 // Service stores the configs of the read and write tasks of one make, and checks them
 // against the ICDs and channels that they bind.
-type Service[R, W gorp.Entry[uuid.UUID]] struct {
+type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	// Read stores <make>_read task configs.
-	Read *config.Service[R]
+	Read *config.Service[R, PR]
 	// Write stores <make>_write task configs.
-	Write      *config.Service[W]
+	Write      *config.Service[W, PW]
 	reads      read.Resolver
 	writes     write.Resolver
-	entries    func(cfg *R) []ReadEntry
-	targets    func(cfg *W) []WriteTarget
-	readCheck  func(context.Context, gorp.Snapshot, *R, config.Keep) error
-	writeCheck func(context.Context, gorp.Snapshot, *W, config.Keep) error
-	readStart  func(context.Context, gorp.Snapshot, *R) error
-	writeStart func(context.Context, gorp.Snapshot, *W) error
+	entries    func(cfg PR) []ReadEntry
+	targets    func(cfg PW) []WriteTarget
+	readCheck  func(context.Context, gorp.Snapshot, PR, config.Keep) error
+	writeCheck func(context.Context, gorp.Snapshot, PW, config.Keep) error
+	readStart  func(context.Context, gorp.Snapshot, PR) error
+	writeStart func(context.Context, gorp.Snapshot, PW) error
 	framed     bool
 	closer     xio.MultiCloser
 }
@@ -192,15 +195,18 @@ type Service[R, W gorp.Entry[uuid.UUID]] struct {
 // service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
 func OpenService[
-	R, W gorp.Entry[uuid.UUID],
-	PR taskConfig[R],
-	PW taskConfig[W],
-](ctx context.Context, cfgs ...ServiceConfig[R, W]) (s *Service[R, W], err error) {
-	cfg, err := xconfig.New(ServiceConfig[R, W]{}, cfgs...)
+	R, W any,
+	PR TaskConfig[R],
+	PW TaskConfig[W],
+](
+	ctx context.Context,
+	cfgs ...ServiceConfig[R, W, PR, PW],
+) (s *Service[R, W, PR, PW], err error) {
+	cfg, err := xconfig.New(ServiceConfig[R, W, PR, PW]{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	s = &Service[R, W]{
+	s = &Service[R, W, PR, PW]{
 		reads:      read.NewResolver(cfg.ICD, cfg.Channels),
 		writes:     write.NewResolver(cfg.ICD, cfg.Channels),
 		entries:    cfg.Entries,
@@ -213,53 +219,53 @@ func OpenService[
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Read, err = config.OpenService(ctx, config.ServiceConfig[R]{
+	if s.Read, err = config.OpenService(ctx, config.ServiceConfig[R, PR]{
 		DB:               cfg.DB,
 		References:       cfg.ReadReferences,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             cfg.Make + "_read",
 		Ladder:           cfg.ReadLadder,
-		SetEntryKey:      func(c *R, key uuid.UUID) { PR(c).SetKey(key) },
-		PatchEntry:       func(c *R, at patch.Cursor) error { return PR(c).Patch(at) },
-		HashEntry:        func(c *R, h *content.Hash) { PR(c).HashContent(h) },
+		SetEntryKey:      func(c PR, key uuid.UUID) { c.SetKey(key) },
+		PatchEntry:       func(c PR, at patch.Cursor) error { return c.Patch(at) },
+		HashEntry:        func(c PR, h *content.Hash) { c.HashContent(h) },
 		HashReferences:   s.hashRead,
 		CheckReferences:  s.checkReadStart,
 		DetachReferences: s.detachRead,
 		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     s.resolveRead,
-		ValidateEntry:    func(c *R) error { return PR(c).Validate() },
+		ValidateEntry:    func(c PR) error { return c.Validate() },
 	}); !ok(err, s.Read) {
 		return nil, err
 	}
-	if s.Write, err = config.OpenService(ctx, config.ServiceConfig[W]{
+	if s.Write, err = config.OpenService(ctx, config.ServiceConfig[W, PW]{
 		DB:               cfg.DB,
 		References:       cfg.WriteReferences,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             cfg.Make + "_write",
 		Ladder:           cfg.WriteLadder,
-		SetEntryKey:      func(c *W, key uuid.UUID) { PW(c).SetKey(key) },
-		PatchEntry:       func(c *W, at patch.Cursor) error { return PW(c).Patch(at) },
-		HashEntry:        func(c *W, h *content.Hash) { PW(c).HashContent(h) },
+		SetEntryKey:      func(c PW, key uuid.UUID) { c.SetKey(key) },
+		PatchEntry:       func(c PW, at patch.Cursor) error { return c.Patch(at) },
+		HashEntry:        func(c PW, h *content.Hash) { c.HashContent(h) },
 		HashReferences:   s.hashWrite,
 		CheckReferences:  s.checkWriteStart,
 		DetachReferences: s.detachWrite,
 		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     s.resolveWrite,
-		ValidateEntry:    func(c *W) error { return PW(c).Validate() },
+		ValidateEntry:    func(c PW) error { return c.Validate() },
 	}); !ok(err, s.Write) {
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *Service[R, W]) resolveRead(
+func (s *Service[R, W, PR, PW]) resolveRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
-	stored, cfg *R,
+	stored, cfg PR,
 ) (func(context.Context, gorp.Tx) error, error) {
-	keep, err := config.Ratchet(stored, cfg, func(c *R, keep config.Keep) error {
-		return s.checkRead(ctx, snap, c, keep)
+	keep, err := config.Ratchet[R](stored, cfg, func(c *R, keep config.Keep) error {
+		return s.checkRead(ctx, snap, PR(c), keep)
 	})
 	if err != nil {
 		return nil, err
@@ -269,19 +275,19 @@ func (s *Service[R, W]) resolveRead(
 
 // detachRead removes from the entries of cfg each part that points at a part that its
 // ICD, read through snap, no longer holds.
-func (s *Service[R, W]) detachRead(
+func (s *Service[R, W, PR, PW]) detachRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *R,
+	cfg PR,
 ) (bool, error) {
 	return detachEntries(ctx, snap, s.reads, s.entries(cfg))
 }
 
 // checkRead checks cfg against its ICDs and channels, then against CheckRead.
-func (s *Service[R, W]) checkRead(
+func (s *Service[R, W, PR, PW]) checkRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *R,
+	cfg PR,
 	keep config.Keep,
 ) error {
 	if err := s.reads.Check(ctx, snap, s.readsOf(cfg), nil, nil, keep); err != nil {
@@ -295,10 +301,10 @@ func (s *Service[R, W]) checkRead(
 
 // checkReadStart checks cfg as checkRead does, that each message of an entry binds a
 // field, which the task needs to start, and then against CheckReadStart.
-func (s *Service[R, W]) checkReadStart(
+func (s *Service[R, W, PR, PW]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *R,
+	cfg PR,
 ) error {
 	if err := s.checkRead(ctx, snap, cfg, nil); err != nil {
 		return err
@@ -313,23 +319,23 @@ func (s *Service[R, W]) checkReadStart(
 // hashRead writes to h the payload of each ICD message that an entry of cfg reads, and
 // the framing of its ICD unless the make is unframed, so an edit to either changes the
 // config hash of the task.
-func (s *Service[R, W]) hashRead(
+func (s *Service[R, W, PR, PW]) hashRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *R,
+	cfg PR,
 	h *content.Hash,
 ) error {
 	return s.reads.Hash(ctx, snap, h, s.readsOf(cfg))
 }
 
-func (s *Service[R, W]) resolveWrite(
+func (s *Service[R, W, PR, PW]) resolveWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
-	stored, cfg *W,
+	stored, cfg PW,
 ) (func(context.Context, gorp.Tx) error, error) {
-	keep, err := config.Ratchet(stored, cfg, func(c *W, keep config.Keep) error {
-		return s.checkWrite(ctx, snap, c, keep)
+	keep, err := config.Ratchet[W](stored, cfg, func(c *W, keep config.Keep) error {
+		return s.checkWrite(ctx, snap, PW(c), keep)
 	})
 	if err != nil {
 		return nil, err
@@ -339,19 +345,19 @@ func (s *Service[R, W]) resolveWrite(
 
 // detachWrite removes from the targets of cfg each part that points at a part that its
 // ICD, read through snap, no longer holds.
-func (s *Service[R, W]) detachWrite(
+func (s *Service[R, W, PR, PW]) detachWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *W,
+	cfg PW,
 ) (bool, error) {
 	return detachTargets(ctx, snap, s.writes, s.targets(cfg))
 }
 
 // checkWrite checks cfg against its ICDs and channels, then against CheckWrite.
-func (s *Service[R, W]) checkWrite(
+func (s *Service[R, W, PR, PW]) checkWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *W,
+	cfg PW,
 	keep config.Keep,
 ) error {
 	if err := s.writes.Check(ctx, snap, s.writesOf(cfg), nil, nil, keep); err != nil {
@@ -365,10 +371,10 @@ func (s *Service[R, W]) checkWrite(
 
 // checkWriteStart checks cfg as checkWrite does, refuses a target with no bindings,
 // which the task cannot start with, and then checks cfg against CheckWriteStart.
-func (s *Service[R, W]) checkWriteStart(
+func (s *Service[R, W, PR, PW]) checkWriteStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *W,
+	cfg PW,
 ) error {
 	if err := s.checkWrite(ctx, snap, cfg, nil); err != nil {
 		return err
@@ -381,10 +387,10 @@ func (s *Service[R, W]) checkWriteStart(
 }
 
 // hashWrite is hashRead for the ICD message that each target of cfg sends.
-func (s *Service[R, W]) hashWrite(
+func (s *Service[R, W, PR, PW]) hashWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	cfg *W,
+	cfg PW,
 	h *content.Hash,
 ) error {
 	return s.writes.Hash(ctx, snap, h, s.writesOf(cfg))
@@ -392,9 +398,9 @@ func (s *Service[R, W]) hashWrite(
 
 // Close closes the service and releases the resources it holds. Close is not safe to
 // call concurrently with any other service methods.
-func (s *Service[R, W]) Close() error { return s.closer.Close() }
+func (s *Service[R, W, PR, PW]) Close() error { return s.closer.Close() }
 
 // Stores returns the config stores the service owns, for registry assembly.
-func (s *Service[R, W]) Stores() []config.Store {
+func (s *Service[R, W, PR, PW]) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write}
 }

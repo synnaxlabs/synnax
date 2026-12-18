@@ -121,7 +121,22 @@ func (s *State) checkStampWaits() {
 // when the clock took back a stamp that commits need, after the owner took back in the
 // same step the visible data of w that needed it.
 func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
-	return w.waitStamps(ctx, true, commits)
+	if len(commits) == 0 {
+		return nil
+	}
+	r, err := w.askStamps(true, commits)
+	if err != nil {
+		return err
+	}
+	select {
+	case err = <-r.done:
+		return err
+	case <-w.s.exit:
+		return wait(w.s, r.done)
+	case <-ctx.Done():
+		r.abandoned.Store(true)
+		return r.undurable(ctx.Err())
+	}
 }
 
 // StampsDurable returns nil when the durable pointers of the clock of w hold the stamps
@@ -129,17 +144,22 @@ func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
 // when only the visible pointers hold them, and the error of WaitStamps when the clock
 // took one back. It does not wait.
 func (w *Writer) StampsDurable(commits ...*log.Commit) error {
-	return w.waitStamps(context.Background(), false, commits)
-}
-
-func (w *Writer) waitStamps(
-	ctx context.Context,
-	park bool,
-	commits []*log.Commit,
-) error {
 	if len(commits) == 0 {
 		return nil
 	}
+	r, err := w.askStamps(false, commits)
+	if err != nil {
+		return err
+	}
+	return wait(w.s, r.done)
+}
+
+// askStamps asks the owner if the stamps of commits are durable. When park is true, the
+// owner answers once they are.
+func (w *Writer) askStamps(
+	park bool,
+	commits []*log.Commit,
+) (*stampWaitRequest, error) {
 	r := &stampWaitRequest{
 		w:     w,
 		needs: make([]stampNeed, len(commits)),
@@ -155,17 +175,9 @@ func (w *Writer) waitStamps(
 		}
 	}
 	if err := w.s.enqueue(r); err != nil {
-		return err
+		return nil, err
 	}
-	select {
-	case err := <-r.done:
-		return err
-	case <-w.s.exit:
-		return wait(w.s, r.done)
-	case <-ctx.Done():
-		r.abandoned.Store(true)
-		return r.undurable(ctx.Err())
-	}
+	return r, nil
 }
 
 // pullBack cuts back to its durable view the visible data of each writer that pins the

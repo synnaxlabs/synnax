@@ -17,6 +17,7 @@ import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
+import { untilStored } from "@/color/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -26,8 +27,7 @@ describe("Color.Editor", () => {
   let wrapper: FC<PropsWithChildren>;
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    // `other` serves a cached read until its stream goes live, which can outlast a
-    // poll.
+    // `other` serves a cached read until its stream goes live.
     await waitForStreamLive(other.connection);
   });
 
@@ -42,14 +42,6 @@ describe("Color.Editor", () => {
       { wrapper },
     );
 
-  const storedHex = async (
-    key: color.Key,
-    field: "light" | "dark",
-  ): Promise<string | undefined> => {
-    const value = (await other.colors.retrieve(key))[field];
-    return value == null ? undefined : xcolor.hex(value);
-  };
-
   it("should save a picked light value to the Core", async () => {
     const named = await client.colors.create({
       name: `editor-${id.create()}`,
@@ -58,7 +50,7 @@ describe("Color.Editor", () => {
     const c = renderEditor(named.key);
     fireEvent.click(await c.findByLabelText("Light theme color"));
     fireEvent.change(c.getByLabelText("Hex"), { target: { value: "0000ff" } });
-    await expect.poll(async () => await storedHex(named.key, "light")).toBe("#0000ff");
+    await untilStored(other, named.key, ({ light }) => xcolor.hex(light) === "#0000ff");
   });
 
   it("should show Auto for an absent dark value until one is picked", async () => {
@@ -70,7 +62,11 @@ describe("Color.Editor", () => {
     expect(await c.findByText("Auto")).toBeTruthy();
     fireEvent.click(c.getByLabelText("Dark theme color"));
     fireEvent.change(c.getByLabelText("Hex"), { target: { value: "ff0000" } });
-    await expect.poll(async () => await storedHex(named.key, "dark")).toBe("#ff0000");
+    await untilStored(
+      other,
+      named.key,
+      ({ dark }) => dark != null && xcolor.hex(dark) === "#ff0000",
+    );
     expect(c.queryByText("Auto")).toBeNull();
   });
 

@@ -11,6 +11,8 @@ import type { Locator, Page } from "playwright";
 
 import { capture } from "@/index";
 
+import { isolateTab, mosaicTab } from "./panels";
+
 /** drawer returns the bottom toolbar, which edits the selected cell. */
 export const drawer = (page: Page): Locator =>
   page.locator(".console-nav__drawer.lyra--location-bottom").first();
@@ -112,4 +114,28 @@ export const recordStill = async (session: capture.CaptureSession): Promise<void
   session.startRecording();
   await session.zoom(page.locator(".pluto-table").first(), 1.6);
   await session.hold(2500);
+};
+
+/**
+ * openBare opens the Operations panel of the TPC stand, then the table `name` alone in
+ * the mosaic, with editing and indicators off.
+ */
+export const openBare = async (
+  session: capture.CaptureSession,
+  name: string,
+): Promise<void> => {
+  const { page } = session;
+  await session.click(page.getByText("Operations", { exact: true }).first());
+  await session.waitFor(page.locator(".pluto-diagram:visible").first());
+  await session.settle(1500);
+  await capture.searchPalette(session, name);
+  await session.waitFor(mosaicTab(session, name));
+  await isolateTab(session, name);
+  const surface = page.locator(".console-mosaic .console-table:visible").first();
+  // Indicators show while editing, so editing goes off before they hide.
+  for (const option of ["Disable editing", "Hide indicators"]) {
+    await capture.contextMenu(session, surface, option);
+    session.endZoom();
+    await session.settle(300);
+  }
 };

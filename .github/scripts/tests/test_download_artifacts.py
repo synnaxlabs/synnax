@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = (
     Path(__file__).resolve().parents[3] / "integration/scripts/download_artifacts.sh"
@@ -46,14 +47,8 @@ class Runner:
         self.home.mkdir()
         self.output.touch()
         self.log.touch()
-        download = scripts / "download_run_artifacts.sh"
-        download.write_text(DOWNLOAD)
-        download.chmod(0o755)
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text("#!/usr/bin/env bash\n")
-        gh.chmod(0o755)
+        write_stubs(scripts, {"download_run_artifacts.sh": DOWNLOAD})
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": "#!/usr/bin/env bash\n"})
         self.env = {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",

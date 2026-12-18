@@ -91,9 +91,9 @@ func (h *handoffCrash) hand(
 	return to
 }
 
-func (h *handoffCrash) close(w *cesium.Writer) {
+func (h *handoffCrash) close(ctx SpecContext, w *cesium.Writer) {
 	GinkgoHelper()
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	for i, o := range h.open {
 		if o == w {
 			h.open = append(h.open[:i], h.open[i+1:]...)
@@ -125,7 +125,7 @@ func (h *handoffCrash) recovered(ctx SpecContext, img *fault.FS) ([]int64, []int
 		values = append(values, s.Unmarshal[int64]()...)
 	}
 	Expect(stop()).To(Succeed())
-	Expect(db.Close()).To(Succeed())
+	Expect(db.Close(ctx)).To(Succeed())
 	return stamps, values
 }
 
@@ -158,7 +158,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			Expect(gotValues).To(Equal(values), "crash %+v", cfg)
 		}
 		for len(h.open) > 0 {
-			h.close(h.open[len(h.open)-1])
+			h.close(ctx, h.open[len(h.open)-1])
 		}
 	}
 	// steps runs the steps after the handoff of from to to, and returns the last
@@ -194,7 +194,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			false,
 			steps(
 				func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
-					h.close(from)
+					h.close(ctx, from)
 					h.commit(ctx, to, 14)
 					Expect(to.Sync(ctx)).To(Succeed())
 					return 14
@@ -206,16 +206,21 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 				Expect(to.Sync(ctx)).To(Succeed())
 				return 13
 			})),
-		Entry("at a close of the next writer, which wrote nothing", false,
-			steps(func(_ SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
-				h.close(from)
-				h.close(to)
-				return 13
-			})),
+		Entry(
+			"at a close of the next writer, which wrote nothing",
+			false,
+			steps(
+				func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
+					h.close(ctx, from)
+					h.close(ctx, to)
+					return 13
+				},
+			),
+		),
 		Entry("at a close of the next writer, before the old writer closes", false,
 			steps(func(ctx SpecContext, h *handoffCrash, _, to *cesium.Writer) int64 {
 				h.commit(ctx, to, 14)
-				h.close(to)
+				h.close(ctx, to)
 				return 14
 			})),
 		Entry("at a sync of the next writer, after the old writer synced its first "+
@@ -231,8 +236,8 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 				func(ctx SpecContext, h *handoffCrash, from, to *cesium.Writer) int64 {
 					h.commit(ctx, to, 14)
 					last := h.hand(ctx, to, 14)
-					h.close(to)
-					h.close(from)
+					h.close(ctx, to)
+					h.close(ctx, from)
 					h.commit(ctx, last, 15)
 					Expect(last.Sync(ctx)).To(Succeed())
 					return 15
@@ -248,7 +253,7 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 						MatchError(ContainSubstring("does not claim channel")),
 						beMarked(cesium.ErrHandoffRefused),
 					))
-					h.close(from)
+					h.close(ctx, from)
 					h.commit(ctx, to, 14)
 					Expect(to.Sync(ctx)).To(Succeed())
 					return 14
@@ -295,6 +300,6 @@ var _ = Describe("Check: crash images after a handoff between open writers", fun
 			)
 			Expect(stamps).To(Equal([]int64{10, 11, 12}))
 			Expect(values).To(Equal([]int64{1, 2, 3}))
-			h.close(w)
+			h.close(ctx, w)
 		})
 })

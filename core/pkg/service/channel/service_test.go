@@ -128,7 +128,7 @@ var _ = Describe("Service", func() {
 		It("Should notify when a channel is created", func(ctx SpecContext) {
 			var called atomic.Bool
 			disconnect := svc.Observe().OnChange(
-				func(context.Context, gorp.TxReader[channel.Key, channel.Channel]) {
+				func(context.Context, gorp.TxReader[channel.Key, *channel.Channel]) {
 					called.Store(true)
 				},
 			)

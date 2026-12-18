@@ -20,7 +20,8 @@ mkdir -p "$secrets_dir"
 # Start Synnax in background
 log="$HOME/synnax-data/synnax-core.log"
 cd $HOME/synnax-data
-$HOME/synnax-binaries/synnax start -mi --secrets-dir "$secrets_dir" > "$log" 2>&1 &
+$HOME/synnax-binaries/synnax start -mi --secrets-dir "$secrets_dir" \
+    --password synnax-test-password > "$log" 2>&1 &
 pid=$!
 
 fail() {

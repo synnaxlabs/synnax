@@ -16,7 +16,7 @@ const client = new Synnax({
   host: env.SYNNAX_TEST_HOST ?? "localhost",
   port: Number(env.SYNNAX_TEST_PORT ?? 9090),
   username: "synnax",
-  password: "seldon",
+  password: "synnax-test-password",
   insecure: env.SYNNAX_TEST_SECURE !== "true",
   caCert: env.SYNNAX_TEST_CA_CERT,
 });

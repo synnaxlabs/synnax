@@ -46,13 +46,12 @@ std::string format_float_general(T v) {
     return {buf, end};
 }
 
-/// Applies Go's # flag to an unsigned shortest %g body: the body keeps a decimal point
-/// and gets trailing zeros up to 6 significant digits.
-inline std::string sharp_shortest_general(const std::string &body) {
+/// Applies Go's # flag to an unsigned %g body: the body keeps a decimal point and gets
+/// trailing zeros up to the given count of significant digits.
+inline std::string sharp_general(const std::string &body, int digits) {
     const size_t exp = body.find_first_of("eE");
     std::string num = body.substr(0, exp);
     const std::string tail = exp == std::string::npos ? "" : body.substr(exp);
-    int digits = 6;
     bool has_point = false;
     bool seen_nonzero = false;
     for (const char c: num) {
@@ -473,7 +472,7 @@ std::string format_float_value(const std::string &spec_str, T v) {
         } else if (f.space) {
             sign = " ";
         }
-        if (f.alt) body = sharp_shortest_general(body);
+        if (f.alt) body = sharp_general(body, 6);
         return apply_width(sign, "", body, f);
     }
     const int prec = f.precision >= 0 ? f.precision : 6;
@@ -491,11 +490,13 @@ std::string format_float_value(const std::string &spec_str, T v) {
         case 'E':
             fmt = f.alt ? "%#.*E" : "%.*E";
             break;
+        // glibc drops the zeros of %#g when rounding adds a digit, so sharp_general
+        // applies the # flag below.
         case 'g':
-            fmt = f.alt ? "%#.*g" : "%.*g";
+            fmt = "%.*g";
             break;
         case 'G':
-            fmt = f.alt ? "%#.*G" : "%.*G";
+            fmt = "%.*G";
             break;
         default:
             return "";
@@ -515,6 +516,7 @@ std::string format_float_value(const std::string &spec_str, T v) {
     } else if (f.space) {
         sign = " ";
     }
+    if (f.alt && (f.verb == 'g' || f.verb == 'G')) body = sharp_general(body, prec);
     FormatSpec g = f;
     g.precision = -1;
     return apply_width(sign, "", body, g);

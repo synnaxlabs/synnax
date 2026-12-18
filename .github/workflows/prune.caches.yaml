@@ -23,8 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: read
     timeout-minutes: 10
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       # A Go key ends in the hash of its inputs and the ID of the run that saved it. A
       # CodeQL key ends in the commit, the run ID, and the attempt. The rest names what
       # a run restores by.
@@ -45,8 +52,5 @@ jobs:
           gh cache list --ref refs/heads/main --limit 1000 \
             --json id,key,createdAt --jq "$OLDER" |
             while read -r id; do
-              if ! error=$(gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" 2>&1)
-              then
-                grep -q "HTTP 404" <<< "$error" || { echo "$error"; exit 1; }
-              fi
+              .github/scripts/gh_delete.sh "repos/$GH_REPO/actions/caches/$id"
             done

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -53,8 +54,8 @@ var _ = Describe("Strict retrieve of an empty where", func() {
 	// store writes chs past the writer, as a v0.62 Core stored them.
 	store := func(ctx SpecContext, chs ...channel.Channel) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
-			Set(ctx, chs...)).To(Succeed())
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
+			Set(ctx, lo.ToSlicePtr(chs)...)).To(Succeed())
 		extra = append(extra, channel.KeysFromChannels(chs)...)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -79,7 +80,7 @@ var _ = Describe("Strict retrieve of an empty where", func() {
 		alone = stored(solo, 1_000_903, &shown.Key)
 		store(ctx, inShown, inHidden, alone)
 		DeferCleanup(func(ctx SpecContext) {
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 				Delete(ctx, extra...)).To(Succeed())
 		})
 		grantOn(

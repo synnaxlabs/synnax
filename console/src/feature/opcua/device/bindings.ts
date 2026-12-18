@@ -62,7 +62,6 @@ const fromServer = (server: opcua.server.Server): Target => ({
   rack: server.rack,
   configured: true,
   bindings: toBindings(server),
-  connection: server.connection,
   readNodeTimeout: readNodeTimeout(server.connection),
 });
 
@@ -132,17 +131,27 @@ export const writeBindings = async (
   const actions = [
     ...reads.unbound.flatMap((ch) => [remove("reads", ch), remove("unresolved", ch)]),
     ...writes.unbound.flatMap((ch) => [remove("writes", ch), remove("unresolved", ch)]),
-    ...reads.bound.map((b) => {
+    // A bound channel goes first, as a binding that another write stored since before
+    // can hold it.
+    ...reads.bound.flatMap((b) => {
       const read = { ...b, key: String(b.channel), index: indexes.get(b.channel) ?? 0 };
-      return isUnresolved(read)
-        ? insert("unresolved", { ...read, kind: "read" })
-        : insert("reads", read);
+      return [
+        remove("reads", b.channel),
+        remove("unresolved", b.channel),
+        isUnresolved(read)
+          ? insert("unresolved", { ...read, kind: "read" })
+          : insert("reads", read),
+      ];
     }),
-    ...writes.bound.map(({ node, channel }) => {
+    ...writes.bound.flatMap(({ node, channel }) => {
       const write = { key: String(channel), node, channel };
-      return isUnresolved(write)
-        ? insert("unresolved", { ...write, kind: "write" })
-        : insert("writes", write);
+      return [
+        remove("writes", channel),
+        remove("unresolved", channel),
+        isUnresolved(write)
+          ? insert("unresolved", { ...write, kind: "write" })
+          : insert("writes", write),
+      ];
     }),
   ];
   if (actions.length > 0) await client.opcua.servers.dispatch(key, actions);

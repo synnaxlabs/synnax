@@ -10,14 +10,11 @@
 package chassis_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -158,10 +155,6 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				resourceName := uuid.New().String()
@@ -173,11 +166,8 @@ var _ = Describe("Service", func() {
 						Model:        "PXIe-1071",
 					}}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Chassis[0].Key).To(Equal(res.Chassis[0].Key))
-				Expect(create(keyed(ctx), apichassis.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				Expect(res.Chassis[0].Key).ToNot(Equal(uuid.Nil()))
 				deleteChassis(ctx, res.Chassis[0].Key)
 			},
@@ -391,100 +381,46 @@ var _ = Describe("Service", func() {
 			Expect(res.Chassis).To(HaveLen(1))
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []chassis.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(
-					prefix,
-					func(name string) chassis.Key {
-						return createChassis(
-							ctx,
-							func(d *chassis.Chassis) { d.Name = name },
-						).Key
-					},
-				)
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apichassis.Order) []chassis.Key {
-				GinkgoHelper()
-				var (
-					keys  []chassis.Key
-					after *apichassis.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apichassis.RetrieveRequest{
-							Where: &chassis.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Chassis) == 0 {
-						return keys
-					}
-					last := res.Chassis[len(res.Chassis)-1]
-					keys = append(keys, last.Key)
-					after = &apichassis.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apichassis.Order{Field: apichassis.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apichassis.Order{
-					Field:      apichassis.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apichassis.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
+		testutil.DescribeNameOrder(func() testutil.NameOrder[chassis.Key] {
+			return testutil.NameOrder[chassis.Key]{
+				Create: func(ctx SpecContext, name string) chassis.Key {
+					return createChassis(
+						ctx,
+						func(d *chassis.Chassis) { d.Name = name },
+					).Key
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apichassis.RetrieveRequest{
-						Order: &apichassis.Order{Field: apichassis.OrderFieldName},
-						After: &apichassis.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apichassis.RetrieveRequest{
-						SearchTerm: "PXI",
-						Order:      &apichassis.Order{Field: apichassis.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apichassis.RetrieveRequest{
-						Order: &apichassis.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[chassis.Key],
+				) ([]testutil.Named[chassis.Key], error) {
+					req := apichassis.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &chassis.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apichassis.Order{
+							Field:      apichassis.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apichassis.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[chassis.Key], len(res.Chassis))
+					for i, e := range res.Chassis {
+						named[i] = testutil.Named[chassis.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 
 		It("Should page past the after key", func(ctx SpecContext) {

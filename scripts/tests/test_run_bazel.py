@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_bazel.sh"
 
@@ -57,12 +58,7 @@ class Runner:
         self.calls.write_text("")
         self.repo_cache = path / "repocache"
         (self.repo_cache / "contents").mkdir(parents=True)
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        bazel = bin_dir / "bazel"
-        bazel.write_text(FAKE_BAZEL)
-        bazel.chmod(0o755)
-        self.bin_dir = bin_dir
+        self.bin_dir = write_stubs(path / "bin", {"bazel": FAKE_BAZEL})
 
     def run(
         self,

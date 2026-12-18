@@ -1728,7 +1728,7 @@ var _ = Describe("Lifted reads in WASM call nodes", func() {
 		"Should lift a reassigned stage variable read by an argument",
 		func(bCtx SpecContext) {
 			ast := MustSucceed(parser.Parse(`
-sequence main {
+sequence main() {
     stage start {
         s str := "a"
         label -> s
@@ -1763,47 +1763,72 @@ sequence main {
 })
 
 var _ = Describe("Declaration order", func() {
-	It(
-		"Should warn on a declaration after a step in a sequence",
-		func(bCtx SpecContext) {
-			ctx := analyzeAndExpect(bCtx, `
+	DescribeTable("Should report a variable below another line",
+		func(bCtx SpecContext, source, noun string, line int) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, nil)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+			Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
+			Expect(d.Message).To(Equal(
+				"variable declared after other lines: declare 'x' at the top of the " +
+					noun,
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"'x' gets its value when the " + noun + " starts, not at this line",
+			))
+		},
+		Entry("after a step of a sequence", `
 			import time
-			sequence main {
+			sequence main() {
 			    stage a {
 			        true => next
 			    }
-			    t0 := time.now()
+			    x := time.now()
 			    stage b {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
-			Expect(
-				(*ctx.Diagnostics)[0].Code,
-			).To(Equal(codes.DeclarationAfterStep.Code))
-			Expect((*ctx.Diagnostics)[0].Severity).To(
-				Equal(protocol.DiagnosticSeverityWarning),
-			)
-		},
-	)
-
-	It("Should warn on a declaration after a flow in a stage", func(bCtx SpecContext) {
-		ctx := analyzeAndExpect(bCtx, `
+			true => main()`, "sequence", 6),
+		Entry("after a line of a stage", `
 			import time
-			stage main {
+			stage main() {
 			    time.wait(1s)
 			    x := 1
 			}
-			true => main`)
-		Expect(*ctx.Diagnostics).To(HaveLen(1))
-		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.DeclarationAfterStep.Code))
+			true => main()`, "stage", 4),
+		Entry("a stateful variable after a step of a sequence", `
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    x $= 0
+			}
+			true => main()`, "sequence", 5),
+	)
+
+	It("Should report a variable of a call in a stage one time", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			import time
+			stage vent() {
+			}
+			stage main() {
+			    time.wait(1s)
+			    v := vent()
+			}
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.AssignmentTarget.Code))
 	})
 
-	It("Should warn once per late declaration", func(bCtx SpecContext) {
-		ctx := analyzeAndExpect(bCtx, `
+	It("Should report each late declaration one time", func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    base := 1
 			    stage a {
 			        true => next
@@ -1819,8 +1844,47 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`, nil)
 		Expect(*ctx.Diagnostics).To(HaveLen(3))
+		for _, d := range *ctx.Diagnostics {
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+		}
+	})
+
+	DescribeTable("Should accept a variable that is a step of a sequence",
+		func(bCtx SpecContext, declaration string) {
+			ctx := analyzeAndExpect(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    `+declaration+`
+			    stage b {
+			    }
+			}
+			true => main()`)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a call", "v := vent()"),
+		Entry("a stage in braces", "v := stage {\n}"),
+		Entry("a sequence in braces", "v := sequence {\nstage c {\n}\n}"),
+	)
+
+	It("Should report a declaration after a variable that is a step", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    v := vent()
+			    count $= 0
+			    w := v
+			}
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(2), ctx.Diagnostics.String())
 		for _, d := range *ctx.Diagnostics {
 			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
 		}
@@ -1829,7 +1893,7 @@ var _ = Describe("Declaration order", func() {
 	It("Should accept declarations before the steps", func(bCtx SpecContext) {
 		ctx := analyzeAndExpect(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    t0 := time.now()
 			    count $= 0
 			    stage a {
@@ -1840,7 +1904,7 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`)
 		Expect(*ctx.Diagnostics).To(BeEmpty())
 	})
 })
@@ -1868,11 +1932,11 @@ var _ = DescribeTable("Name conflicts with an earlier nested declaration",
 var _ = It("Should report each declaration that shadows an outer variable",
 	func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `foo := 1.0
-sequence main {
+sequence main() {
     limit := 1.0
     foo := 2.0
 }
-stage other {
+stage other() {
     limit := 1.0
     foo := 2.0
 }
@@ -1947,7 +2011,7 @@ var _ = Describe("Channel reads through later declarations", func() {
 	It("Should reject a stateful that reads a reactive local", func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			s := raw * 2.0
-			sequence main {
+			sequence main() {
 			    y $= s + 1.0
 			}`, rawResolver)
 		Expect(ctx.Diagnostics.String()).To(
@@ -1964,13 +2028,13 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			Expect((*ctx.Diagnostics)[0].Message).To(MatchRegexp(message))
 		},
 		Entry("a sequence", `
-			sequence main {
-				main
+			sequence main() {
+				main()
 			}
 		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
 		Entry("a stage", `
-			stage hold {
-				hold
+			stage hold() {
+				hold()
 			}
 		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
 		Entry("a sequence with parameters", `
@@ -1981,56 +2045,76 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			}
 		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
 		Entry("two stages that hold each other", `
-			stage one {
-				two
+			stage one() {
+				two()
 			}
-			stage two {
-				one
+			stage two() {
+				one()
 			}
 		`, `^circular function call: stage '(one|two)' cannot hold a copy of itself$`),
 		Entry("a copy in an anonymous sequence", `
-			sequence main {
+			sequence main() {
 				stage run {
 					ch > 0 => sequence {
-						main
+						main()
 					}
 				}
 			}
 		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
-		Entry("two stages with variables that name each other", `
-			stage fill {
-				out := drain
-				ch > 0 => out
+		Entry("a stage in braces in the stage, with a call of the stage", `
+			stage holder() {
+				stage {
+					ch > 0 => holder()
+				}
 			}
-			stage drain {
-				back := fill
-				ch > 0 => back
-			}
-		`, `^circular function call: stage '(fill|drain)' cannot hold a copy of itself$`),
+		`, `^circular function call: stage 'holder' cannot hold a copy of itself$`),
 		Entry("a variable that names a copy of the sequence", `
-			sequence main {
-				a := main
+			sequence main() {
+				a := main()
 				stage run {
 				}
 			}
 		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
-		Entry("a variable that names a copy of the stage, with a call", `
-			stage hold(valve chan f32) {
-				a := hold(valve)
-			}
-		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
 		Entry("two sequences with a variable that names a copy of the other", `
-			sequence one {
-				a := two
+			sequence one() {
+				a := two()
 				stage run {
 				}
 			}
-			sequence two {
-				b := one
+			sequence two() {
+				b := one()
 				stage run {
 				}
 			}
 		`, `^circular function call: sequence '(one|two)' cannot hold a copy of itself$`),
+		Entry("a call of the stage after a trigger", `
+			stage hold() {
+				ch > 0 => hold()
+			}
+		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
+		Entry("a call of the sequence after a trigger in one of its stages", `
+			sequence main() {
+				stage run {
+					ch > 0 => main()
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a member after a call of the sequence after a trigger", `
+			sequence main() {
+				stage run {
+					ch > 0 => main().run
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("two stages that call each other after a trigger", `
+			stage fill() {
+				ch > 0 => drain()
+			}
+			stage drain() {
+				ch > 0 => fill()
+			}
+		`, `^circular function call: stage '(fill|drain)' cannot hold a copy of `+
+			`itself$`),
 	)
 
 	It("Should show the chain of a cycle of copies", func(bCtx SpecContext) {
@@ -2062,7 +2146,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 		bCtx SpecContext,
 	) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
-			sequence main {
+			sequence main() {
 				sequence inner {
 					stage abort {}
 					stage run {
@@ -2070,8 +2154,8 @@ var _ = Describe("Stages and sequences that name each other", func() {
 					}
 				}
 			}
-			stage abort {
-				main
+			stage abort() {
+				main()
 			}
 		`, chResolver)
 		Expect((*ctx.Diagnostics)[0].Message).To(
@@ -2084,22 +2168,22 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			analyzeAndExpectWithResolver(bCtx, source, chResolver)
 		},
 		Entry("a stage in a stage", `
-			stage abort {}
-			stage main {
-				abort
+			stage abort() {}
+			stage main() {
+				abort()
 			}
 		`),
 		Entry("a sequence in a sequence", `
-			sequence purge {
+			sequence purge() {
 				stage open {}
 			}
-			sequence main {
-				purge
+			sequence main() {
+				purge()
 			}
 		`),
 		Entry("a call in a stage", `
 			stage watch(valve chan f32) {}
-			stage main {
+			stage main() {
 				watch(ch)
 			}
 		`),
@@ -2109,7 +2193,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 		"Should reject the name of a sibling step with no arrow",
 		func(bCtx SpecContext) {
 			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
-			sequence main {
+			sequence main() {
 				stage press {}
 				press
 			}
@@ -2117,7 +2201,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
 			Expect((*ctx.Diagnostics)[0].Message).
-				To(Equal("invalid transition target: 'press' already has its place at line 3"))
+				To(Equal("invalid transition target: 'press' already runs at line 3"))
 		},
 	)
 })

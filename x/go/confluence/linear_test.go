@@ -33,7 +33,7 @@ var _ = Describe("Linear", func() {
 		defer cancel()
 		s.Flow(ctx)
 		i.Inlet() <- 3
-		Expect(<-o.Outlet()).To(Equal(9))
+		Eventually(o.Outlet()).Should(Receive(Equal(9)))
 	})
 	It("Should not send a value if the transform returns false", func() {
 		i := NewStream[int](1)
@@ -50,7 +50,7 @@ var _ = Describe("Linear", func() {
 		s.Flow(ctx, CloseOutputInletsOnExit())
 		i.Inlet() <- 3
 		i.Close()
-		_, ok := <-o.Outlet()
-		Expect(ok).To(BeFalse())
+		Expect(ctx.Wait()).To(Succeed())
+		Expect(o.Outlet()).To(BeClosed())
 	})
 })

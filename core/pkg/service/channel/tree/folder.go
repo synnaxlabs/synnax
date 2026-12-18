@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"golang.org/x/text/unicode/norm"
 )
 
 // folderEdit is a rename or a move of channel folders.
@@ -272,7 +273,7 @@ func (s *Service) dispatchPaths(
 	return s.folderPaths(
 		ctx,
 		snap,
-		map[group.Key]string{key: join(dir, next.Name)},
+		map[group.Key]string{key: join(dir, norm.NFC.String(next.Name))},
 		nil,
 	)
 }
@@ -369,7 +370,7 @@ func (s *Service) editPaths(
 			if err != nil {
 				return change{}, err
 			}
-			to[f.Key] = join(dir, e.values[0])
+			to[f.Key] = join(dir, norm.NFC.String(e.values[0]))
 		}
 	} else {
 		dir, err := folderPath(ctx, snap, e.parent)

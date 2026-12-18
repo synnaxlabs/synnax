@@ -144,7 +144,7 @@ private:
         sampling(std::move(sampling)),
         nan_fill_enabled(parser.field<bool>("nan_fill_enabled", false)),
         // Array sampling never uses samples_per_chan and its stream rate may be zero.
-        samples_per_chan(this->array() ? 0 : this->sample_rate / this->stream_rate) {
+        samples_per_chan(this->array() ? 0 : this->chan_samples_per_read()) {
         std::set<synnax::channel::Key> claimed;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::ReadChannel::parse(cp);
@@ -161,6 +161,7 @@ private:
             parser.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(parser, this->samples_per_chan, this->channels.size());
         if (const auto err = device::retrieve_connection(*client, this->device_key)
                                  .second) {
             parser.field_err("device", common::config_err_description(err));

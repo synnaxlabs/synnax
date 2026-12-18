@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { useClock } from "@/hooks/clock";
 
@@ -23,7 +23,19 @@ const MIN_SHOWN = TimeSpan.milliseconds(300);
 export const useSpinner = (loading: boolean): boolean => {
   const clock = useClock();
   const [shownAt, setShownAt] = useState<TimeStamp | null>(null);
-  useEffect(() => {
+  // The delay can fire after the update that ends the load, before React renders it.
+  // Both then land in one render, so drop a spinner that no loading render showed.
+  const [shownWhileLoading, setShownWhileLoading] = useState(false);
+  if (loading && shownWhileLoading !== (shownAt != null))
+    setShownWhileLoading(shownAt != null);
+  const dropped = !loading && shownAt != null && !shownWhileLoading;
+  // A layout effect clears the delay in the commit that ends the load. A passive
+  // effect runs later, so the delay can show the spinner after the load ended.
+  useLayoutEffect(() => {
+    if (dropped) {
+      setShownAt(null);
+      return;
+    }
     if (loading && shownAt == null) {
       const t = setTimeout(() => setShownAt(clock()), DELAY.milliseconds);
       return () => clearTimeout(t);
@@ -32,6 +44,6 @@ export const useSpinner = (loading: boolean): boolean => {
     const left = MIN_SHOWN.milliseconds - clock().span(shownAt).milliseconds;
     const t = setTimeout(() => setShownAt(null), Math.max(0, left));
     return () => clearTimeout(t);
-  }, [clock, loading, shownAt]);
-  return shownAt != null;
+  }, [clock, loading, shownAt, dropped]);
+  return shownAt != null && !dropped;
 };

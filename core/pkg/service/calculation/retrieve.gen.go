@@ -27,7 +27,7 @@ const tableName = "calculation"
 // Retrieve is used to retrieve Calculation records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Calculation]
+	gorp    gorp.Retrieve[Key, *Calculation]
 	indexes indexes
 }
 
@@ -36,10 +36,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	output          *gorp.KeyReference[Key, Calculation, channel.Key]
-	primary         *gorp.KeyReference[Key, Calculation, channel.Key]
-	reads           *gorp.KeyReference[Key, Calculation, channel.Key]
-	operationsReset *gorp.KeyReference[Key, Calculation, channel.Key]
+	output          *gorp.KeyReference[Key, *Calculation, channel.Key]
+	primary         *gorp.KeyReference[Key, *Calculation, channel.Key]
+	reads           *gorp.KeyReference[Key, *Calculation, channel.Key]
+	operationsReset *gorp.KeyReference[Key, *Calculation, channel.Key]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -47,7 +47,7 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		output: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
+		output: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Calculation, channel.Key]{
 			Name:     "output",
 			Table:    "channel",
 			OnDelete: gorp.Cascade,
@@ -69,7 +69,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		primary: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
+		primary: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Calculation, channel.Key]{
 			Name:     "primary",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -96,7 +96,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		reads: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
+		reads: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Calculation, channel.Key]{
 			Name:     "reads",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -137,7 +137,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		operationsReset: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
+		operationsReset: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Calculation, channel.Key]{
 			Name:     "operations.reset",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -251,14 +251,14 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Calculation] {
-	return []gorp.Index[Key, Calculation]{}
+func (i indexes) all() []gorp.Index[Key, *Calculation] {
+	return []gorp.Index[Key, *Calculation]{}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Calculation] {
-	return []gorp.Reference[Key, Calculation]{
+func (i indexes) references() []gorp.Reference[Key, *Calculation] {
+	return []gorp.Reference[Key, *Calculation]{
 		i.output,
 		i.primary,
 		i.reads,
@@ -275,27 +275,27 @@ func (i indexes) references() []gorp.Reference[Key, Calculation] {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Calculation]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Calculation]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Calculation) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Calculation](f)
+	return gorp.MatchBound[Retrieve, Key, *Calculation](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Calculation](fs...)
+	return gorp.AndBound[Retrieve, Key, *Calculation](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Calculation](fs...)
+	return gorp.OrBound[Retrieve, Key, *Calculation](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Calculation](f)
+	return gorp.NotBound[Retrieve, Key, *Calculation](f)
 }
 
 // MatchKeys returns a filter that restricts results to
@@ -304,8 +304,8 @@ func Not(f Filter) Filter {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Calculation] {
-		return gorp.MatchKeys[Key, Calculation](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Calculation] {
+		return gorp.MatchKeys[Key, *Calculation](keys...)
 	}
 }
 
@@ -313,7 +313,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Output matches any of the provided
 // values.
 func MatchOutputs(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Calculation] {
+	return func(r Retrieve) gorp.Filter[Key, *Calculation] {
 		return r.indexes.output.Filter(vals...)
 	}
 }
@@ -322,7 +322,7 @@ func MatchOutputs(vals ...channel.Key) Filter {
 // whose Primary matches any of the provided
 // values.
 func MatchPrimaries(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Calculation] {
+	return func(r Retrieve) gorp.Filter[Key, *Calculation] {
 		return r.indexes.primary.Filter(vals...)
 	}
 }
@@ -330,7 +330,7 @@ func MatchPrimaries(vals ...channel.Key) Filter {
 // MatchHasPrimary returns a filter for calculations whose
 // Primary holds a target when has is true, and holds none when has is false.
 func MatchHasPrimary(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Calculation] {
+	return func(r Retrieve) gorp.Filter[Key, *Calculation] {
 		return r.indexes.primary.FilterHolding(has)
 	}
 }
@@ -339,7 +339,7 @@ func MatchHasPrimary(has bool) Filter {
 // whose Reads contains any of the provided
 // values.
 func MatchReads(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Calculation] {
+	return func(r Retrieve) gorp.Filter[Key, *Calculation] {
 		return r.indexes.reads.Filter(vals...)
 	}
 }
@@ -347,7 +347,7 @@ func MatchReads(vals ...channel.Key) Filter {
 // MatchHasReads returns a filter for calculations whose
 // Reads holds a target when has is true, and holds none when has is false.
 func MatchHasReads(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Calculation] {
+	return func(r Retrieve) gorp.Filter[Key, *Calculation] {
 		return r.indexes.reads.FilterHolding(has)
 	}
 }
@@ -365,14 +365,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple calculations match, the first one is
 // used.
 func (r Retrieve) Entry(e *Calculation) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of calculations as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Calculation) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

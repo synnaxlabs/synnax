@@ -48,7 +48,7 @@ type Range struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Range) Validate() error {
-	v := validate.New("Range")
+	v := validate.New()
 	v.NotEmptyString("name", r.Name)
 	if r.Color != nil {
 		v.Exec(func() error { return validate.PathedError(r.Color.Validate(), "color") })

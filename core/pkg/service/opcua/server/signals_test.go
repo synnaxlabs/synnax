@@ -90,7 +90,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Writes: []server.Write{{Node: "ns=2;s=Valve", Channel: chs[1].Key()}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, server.Server]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[server.Key, *server.Server]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		holder := gorp.Target{Table: "opcua_server", Key: gorp.FormatKey(s.Key)}
 		uses := MustSucceed(env.Channel.Uses(
@@ -119,12 +119,12 @@ var _ = Describe("Signals", Ordered, func() {
 			Connection: newConnection("opc.tcp://boiler:4840"),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, server.Server]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[server.Key, *server.Server]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[server.Key, server.Server]().
-				Where(gorp.MatchKeys[server.Key, server.Server](s.Key)).
+			return gorp.NewDelete[server.Key, *server.Server]().
+				Where(gorp.MatchKeys[server.Key, *server.Server](s.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).

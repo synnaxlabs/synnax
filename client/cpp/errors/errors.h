@@ -72,6 +72,7 @@ const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
     {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
     {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
     {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},
+    {auth::ERR_BUSY, Kind::TRANSIENT},
     // gRPC sends it for a message over the size limit, which fails again on a retry.
     {freighter::RESOURCE_EXHAUSTED, Kind::REJECTED},
     {LICENSE, Kind::REJECTED},

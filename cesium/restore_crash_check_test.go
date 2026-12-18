@@ -267,7 +267,7 @@ var _ = Describe("Restore crashes", func() {
 			if _, err = db.RetrieveChannel(ctx, orphaned); err == nil {
 				Expect(samples(ctx, db, orphaned)).To(Equal(int64(3)), img.step)
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 	}
 	// expectAgain runs RestoreMeta again on the image of a crash, as an undo that a
@@ -288,7 +288,7 @@ var _ = Describe("Restore crashes", func() {
 			Expect(samples(ctx, db, deleted)).To(BeZero(), img.step)
 			Expect(db.RetrieveChannel(ctx, orphaned)).Error().
 				To(MatchError(cesium.ErrChannelNotFound), img.step)
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 	}
 	// The disk holds kept and deleted, which backup knows, and orphaned, which it does
@@ -302,7 +302,7 @@ var _ = Describe("Restore crashes", func() {
 		createIndex(ctx, db, kept)
 		createIndex(ctx, db, deleted)
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		backup = xfs.NewMem()
 		for _, file := range MustSucceed(cesium.MetaFiles(disk)) {
 			dir := MustSucceed(backup.Sub(path.Dir(file)))
@@ -318,9 +318,9 @@ var _ = Describe("Restore crashes", func() {
 		}))
 		Expect(db.Delete([]cesium.ChannelKey{deleted})).To(Succeed())
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+		Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 		Expect(iter.Close()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		disk.Writeback()
 		m = &stepImager{disk: disk}
 		m.armed.Store(true)
@@ -367,7 +367,7 @@ var _ = Describe("Restore crashes", func() {
 					img.step,
 				)
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 	})
 })

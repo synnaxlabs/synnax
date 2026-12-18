@@ -132,11 +132,12 @@ class TestSeatLabels:
         labels = seat_labels(seat("stopped")["tags"])
         assert labels == {"agent", "agent-claude", "seat-host-agent-1"}
 
-    def test_should_map_a_review_seat_to_its_runner_labels(self) -> None:
-        labels = seat_labels(
-            seat("stopped", name="host-review-1", pool="review")["tags"]
-        )
-        assert labels == {"review", "seat-host-review-1"}
+    @pytest.mark.parametrize("pool", ["review", "issue"])
+    def test_should_give_the_seats_of_other_pools_no_agent_label(
+        self, pool: str
+    ) -> None:
+        labels = seat_labels(seat("stopped", name=f"host-{pool}-1", pool=pool)["tags"])
+        assert labels == {pool, f"seat-host-{pool}-1"}
 
     def test_should_map_other_instances_to_no_labels(self) -> None:
         assert seat_labels(seat("stopped", pool="other")["tags"]) == set()

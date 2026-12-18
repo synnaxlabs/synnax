@@ -21,15 +21,22 @@ const CLICK_SLOP = 3;
 export interface SelectionClicksProps {
   ref?: Ref<Hits>;
   editable: boolean;
+  selected?: readonly string[];
   /**
    * Handles a click with no drag on an item, or on empty canvas when the item is null.
    * inBox is whether the click landed in the box around a selection.
    * @returns whether it handled the click. A handled click reaches nothing else.
    */
-  onClick: (item: string | null, shift: boolean, inBox: boolean) => boolean;
+  onClick: (
+    item: string | null,
+    shift: boolean,
+    inBox: boolean,
+    before: readonly string[],
+  ) => boolean;
 }
 
 interface Press {
+  before: readonly string[];
   at: xy.XY;
   inBox: boolean;
 }
@@ -45,11 +52,13 @@ const clientOf = (e: MouseEvent): xy.XY => ({ x: e.clientX, y: e.clientY });
 export const SelectionClicks = ({
   ref,
   editable,
+  selected,
   onClick,
 }: SelectionClicksProps): null => {
   const store = useReactFlowStoreApi();
   const hits = useHits();
   const domNode = useOptionsStore((s) => s.domNode);
+  const selectedRef = useSyncedRef(selected);
   const onClickRef = useSyncedRef(onClick);
 
   useImperativeHandle(ref, () => hits, [hits]);
@@ -60,7 +69,11 @@ export const SelectionClicks = ({
     const handlePointerDown = (e: PointerEvent): void => {
       press =
         e.button === 0 && e.target instanceof Element
-          ? { at: clientOf(e), inBox: e.target.closest(Diagram.BOX_SELECTOR) != null }
+          ? {
+              before: selectedRef.current ?? [],
+              at: clientOf(e),
+              inBox: e.target.closest(Diagram.BOX_SELECTOR) != null,
+            }
           : null;
     };
     const handleClick = (e: MouseEvent): void => {
@@ -73,7 +86,7 @@ export const SelectionClicks = ({
         ? hits.itemAt(client)
         : (e.target.closest(Diagram.ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
       const shift = Diagram.MULTI_SELECT_KEYS.some((k) => e.getModifierState(k));
-      if (!onClickRef.current(item, shift, start.inBox)) return;
+      if (!onClickRef.current(item, shift, start.inBox, start.before)) return;
       e.stopPropagation();
       store.optionsStore.setState({ nodesSelectionActive: false });
     };
@@ -83,6 +96,6 @@ export const SelectionClicks = ({
       domNode.removeEventListener("pointerdown", handlePointerDown, true);
       domNode.removeEventListener("click", handleClick, true);
     };
-  }, [editable, domNode, store, hits, onClickRef]);
+  }, [editable, domNode, store, hits, onClickRef, selectedRef]);
   return null;
 };

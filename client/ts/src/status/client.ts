@@ -316,7 +316,8 @@ export class Client extends query.Retriever<
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.dispatch(key, [
-          ...added.map((value) => insert({ path: ["labels"], value })),
+          // An after key that no entry has puts the entry last, in the order of added.
+          ...added.map((value) => insert({ path: ["labels"], value, after: value })),
           ...removed.map((k) => remove({ path: ["labels"], key: k })),
         ]),
     });

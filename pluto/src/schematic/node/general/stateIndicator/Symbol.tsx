@@ -52,6 +52,7 @@ export const Symbol = ({
       editable={selected}
       nodeKey={nodeKey}
       resizeHandles={["left", "right"]}
+      resizeValue={{ label: "Width", value: inlineSize }}
       onResize={({ width }) => onConfigChange({ inlineSize: width })}
     >
       <Label.Label config={label} onChange={onConfigChange} />

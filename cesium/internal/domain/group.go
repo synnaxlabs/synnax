@@ -46,12 +46,12 @@ type stagedDomain struct {
 }
 
 // Publish makes the commits in the Group since the last Publish visible to readers,
-// then reports the history changes of the commits that it and each Reveal since made
-// visible.
-func (g *Group) Publish() {
+// then reports on ctx the history changes of the commits that it and each Reveal since
+// made visible.
+func (g *Group) Publish(ctx context.Context) {
 	g.Reveal()
 	for i, r := range g.revealed {
-		r.idx.report(r.change)
+		r.idx.report(ctx, r.change)
 		g.revealed[i] = revealedChange{}
 	}
 	g.revealed = g.revealed[:0]
@@ -64,7 +64,7 @@ func (g *Group) Publish() {
 func (g *Group) Reveal() {
 	g.published.Add(1)
 	for i, d := range g.commits {
-		if change := d.idx.revealPublished(d.start); change.ctx != nil {
+		if change := d.idx.revealPublished(d.start); !change.tr.IsZero() {
 			g.revealed = append(g.revealed, revealedChange{idx: d.idx, change: change})
 		}
 		g.commits[i] = stagedDomain{}
@@ -73,24 +73,19 @@ func (g *Group) Reveal() {
 }
 
 // historyChange is a history change that waits until readers see its commit. One with
-// a nil ctx holds no change.
-type historyChange struct {
-	// ctx is the context of the last commit of the change.
-	ctx context.Context
-	tr  telem.TimeRange
-}
+// a zero time range holds no change.
+type historyChange struct{ tr telem.TimeRange }
 
 // then returns the change that covers c and next, which follows c.
 func (c historyChange) then(next historyChange) historyChange {
-	if c.ctx == nil {
+	if c.tr.IsZero() {
 		return next
 	}
-	if next.ctx == nil {
+	if next.tr.IsZero() {
 		return c
 	}
 	return historyChange{
-		ctx: next.ctx,
-		tr:  min(c.tr.Start, next.tr.Start).Range(max(c.tr.End, next.tr.End)),
+		tr: min(c.tr.Start, next.tr.Start).Range(max(c.tr.End, next.tr.End)),
 	}
 }
 

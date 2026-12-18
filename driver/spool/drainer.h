@@ -34,13 +34,20 @@ namespace driver::spool {
 /// @brief the default encoded frame bytes between two commits of a drain.
 constexpr std::uint64_t DEFAULT_COMMIT_BYTES = 4ULL * 1000 * 1000;
 
-/// @brief counts the frames and segments that a Drainer did not deliver.
+/// @brief counts the frames, segments, and samples of deleted channels that a Drainer
+/// did not deliver.
 struct Losses {
     /// @brief frames that the Core refused, most often because it had stored data at
     /// their times, and frames with no timestamp.
     std::uint64_t frames = 0;
     /// @brief segments of another cluster, which the drainer deleted.
     std::uint64_t segments = 0;
+    /// @brief samples of channels that the Core deleted, which the drainer dropped
+    /// while it sent the other channels of their frames. A frame that the Core refuses
+    /// counts only in frames.
+    std::uint64_t deleted_samples = 0;
+
+    bool operator==(const Losses &) const = default;
 };
 
 /// @brief the configuration of a Drainer.
@@ -76,18 +83,22 @@ struct DrainerConfig {
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
 
-/// @brief sends the closed segments of a spool to the Core on its own thread, in the
-/// order of their next frames, whenever the Core is reachable. It writes each segment
-/// through a PersistOnly writer that starts at the first timestamp of the segment, with
-/// auto commit off, and moves the read offset of the segment only after a commit
-/// succeeds. It removes each segment once the Core has all of it.
+/// @brief sends the closed segments of a spool to the Core on its own thread, oldest
+/// first, whenever the Core is reachable. When segments share a channel, it sends
+/// their frames in time order, and switches between their writers where their times
+/// cross. It also stops before the frames that are later than the earliest mark of a
+/// forwarder on the channels of a segment, until that forwarder sends. It writes each
+/// segment through a PersistOnly writer that starts at the first timestamp of the
+/// segment, with auto commit off, and moves the read offset of the segment only after
+/// a commit succeeds. It removes each segment once the Core has all of it.
 ///
 /// It retries a transient or interrupted Core error, and a refusal for control that an
 /// old live writer holds, with no limit. When the Core refuses a commit for any other
 /// reason, such as data it already stored at those times, it sends the frames of the
-/// commit one at a time, and drops and counts the ones the Core refuses. It deletes
-/// and counts a segment of another cluster, and sets aside a segment that fails its
-/// checks.
+/// commit one at a time, and drops and counts the ones the Core refuses. When the Core
+/// deleted some channels of a segment, it sends the other channels, and drops and
+/// counts the samples of the deleted ones. It deletes and counts a segment of another
+/// cluster, and sets aside a segment that fails its checks.
 class Drainer {
     DrainerConfig cfg;
     const std::shared_ptr<freighter::Canceler>
@@ -101,44 +112,48 @@ class Drainer {
     void run();
     /// @brief waits for span or a stop. Returns false on a stop.
     bool wait(x::telem::TimeSpan span);
-    /// @brief the time of the next frame of a segment to send.
+    /// @brief the channels of a segment, which tell the segments and forwarders that
+    /// it waits for, and the time of its next frame to send.
     struct Head {
+        std::vector<std::uint32_t> channels;
         std::optional<x::telem::Timestamp> next;
     };
 
     /// @returns the head of each segment of keys that the drainer can read now.
     [[nodiscard]] std::map<std::uint64_t, Head>
     heads(const std::vector<std::uint64_t> &keys) const;
-    /// @brief sorts the segments of the keys from first to last by the time of their
-    /// next frames. A segment without a frame to read goes first. A spill segment has
-    /// a smaller key than the outage segment of its run, but newer frames, so the
-    /// drainer sends the older segment first and a task can claim the newer one.
-    void sort(
-        std::vector<std::uint64_t>::iterator first,
-        std::vector<std::uint64_t>::iterator last
-    ) const;
-    /// @brief sends the segment, and removes or sets it aside when done.
-    x::errors::Error drain(std::uint64_t key);
+    /// @brief sends the segment, and removes or sets it aside when done. Stops before
+    /// the first frame later than bound, and sets paused to its time.
+    x::errors::Error drain(
+        std::uint64_t key,
+        std::optional<x::telem::Timestamp> bound,
+        std::optional<x::telem::Timestamp> &paused
+    );
     /// @returns an error when the Core that the client reaches is not the cluster of
     /// the drainer.
     [[nodiscard]] x::errors::Error check_cluster() const;
     /// @brief writes frames through writer and commits them, and opens writer at the
     /// first timestamp of the frames when it is not open. Drops and counts the frames
-    /// it cannot deliver. ends holds the read offset of reader after each frame.
+    /// it cannot deliver. ends holds the read offset of reader after each frame. Adds
+    /// to pruned the samples of deleted channels in the frames that the Core committed
+    /// and whose read offset the caller still has to commit.
     x::errors::Error flush(
         Header &header,
         std::optional<synnax::framer::Writer> &writer,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
-        Reader &reader
+        Reader &reader,
+        std::uint64_t &pruned
     );
     /// @brief sends each frame through its own writer, drops and counts the ones that
-    /// the Core refuses, and commits the read offset after each frame.
+    /// the Core refuses, and commits the read offset after each frame. pruned holds
+    /// the samples of deleted channels that flush already removed from each frame.
     x::errors::Error flush_each(
         Header &header,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
-        Reader &reader
+        Reader &reader,
+        const std::vector<std::uint64_t> &pruned = {}
     );
     /// @brief opens a writer for the channels of header at start. When the Core has
     /// deleted some of the channels, it removes them from header and opens a writer for

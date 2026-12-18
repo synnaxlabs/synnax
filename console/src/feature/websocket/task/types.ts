@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { websocket } from "@synnaxlabs/client";
+import { rack, websocket } from "@synnaxlabs/client";
 
 import { Bus } from "@/platform/bus";
 
-export const PREFIX = "websocket";
+export const PREFIX = rack.integrationZ.enum.websocket;
 
 export const READ_TYPE = `${PREFIX}_read`;
 

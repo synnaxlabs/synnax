@@ -75,9 +75,9 @@ class TestProcess:
         assert args.startswith("start --standalone --disable-sig-stop")
         assert "--host localhost --port 9300" in args
         assert "--username admin --password pw" in args
-        assert "--secure=false" in args
+        assert "--insecure=true" in args
         assert "--state-file " in args
-        assert "--disable-integrations ni" in args
+        assert ("--disable-integrations ni" in args) == (sys.platform != "darwin")
         assert "--ca-cert" not in args
 
     def test_ca_cert(self, binary: Path, tmp_path: Path) -> None:
@@ -87,7 +87,7 @@ class TestProcess:
         process = start(binary, log_path, connection=connection)
         process.stop()
         args = log_path.read_text().splitlines()[0]
-        assert "--secure=true --ca-cert /etc/synnax/ca.pem" in args
+        assert "--insecure=false --ca-cert /etc/synnax/ca.pem" in args
 
     def test_config(self, binary: Path, tmp_path: Path) -> None:
         """Should pass a config file that names a secrets folder of the Driver's own,
@@ -157,7 +157,7 @@ class TestProcess:
         kept = process._state / "kept"
         kept.touch()
         first = process._popen
-        process.restart()
+        assert process.restart()
         try:
             assert first.returncode == 0
             assert process._popen.poll() is None
@@ -170,6 +170,16 @@ class TestProcess:
         assert args[0] == args[1]
         assert lines.count("stopped") == 2
         assert not kept.exists()
+
+    def test_restart_killed(
+        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should tell that it killed a Driver that does not exit in time."""
+        monkeypatch.setenv("FAKE_DRIVER_DEAF", "1")
+        process = start(binary, tmp_path / "driver.log", stop_timeout=0.2)
+        killed = not process.restart()
+        process.stop()
+        assert killed
 
     def test_restart_binary(self, binary: Path, tmp_path: Path) -> None:
         """Should start another binary on the same state directory."""

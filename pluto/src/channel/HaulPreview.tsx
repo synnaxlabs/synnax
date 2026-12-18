@@ -9,7 +9,6 @@
 
 import { type channel, query, type Synnax as Client } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { DataType } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { resolveIcon } from "@/channel/resolveIcon";
@@ -40,7 +39,7 @@ export const HaulPreview = ({
 }: HaulPreviewProps): ReactElement => {
   const Icon = resolveIcon(ch);
   const kind = resolveKind(ch, index);
-  const facts: ReactNode[] = [Telem.resolveDataTypeName(new DataType(ch.dataType))];
+  const facts: ReactNode[] = [Telem.resolveDataTypeName(ch.dataType)];
   if (kind != null) facts.push(kind);
   return <Haul.Preview icon={<Icon />} name={ch.name} facts={facts} count={count} />;
 };

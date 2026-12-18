@@ -22,7 +22,7 @@ describe("card", () => {
       const { upper2d } = canvasTest.record();
       const region = box.construct(1, 2, 30, 40);
       card.draw(upper2d, THEME, region);
-      const radius = Math.round(THEME.sizes.border.radius.tiny * THEME.sizes.base);
+      const radius = Math.round(THEME.sizes.border.radius.small * THEME.sizes.base);
       expect(upper2d.calls).toContainEqual({
         op: "set:fillStyle",
         args: [color.hex(THEME.colors.gray.l1)],

@@ -46,16 +46,16 @@ func (t dpTask) GorpKey() string { return t.Key }
 func dpEntryRef(
 	name string,
 	field func(e dpEntry) uint32,
-	drop func(t **dpTask, k uint32),
+	drop func(t *dpTask, k uint32),
 ) gorp.Reference[string, *dpTask] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *dpTask, uint32]{
 		Name:     name,
 		Table:    "channel",
 		OnDelete: gorp.Restrict,
 		Kind:     gorp.Use,
-		Targets: func(t **dpTask) []uint32 {
+		Targets: func(t *dpTask) []uint32 {
 			var out []uint32
-			for _, e := range (*t).Entries {
+			for _, e := range t.Entries {
 				if k := field(e); k != 0 {
 					out = append(out, k)
 				}
@@ -67,9 +67,9 @@ func dpEntryRef(
 }
 
 // dpDropEntries returns a Drop that removes each entry whose field reads k.
-func dpDropEntries(field func(e dpEntry) uint32) func(t **dpTask, k uint32) {
-	return func(t **dpTask, k uint32) {
-		(*t).Entries = slices.DeleteFunc((*t).Entries, func(e dpEntry) bool {
+func dpDropEntries(field func(e dpEntry) uint32) func(t *dpTask, k uint32) {
+	return func(t *dpTask, k uint32) {
+		t.Entries = slices.DeleteFunc(t.Entries, func(e dpEntry) bool {
 			return field(e) == k
 		})
 	}
@@ -85,8 +85,8 @@ var _ = Describe("Drop", func() {
 		state     = func(e dpEntry) uint32 { return e.State }
 		// dropCommand and detachPlotted are the Drop of entries.command and the Detach
 		// of plotted, which a spec can replace before open.
-		dropCommand   func(t **dpTask, k uint32)
-		detachPlotted func(t **dpTask, k uint32)
+		dropCommand   func(t *dpTask, k uint32)
+		detachPlotted func(t *dpTask, k uint32)
 		open          = func(ctx SpecContext) {
 			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
@@ -104,10 +104,10 @@ var _ = Describe("Drop", func() {
 							Table:    "channel",
 							OnDelete: gorp.Restrict,
 							Kind:     gorp.Use,
-							Targets:  func(t **dpTask) []uint32 { return slices.Clone((*t).Keys) },
-							Drop: func(t **dpTask, k uint32) {
-								(*t).Keys = slices.DeleteFunc(
-									(*t).Keys,
+							Targets:  func(t *dpTask) []uint32 { return slices.Clone(t.Keys) },
+							Drop: func(t *dpTask, k uint32) {
+								t.Keys = slices.DeleteFunc(
+									t.Keys,
 									func(v uint32) bool {
 										return v == k
 									},
@@ -120,20 +120,20 @@ var _ = Describe("Drop", func() {
 						Tables:   []string{"channel"},
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Targets: func(t **dpTask) []gorp.Target {
-							return slices.Clone((*t).Linked)
+						Targets: func(t *dpTask) []gorp.Target {
+							return slices.Clone(t.Linked)
 						},
-						Drop: func(t **dpTask, target gorp.Target) {
-							(*t).Linked = slices.DeleteFunc(
-								(*t).Linked,
+						Drop: func(t *dpTask, target gorp.Target) {
+							t.Linked = slices.DeleteFunc(
+								t.Linked,
 								func(v gorp.Target) bool {
 									return v == target
 								},
 							)
 						},
 					}),
-					pdChannelRef("index", gorp.Restrict, func(t **dpTask) []uint32 {
-						return []uint32{(*t).Index}
+					pdChannelRef("index", gorp.Restrict, func(t *dpTask) []uint32 {
+						return []uint32{t.Index}
 					}, 0),
 					gorp.NewKeyReference(
 						gorp.KeyReferenceConfig[string, *dpTask, uint32]{
@@ -141,8 +141,8 @@ var _ = Describe("Drop", func() {
 							Table:    "channel",
 							OnDelete: gorp.Detach,
 							Kind:     gorp.Use,
-							Targets: func(t **dpTask) []uint32 {
-								return slices.Clone((*t).Plotted)
+							Targets: func(t *dpTask) []uint32 {
+								return slices.Clone(t.Plotted)
 							},
 							Detach: detachPlotted,
 						},
@@ -155,7 +155,7 @@ var _ = Describe("Drop", func() {
 			}))
 			for k := uint32(1); k <= 4; k++ {
 				Expect(
-					channels.NewCreate().Entry(new(&pdChannel{Key: k})).Exec(ctx, db),
+					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
 				).
 					To(Succeed())
 			}
@@ -216,8 +216,8 @@ var _ = Describe("Drop", func() {
 	BeforeEach(func() {
 		rewritten = nil
 		dropCommand = dpDropEntries(command)
-		detachPlotted = func(t **dpTask, k uint32) {
-			(*t).Plotted = slices.DeleteFunc((*t).Plotted, func(v uint32) bool {
+		detachPlotted = func(t *dpTask, k uint32) {
+			t.Plotted = slices.DeleteFunc(t.Plotted, func(v uint32) bool {
 				return v == k
 			})
 		}
@@ -376,7 +376,7 @@ var _ = Describe("Drop", func() {
 
 		It("Should fail and delete nothing when a Drop leaves the link",
 			func(ctx SpecContext) {
-				dropCommand = func(**dpTask, uint32) {}
+				dropCommand = func(*dpTask, uint32) {}
 				open(ctx)
 				create(ctx, &dpTask{Key: "t", Entries: []dpEntry{{Command: 1}}})
 				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).
@@ -390,7 +390,7 @@ var _ = Describe("Drop", func() {
 
 		It("Should fail and delete nothing when a Detach leaves the link",
 			func(ctx SpecContext) {
-				detachPlotted = func(**dpTask, uint32) {}
+				detachPlotted = func(*dpTask, uint32) {}
 				open(ctx)
 				create(ctx, &dpTask{Key: "t", Plotted: []uint32{1}})
 				Expect(channels.NewDelete().

@@ -33,7 +33,7 @@ import (
 
 // Provider publishes changes to the data of the Core on free channels. Pass it to each
 // service that publishes a change channel. Call PublishTable and PublishActions on one
-// goroutine, before Run.
+// goroutine, before Run. PublishFromObservable is safe to call until Run returns.
 type Provider struct {
 	cfg Config
 	// feeds write the samples of the channels in keys.
@@ -52,9 +52,17 @@ type Provider struct {
 	readyOnce sync.Once
 	// guard orders Run against Close.
 	guard lifetime.Guard
-	mu    struct {
+	// wake tells a running Run that PublishFromObservable added a pipeline.
+	wake chan struct{}
+	mu   struct {
 		sync.Mutex
 		closed bool
+		// observed holds the pipelines of PublishFromObservable that Run has not
+		// started.
+		observed []*observed
+		// observedEnded is true once Run returns or Close is called, so that
+		// PublishFromObservable fails.
+		observedEnded bool
 		// stop cancels the ctx of a running Run.
 		stop context.CancelCauseFunc
 		// running counts the Run that Close waits for.
@@ -88,7 +96,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("signals")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
@@ -115,6 +123,7 @@ func New(cfgs ...Config) (*Provider, error) {
 		cfg:     cfg,
 		records: make(map[channel.Key]Record),
 		ready:   make(chan struct{}),
+		wake:    make(chan struct{}, 1),
 		checkCommits: cfg.Framer.StreamerBufferSize() +
 			streamer.BufferSize +
 			requestBufferSize,

@@ -22,7 +22,6 @@ export const GROUP: Group = {
     "circle",
     "gauge",
     "input",
-    "light",
     "line",
     "off_page_reference",
     "polygon",

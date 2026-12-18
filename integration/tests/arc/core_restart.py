@@ -23,7 +23,7 @@ VENTED = "core_restart_vented"
 ARC_SOURCE = f"""
 import time
 
-sequence main {{
+sequence main() {{
     stage hold {{
         1 -> {HELD}
         time.interval(100ms) -> ({PRESSURE} < 0.003) => next
@@ -32,7 +32,7 @@ sequence main {{
         1 -> {VENTED}
     }}
 }}
-{START} => main
+{START} => main()
 """
 
 HIGH = 1.0

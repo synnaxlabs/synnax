@@ -33,7 +33,7 @@ const tableName = "schematic"
 // Retrieve is used to retrieve Schematic records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Schematic]
+	gorp    gorp.Retrieve[Key, *Schematic]
 	indexes indexes
 }
 
@@ -42,26 +42,30 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                           *gorp.SortedIndex[Key, Schematic, string]
-	group                          *gorp.KeyReference[Key, Schematic, group.Key]
-	project                        *gorp.KeyReference[Key, Schematic, project.Key]
-	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigFillColorKey        *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigCommandChannel      *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigChannel             *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigStateChannel        *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigEnumeration         *gorp.KeyReference[Key, Schematic, enumeration.Key]
-	nodesConfigLevelColorKey       *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigAxisColorKey        *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigTextColorKey        *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigSpecKey             *gorp.KeyReference[Key, Schematic, symbol.Key]
-	nodesConfigColorKey            *gorp.KeyReference[Key, Schematic, color.Key]
-	nodesConfigStatesSourceKey     *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigStatesSourceCommand *gorp.KeyReference[Key, Schematic, channel.Key]
-	nodesConfigStatesEnumeration   *gorp.KeyReference[Key, Schematic, enumeration.Key]
-	nodesConfigCommandsChannel     *gorp.KeyReference[Key, Schematic, channel.Key]
-	edgesConfigStrokeColorKey      *gorp.KeyReference[Key, Schematic, color.Key]
-	search                         *gorp.SearchIndex[Key, Schematic]
+	name                           *gorp.SortedIndex[Key, *Schematic, string]
+	group                          *gorp.KeyReference[Key, *Schematic, group.Key]
+	project                        *gorp.KeyReference[Key, *Schematic, project.Key]
+	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigFillColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigCommandChannel      *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigChannel             *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStateChannel        *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigEnumeration         *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigLevelColorKey       *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigAxisColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigWallOutlineKey      *gorp.KeyReference[Key, *Schematic, symbol.Key]
+	nodesConfigSpecKey             *gorp.KeyReference[Key, *Schematic, symbol.Key]
+	nodesConfigColorKey            *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigStatesSourceKey     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStatesSourceCommand *gorp.KeyReference[Key, *Schematic, channel.Key]
+	nodesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	nodesConfigCommandsChannel     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	edgesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	edgesConfigStatesSourceKey     *gorp.KeyReference[Key, *Schematic, channel.Key]
+	edgesConfigStatesSourceCommand *gorp.KeyReference[Key, *Schematic, channel.Key]
+	edgesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
+	search                         *gorp.SearchIndex[Key, *Schematic]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -69,11 +73,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Schematic, string](
+		name: gorp.NewSortedIndex[Key, *Schematic, string](
 			"name",
 			func(e *Schematic) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -99,7 +103,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, project.Key]{
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, project.Key]{
 			Name:     "project",
 			Table:    "project",
 			OnDelete: gorp.Cascade,
@@ -124,7 +128,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.stroke_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -539,10 +543,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i13 := range e.Nodes {
@@ -622,7 +627,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.fill_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1074,10 +1079,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i14 := range e.Nodes {
@@ -1164,7 +1170,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigCommandChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigCommandChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.command_channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -1288,7 +1294,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -1454,7 +1460,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.state_channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -1557,7 +1563,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, enumeration.Key]{
+		nodesConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
 			Name:     "nodes.config.enumeration",
 			Table:    "enumeration",
 			OnDelete: gorp.Restrict,
@@ -1657,7 +1663,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.level_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1776,10 +1782,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Nodes {
@@ -1803,7 +1810,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigAxisColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigAxisColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.axis_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -1922,10 +1929,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Nodes {
@@ -1949,7 +1957,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.text_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -2179,10 +2187,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i8 := range e.Nodes {
@@ -2227,7 +2236,102 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, symbol.Key]{
+		nodesConfigWallOutlineKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
+			Name:     "nodes.config.wall.outline.key",
+			Table:    "schematic_symbol",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []symbol.Key {
+				var targets []symbol.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v2.Wall != nil {
+							switch v3 := v2.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if targets == nil {
+									targets = make([]symbol.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t symbol.Key) []string {
+				for i10, v11 := range e.Nodes {
+					switch v12 := v11.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v12.Wall != nil {
+							switch v13 := v12.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v13.Key == t {
+									return []string{"nodes", strconv.Itoa(i10), "config", "wall", "outline", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v4 Node) bool {
+					switch v5 := v4.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v5.Wall != nil {
+							switch v6 := v5.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v6.Key == t {
+									return true
+								}
+							}
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v14 Node) bool {
+					switch v15 := v14.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v15.Wall != nil {
+							switch v16 := v15.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v16.Key == t {
+									return true
+								}
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[symbol.Key]symbol.Key,
+			) error {
+				for i7 := range e.Nodes {
+					switch v8 := e.Nodes[i7].Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v8.Wall != nil {
+							switch v9 := v8.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if t, ok := to[v9.Key]; ok {
+									v9.Key = t
+								}
+								v8.Wall.Outline.Variant = v9
+							}
+						}
+						e.Nodes[i7].Config.Variant = v8
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
 			Name:     "nodes.config.spec.key",
 			Table:    "schematic_symbol",
 			OnDelete: gorp.Restrict,
@@ -2312,7 +2416,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "nodes.config.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -2394,10 +2498,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i4 := range e.Nodes {
@@ -2414,7 +2519,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesSourceKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigStatesSourceKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.states.source.key",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -2507,7 +2612,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesSourceCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigStatesSourceCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.states.source.command",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -2600,7 +2705,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, enumeration.Key]{
+		nodesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
 			Name:     "nodes.config.states.enumeration",
 			Table:    "enumeration",
 			OnDelete: gorp.Restrict,
@@ -2684,7 +2789,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		nodesConfigCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
+		nodesConfigCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
 			Name:     "nodes.config.commands.channel",
 			Table:    "channel",
 			OnDelete: gorp.Weak,
@@ -2752,7 +2857,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		edgesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
+		edgesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
 			Name:     "edges.config.stroke_color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -2851,91 +2956,129 @@ func newIndexes() indexes {
 								targets = append(targets, v11.Key)
 							}
 						}
+					case VacuumEdgeConfig:
+						if v2.StrokeColor != nil {
+							switch v12 := v2.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v12.Key)
+							}
+						}
+					case PowerEdgeConfig:
+						if v2.StrokeColor != nil {
+							switch v13 := v2.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v13.Key)
+							}
+						}
 					}
 				}
 				return targets
 			},
 			Locate: func(e *Schematic, t color.Key) []string {
-				for i45, v46 := range e.Edges {
-					switch v47 := v46.Config.Variant.(type) {
+				for i53, v54 := range e.Edges {
+					switch v55 := v54.Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v48 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v56 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v48.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v56.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case ElectricEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v49 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v57 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v49.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v57.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case JacketedEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v50 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v58 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v50.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v58.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case HydraulicEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v51 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v59 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v51.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v59.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case PneumaticEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v52 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v60 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v52.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v60.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case DataEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v53 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v61 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v53.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v61.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case ConnectionEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v54 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v62 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v54.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v62.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case HoseEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v55 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v63 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v55.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v63.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
 					case CapillaryEdgeConfig:
-						if v47.StrokeColor != nil {
-							switch v56 := v47.StrokeColor.Variant.(type) {
+						if v55.StrokeColor != nil {
+							switch v64 := v55.StrokeColor.Variant.(type) {
 							case color.NamedRef:
-								if v56.Key == t {
-									return []string{"edges", strconv.Itoa(i45), "config", "stroke_color", "key"}
+								if v64.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
+								}
+							}
+						}
+					case VacuumEdgeConfig:
+						if v55.StrokeColor != nil {
+							switch v65 := v55.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if v65.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
+								}
+							}
+						}
+					case PowerEdgeConfig:
+						if v55.StrokeColor != nil {
+							switch v66 := v55.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if v66.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "stroke_color", "key"}
 								}
 							}
 						}
@@ -2944,71 +3087,85 @@ func newIndexes() indexes {
 				return nil
 			},
 			Detach: func(e *Schematic, t color.Key) {
-				for i23 := range e.Edges {
-					switch v24 := e.Edges[i23].Config.Variant.(type) {
+				for i27 := range e.Edges {
+					switch v28 := e.Edges[i27].Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v25, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v25.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v29, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v29.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case ElectricEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v26, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v26.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v30, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v30.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case JacketedEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v27, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v27.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v31, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v31.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case HydraulicEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v28, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v28.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v32, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v32.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case PneumaticEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v29, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v29.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v33, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v33.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case DataEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v30, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v30.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v34, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v34.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case ConnectionEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v31, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v31.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v35, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v35.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case HoseEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v32, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v32.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v36, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v36.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
 					case CapillaryEdgeConfig:
-						if v24.StrokeColor != nil {
-							if v33, ok := v24.StrokeColor.Variant.(color.NamedRef); ok && v33.Key == t {
-								v24.StrokeColor = nil
+						if v28.StrokeColor != nil {
+							if v37, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v37.Key == t {
+								v28.StrokeColor = nil
 							}
 						}
-						e.Edges[i23].Config.Variant = v24
+						e.Edges[i27].Config.Variant = v28
+					case VacuumEdgeConfig:
+						if v28.StrokeColor != nil {
+							if v38, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v38.Key == t {
+								v28.StrokeColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case PowerEdgeConfig:
+						if v28.StrokeColor != nil {
+							if v39, ok := v28.StrokeColor.Variant.(color.NamedRef); ok && v39.Key == t {
+								v28.StrokeColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
 					}
 				}
 			},
@@ -3018,107 +3175,129 @@ func newIndexes() indexes {
 				e *Schematic,
 				to map[color.Key]color.Key,
 			) error {
-				for i34 := range e.Edges {
-					switch v35 := e.Edges[i34].Config.Variant.(type) {
+				for i40 := range e.Edges {
+					switch v41 := e.Edges[i40].Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v36 := v35.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v36.Key]; ok {
-									v36.Key = t
-								}
-								v35.StrokeColor.Variant = v36
-							}
-						}
-						e.Edges[i34].Config.Variant = v35
-					case ElectricEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v37 := v35.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v37.Key]; ok {
-									v37.Key = t
-								}
-								v35.StrokeColor.Variant = v37
-							}
-						}
-						e.Edges[i34].Config.Variant = v35
-					case JacketedEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v38 := v35.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v38.Key]; ok {
-									v38.Key = t
-								}
-								v35.StrokeColor.Variant = v38
-							}
-						}
-						e.Edges[i34].Config.Variant = v35
-					case HydraulicEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v39 := v35.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v39.Key]; ok {
-									v39.Key = t
-								}
-								v35.StrokeColor.Variant = v39
-							}
-						}
-						e.Edges[i34].Config.Variant = v35
-					case PneumaticEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v40 := v35.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v40.Key]; ok {
-									v40.Key = t
-								}
-								v35.StrokeColor.Variant = v40
-							}
-						}
-						e.Edges[i34].Config.Variant = v35
-					case DataEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v41 := v35.StrokeColor.Variant.(type) {
-							case color.NamedRef:
-								if t, ok := to[v41.Key]; ok {
-									v41.Key = t
-								}
-								v35.StrokeColor.Variant = v41
-							}
-						}
-						e.Edges[i34].Config.Variant = v35
-					case ConnectionEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v42 := v35.StrokeColor.Variant.(type) {
+						if v41.StrokeColor != nil {
+							switch v42 := v41.StrokeColor.Variant.(type) {
 							case color.NamedRef:
 								if t, ok := to[v42.Key]; ok {
 									v42.Key = t
 								}
-								v35.StrokeColor.Variant = v42
+								v41.StrokeColor.Variant = v42
 							}
 						}
-						e.Edges[i34].Config.Variant = v35
-					case HoseEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v43 := v35.StrokeColor.Variant.(type) {
+						e.Edges[i40].Config.Variant = v41
+					case ElectricEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v43 := v41.StrokeColor.Variant.(type) {
 							case color.NamedRef:
 								if t, ok := to[v43.Key]; ok {
 									v43.Key = t
 								}
-								v35.StrokeColor.Variant = v43
+								v41.StrokeColor.Variant = v43
 							}
 						}
-						e.Edges[i34].Config.Variant = v35
-					case CapillaryEdgeConfig:
-						if v35.StrokeColor != nil {
-							switch v44 := v35.StrokeColor.Variant.(type) {
+						e.Edges[i40].Config.Variant = v41
+					case JacketedEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v44 := v41.StrokeColor.Variant.(type) {
 							case color.NamedRef:
 								if t, ok := to[v44.Key]; ok {
 									v44.Key = t
 								}
-								v35.StrokeColor.Variant = v44
+								v41.StrokeColor.Variant = v44
 							}
 						}
-						e.Edges[i34].Config.Variant = v35
+						e.Edges[i40].Config.Variant = v41
+					case HydraulicEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v45 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v45.Key]; ok {
+									v45.Key = t
+								}
+								v41.StrokeColor.Variant = v45
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case PneumaticEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v46 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v46.Key]; ok {
+									v46.Key = t
+								}
+								v41.StrokeColor.Variant = v46
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case DataEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v47 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v47.Key]; ok {
+									v47.Key = t
+								}
+								v41.StrokeColor.Variant = v47
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case ConnectionEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v48 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v48.Key]; ok {
+									v48.Key = t
+								}
+								v41.StrokeColor.Variant = v48
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case HoseEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v49 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v49.Key]; ok {
+									v49.Key = t
+								}
+								v41.StrokeColor.Variant = v49
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case CapillaryEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v50 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v50.Key]; ok {
+									v50.Key = t
+								}
+								v41.StrokeColor.Variant = v50
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case VacuumEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v51 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v51.Key]; ok {
+									v51.Key = t
+								}
+								v41.StrokeColor.Variant = v51
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case PowerEdgeConfig:
+						if v41.StrokeColor != nil {
+							switch v52 := v41.StrokeColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v52.Key]; ok {
+									v52.Key = t
+								}
+								v41.StrokeColor.Variant = v52
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
 					}
 				}
 				return nil
@@ -3130,83 +3309,1858 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
-				for i12 := range e.Edges {
-					switch v13 := e.Edges[i12].Config.Variant.(type) {
+				for i14 := range e.Edges {
+					switch v15 := e.Edges[i14].Config.Variant.(type) {
 					case PipeEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v14, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v14.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v16, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v16.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case ElectricEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v15, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v15.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v17, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v17.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case JacketedEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v16, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v16.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v18, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v18.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case HydraulicEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v17, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v17.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v19, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v19.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case PneumaticEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v18, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v18.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v20, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v20.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case DataEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v19, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v19.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v21, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v21.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case ConnectionEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v20, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v20.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v22, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v22.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case HoseEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v21, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v21.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v23, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v23.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
 					case CapillaryEdgeConfig:
-						if v13.StrokeColor != nil {
-							if v22, ok := v13.StrokeColor.Variant.(color.NamedRef); ok && v22.Key == t {
-								v13.StrokeColor.Variant = target.Inline()
+						if v15.StrokeColor != nil {
+							if v24, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v24.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
 							}
 						}
-						e.Edges[i12].Config.Variant = v13
+						e.Edges[i14].Config.Variant = v15
+					case VacuumEdgeConfig:
+						if v15.StrokeColor != nil {
+							if v25, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v25.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PowerEdgeConfig:
+						if v15.StrokeColor != nil {
+							if v26, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v26.Key == t {
+								v15.StrokeColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
 					}
 				}
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Schematic](
+		edgesConfigStatesSourceKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "edges.config.states.source.key",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Edges {
+					switch v2 := v1.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for _, v3 := range v2.States {
+							if v3.Source != nil {
+								switch v4 := v3.Source.Variant.(type) {
+								case ChannelSource:
+									if v4.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v4.Key)
+									}
+								}
+							}
+						}
+					case ElectricEdgeConfig:
+						for _, v5 := range v2.States {
+							if v5.Source != nil {
+								switch v6 := v5.Source.Variant.(type) {
+								case ChannelSource:
+									if v6.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v6.Key)
+									}
+								}
+							}
+						}
+					case JacketedEdgeConfig:
+						for _, v7 := range v2.States {
+							if v7.Source != nil {
+								switch v8 := v7.Source.Variant.(type) {
+								case ChannelSource:
+									if v8.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v8.Key)
+									}
+								}
+							}
+						}
+					case HydraulicEdgeConfig:
+						for _, v9 := range v2.States {
+							if v9.Source != nil {
+								switch v10 := v9.Source.Variant.(type) {
+								case ChannelSource:
+									if v10.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v10.Key)
+									}
+								}
+							}
+						}
+					case PneumaticEdgeConfig:
+						for _, v11 := range v2.States {
+							if v11.Source != nil {
+								switch v12 := v11.Source.Variant.(type) {
+								case ChannelSource:
+									if v12.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v12.Key)
+									}
+								}
+							}
+						}
+					case DataEdgeConfig:
+						for _, v13 := range v2.States {
+							if v13.Source != nil {
+								switch v14 := v13.Source.Variant.(type) {
+								case ChannelSource:
+									if v14.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v14.Key)
+									}
+								}
+							}
+						}
+					case ConnectionEdgeConfig:
+						for _, v15 := range v2.States {
+							if v15.Source != nil {
+								switch v16 := v15.Source.Variant.(type) {
+								case ChannelSource:
+									if v16.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v16.Key)
+									}
+								}
+							}
+						}
+					case HoseEdgeConfig:
+						for _, v17 := range v2.States {
+							if v17.Source != nil {
+								switch v18 := v17.Source.Variant.(type) {
+								case ChannelSource:
+									if v18.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v18.Key)
+									}
+								}
+							}
+						}
+					case CapillaryEdgeConfig:
+						for _, v19 := range v2.States {
+							if v19.Source != nil {
+								switch v20 := v19.Source.Variant.(type) {
+								case ChannelSource:
+									if v20.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v20.Key)
+									}
+								}
+							}
+						}
+					case VacuumEdgeConfig:
+						for _, v21 := range v2.States {
+							if v21.Source != nil {
+								switch v22 := v21.Source.Variant.(type) {
+								case ChannelSource:
+									if v22.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v22.Key)
+									}
+								}
+							}
+						}
+					case PowerEdgeConfig:
+						for _, v23 := range v2.States {
+							if v23.Source != nil {
+								switch v24 := v23.Source.Variant.(type) {
+								case ChannelSource:
+									if v24.Key != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v24.Key)
+									}
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i73, v74 := range e.Edges {
+					switch v75 := v74.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i76, v77 := range v75.States {
+							if v77.Source != nil {
+								switch v78 := v77.Source.Variant.(type) {
+								case ChannelSource:
+									if v78.Key != nil && *v78.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i76), "source", "key"}
+									}
+								}
+							}
+						}
+					case ElectricEdgeConfig:
+						for i79, v80 := range v75.States {
+							if v80.Source != nil {
+								switch v81 := v80.Source.Variant.(type) {
+								case ChannelSource:
+									if v81.Key != nil && *v81.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i79), "source", "key"}
+									}
+								}
+							}
+						}
+					case JacketedEdgeConfig:
+						for i82, v83 := range v75.States {
+							if v83.Source != nil {
+								switch v84 := v83.Source.Variant.(type) {
+								case ChannelSource:
+									if v84.Key != nil && *v84.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i82), "source", "key"}
+									}
+								}
+							}
+						}
+					case HydraulicEdgeConfig:
+						for i85, v86 := range v75.States {
+							if v86.Source != nil {
+								switch v87 := v86.Source.Variant.(type) {
+								case ChannelSource:
+									if v87.Key != nil && *v87.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i85), "source", "key"}
+									}
+								}
+							}
+						}
+					case PneumaticEdgeConfig:
+						for i88, v89 := range v75.States {
+							if v89.Source != nil {
+								switch v90 := v89.Source.Variant.(type) {
+								case ChannelSource:
+									if v90.Key != nil && *v90.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i88), "source", "key"}
+									}
+								}
+							}
+						}
+					case DataEdgeConfig:
+						for i91, v92 := range v75.States {
+							if v92.Source != nil {
+								switch v93 := v92.Source.Variant.(type) {
+								case ChannelSource:
+									if v93.Key != nil && *v93.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i91), "source", "key"}
+									}
+								}
+							}
+						}
+					case ConnectionEdgeConfig:
+						for i94, v95 := range v75.States {
+							if v95.Source != nil {
+								switch v96 := v95.Source.Variant.(type) {
+								case ChannelSource:
+									if v96.Key != nil && *v96.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i94), "source", "key"}
+									}
+								}
+							}
+						}
+					case HoseEdgeConfig:
+						for i97, v98 := range v75.States {
+							if v98.Source != nil {
+								switch v99 := v98.Source.Variant.(type) {
+								case ChannelSource:
+									if v99.Key != nil && *v99.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i97), "source", "key"}
+									}
+								}
+							}
+						}
+					case CapillaryEdgeConfig:
+						for i100, v101 := range v75.States {
+							if v101.Source != nil {
+								switch v102 := v101.Source.Variant.(type) {
+								case ChannelSource:
+									if v102.Key != nil && *v102.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i100), "source", "key"}
+									}
+								}
+							}
+						}
+					case VacuumEdgeConfig:
+						for i103, v104 := range v75.States {
+							if v104.Source != nil {
+								switch v105 := v104.Source.Variant.(type) {
+								case ChannelSource:
+									if v105.Key != nil && *v105.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i103), "source", "key"}
+									}
+								}
+							}
+						}
+					case PowerEdgeConfig:
+						for i106, v107 := range v75.States {
+							if v107.Source != nil {
+								switch v108 := v107.Source.Variant.(type) {
+								case ChannelSource:
+									if v108.Key != nil && *v108.Key == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i106), "source", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i25 := range e.Edges {
+					switch v26 := e.Edges[i25].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i27 := range v26.States {
+							if v26.States[i27].Source != nil {
+								switch v28 := v26.States[i27].Source.Variant.(type) {
+								case ChannelSource:
+									if v28.Key != nil && *v28.Key == t {
+										v28.Key = nil
+									}
+									v26.States[i27].Source.Variant = v28
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case ElectricEdgeConfig:
+						for i29 := range v26.States {
+							if v26.States[i29].Source != nil {
+								switch v30 := v26.States[i29].Source.Variant.(type) {
+								case ChannelSource:
+									if v30.Key != nil && *v30.Key == t {
+										v30.Key = nil
+									}
+									v26.States[i29].Source.Variant = v30
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case JacketedEdgeConfig:
+						for i31 := range v26.States {
+							if v26.States[i31].Source != nil {
+								switch v32 := v26.States[i31].Source.Variant.(type) {
+								case ChannelSource:
+									if v32.Key != nil && *v32.Key == t {
+										v32.Key = nil
+									}
+									v26.States[i31].Source.Variant = v32
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case HydraulicEdgeConfig:
+						for i33 := range v26.States {
+							if v26.States[i33].Source != nil {
+								switch v34 := v26.States[i33].Source.Variant.(type) {
+								case ChannelSource:
+									if v34.Key != nil && *v34.Key == t {
+										v34.Key = nil
+									}
+									v26.States[i33].Source.Variant = v34
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case PneumaticEdgeConfig:
+						for i35 := range v26.States {
+							if v26.States[i35].Source != nil {
+								switch v36 := v26.States[i35].Source.Variant.(type) {
+								case ChannelSource:
+									if v36.Key != nil && *v36.Key == t {
+										v36.Key = nil
+									}
+									v26.States[i35].Source.Variant = v36
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case DataEdgeConfig:
+						for i37 := range v26.States {
+							if v26.States[i37].Source != nil {
+								switch v38 := v26.States[i37].Source.Variant.(type) {
+								case ChannelSource:
+									if v38.Key != nil && *v38.Key == t {
+										v38.Key = nil
+									}
+									v26.States[i37].Source.Variant = v38
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case ConnectionEdgeConfig:
+						for i39 := range v26.States {
+							if v26.States[i39].Source != nil {
+								switch v40 := v26.States[i39].Source.Variant.(type) {
+								case ChannelSource:
+									if v40.Key != nil && *v40.Key == t {
+										v40.Key = nil
+									}
+									v26.States[i39].Source.Variant = v40
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case HoseEdgeConfig:
+						for i41 := range v26.States {
+							if v26.States[i41].Source != nil {
+								switch v42 := v26.States[i41].Source.Variant.(type) {
+								case ChannelSource:
+									if v42.Key != nil && *v42.Key == t {
+										v42.Key = nil
+									}
+									v26.States[i41].Source.Variant = v42
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case CapillaryEdgeConfig:
+						for i43 := range v26.States {
+							if v26.States[i43].Source != nil {
+								switch v44 := v26.States[i43].Source.Variant.(type) {
+								case ChannelSource:
+									if v44.Key != nil && *v44.Key == t {
+										v44.Key = nil
+									}
+									v26.States[i43].Source.Variant = v44
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case VacuumEdgeConfig:
+						for i45 := range v26.States {
+							if v26.States[i45].Source != nil {
+								switch v46 := v26.States[i45].Source.Variant.(type) {
+								case ChannelSource:
+									if v46.Key != nil && *v46.Key == t {
+										v46.Key = nil
+									}
+									v26.States[i45].Source.Variant = v46
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case PowerEdgeConfig:
+						for i47 := range v26.States {
+							if v26.States[i47].Source != nil {
+								switch v48 := v26.States[i47].Source.Variant.(type) {
+								case ChannelSource:
+									if v48.Key != nil && *v48.Key == t {
+										v48.Key = nil
+									}
+									v26.States[i47].Source.Variant = v48
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i49 := range e.Edges {
+					switch v50 := e.Edges[i49].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i51 := range v50.States {
+							if v50.States[i51].Source != nil {
+								switch v52 := v50.States[i51].Source.Variant.(type) {
+								case ChannelSource:
+									if v52.Key != nil {
+										if t, ok := to[*v52.Key]; ok {
+											*v52.Key = t
+										}
+									}
+									v50.States[i51].Source.Variant = v52
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case ElectricEdgeConfig:
+						for i53 := range v50.States {
+							if v50.States[i53].Source != nil {
+								switch v54 := v50.States[i53].Source.Variant.(type) {
+								case ChannelSource:
+									if v54.Key != nil {
+										if t, ok := to[*v54.Key]; ok {
+											*v54.Key = t
+										}
+									}
+									v50.States[i53].Source.Variant = v54
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case JacketedEdgeConfig:
+						for i55 := range v50.States {
+							if v50.States[i55].Source != nil {
+								switch v56 := v50.States[i55].Source.Variant.(type) {
+								case ChannelSource:
+									if v56.Key != nil {
+										if t, ok := to[*v56.Key]; ok {
+											*v56.Key = t
+										}
+									}
+									v50.States[i55].Source.Variant = v56
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case HydraulicEdgeConfig:
+						for i57 := range v50.States {
+							if v50.States[i57].Source != nil {
+								switch v58 := v50.States[i57].Source.Variant.(type) {
+								case ChannelSource:
+									if v58.Key != nil {
+										if t, ok := to[*v58.Key]; ok {
+											*v58.Key = t
+										}
+									}
+									v50.States[i57].Source.Variant = v58
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case PneumaticEdgeConfig:
+						for i59 := range v50.States {
+							if v50.States[i59].Source != nil {
+								switch v60 := v50.States[i59].Source.Variant.(type) {
+								case ChannelSource:
+									if v60.Key != nil {
+										if t, ok := to[*v60.Key]; ok {
+											*v60.Key = t
+										}
+									}
+									v50.States[i59].Source.Variant = v60
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case DataEdgeConfig:
+						for i61 := range v50.States {
+							if v50.States[i61].Source != nil {
+								switch v62 := v50.States[i61].Source.Variant.(type) {
+								case ChannelSource:
+									if v62.Key != nil {
+										if t, ok := to[*v62.Key]; ok {
+											*v62.Key = t
+										}
+									}
+									v50.States[i61].Source.Variant = v62
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case ConnectionEdgeConfig:
+						for i63 := range v50.States {
+							if v50.States[i63].Source != nil {
+								switch v64 := v50.States[i63].Source.Variant.(type) {
+								case ChannelSource:
+									if v64.Key != nil {
+										if t, ok := to[*v64.Key]; ok {
+											*v64.Key = t
+										}
+									}
+									v50.States[i63].Source.Variant = v64
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case HoseEdgeConfig:
+						for i65 := range v50.States {
+							if v50.States[i65].Source != nil {
+								switch v66 := v50.States[i65].Source.Variant.(type) {
+								case ChannelSource:
+									if v66.Key != nil {
+										if t, ok := to[*v66.Key]; ok {
+											*v66.Key = t
+										}
+									}
+									v50.States[i65].Source.Variant = v66
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case CapillaryEdgeConfig:
+						for i67 := range v50.States {
+							if v50.States[i67].Source != nil {
+								switch v68 := v50.States[i67].Source.Variant.(type) {
+								case ChannelSource:
+									if v68.Key != nil {
+										if t, ok := to[*v68.Key]; ok {
+											*v68.Key = t
+										}
+									}
+									v50.States[i67].Source.Variant = v68
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case VacuumEdgeConfig:
+						for i69 := range v50.States {
+							if v50.States[i69].Source != nil {
+								switch v70 := v50.States[i69].Source.Variant.(type) {
+								case ChannelSource:
+									if v70.Key != nil {
+										if t, ok := to[*v70.Key]; ok {
+											*v70.Key = t
+										}
+									}
+									v50.States[i69].Source.Variant = v70
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case PowerEdgeConfig:
+						for i71 := range v50.States {
+							if v50.States[i71].Source != nil {
+								switch v72 := v50.States[i71].Source.Variant.(type) {
+								case ChannelSource:
+									if v72.Key != nil {
+										if t, ok := to[*v72.Key]; ok {
+											*v72.Key = t
+										}
+									}
+									v50.States[i71].Source.Variant = v72
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					}
+				}
+				return nil
+			},
+		}),
+		edgesConfigStatesSourceCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, channel.Key]{
+			Name:     "edges.config.states.source.command",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Schematic) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Edges {
+					switch v2 := v1.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for _, v3 := range v2.States {
+							if v3.Source != nil {
+								switch v4 := v3.Source.Variant.(type) {
+								case ChannelSource:
+									if v4.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v4.Command)
+									}
+								}
+							}
+						}
+					case ElectricEdgeConfig:
+						for _, v5 := range v2.States {
+							if v5.Source != nil {
+								switch v6 := v5.Source.Variant.(type) {
+								case ChannelSource:
+									if v6.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v6.Command)
+									}
+								}
+							}
+						}
+					case JacketedEdgeConfig:
+						for _, v7 := range v2.States {
+							if v7.Source != nil {
+								switch v8 := v7.Source.Variant.(type) {
+								case ChannelSource:
+									if v8.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v8.Command)
+									}
+								}
+							}
+						}
+					case HydraulicEdgeConfig:
+						for _, v9 := range v2.States {
+							if v9.Source != nil {
+								switch v10 := v9.Source.Variant.(type) {
+								case ChannelSource:
+									if v10.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v10.Command)
+									}
+								}
+							}
+						}
+					case PneumaticEdgeConfig:
+						for _, v11 := range v2.States {
+							if v11.Source != nil {
+								switch v12 := v11.Source.Variant.(type) {
+								case ChannelSource:
+									if v12.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v12.Command)
+									}
+								}
+							}
+						}
+					case DataEdgeConfig:
+						for _, v13 := range v2.States {
+							if v13.Source != nil {
+								switch v14 := v13.Source.Variant.(type) {
+								case ChannelSource:
+									if v14.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v14.Command)
+									}
+								}
+							}
+						}
+					case ConnectionEdgeConfig:
+						for _, v15 := range v2.States {
+							if v15.Source != nil {
+								switch v16 := v15.Source.Variant.(type) {
+								case ChannelSource:
+									if v16.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v16.Command)
+									}
+								}
+							}
+						}
+					case HoseEdgeConfig:
+						for _, v17 := range v2.States {
+							if v17.Source != nil {
+								switch v18 := v17.Source.Variant.(type) {
+								case ChannelSource:
+									if v18.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v18.Command)
+									}
+								}
+							}
+						}
+					case CapillaryEdgeConfig:
+						for _, v19 := range v2.States {
+							if v19.Source != nil {
+								switch v20 := v19.Source.Variant.(type) {
+								case ChannelSource:
+									if v20.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v20.Command)
+									}
+								}
+							}
+						}
+					case VacuumEdgeConfig:
+						for _, v21 := range v2.States {
+							if v21.Source != nil {
+								switch v22 := v21.Source.Variant.(type) {
+								case ChannelSource:
+									if v22.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v22.Command)
+									}
+								}
+							}
+						}
+					case PowerEdgeConfig:
+						for _, v23 := range v2.States {
+							if v23.Source != nil {
+								switch v24 := v23.Source.Variant.(type) {
+								case ChannelSource:
+									if v24.Command != nil {
+										if targets == nil {
+											targets = make([]channel.Key, 0, len(e.Edges))
+										}
+										targets = append(targets, *v24.Command)
+									}
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t channel.Key) []string {
+				for i73, v74 := range e.Edges {
+					switch v75 := v74.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i76, v77 := range v75.States {
+							if v77.Source != nil {
+								switch v78 := v77.Source.Variant.(type) {
+								case ChannelSource:
+									if v78.Command != nil && *v78.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i76), "source", "command"}
+									}
+								}
+							}
+						}
+					case ElectricEdgeConfig:
+						for i79, v80 := range v75.States {
+							if v80.Source != nil {
+								switch v81 := v80.Source.Variant.(type) {
+								case ChannelSource:
+									if v81.Command != nil && *v81.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i79), "source", "command"}
+									}
+								}
+							}
+						}
+					case JacketedEdgeConfig:
+						for i82, v83 := range v75.States {
+							if v83.Source != nil {
+								switch v84 := v83.Source.Variant.(type) {
+								case ChannelSource:
+									if v84.Command != nil && *v84.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i82), "source", "command"}
+									}
+								}
+							}
+						}
+					case HydraulicEdgeConfig:
+						for i85, v86 := range v75.States {
+							if v86.Source != nil {
+								switch v87 := v86.Source.Variant.(type) {
+								case ChannelSource:
+									if v87.Command != nil && *v87.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i85), "source", "command"}
+									}
+								}
+							}
+						}
+					case PneumaticEdgeConfig:
+						for i88, v89 := range v75.States {
+							if v89.Source != nil {
+								switch v90 := v89.Source.Variant.(type) {
+								case ChannelSource:
+									if v90.Command != nil && *v90.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i88), "source", "command"}
+									}
+								}
+							}
+						}
+					case DataEdgeConfig:
+						for i91, v92 := range v75.States {
+							if v92.Source != nil {
+								switch v93 := v92.Source.Variant.(type) {
+								case ChannelSource:
+									if v93.Command != nil && *v93.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i91), "source", "command"}
+									}
+								}
+							}
+						}
+					case ConnectionEdgeConfig:
+						for i94, v95 := range v75.States {
+							if v95.Source != nil {
+								switch v96 := v95.Source.Variant.(type) {
+								case ChannelSource:
+									if v96.Command != nil && *v96.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i94), "source", "command"}
+									}
+								}
+							}
+						}
+					case HoseEdgeConfig:
+						for i97, v98 := range v75.States {
+							if v98.Source != nil {
+								switch v99 := v98.Source.Variant.(type) {
+								case ChannelSource:
+									if v99.Command != nil && *v99.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i97), "source", "command"}
+									}
+								}
+							}
+						}
+					case CapillaryEdgeConfig:
+						for i100, v101 := range v75.States {
+							if v101.Source != nil {
+								switch v102 := v101.Source.Variant.(type) {
+								case ChannelSource:
+									if v102.Command != nil && *v102.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i100), "source", "command"}
+									}
+								}
+							}
+						}
+					case VacuumEdgeConfig:
+						for i103, v104 := range v75.States {
+							if v104.Source != nil {
+								switch v105 := v104.Source.Variant.(type) {
+								case ChannelSource:
+									if v105.Command != nil && *v105.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i103), "source", "command"}
+									}
+								}
+							}
+						}
+					case PowerEdgeConfig:
+						for i106, v107 := range v75.States {
+							if v107.Source != nil {
+								switch v108 := v107.Source.Variant.(type) {
+								case ChannelSource:
+									if v108.Command != nil && *v108.Command == t {
+										return []string{"edges", strconv.Itoa(i73), "config", "states", strconv.Itoa(i106), "source", "command"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t channel.Key) {
+				for i25 := range e.Edges {
+					switch v26 := e.Edges[i25].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i27 := range v26.States {
+							if v26.States[i27].Source != nil {
+								switch v28 := v26.States[i27].Source.Variant.(type) {
+								case ChannelSource:
+									if v28.Command != nil && *v28.Command == t {
+										v28.Command = nil
+									}
+									v26.States[i27].Source.Variant = v28
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case ElectricEdgeConfig:
+						for i29 := range v26.States {
+							if v26.States[i29].Source != nil {
+								switch v30 := v26.States[i29].Source.Variant.(type) {
+								case ChannelSource:
+									if v30.Command != nil && *v30.Command == t {
+										v30.Command = nil
+									}
+									v26.States[i29].Source.Variant = v30
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case JacketedEdgeConfig:
+						for i31 := range v26.States {
+							if v26.States[i31].Source != nil {
+								switch v32 := v26.States[i31].Source.Variant.(type) {
+								case ChannelSource:
+									if v32.Command != nil && *v32.Command == t {
+										v32.Command = nil
+									}
+									v26.States[i31].Source.Variant = v32
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case HydraulicEdgeConfig:
+						for i33 := range v26.States {
+							if v26.States[i33].Source != nil {
+								switch v34 := v26.States[i33].Source.Variant.(type) {
+								case ChannelSource:
+									if v34.Command != nil && *v34.Command == t {
+										v34.Command = nil
+									}
+									v26.States[i33].Source.Variant = v34
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case PneumaticEdgeConfig:
+						for i35 := range v26.States {
+							if v26.States[i35].Source != nil {
+								switch v36 := v26.States[i35].Source.Variant.(type) {
+								case ChannelSource:
+									if v36.Command != nil && *v36.Command == t {
+										v36.Command = nil
+									}
+									v26.States[i35].Source.Variant = v36
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case DataEdgeConfig:
+						for i37 := range v26.States {
+							if v26.States[i37].Source != nil {
+								switch v38 := v26.States[i37].Source.Variant.(type) {
+								case ChannelSource:
+									if v38.Command != nil && *v38.Command == t {
+										v38.Command = nil
+									}
+									v26.States[i37].Source.Variant = v38
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case ConnectionEdgeConfig:
+						for i39 := range v26.States {
+							if v26.States[i39].Source != nil {
+								switch v40 := v26.States[i39].Source.Variant.(type) {
+								case ChannelSource:
+									if v40.Command != nil && *v40.Command == t {
+										v40.Command = nil
+									}
+									v26.States[i39].Source.Variant = v40
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case HoseEdgeConfig:
+						for i41 := range v26.States {
+							if v26.States[i41].Source != nil {
+								switch v42 := v26.States[i41].Source.Variant.(type) {
+								case ChannelSource:
+									if v42.Command != nil && *v42.Command == t {
+										v42.Command = nil
+									}
+									v26.States[i41].Source.Variant = v42
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case CapillaryEdgeConfig:
+						for i43 := range v26.States {
+							if v26.States[i43].Source != nil {
+								switch v44 := v26.States[i43].Source.Variant.(type) {
+								case ChannelSource:
+									if v44.Command != nil && *v44.Command == t {
+										v44.Command = nil
+									}
+									v26.States[i43].Source.Variant = v44
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case VacuumEdgeConfig:
+						for i45 := range v26.States {
+							if v26.States[i45].Source != nil {
+								switch v46 := v26.States[i45].Source.Variant.(type) {
+								case ChannelSource:
+									if v46.Command != nil && *v46.Command == t {
+										v46.Command = nil
+									}
+									v26.States[i45].Source.Variant = v46
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					case PowerEdgeConfig:
+						for i47 := range v26.States {
+							if v26.States[i47].Source != nil {
+								switch v48 := v26.States[i47].Source.Variant.(type) {
+								case ChannelSource:
+									if v48.Command != nil && *v48.Command == t {
+										v48.Command = nil
+									}
+									v26.States[i47].Source.Variant = v48
+								}
+							}
+						}
+						e.Edges[i25].Config.Variant = v26
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i49 := range e.Edges {
+					switch v50 := e.Edges[i49].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i51 := range v50.States {
+							if v50.States[i51].Source != nil {
+								switch v52 := v50.States[i51].Source.Variant.(type) {
+								case ChannelSource:
+									if v52.Command != nil {
+										if t, ok := to[*v52.Command]; ok {
+											*v52.Command = t
+										}
+									}
+									v50.States[i51].Source.Variant = v52
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case ElectricEdgeConfig:
+						for i53 := range v50.States {
+							if v50.States[i53].Source != nil {
+								switch v54 := v50.States[i53].Source.Variant.(type) {
+								case ChannelSource:
+									if v54.Command != nil {
+										if t, ok := to[*v54.Command]; ok {
+											*v54.Command = t
+										}
+									}
+									v50.States[i53].Source.Variant = v54
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case JacketedEdgeConfig:
+						for i55 := range v50.States {
+							if v50.States[i55].Source != nil {
+								switch v56 := v50.States[i55].Source.Variant.(type) {
+								case ChannelSource:
+									if v56.Command != nil {
+										if t, ok := to[*v56.Command]; ok {
+											*v56.Command = t
+										}
+									}
+									v50.States[i55].Source.Variant = v56
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case HydraulicEdgeConfig:
+						for i57 := range v50.States {
+							if v50.States[i57].Source != nil {
+								switch v58 := v50.States[i57].Source.Variant.(type) {
+								case ChannelSource:
+									if v58.Command != nil {
+										if t, ok := to[*v58.Command]; ok {
+											*v58.Command = t
+										}
+									}
+									v50.States[i57].Source.Variant = v58
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case PneumaticEdgeConfig:
+						for i59 := range v50.States {
+							if v50.States[i59].Source != nil {
+								switch v60 := v50.States[i59].Source.Variant.(type) {
+								case ChannelSource:
+									if v60.Command != nil {
+										if t, ok := to[*v60.Command]; ok {
+											*v60.Command = t
+										}
+									}
+									v50.States[i59].Source.Variant = v60
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case DataEdgeConfig:
+						for i61 := range v50.States {
+							if v50.States[i61].Source != nil {
+								switch v62 := v50.States[i61].Source.Variant.(type) {
+								case ChannelSource:
+									if v62.Command != nil {
+										if t, ok := to[*v62.Command]; ok {
+											*v62.Command = t
+										}
+									}
+									v50.States[i61].Source.Variant = v62
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case ConnectionEdgeConfig:
+						for i63 := range v50.States {
+							if v50.States[i63].Source != nil {
+								switch v64 := v50.States[i63].Source.Variant.(type) {
+								case ChannelSource:
+									if v64.Command != nil {
+										if t, ok := to[*v64.Command]; ok {
+											*v64.Command = t
+										}
+									}
+									v50.States[i63].Source.Variant = v64
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case HoseEdgeConfig:
+						for i65 := range v50.States {
+							if v50.States[i65].Source != nil {
+								switch v66 := v50.States[i65].Source.Variant.(type) {
+								case ChannelSource:
+									if v66.Command != nil {
+										if t, ok := to[*v66.Command]; ok {
+											*v66.Command = t
+										}
+									}
+									v50.States[i65].Source.Variant = v66
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case CapillaryEdgeConfig:
+						for i67 := range v50.States {
+							if v50.States[i67].Source != nil {
+								switch v68 := v50.States[i67].Source.Variant.(type) {
+								case ChannelSource:
+									if v68.Command != nil {
+										if t, ok := to[*v68.Command]; ok {
+											*v68.Command = t
+										}
+									}
+									v50.States[i67].Source.Variant = v68
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case VacuumEdgeConfig:
+						for i69 := range v50.States {
+							if v50.States[i69].Source != nil {
+								switch v70 := v50.States[i69].Source.Variant.(type) {
+								case ChannelSource:
+									if v70.Command != nil {
+										if t, ok := to[*v70.Command]; ok {
+											*v70.Command = t
+										}
+									}
+									v50.States[i69].Source.Variant = v70
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					case PowerEdgeConfig:
+						for i71 := range v50.States {
+							if v50.States[i71].Source != nil {
+								switch v72 := v50.States[i71].Source.Variant.(type) {
+								case ChannelSource:
+									if v72.Command != nil {
+										if t, ok := to[*v72.Command]; ok {
+											*v72.Command = t
+										}
+									}
+									v50.States[i71].Source.Variant = v72
+								}
+							}
+						}
+						e.Edges[i49].Config.Variant = v50
+					}
+				}
+				return nil
+			},
+		}),
+		edgesConfigStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, enumeration.Key]{
+			Name:     "edges.config.states.enumeration",
+			Table:    "enumeration",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []enumeration.Key {
+				var targets []enumeration.Key
+				for _, v1 := range e.Edges {
+					switch v2 := v1.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for _, v3 := range v2.States {
+							if v3.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v3.Enumeration)
+							}
+						}
+					case ElectricEdgeConfig:
+						for _, v4 := range v2.States {
+							if v4.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v4.Enumeration)
+							}
+						}
+					case JacketedEdgeConfig:
+						for _, v5 := range v2.States {
+							if v5.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v5.Enumeration)
+							}
+						}
+					case HydraulicEdgeConfig:
+						for _, v6 := range v2.States {
+							if v6.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v6.Enumeration)
+							}
+						}
+					case PneumaticEdgeConfig:
+						for _, v7 := range v2.States {
+							if v7.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v7.Enumeration)
+							}
+						}
+					case DataEdgeConfig:
+						for _, v8 := range v2.States {
+							if v8.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v8.Enumeration)
+							}
+						}
+					case ConnectionEdgeConfig:
+						for _, v9 := range v2.States {
+							if v9.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v9.Enumeration)
+							}
+						}
+					case HoseEdgeConfig:
+						for _, v10 := range v2.States {
+							if v10.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v10.Enumeration)
+							}
+						}
+					case CapillaryEdgeConfig:
+						for _, v11 := range v2.States {
+							if v11.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v11.Enumeration)
+							}
+						}
+					case VacuumEdgeConfig:
+						for _, v12 := range v2.States {
+							if v12.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v12.Enumeration)
+							}
+						}
+					case PowerEdgeConfig:
+						for _, v13 := range v2.States {
+							if v13.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, *v13.Enumeration)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t enumeration.Key) []string {
+				for i40, v41 := range e.Edges {
+					switch v42 := v41.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i43, v44 := range v42.States {
+							if v44.Enumeration != nil && *v44.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i43), "enumeration"}
+							}
+						}
+					case ElectricEdgeConfig:
+						for i45, v46 := range v42.States {
+							if v46.Enumeration != nil && *v46.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i45), "enumeration"}
+							}
+						}
+					case JacketedEdgeConfig:
+						for i47, v48 := range v42.States {
+							if v48.Enumeration != nil && *v48.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i47), "enumeration"}
+							}
+						}
+					case HydraulicEdgeConfig:
+						for i49, v50 := range v42.States {
+							if v50.Enumeration != nil && *v50.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i49), "enumeration"}
+							}
+						}
+					case PneumaticEdgeConfig:
+						for i51, v52 := range v42.States {
+							if v52.Enumeration != nil && *v52.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i51), "enumeration"}
+							}
+						}
+					case DataEdgeConfig:
+						for i53, v54 := range v42.States {
+							if v54.Enumeration != nil && *v54.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i53), "enumeration"}
+							}
+						}
+					case ConnectionEdgeConfig:
+						for i55, v56 := range v42.States {
+							if v56.Enumeration != nil && *v56.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i55), "enumeration"}
+							}
+						}
+					case HoseEdgeConfig:
+						for i57, v58 := range v42.States {
+							if v58.Enumeration != nil && *v58.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i57), "enumeration"}
+							}
+						}
+					case CapillaryEdgeConfig:
+						for i59, v60 := range v42.States {
+							if v60.Enumeration != nil && *v60.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i59), "enumeration"}
+							}
+						}
+					case VacuumEdgeConfig:
+						for i61, v62 := range v42.States {
+							if v62.Enumeration != nil && *v62.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i61), "enumeration"}
+							}
+						}
+					case PowerEdgeConfig:
+						for i63, v64 := range v42.States {
+							if v64.Enumeration != nil && *v64.Enumeration == t {
+								return []string{"edges", strconv.Itoa(i40), "config", "states", strconv.Itoa(i63), "enumeration"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t enumeration.Key) {
+				for i14 := range e.Edges {
+					switch v15 := e.Edges[i14].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i16 := range v15.States {
+							if v15.States[i16].Enumeration != nil && *v15.States[i16].Enumeration == t {
+								v15.States[i16].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case ElectricEdgeConfig:
+						for i17 := range v15.States {
+							if v15.States[i17].Enumeration != nil && *v15.States[i17].Enumeration == t {
+								v15.States[i17].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case JacketedEdgeConfig:
+						for i18 := range v15.States {
+							if v15.States[i18].Enumeration != nil && *v15.States[i18].Enumeration == t {
+								v15.States[i18].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case HydraulicEdgeConfig:
+						for i19 := range v15.States {
+							if v15.States[i19].Enumeration != nil && *v15.States[i19].Enumeration == t {
+								v15.States[i19].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PneumaticEdgeConfig:
+						for i20 := range v15.States {
+							if v15.States[i20].Enumeration != nil && *v15.States[i20].Enumeration == t {
+								v15.States[i20].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case DataEdgeConfig:
+						for i21 := range v15.States {
+							if v15.States[i21].Enumeration != nil && *v15.States[i21].Enumeration == t {
+								v15.States[i21].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case ConnectionEdgeConfig:
+						for i22 := range v15.States {
+							if v15.States[i22].Enumeration != nil && *v15.States[i22].Enumeration == t {
+								v15.States[i22].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case HoseEdgeConfig:
+						for i23 := range v15.States {
+							if v15.States[i23].Enumeration != nil && *v15.States[i23].Enumeration == t {
+								v15.States[i23].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case CapillaryEdgeConfig:
+						for i24 := range v15.States {
+							if v15.States[i24].Enumeration != nil && *v15.States[i24].Enumeration == t {
+								v15.States[i24].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case VacuumEdgeConfig:
+						for i25 := range v15.States {
+							if v15.States[i25].Enumeration != nil && *v15.States[i25].Enumeration == t {
+								v15.States[i25].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PowerEdgeConfig:
+						for i26 := range v15.States {
+							if v15.States[i26].Enumeration != nil && *v15.States[i26].Enumeration == t {
+								v15.States[i26].Enumeration = nil
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					}
+				}
+			},
+			Drop: func(e *Schematic, t enumeration.Key) {
+				for i65 := range e.Edges {
+					switch v66 := e.Edges[i65].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						v66.States = slices.DeleteFunc(v66.States, func(v67 StateBinding) bool {
+							if v67.Enumeration != nil && *v67.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i65].Config.Variant = v66
+					}
+				}
+				for i68 := range e.Edges {
+					switch v69 := e.Edges[i68].Config.Variant.(type) {
+					case ElectricEdgeConfig:
+						v69.States = slices.DeleteFunc(v69.States, func(v70 StateBinding) bool {
+							if v70.Enumeration != nil && *v70.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i68].Config.Variant = v69
+					}
+				}
+				for i71 := range e.Edges {
+					switch v72 := e.Edges[i71].Config.Variant.(type) {
+					case JacketedEdgeConfig:
+						v72.States = slices.DeleteFunc(v72.States, func(v73 StateBinding) bool {
+							if v73.Enumeration != nil && *v73.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i71].Config.Variant = v72
+					}
+				}
+				for i74 := range e.Edges {
+					switch v75 := e.Edges[i74].Config.Variant.(type) {
+					case HydraulicEdgeConfig:
+						v75.States = slices.DeleteFunc(v75.States, func(v76 StateBinding) bool {
+							if v76.Enumeration != nil && *v76.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i74].Config.Variant = v75
+					}
+				}
+				for i77 := range e.Edges {
+					switch v78 := e.Edges[i77].Config.Variant.(type) {
+					case PneumaticEdgeConfig:
+						v78.States = slices.DeleteFunc(v78.States, func(v79 StateBinding) bool {
+							if v79.Enumeration != nil && *v79.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i77].Config.Variant = v78
+					}
+				}
+				for i80 := range e.Edges {
+					switch v81 := e.Edges[i80].Config.Variant.(type) {
+					case DataEdgeConfig:
+						v81.States = slices.DeleteFunc(v81.States, func(v82 StateBinding) bool {
+							if v82.Enumeration != nil && *v82.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i80].Config.Variant = v81
+					}
+				}
+				for i83 := range e.Edges {
+					switch v84 := e.Edges[i83].Config.Variant.(type) {
+					case ConnectionEdgeConfig:
+						v84.States = slices.DeleteFunc(v84.States, func(v85 StateBinding) bool {
+							if v85.Enumeration != nil && *v85.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i83].Config.Variant = v84
+					}
+				}
+				for i86 := range e.Edges {
+					switch v87 := e.Edges[i86].Config.Variant.(type) {
+					case HoseEdgeConfig:
+						v87.States = slices.DeleteFunc(v87.States, func(v88 StateBinding) bool {
+							if v88.Enumeration != nil && *v88.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i86].Config.Variant = v87
+					}
+				}
+				for i89 := range e.Edges {
+					switch v90 := e.Edges[i89].Config.Variant.(type) {
+					case CapillaryEdgeConfig:
+						v90.States = slices.DeleteFunc(v90.States, func(v91 StateBinding) bool {
+							if v91.Enumeration != nil && *v91.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i89].Config.Variant = v90
+					}
+				}
+				for i92 := range e.Edges {
+					switch v93 := e.Edges[i92].Config.Variant.(type) {
+					case VacuumEdgeConfig:
+						v93.States = slices.DeleteFunc(v93.States, func(v94 StateBinding) bool {
+							if v94.Enumeration != nil && *v94.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i92].Config.Variant = v93
+					}
+				}
+				for i95 := range e.Edges {
+					switch v96 := e.Edges[i95].Config.Variant.(type) {
+					case PowerEdgeConfig:
+						v96.States = slices.DeleteFunc(v96.States, func(v97 StateBinding) bool {
+							if v97.Enumeration != nil && *v97.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Edges[i95].Config.Variant = v96
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
+				for i27 := range e.Edges {
+					switch v28 := e.Edges[i27].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						for i29 := range v28.States {
+							if v28.States[i29].Enumeration != nil {
+								if t, ok := to[*v28.States[i29].Enumeration]; ok {
+									*v28.States[i29].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case ElectricEdgeConfig:
+						for i30 := range v28.States {
+							if v28.States[i30].Enumeration != nil {
+								if t, ok := to[*v28.States[i30].Enumeration]; ok {
+									*v28.States[i30].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case JacketedEdgeConfig:
+						for i31 := range v28.States {
+							if v28.States[i31].Enumeration != nil {
+								if t, ok := to[*v28.States[i31].Enumeration]; ok {
+									*v28.States[i31].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case HydraulicEdgeConfig:
+						for i32 := range v28.States {
+							if v28.States[i32].Enumeration != nil {
+								if t, ok := to[*v28.States[i32].Enumeration]; ok {
+									*v28.States[i32].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case PneumaticEdgeConfig:
+						for i33 := range v28.States {
+							if v28.States[i33].Enumeration != nil {
+								if t, ok := to[*v28.States[i33].Enumeration]; ok {
+									*v28.States[i33].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case DataEdgeConfig:
+						for i34 := range v28.States {
+							if v28.States[i34].Enumeration != nil {
+								if t, ok := to[*v28.States[i34].Enumeration]; ok {
+									*v28.States[i34].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case ConnectionEdgeConfig:
+						for i35 := range v28.States {
+							if v28.States[i35].Enumeration != nil {
+								if t, ok := to[*v28.States[i35].Enumeration]; ok {
+									*v28.States[i35].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case HoseEdgeConfig:
+						for i36 := range v28.States {
+							if v28.States[i36].Enumeration != nil {
+								if t, ok := to[*v28.States[i36].Enumeration]; ok {
+									*v28.States[i36].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case CapillaryEdgeConfig:
+						for i37 := range v28.States {
+							if v28.States[i37].Enumeration != nil {
+								if t, ok := to[*v28.States[i37].Enumeration]; ok {
+									*v28.States[i37].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case VacuumEdgeConfig:
+						for i38 := range v28.States {
+							if v28.States[i38].Enumeration != nil {
+								if t, ok := to[*v28.States[i38].Enumeration]; ok {
+									*v28.States[i38].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case PowerEdgeConfig:
+						for i39 := range v28.States {
+							if v28.States[i39].Enumeration != nil {
+								if t, ok := to[*v28.States[i39].Enumeration]; ok {
+									*v28.States[i39].Enumeration = t
+								}
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					}
+				}
+				return nil
+			},
+		}),
+		search: gorp.NewSearchIndex[Key, *Schematic](
 			"search",
 			func(e *Schematic) []string {
 				return []string{e.Name}
@@ -3217,8 +5171,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Schematic] {
-	return []gorp.Index[Key, Schematic]{
+func (i indexes) all() []gorp.Index[Key, *Schematic] {
+	return []gorp.Index[Key, *Schematic]{
 		i.name,
 		i.search,
 	}
@@ -3226,8 +5180,8 @@ func (i indexes) all() []gorp.Index[Key, Schematic] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Schematic] {
-	return []gorp.Reference[Key, Schematic]{
+func (i indexes) references() []gorp.Reference[Key, *Schematic] {
+	return []gorp.Reference[Key, *Schematic]{
 		i.group,
 		i.project,
 		i.nodesConfigStrokeColorKey,
@@ -3239,6 +5193,7 @@ func (i indexes) references() []gorp.Reference[Key, Schematic] {
 		i.nodesConfigLevelColorKey,
 		i.nodesConfigAxisColorKey,
 		i.nodesConfigTextColorKey,
+		i.nodesConfigWallOutlineKey,
 		i.nodesConfigSpecKey,
 		i.nodesConfigColorKey,
 		i.nodesConfigStatesSourceKey,
@@ -3246,19 +5201,22 @@ func (i indexes) references() []gorp.Reference[Key, Schematic] {
 		i.nodesConfigStatesEnumeration,
 		i.nodesConfigCommandsChannel,
 		i.edgesConfigStrokeColorKey,
+		i.edgesConfigStatesSourceKey,
+		i.edgesConfigStatesSourceCommand,
+		i.edgesConfigStatesEnumeration,
 	}
 }
 
 // MatchSearch matches the schematics whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Schematic]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Schematic]
 
 // OrderBy walks the schematics in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -3268,7 +5226,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Schematic] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Schematic] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -3280,7 +5238,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Schematic] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Schematic] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -3297,27 +5255,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Schematic]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Schematic]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Schematic) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Schematic](f)
+	return gorp.MatchBound[Retrieve, Key, *Schematic](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Schematic](fs...)
+	return gorp.AndBound[Retrieve, Key, *Schematic](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Schematic](fs...)
+	return gorp.OrBound[Retrieve, Key, *Schematic](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Schematic](f)
+	return gorp.NotBound[Retrieve, Key, *Schematic](f)
 }
 
 // Search filters the schematics to those whose text matches
@@ -3335,8 +5293,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Schematic] {
-		return gorp.MatchKeys[Key, Schematic](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Schematic] {
+		return gorp.MatchKeys[Key, *Schematic](keys...)
 	}
 }
 
@@ -3344,7 +5302,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -3352,7 +5310,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for schematics whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -3360,13 +5318,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // schematics with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Schematic],
+	table *gorp.Table[Key, *Schematic],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Schematic] {
+) gorp.Update[Key, *Schematic] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Schematic](keys...)).
-		Change(func(_ gorp.Context, e Schematic) Schematic {
+		Where(gorp.MatchKeys[Key, *Schematic](keys...)).
+		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			e.Group = v
 			return e
 		})
@@ -3376,7 +5334,7 @@ func setGroup(
 // whose Project matches any of the provided
 // values.
 func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.project.Filter(vals...)
 	}
 }
@@ -3384,7 +5342,7 @@ func MatchProjects(vals ...project.Key) Filter {
 // MatchHasProject returns a filter for schematics whose
 // Project holds a target when has is true, and holds none when has is false.
 func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Schematic] {
+	return func(r Retrieve) gorp.Filter[Key, *Schematic] {
 		return r.indexes.project.FilterHolding(has)
 	}
 }
@@ -3402,14 +5360,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple schematics match, the first one is
 // used.
 func (r Retrieve) Entry(e *Schematic) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of schematics as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Schematic) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

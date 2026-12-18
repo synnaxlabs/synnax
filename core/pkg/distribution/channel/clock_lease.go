@@ -76,7 +76,7 @@ var _ config.Config[ClockLeaseConfig] = ClockLeaseConfig{}
 
 // Validate implements config.Config.
 func (c ClockLeaseConfig) Validate() error {
-	v := validate.New("distribution.channel.clock_lease")
+	v := validate.New()
 	v.NotNil("error_handler", c.ErrorHandler)
 	return v.Error()
 }

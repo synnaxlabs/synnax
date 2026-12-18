@@ -67,10 +67,7 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        cdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups = channeltestutil.OpenGroups(ctx, cdb)
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -107,7 +104,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -132,7 +129,7 @@ var _ = Describe("Cutover", func() {
 	dropped := func(ctx SpecContext, d device.Device) {
 		GinkgoHelper()
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](d.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](d.Key)).
 			Exists(ctx, cdb)).To(BeFalse())
 	}
 
@@ -187,8 +184,8 @@ var _ = Describe("Cutover", func() {
 				}
 				keys[i] = g.Key
 				d.Group = &g.Key
-				if err := gorp.WrapWriter[device.Key, device.Device](tx).
-					Set(ctx, d); err != nil {
+				if err := gorp.WrapWriter[device.Key, *device.Device](tx).
+					Set(ctx, &d); err != nil {
 					return err
 				}
 			}
@@ -207,7 +204,7 @@ var _ = Describe("Cutover", func() {
 		})
 		g := setGroups(ctx, first)[0]
 		second.Group = &g
-		Expect(gorp.WrapWriter[device.Key, device.Device](cdb).Set(ctx, second)).
+		Expect(gorp.WrapWriter[device.Key, *device.Device](cdb).Set(ctx, &second)).
 			To(Succeed())
 		svc := open(ctx)
 		Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", Equal(&g))))
@@ -441,7 +438,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Connected",
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return statuses.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
+			return statuses.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		open(ctx)
 		var got slave.Status
@@ -500,7 +497,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](other.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 

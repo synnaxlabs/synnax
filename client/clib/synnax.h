@@ -27,22 +27,99 @@
 extern "C" {
 #endif
 
-/// @brief connects to a Synnax Core and verifies connectivity. secure=0 connects in
-/// plaintext; secure!=0 uses TLS and verifies the Core against the system trust store.
-/// max_retries=0 and clock_skew_threshold<=0 take the Config defaults. NULL host falls
-/// back to localhost, port 0 to 9090. A non-empty api_key logs in with that key, and a
-/// username or password given with it is a validation error. Without a key, NULL
-/// username/password fall back to synnax/seldon. On success writes the handle to
-/// *out_client and returns 0.
-SYNNAX_EXPORT int32_t synnax_client_open(
-    const char *host,
-    uint16_t port,
+/// @brief the version of the C interface that this header declares. It changes only
+/// when an exported signature or behavior changes, not with each build.
+#define SYNNAX_INTERFACE_VERSION 1
+
+/// @brief returns the version of the C interface that the loaded library implements.
+/// Compare it with SYNNAX_INTERFACE_VERSION to detect a header and library mismatch.
+SYNNAX_EXPORT uint32_t synnax_interface_version(void);
+
+/// @brief allocates options for synnax_client_open with every option at its default.
+/// @returns the options, or NULL when the allocation fails. Free them with
+/// synnax_options_free.
+SYNNAX_EXPORT SynnaxOptions *synnax_options_new(void);
+
+/// @brief frees options. Safe on NULL.
+SYNNAX_EXPORT void synnax_options_free(SynnaxOptions *options);
+
+/// @brief sets the host of the Core. NULL restores the default, localhost. An empty
+/// host is a validation error. The setter copies host.
+SYNNAX_EXPORT int32_t
+synnax_options_set_host(SynnaxOptions *options, const char *host, SynnaxError *err);
+
+/// @brief sets the port of the Core, 9090 by default. A port outside 1 to 65535 is a
+/// validation error.
+SYNNAX_EXPORT int32_t
+synnax_options_set_port(SynnaxOptions *options, int32_t port, SynnaxError *err);
+
+/// @brief sets the username to log in with. NULL restores the default. The setter
+/// copies username.
+SYNNAX_EXPORT int32_t synnax_options_set_username(
+    SynnaxOptions *options,
     const char *username,
+    SynnaxError *err
+);
+
+/// @brief sets the password to log in with. NULL restores the default. The setter
+/// copies password.
+SYNNAX_EXPORT int32_t synnax_options_set_password(
+    SynnaxOptions *options,
     const char *password,
+    SynnaxError *err
+);
+
+/// @brief sets an API key to log in with in place of a username and password. NULL or
+/// empty clears it. The setter copies api_key.
+SYNNAX_EXPORT int32_t synnax_options_set_api_key(
+    SynnaxOptions *options,
     const char *api_key,
-    int32_t secure,
+    SynnaxError *err
+);
+
+/// @brief sets whether to connect without TLS, as to a Core that runs with --insecure:
+/// any value other than 0 connects in plaintext. When neither this nor a CA certificate
+/// is set, the open reads SYNNAX_CLIENT_INSECURE and SYNNAX_CLIENT_CA_CERT, as the C++
+/// client does, and uses TLS when both are unset.
+SYNNAX_EXPORT int32_t
+synnax_options_set_insecure(SynnaxOptions *options, int32_t insecure, SynnaxError *err);
+
+/// @brief sets the path to a PEM file of CA certificates that verify the certificate of
+/// the Core. NULL or empty clears it, and the open uses the system trust store. The
+/// setter copies ca_cert.
+SYNNAX_EXPORT int32_t synnax_options_set_ca_cert(
+    SynnaxOptions *options,
+    const char *ca_cert,
+    SynnaxError *err
+);
+
+/// @brief sets the most times to retry a request that fails to reach the Core, when the
+/// Core lists the request as safe to send again. The open itself is not retried.
+SYNNAX_EXPORT int32_t synnax_options_set_max_retries(
+    SynnaxOptions *options,
     uint32_t max_retries,
+    SynnaxError *err
+);
+
+/// @brief sets the clock skew, in nanoseconds, above which the client logs a warning.
+/// A value of 0 or less is a validation error.
+SYNNAX_EXPORT int32_t synnax_options_set_clock_skew_threshold(
+    SynnaxOptions *options,
     int64_t clock_skew_threshold,
+    SynnaxError *err
+);
+
+/// @brief connects to a Synnax Core and logs in. The caller keeps options and may free
+/// them after the call. A wrong password or API key fails with the login error. An API
+/// key given with a username or password, or a CA certificate given with insecure set
+/// to 1, is a validation error. Without an API key, an unset username or password falls
+/// back to synnax or seldon.
+/// @param options the options of the open. NULL is a validation error.
+/// @param out_client receives the client on success. Free it with synnax_client_close.
+/// @param err receives the error on failure. May be NULL.
+/// @returns SYNNAX_CODE_OK on success, or the code of the error.
+SYNNAX_EXPORT int32_t synnax_client_open(
+    const SynnaxOptions *options,
     SynnaxClient **out_client,
     SynnaxError *err
 );

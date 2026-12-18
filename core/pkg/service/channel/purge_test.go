@@ -74,7 +74,7 @@ var _ = Describe("Purge", func() {
 			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{
@@ -97,9 +97,9 @@ var _ = Describe("Purge", func() {
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})
-		Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(
 			ctx,
-			channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{pending}},
+			&channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{pending}},
 		)).To(Succeed())
 		kept := MustSucceed(channel.KeptData(ctx, node.DB, node.Storage.TS))
 		Expect(lo.Map(kept, func(k cesium.StoredKey, _ int) channel.Key {
@@ -126,7 +126,7 @@ var _ = Describe("Purge", func() {
 			skipped := key(960)
 			MustSucceed(fs.Sub(strconv.Itoa(int(skipped))))
 			errs := make(chan error, 1)
-			ts := MustOpen(cesium.Open(
+			ts := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),
@@ -156,7 +156,7 @@ var _ = Describe("Purge", func() {
 
 	It("Should refuse a channel whose data a pending drop holds, and remove nothing",
 		func(ctx SpecContext) {
-			Expect(gorp.NewCreate[uuid.UUID, channel.PendingDrop]().
+			Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
 				Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{data}}).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 
 /**
  * @returns the name of the channel's kind, or null for a channel that stores its data
@@ -15,7 +15,7 @@ import { channel } from "@synnaxlabs/client";
  */
 export const resolveKindName = (ch: channel.Payload): string | null => {
   if (ch.isIndex) return "Index";
-  if (channel.isCalculated(ch)) return "Calculated";
+  if (ch.calculated) return "Calculated";
   if (ch.virtual) return "Virtual";
   return null;
 };

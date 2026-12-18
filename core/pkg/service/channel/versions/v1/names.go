@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -41,8 +42,7 @@ type sibling struct {
 
 func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 	var channels []Channel
-	if err := gorp.NewRetrieve[Key, Channel]().
-		Entries(&channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 		c.Name = name
 		changed = append(changed, c)
 	}
-	return gorp.WrapWriter[Key, Channel](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // claimOrder puts internal channels first, then names in NFC, then the highest key, so

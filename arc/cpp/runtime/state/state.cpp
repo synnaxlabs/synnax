@@ -77,7 +77,6 @@ Series parse_default_value(
         default:
             return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
     }
-    return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
 }
 
 std::pair<std::shared_ptr<State>, x::errors::Error>
@@ -352,7 +351,7 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 
 void State::reset() {
     (*this->channel).reset();
-    (*this->strings).reset();
+    this->strings->clear();
     this->series->clear();
     (*this->vars).reset();
     this->authority_changes.clear();

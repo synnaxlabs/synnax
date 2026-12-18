@@ -22,7 +22,7 @@ import (
 type Writer struct {
 	tx            gorp.Tx
 	allowInternal bool
-	table         *gorp.Table[Key, Role]
+	table         *gorp.Table[Key, *Role]
 	dispatcher    actions.Dispatcher[Key, Action]
 }
 
@@ -79,8 +79,8 @@ func (w Writer) Replace(ctx context.Context, from, to Key) error {
 // error for a built-in role, or for a role that a user or rack holds.
 func (w Writer) Delete(ctx context.Context, key Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Role](key)).
-		Guard(func(_ gorp.Context, r Role) error {
+		Where(gorp.MatchKeys[Key, *Role](key)).
+		Guard(func(_ gorp.Context, r *Role) error {
 			if r.Internal && !w.allowInternal {
 				return errors.Wrap(validate.ErrValidation, "cannot delete builtin role")
 			}

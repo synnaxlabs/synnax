@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -23,30 +24,30 @@ import (
 
 // openReferenceBench opens a target table that holds "t", which 50 records use and 50
 // records sit under.
-func openReferenceBench(b *testing.B) (*gorp.DB, *gorp.Table[string, target]) {
+func openReferenceBench(b *testing.B) (*gorp.DB, *gorp.Table[string, *target]) {
 	b.Helper()
 	ctx := b.Context()
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := testutil.GoRun(ctx, db.Run)
-	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[string, target]{
+	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[string, *target]{
 		DB:   db,
 		Name: "target",
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
-	dependents, err := gorp.OpenTable(ctx, gorp.TableConfig[string, dependent]{
+	dependents, err := gorp.OpenTable(ctx, gorp.TableConfig[string, *dependent]{
 		DB:   db,
 		Name: "dependent",
-		References: []gorp.Reference[string, dependent]{
-			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, dependent, string]{
+		References: []gorp.Reference[string, *dependent]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *dependent, string]{
 				Name:     "uses",
 				Table:    "target",
 				OnDelete: gorp.Restrict,
 				Kind:     gorp.Use,
 				Targets:  func(d *dependent) []string { return optional(d.Uses) },
 			}),
-			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, dependent, string]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *dependent, string]{
 				Name:     "parent",
 				Table:    "target",
 				OnDelete: gorp.Cascade,
@@ -75,7 +76,9 @@ func openReferenceBench(b *testing.B) (*gorp.DB, *gorp.Table[string, target]) {
 			held[i] = dependent{Key: strconv.Itoa(i), Parent: "t"}
 		}
 	}
-	if err = dependents.NewCreate().Entries(&held).Exec(ctx, db); err != nil {
+	if err = dependents.NewCreate().
+		Entries(new(lo.ToSlicePtr(held))).
+		Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
 	return db, targets

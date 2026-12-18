@@ -39,6 +39,7 @@ class Harness:
         self.env = {
             **os.environ,
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
+            "GH_API_RETRY_DELAY": "0",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         }
 
@@ -185,7 +186,15 @@ class TestSyncRunnerGroup:
     def test_fails_loud_when_a_branch_cannot_be_read(self, harness: Harness) -> None:
         harness.group(MAIN)
         harness.branches("release/0.62")
-        harness.gh.fail("api */contents/*", "HTTP 502")
+        harness.gh.fail("api */contents/*", "HTTP 404")
         result = harness.run()
         assert result.returncode != 0
         assert harness.patched() is None
+
+    def test_retries_a_read_that_github_failed(self, harness: Harness) -> None:
+        harness.group(MAIN)
+        harness.branches("release/0.62")
+        harness.gh.fail("api */contents/*", "HTTP 502")
+        result = harness.run()
+        assert result.returncode == 0, result.stderr
+        assert harness.patched() == sorted(MAIN + entries("release/0.62"))

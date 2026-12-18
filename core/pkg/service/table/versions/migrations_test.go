@@ -37,7 +37,7 @@ var _ = Describe("Migrations", func() {
 				return m.Key() == v2.Migration.Key()
 			})
 			v2Chain := versions.Migrations[:last+1]
-			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Table]{
+			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Table]{
 				DB:         db,
 				Migrations: v2Chain,
 			}))
@@ -54,10 +54,10 @@ var _ = Describe("Migrations", func() {
 				},
 			}
 			stored = defaults.Fill(stored)
-			Expect(gorp.NewCreate[v2.Key, v2.Table]().Entry(&stored).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v2.Key, *v2.Table]().Entry(&stored).Exec(ctx, db)).
 				To(Succeed())
 			proj := projectv3.Project{Key: uuid.New(), Name: "Project"}
-			Expect(gorp.NewCreate[projectv3.Key, projectv3.Project]().
+			Expect(gorp.NewCreate[projectv3.Key, *projectv3.Project]().
 				Entry(&proj).
 				Exec(ctx, db)).To(Succeed())
 			owner := ontology.Relationship{
@@ -65,19 +65,19 @@ var _ = Describe("Migrations", func() {
 				Type: ontology.RelationshipTypeParentOf,
 				To:   resource.ID{Type: resource.TypeTable, Key: stored.Key.String()},
 			}
-			Expect(gorp.NewCreate[string, ontology.Relationship]().
+			Expect(gorp.NewCreate[string, *ontology.Relationship]().
 				Entry(&owner).
 				Exec(ctx, db)).To(Succeed())
 			MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[versions.Key, versions.Table]{
+				gorp.OpenTable(ctx, gorp.TableConfig[versions.Key, *versions.Table]{
 					DB:         db,
 					Migrations: versions.Migrations,
 				}),
 			)
 			var got versions.Table
-			Expect(gorp.NewRetrieve[versions.Key, versions.Table]().
-				Where(gorp.MatchKeys[versions.Key, versions.Table](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[versions.Key, *versions.Table]().
+				Where(gorp.MatchKeys[versions.Key, *versions.Table](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			text := func(key, value string) versions.Cell {
 				c := versions.Cell{
 					Key: key,

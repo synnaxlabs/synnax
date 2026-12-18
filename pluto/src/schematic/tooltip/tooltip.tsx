@@ -9,12 +9,12 @@
 
 import "@/schematic/tooltip/tooltip.css";
 
-import { channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
-import type { Text } from "@synnaxlabs/lyra/text";
+import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
 import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
@@ -32,6 +32,12 @@ import { CSS } from "@/css";
 import type { Node } from "@/schematic/node";
 import { Synnax } from "@/synnax";
 import { LatestSample } from "@/vis/latestSample";
+
+export const ReadoutText = ({ label }: { label: string }): ReactElement => (
+  <Text.Text level="small" variant="numeric" color={11}>
+    {label}
+  </Text.Text>
+);
 
 /**
  * Hides the hover tooltip of a schematic. The schematic gives it, and it returns a
@@ -85,7 +91,7 @@ const SPAN_FIELDS = new Set<Field>(["onClickDelay", "stalenessTimeout"]);
 
 const kindIcon = (ch: channel.Channel): Icon.FC | null => {
   if (ch.isIndex) return Icon.Time;
-  if (channel.isCalculated(ch.payload)) return Icon.Calculation;
+  if (ch.calculated) return Icon.Calculation;
   if (ch.virtual) return Icon.Virtual;
   return null;
 };

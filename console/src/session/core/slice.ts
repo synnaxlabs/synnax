@@ -64,14 +64,15 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
 export interface Core extends z.infer<typeof coreZ> {}
 
 // Records saved before 0.63 hold secure, and a record with neither never used TLS.
-const fillInsecure = (raw: unknown): unknown => {
-  if (typeof raw !== "object" || raw === null || "insecure" in raw) return raw;
+// Releases before 0.61 saved the password, which no longer logs in.
+const fromStored = (raw: unknown): unknown => {
+  if (typeof raw !== "object" || raw === null) return raw;
   const secure = "secure" in raw && raw.secure === true;
-  return { ...raw, insecure: !secure };
+  return { insecure: !secure, ...raw, password: "" };
 };
 
 /** A {@link Core} as the store holds it, which may come from an older release. */
-export const storedCoreZ = z.preprocess(fillInsecure, coreZ);
+export const storedCoreZ = z.preprocess(fromStored, coreZ);
 
 /** The local Core a desktop session starts with. */
 const LOCAL_KEY = "LOCAL";

@@ -55,13 +55,13 @@ func keysWithPrefix(prefix string) []string {
 
 var _ = Describe("Service", func() {
 	var (
-		svc   *config.Service[arctask.Config]
+		svc   *config.Service[arctask.Config, *arctask.Config]
 		tasks *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config]{
+			config.ServiceConfig[arctask.Config, *arctask.Config]{
 				DB:            db,
 				Type:          testType,
 				Ladder:        arcversions.ConfigLadder,
@@ -96,7 +96,7 @@ var _ = Describe("Service", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					Type:        testType,
 					SetEntryKey: (*arctask.Config).SetKey,
 					PatchEntry:  (*arctask.Config).Patch,
@@ -108,7 +108,7 @@ var _ = Describe("Service", func() {
 		It("Should reject a config missing the type", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:          db,
 					SetEntryKey: (*arctask.Config).SetKey,
 					PatchEntry:  (*arctask.Config).Patch,
@@ -122,7 +122,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				Expect(config.OpenService(
 					ctx,
-					config.ServiceConfig[arctask.Config]{
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
 						DB:     db,
 						Type:   testType,
 						Ladder: arcversions.ConfigLadder,
@@ -136,7 +136,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				Expect(config.OpenService(
 					ctx,
-					config.ServiceConfig[arctask.Config]{
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
 						DB:          db,
 						Type:        testType,
 						Ladder:      arcversions.ConfigLadder,
@@ -163,7 +163,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				Expect(config.OpenService(
 					ctx,
-					config.ServiceConfig[arctask.Config]{
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
 						DB:          db,
 						Type:        testType,
 						Ladder:      arcversions.ConfigLadder,
@@ -189,7 +189,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				Expect(config.OpenService(
 					ctx,
-					config.ServiceConfig[arctask.Config]{
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
 						DB:          db,
 						Type:        testType,
 						Ladder:      arcversions.ConfigLadder,
@@ -213,7 +213,7 @@ var _ = Describe("Service", func() {
 		It("Should reject a config missing the ladder", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:          db,
 					Type:        testType,
 					SetEntryKey: (*arctask.Config).SetKey,
@@ -506,13 +506,13 @@ var _ = Describe("Service", func() {
 			openResolving := func(
 				ctx SpecContext,
 				resolve resolve,
-			) (*config.Service[arctask.Config], *tasktestutil.Tasks, *gorp.DB) {
+			) (*config.Service[arctask.Config, *arctask.Config], *tasktestutil.Tasks, *gorp.DB) {
 				GinkgoHelper()
 				db := DeferClose(gorp.Wrap(memkv.New()))
 				StartRun(db.Run)
 				resolving := MustOpen(config.OpenService(
 					ctx,
-					config.ServiceConfig[arctask.Config]{
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
 						DB:            db,
 						Type:          testType,
 						Ladder:        arcversions.ConfigLadder,
@@ -622,7 +622,7 @@ var _ = Describe("Service", func() {
 					ctx SpecContext,
 				) {
 					var (
-						resolving *config.Service[arctask.Config]
+						resolving *config.Service[arctask.Config, *arctask.Config]
 						stored    []bool
 					)
 					resolving, tasks, db := openResolving(ctx, func(
@@ -726,13 +726,13 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Normalize", func() {
-		var versioned *config.Service[arctask.Config]
+		var versioned *config.Service[arctask.Config, *arctask.Config]
 		BeforeEach(func(ctx SpecContext) {
 			configDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(configDB.Run)
 			versioned = MustOpen(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:            configDB,
 					Type:          "versioned_test",
 					Ladder:        arcversions.ConfigLadder,
@@ -801,7 +801,7 @@ var _ = Describe("Service", func() {
 			StartRun(configDB.Run)
 			eraOnly := MustOpen(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:          configDB,
 					Type:        "era_only_test",
 					Ladder:      arcversions.ConfigLadder,
@@ -846,7 +846,7 @@ var _ = Describe("Service", func() {
 			StartRun(configDB.Run)
 			latestLegacy := MustOpen(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:            configDB,
 					Type:          "latest_legacy_test",
 					Ladder:        arcversions.ConfigLadder,
@@ -900,7 +900,7 @@ var _ = Describe("Service", func() {
 
 		Context("With a reconcile hook", func() {
 			var (
-				reconciling *config.Service[arctask.Config]
+				reconciling *config.Service[arctask.Config, *arctask.Config]
 				reconcile   func(context.Context, gorp.Tx, *arctask.Config) error
 				reconDB     *gorp.DB
 			)
@@ -909,7 +909,7 @@ var _ = Describe("Service", func() {
 				StartRun(reconDB.Run)
 				reconciling = MustOpen(config.OpenService(
 					ctx,
-					config.ServiceConfig[arctask.Config]{
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
 						DB:          reconDB,
 						Type:        "reconcile_test",
 						Ladder:      arcversions.ConfigLadder,
@@ -1010,10 +1010,12 @@ var _ = Describe("Service", func() {
 
 	Describe("Decode", func() {
 		var (
-			decoding  *config.Service[arctask.Config]
+			decoding  *config.Service[arctask.Config, *arctask.Config]
 			reconcile func(context.Context, gorp.Tx, *arctask.Config) error
+			upgrade   func(*arctask.Config)
 		)
 		BeforeEach(func(ctx SpecContext) {
+			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 				Fail("ran the reconcile hook in Decode")
 				return nil
@@ -1022,7 +1024,7 @@ var _ = Describe("Service", func() {
 			StartRun(configDB.Run)
 			decoding = MustOpen(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:            configDB,
 					Type:          "decode_test",
 					Ladder:        arcversions.ConfigLadder,
@@ -1030,6 +1032,7 @@ var _ = Describe("Service", func() {
 					SetEntryKey:   (*arctask.Config).SetKey,
 					PatchEntry:    (*arctask.Config).Patch,
 					HashEntry:     (*arctask.Config).HashContent,
+					UpgradeEntry:  func(c *arctask.Config) { upgrade(c) },
 					ReconcileEntry: func(
 						ctx context.Context,
 						tx gorp.Tx,
@@ -1063,6 +1066,28 @@ var _ = Describe("Service", func() {
 			out := MustSucceed(decoded.Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).To(HaveKeyWithValue("performance", "high"))
+		})
+
+		It("Should upgrade an entry from an older version only", func(
+			ctx SpecContext,
+		) {
+			upgrade = func(c *arctask.Config) { c.Performance = arctask.PerformanceHigh }
+			reconcile = infallible(func(*arctask.Config) {})
+			arcKey := uuid.New().String()
+			By("Upgrading an entry from an older version")
+			older := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{
+				"module": arcKey,
+			}))
+			Expect(MustSucceed(older.Normalize(ctx, db))).
+				To(HaveKeyWithValue("performance", "high"))
+			By("Keeping an entry at the latest version as it is")
+			latest := MustSucceed(decoding.Decode(
+				ctx,
+				arcversions.Latest,
+				msgpack.EncodedJSON{"arc_key": arcKey},
+			))
+			Expect(MustSucceed(latest.Normalize(ctx, db))).
+				ToNot(HaveKeyWithValue("performance", "high"))
 		})
 
 		It("Should decode the record's fields with the given options", func(
@@ -1134,7 +1159,7 @@ var _ = Describe("Registry", func() {
 	BeforeEach(func(ctx SpecContext) {
 		store = MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config]{
+			config.ServiceConfig[arctask.Config, *arctask.Config]{
 				DB:          db,
 				Type:        testType,
 				Ladder:      arcversions.ConfigLadder,
@@ -1194,11 +1219,11 @@ var _ = Describe("TableName", func() {
 var _ = Describe("With a detach reference", func() {
 	var (
 		ldb     *gorp.DB
-		targets *gorp.Table[uuid.UUID, target]
+		targets *gorp.Table[uuid.UUID, *target]
 	)
-	reference := func() gorp.Reference[uuid.UUID, arctask.Config] {
+	reference := func() gorp.Reference[uuid.UUID, *arctask.Config] {
 		return gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[uuid.UUID, arctask.Config, uuid.UUID]{
+			gorp.KeyReferenceConfig[uuid.UUID, *arctask.Config, uuid.UUID]{
 				Name:     "arc_key",
 				Table:    targetTable,
 				OnDelete: gorp.Detach,
@@ -1213,18 +1238,18 @@ var _ = Describe("With a detach reference", func() {
 			},
 		)
 	}
-	openService := func(ctx SpecContext) *config.Service[arctask.Config] {
+	openService := func(ctx SpecContext) *config.Service[arctask.Config, *arctask.Config] {
 		GinkgoHelper()
 		return MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config]{
+			config.ServiceConfig[arctask.Config, *arctask.Config]{
 				DB:          ldb,
 				Type:        testType,
 				Ladder:      arcversions.ConfigLadder,
 				SetEntryKey: (*arctask.Config).SetKey,
 				PatchEntry:  (*arctask.Config).Patch,
 				HashEntry:   (*arctask.Config).HashContent,
-				References: []gorp.Reference[uuid.UUID, arctask.Config]{
+				References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 					reference(),
 				},
 			},
@@ -1239,7 +1264,7 @@ var _ = Describe("With a detach reference", func() {
 	BeforeEach(func(ctx SpecContext) {
 		ldb = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(ldb.Run)
-		targets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, target]{
+		targets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *target]{
 			DB:   ldb,
 			Name: targetTable,
 		}))
@@ -1272,7 +1297,7 @@ var _ = Describe("With a detach reference", func() {
 
 	Describe("OnRewrite", func() {
 		var (
-			svc   *config.Service[arctask.Config]
+			svc   *config.Service[arctask.Config, *arctask.Config]
 			tasks *tasktestutil.Tasks
 			t     target
 			key   uuid.UUID
@@ -1290,7 +1315,7 @@ var _ = Describe("With a detach reference", func() {
 		})
 		deleteTarget := func(ctx SpecContext, tx gorp.Tx) error {
 			return targets.NewDelete().
-				Where(gorp.MatchKeys[uuid.UUID, target](t.Key)).
+				Where(gorp.MatchKeys[uuid.UUID, *target](t.Key)).
 				Exec(ctx, tx)
 		}
 		configHash := func(ctx SpecContext, tx gorp.Tx) string {
@@ -1330,7 +1355,7 @@ var _ = Describe("With a detach reference", func() {
 			})
 			Expect(deleteTarget(ctx, ldb)).To(MatchError("hook failed"))
 			Expect(targets.NewRetrieve().
-				Where(gorp.MatchKeys[uuid.UUID, target](t.Key)).
+				Where(gorp.MatchKeys[uuid.UUID, *target](t.Key)).
 				Exists(ctx, ldb)).To(BeTrue())
 		})
 
@@ -1349,7 +1374,7 @@ var _ = Describe("With a detach reference", func() {
 
 	Describe("HashReferences", func() {
 		var (
-			svc   *config.Service[arctask.Config]
+			svc   *config.Service[arctask.Config, *arctask.Config]
 			tasks *tasktestutil.Tasks
 			t     target
 			key   uuid.UUID
@@ -1362,14 +1387,14 @@ var _ = Describe("With a detach reference", func() {
 		BeforeEach(func(ctx SpecContext) {
 			svc = MustOpen(config.OpenService(
 				ctx,
-				config.ServiceConfig[arctask.Config]{
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
 					DB:          ldb,
 					Type:        testType,
 					Ladder:      arcversions.ConfigLadder,
 					SetEntryKey: (*arctask.Config).SetKey,
 					PatchEntry:  (*arctask.Config).Patch,
 					HashEntry:   (*arctask.Config).HashContent,
-					References: []gorp.Reference[uuid.UUID, arctask.Config]{
+					References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 						reference(),
 					},
 					HashedTables: []string{targetTable},
@@ -1380,9 +1405,8 @@ var _ = Describe("With a detach reference", func() {
 						h *content.Hash,
 					) error {
 						var used target
-						if err := targets.NewRetrieve().
-							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
-							Entry(&used).
+						if err := gorp.BindValue(targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, *target](c.ArcKey)), &used).
 							Exec(ctx, snap); err != nil {
 							return err
 						}
@@ -1395,9 +1419,8 @@ var _ = Describe("With a detach reference", func() {
 						c *arctask.Config,
 					) error {
 						var used target
-						if err := targets.NewRetrieve().
-							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
-							Entry(&used).
+						if err := gorp.BindValue(targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, *target](c.ArcKey)), &used).
 							Exec(ctx, snap); err != nil {
 							return err
 						}
@@ -1415,9 +1438,8 @@ var _ = Describe("With a detach reference", func() {
 						c *arctask.Config,
 					) (bool, error) {
 						var used target
-						if err := targets.NewRetrieve().
-							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
-							Entry(&used).
+						if err := gorp.BindValue(targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, *target](c.ArcKey)), &used).
 							Exec(ctx, snap); err != nil {
 							return false, err
 						}
@@ -1600,7 +1622,7 @@ var _ = Describe("With a detach reference", func() {
 			"Should drop missing targets from stored records when it opens",
 			func(ctx SpecContext) {
 				raw := MustOpen(
-					gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, arctask.Config]{
+					gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *arctask.Config]{
 						DB:   ldb,
 						Name: config.TableName(testType),
 					}),

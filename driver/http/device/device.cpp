@@ -79,12 +79,16 @@ static std::string build_url(
 }
 
 Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
-    std::map<std::string, std::string> query_params = req.query_params;
+    std::map<std::string, std::string> public_params = req.query_params;
+    for (const auto &param: conn.auth_query_params)
+        public_params.erase(param.first);
+    std::map<std::string, std::string> query_params = public_params;
     for (const auto &[k, v]: conn.auth_query_params)
         query_params[k] = v;
 
     Request r;
     r.url = build_url(conn.base_url, req.path, query_params);
+    r.public_url = build_url(conn.base_url, req.path, public_params);
     r.base_url = conn.base_url;
     r.max_concurrent_requests = conn.max_concurrent_requests;
     r.max_response_size = conn.max_response_size;

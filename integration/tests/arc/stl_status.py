@@ -70,14 +70,14 @@ func set_duplicate() {
 trig_dup_func -> set_duplicate()
 trig_dup_flow -> status.set("duplicate_status_name", "some message", "info")
 
-sequence status_seq {
+sequence status_seq() {
     status.set("status_seq_a", "seq step a", "info"),
     status.set("status_seq_b", "seq step b", "warning"),
     status.set("status_seq_c", "seq step c", "error"),
     status.set("status_seq_d", "seq step d", "loading"),
     1 -> seq_status_done
 }
-trig_status_seq => status_seq
+trig_status_seq => status_seq()
 """
 
 

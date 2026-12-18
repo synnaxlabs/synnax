@@ -28,9 +28,9 @@ const tableName = "user"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, User, string]
-	role   *gorp.KeyReference[Key, User, role.Key]
-	search *gorp.SearchIndex[Key, User]
+	name   *gorp.SortedIndex[Key, *User, string]
+	role   *gorp.KeyReference[Key, *User, role.Key]
+	search *gorp.SearchIndex[Key, *User]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -38,11 +38,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, User, string](
+		name: gorp.NewSortedIndex[Key, *User, string](
 			"name",
 			func(e *User) string { return compare.TextKey(string(e.Name)) },
 		),
-		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, User, role.Key]{
+		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *User, role.Key]{
 			Name:     "role",
 			Table:    "role",
 			OnDelete: gorp.Restrict,
@@ -62,7 +62,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, User](
+		search: gorp.NewSearchIndex[Key, *User](
 			"search",
 			func(e *User) []string {
 				return []string{e.Name}
@@ -73,8 +73,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, User] {
-	return []gorp.Index[Key, User]{
+func (i indexes) all() []gorp.Index[Key, *User] {
+	return []gorp.Index[Key, *User]{
 		i.name,
 		i.search,
 	}
@@ -82,8 +82,8 @@ func (i indexes) all() []gorp.Index[Key, User] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, User] {
-	return []gorp.Reference[Key, User]{
+func (i indexes) references() []gorp.Reference[Key, *User] {
+	return []gorp.Reference[Key, *User]{
 		i.role,
 	}
 }
@@ -91,13 +91,13 @@ func (i indexes) references() []gorp.Reference[Key, User] {
 // MatchSearch matches the users whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, User] {
+	return func(r Retrieve) gorp.Filter[Key, *User] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, User]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *User]
 
 // OrderBy walks the users in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -107,7 +107,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, User] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *User] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -119,7 +119,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, User] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *User] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -136,27 +136,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, User]
+type Filter = gorp.BoundFilter[Retrieve, Key, *User]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *User) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, User](f)
+	return gorp.MatchBound[Retrieve, Key, *User](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, User](fs...)
+	return gorp.AndBound[Retrieve, Key, *User](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, User](fs...)
+	return gorp.OrBound[Retrieve, Key, *User](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, User](f)
+	return gorp.NotBound[Retrieve, Key, *User](f)
 }
 
 // Search filters the users to those whose text matches
@@ -174,15 +174,15 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, User] {
-		return gorp.MatchKeys[Key, User](keys...)
+	return func(Retrieve) gorp.Filter[Key, *User] {
+		return gorp.MatchKeys[Key, *User](keys...)
 	}
 }
 
 // MatchRootUser returns a filter for users by their
 // RootUser field.
 func MatchRootUser(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, User] {
+	return func(Retrieve) gorp.Filter[Key, *User] {
 		return gorp.Match(func(_ gorp.Context, e *User) (bool, error) {
 			return e.RootUser == v, nil
 		})
@@ -193,7 +193,7 @@ func MatchRootUser(v bool) Filter {
 // whose Role matches any of the provided
 // values.
 func MatchRoles(vals ...role.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, User] {
+	return func(r Retrieve) gorp.Filter[Key, *User] {
 		return r.indexes.role.Filter(vals...)
 	}
 }
@@ -211,14 +211,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple users match, the first one is
 // used.
 func (r Retrieve) Entry(e *User) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of users as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]User) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

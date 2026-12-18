@@ -435,7 +435,7 @@ var _ = Describe("Series expressions in flows", func() {
 		Entry("a mid-flow node", "s -> s + 1.0 -> out"),
 		Entry(
 			"a stage flow",
-			"sequence main {\n stage a {\n s + 1.0 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n s + 1.0 -> out\n }\n}\nx => main()",
 		),
 		Entry("a declaration read by a flow", "y := s + 1.0\ny -> out"),
 		Entry(
@@ -484,7 +484,7 @@ var _ = Describe("Expression type variables", func() {
 		Entry("floats to f32", "x -> 1.5 + 2.5 -> out", types.F32()),
 		Entry(
 			"integers to i32 in a stage",
-			"sequence main {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main()",
 			types.I32(),
 		),
 	)

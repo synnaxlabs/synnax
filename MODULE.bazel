@@ -94,7 +94,7 @@ http_archive(
 
 # The Arc runtime embeds the wasmtime C API. Each release publishes a static library and
 # headers for every platform. Bazel fetches only the host's archive.
-WASMTIME_VERSION = "50.0.3"
+WASMTIME_VERSION = "51.0.1"
 
 WASMTIME_BUILD = """
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -127,10 +127,10 @@ cc_library(
         )],
     )
     for platform, sha256 in {
-        "aarch64-linux": "9e4c3efb75ffc85939bbe13bd2d901f278624d7dc25bce08d8ffd9ce73c497e4",
-        "aarch64-macos": "17d1bbcb9679cf22a5c948857e1b72e69da8b5360bf7dcbaffdc1e730f615226",
-        "x86_64-linux": "e46e022c3bf91494510199ed897639681cc02929636b8d690bc67612f52b344c",
-        "x86_64-windows": "b00badf321957e9f0031bbc91980c93a2fda1fc59da17b314f09dd71b5b095df",
+        "aarch64-linux": "5473bceff8baa3e8dea1ee9f2ff293caf46d0e6eaef2ded999bd3479d9c90bef",
+        "aarch64-macos": "2e1c42aa24d6079cf55ad2e536857761e3e4aace21b157699cf357ff7d2fd244",
+        "x86_64-linux": "a568e7d5e9beb8cd46960dd704409c7ca25d66933549601d3a4351daf4c64ede",
+        "x86_64-windows": "b400609c38922dc564aa1647e24f5da4937a9b78a1e93412dbfce2a0b2d2dc0d",
     }.items()
 ]
 

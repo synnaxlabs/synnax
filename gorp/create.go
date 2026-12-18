@@ -15,7 +15,12 @@ import (
 
 // Create is a query that creates Entries in the DB.
 type Create[K Key, E Entry[K]] struct {
-	entries Entries[K, E]
+	// entries is the bound slice, or nil.
+	entries *[]E
+	// entry is the bound entry when single is true.
+	entry E
+	// single is true when Entry bound the query to one entry.
+	single bool
 	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
 	// table is the Table the query writes through. Nil for a query that no Table
@@ -35,14 +40,16 @@ func NewCreate[K Key, E Entry[K]]() Create[K, E] {
 
 // Entries sets the Entries to write to the DB. Exec fails when entries is nil.
 func (c Create[K, E]) Entries(entries *[]E) Create[K, E] {
-	c.entries.bindMultiple(entries)
+	c.entries, c.single = entries, false
+	var zero E
+	c.entry = zero
 	c.nilEntries = entries == nil
 	return c
 }
 
 // Entry sets the entry to write to the DB.
-func (c Create[K, E]) Entry(entry *E) Create[K, E] {
-	c.entries.bindSingle(entry)
+func (c Create[K, E]) Entry(entry E) Create[K, E] {
+	c.entry, c.single, c.entries = entry, true, nil
 	c.nilEntries = false
 	return c
 }
@@ -71,8 +78,11 @@ func (c Create[K, E]) Exec(ctx context.Context, tx Tx) error {
 		w = wrapWriter[K, E](tx, "", c.keyPrefix, nil)
 	}
 	w.exclusive = c.exclusive
-	if c.entries.entry != nil {
-		return w.setEntry(ctx, *c.entries.entry)
+	if c.single {
+		return w.setEntry(ctx, c.entry)
 	}
-	return w.Set(ctx, c.entries.All()...)
+	if c.entries == nil {
+		return w.Set(ctx)
+	}
+	return w.Set(ctx, *c.entries...)
 }

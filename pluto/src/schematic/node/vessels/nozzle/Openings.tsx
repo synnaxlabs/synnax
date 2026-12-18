@@ -12,14 +12,24 @@ import "@/schematic/node/vessels/nozzle/nozzle.css";
 import { type ReactElement, type ReactNode, useId } from "react";
 
 import { CSS } from "@/css";
+import { Part } from "@/schematic/node/common/part";
 import type { Opening } from "@/schematic/node/vessels/nozzle/nozzle";
 
 /** FAR reaches past any vessel, so a mask or a clip from it holds the whole drawing. */
 const FAR = 1e5;
 const EVERYWHERE = `M${-FAR},${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
 
+/** PAINTS are the classes that fill the rings and the seams of the flanges. */
+const PAINTS = {
+  ring: CSS.BE("nozzle", "ring"),
+  ground: CSS.BE("nozzle", "ground"),
+} as const;
+
 export interface OpeningsProps {
   openings: Opening[];
+  live?: boolean;
+  /** body paints a vessel and its necks in one pass above the pipe ends. */
+  body?: ReactNode;
   /** fill is the vessel's fill, drawn over the ground in each cover. */
   fill?: string;
   /** strokeWidth is the width of the vessel's wall, in screen pixels. */
@@ -32,22 +42,41 @@ export interface OpeningsProps {
 }
 
 /**
- * Openings draws where pipes enter a vessel: its wall cut open across each pipe, then
- * the covers in the ground and the vessel's fill, then the fillets and the necks in the
- * vessel's color, then the flanges.
+ * Openings covers the pipe ends, draws the vessel with its wall cut open across each
+ * pipe, then draws the fillets, necks and flanges.
  */
 export const Openings = ({
   openings,
+  live = false,
+  body,
   fill,
   strokeWidth,
   contents,
   children,
 }: OpeningsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
-  const covers = openings.flatMap(({ covers }) => covers);
+  const covers = Part.join(
+    openings.flatMap(({ covers }) => covers.map((c) => ({ paint: "cover", ...c }))),
+  );
   const necks = openings.map(({ necks }) => necks).join("");
-  if (covers.length === 0) return <>{children}</>;
-  const paths = covers.map((d) => <path key={d} d={d} />);
+  if (covers.length === 0)
+    return (
+      <>
+        {body}
+        {children}
+      </>
+    );
+  const paths = covers.map(({ d }, i) => <path key={i} d={d} />);
+  const flanges = Part.join(
+    openings.flatMap(({ flange }): Array<Part.Piece<keyof typeof PAINTS>> =>
+      flange == null
+        ? []
+        : [
+            { paint: "ring", ...flange.rings },
+            { paint: "ground", ...flange.seam },
+          ],
+    ),
+  );
   const [cut, outside] = [`${id}-cut`, `${id}-outside`];
   return (
     <>
@@ -68,14 +97,13 @@ export const Openings = ({
             <g fill="black">{paths}</g>
           </mask>
         )}
-        {contents != null && (
+        {!live && contents != null && (
           <clipPath id={outside}>
             <path d={EVERYWHERE + contents} clipRule="evenodd" />
           </clipPath>
         )}
       </defs>
-      {children != null && <g mask={`url(#${cut})`}>{children}</g>}
-      <g className={CSS.B("nozzle")}>
+      {!live && (
         <g clipPath={contents == null ? undefined : `url(#${outside})`}>
           <g className={CSS.BE("nozzle", "ground")}>{paths}</g>
           {fill != null && (
@@ -84,6 +112,10 @@ export const Openings = ({
             </g>
           )}
         </g>
+      )}
+      {body}
+      {children != null && <g mask={`url(#${cut})`}>{children}</g>}
+      <g className={CSS.B("nozzle")}>
         <path
           className={CSS.BE("nozzle", "fillets")}
           d={openings.map(({ fillets }) => fillets).join("")}
@@ -98,16 +130,9 @@ export const Openings = ({
             vectorEffect="non-scaling-stroke"
           />
         )}
-        {openings.map(({ flange }) =>
-          flange == null ? null : (
-            <g key={flange.transform} transform={flange.transform}>
-              {flange.rings.map((d) => (
-                <path key={d} className={CSS.BE("nozzle", "ring")} d={d} />
-              ))}
-              <path className={CSS.BE("nozzle", "ground")} d={flange.seam} />
-            </g>
-          ),
-        )}
+        {flanges.map(({ paint, d }, i) => (
+          <path key={i} className={PAINTS[paint]} d={d} />
+        ))}
       </g>
     </>
   );

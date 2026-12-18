@@ -59,10 +59,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	enumSvc := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
 	schematicSvc = MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
 		DB:          db,

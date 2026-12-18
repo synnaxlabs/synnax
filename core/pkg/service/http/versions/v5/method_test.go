@@ -130,13 +130,12 @@ var _ = Describe("Removed method quarantine", func() {
 				{Key: "get", Method: v4.MethodGet},
 				{Key: "connect", Method: v4.MethodConnect},
 			}}
-			Expect(gorp.WrapWriter[uuid.UUID, v4.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v4.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx, "http_read_config", v5.ReadMigration)
 			var cfg v5.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v5.ReadConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			Expect(cfg.Endpoints[0].Key).To(Equal("get"))
@@ -162,13 +161,12 @@ var _ = Describe("Removed method quarantine", func() {
 					{Key: "trace", Method: v4.MethodTrace},
 				},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v4.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx, "http_write_config", v5.WriteMigration)
 			var cfg v5.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v5.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v5.WriteConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v5.WriteConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			Expect(cfg.Endpoints[0].Key).To(Equal("post"))
@@ -190,7 +188,7 @@ var _ = Describe("Removed method quarantine", func() {
 			old := v4.ReadConfig{Key: uuid.New(), Endpoints: []v4.ReadEndpoint{
 				{Key: "get", Method: v4.MethodGet},
 			}}
-			Expect(gorp.WrapWriter[uuid.UUID, v4.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v4.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx, "http_read_config", v5.ReadMigration)
 			Expect(db.Get(v5.QuarantinedReadEndpointsKVKey(old.Key))).

@@ -41,10 +41,11 @@ class RenameChangeDialog(ConsoleCase):
             data_type=sy.DataType.FLOAT32,
             index=self.index.key,
         )
-        self.calc = self.client.channels.create(
+        calculation = self.client.calculations.create(
             name=f"doubled_{suffix}",
             expression=f"return {self.source.name} * 2",
         )
+        self.calc = self.client.channels.retrieve(calculation.output)
         self.console.channels.wait_for_channels(self.source.name, timeout=5.0)
 
     def teardown(self) -> None:
@@ -70,7 +71,9 @@ class RenameChangeDialog(ConsoleCase):
         self.log("Applying the rename")
         console.channels.confirm_rename(key, self.new_name)
         console.channels.hide_channels()
-        expression = self.client.channels.retrieve(self.calc.key).expression
+        expression = self.client.calculations.retrieve(
+            output=self.calc.key, one=True
+        ).expression
         assert expression == f"return {self.new_name} * 2", (
             f"Expected the calculation to name {self.new_name}, got {expression!r}"
         )

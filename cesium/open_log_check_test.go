@@ -50,7 +50,7 @@ func openLog(
 		if err := stop(); err != nil {
 			return err
 		}
-		return db.Close()
+		return db.Close(ctx)
 	}, nil
 }
 

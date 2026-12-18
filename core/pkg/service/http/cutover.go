@@ -100,15 +100,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(gorp.Match[device.Key, device.Device](func(
-					_ gorp.Context,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "http"), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "http"), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			bindings, err := s.taskBindings(ctx, tx)
@@ -224,30 +225,31 @@ func (m *move) warn(msg string) {
 }
 
 // parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path.
+// address and a base path. Its errors hold no text of location, which can hold
+// credentials.
 func parseLocation(location string) (net.Address, string, error) {
 	rest := location
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
 	u, err := url.Parse("http://" + rest)
-	if err != nil {
-		return net.Address{}, "", errors.Wrapf(err, "location %q", location)
-	}
-	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return net.Address{}, "", errors.Newf(
-			"location %q is not host:port/path",
-			location,
-		)
+	switch {
+	case err != nil:
+		return net.Address{}, "", errors.New("location is not a valid URL")
+	case u.Hostname() == "":
+		return net.Address{}, "", errors.New("location has no host")
+	case u.User != nil:
+		return net.Address{}, "", errors.New("location has user info")
+	case u.RawQuery != "":
+		return net.Address{}, "", errors.New("location has a query")
+	case u.Fragment != "":
+		return net.Address{}, "", errors.New("location has a fragment")
 	}
 	addr := net.Address{Host: u.Hostname()}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.Newf(
-				"location %q has a bad port",
-				location,
-			)
+			return net.Address{}, "", errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
@@ -417,7 +419,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	servers *server.Service,
 	ins alamos.Instrumentation,
-	serverOf func(*E) **server.Key,
+	serverOf func(E) **server.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
@@ -426,7 +428,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[server.Key])
 	for i := range cfgs {
-		if k := *serverOf(&cfgs[i]); k != nil {
+		if k := *serverOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -446,7 +448,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := serverOf(&cfgs[i])
+		k := serverOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

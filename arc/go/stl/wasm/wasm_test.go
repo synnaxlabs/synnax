@@ -375,6 +375,55 @@ func binaryOpGraph(
 	}
 }
 
+// sumProductGraph returns a graph of the function math_ops, which writes a + b to sum
+// and a * b to product. The source nodes a and b feed its inputs.
+func sumProductGraph() arc.Graph {
+	source := func(key string) ir.Function {
+		return ir.Function{
+			Key:     key,
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
+			Body:    ir.Body{Raw: `{ return 1 }`},
+		}
+	}
+	return arc.Graph{
+		Functions: []ir.Function{
+			{
+				Key: "math_ops",
+				Inputs: types.Params{
+					{Name: "a", Type: types.I64()},
+					{Name: "b", Type: types.I64()},
+				},
+				Outputs: types.Params{
+					{Name: "sum", Type: types.I64()},
+					{Name: "product", Type: types.I64()},
+				},
+				Body: ir.Body{Raw: `{
+					sum = a + b
+					product = a * b
+				}`},
+			},
+			source("a"),
+			source("b"),
+		},
+		Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"a":        {"type": "a"},
+			"b":        {"type": "b"},
+			"math_ops": {"type": "math_ops"},
+		},
+		Edges: graph.Edges{
+			{
+				Source: ir.Handle{Node: "a", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "math_ops", Param: "a"},
+			},
+			{
+				Source: ir.Handle{Node: "b", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "math_ops", Param: "b"},
+			},
+		},
+	}
+}
+
 // stringInputGraph returns a graph of the function opKey over string inputs. A source
 // node named src_<input> feeds each input.
 func stringInputGraph(
@@ -668,61 +717,7 @@ var _ = Describe("WASM", func() {
 		It(
 			"Should handle functions with multiple outputs and mismatched input lengths",
 			func(ctx SpecContext) {
-				g := arc.Graph{
-					Functions: []ir.Function{
-						{
-							Key: "math_ops",
-							Inputs: types.Params{
-								{Name: "a", Type: types.I64()},
-								{Name: "b", Type: types.I64()},
-							},
-							Outputs: types.Params{
-								{Name: "sum", Type: types.I64()},
-								{Name: "product", Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{
-							sum = a + b
-							product = a * b
-						}`},
-						},
-						{
-							Key: "a",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-						{
-							Key: "b",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-					},
-					Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"a":        {"type": "a"},
-						"b":        {"type": "b"},
-						"math_ops": {"type": "math_ops"},
-					},
-					Edges: graph.Edges{
-						{
-							Source: ir.Handle{
-								Node:  "a",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "a"},
-						},
-						{
-							Source: ir.Handle{
-								Node:  "b",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "b"},
-						},
-					},
-				}
+				g := sumProductGraph()
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
@@ -1284,12 +1279,12 @@ trigger_ch -> emit_period(period=1s)
 				ID:   100,
 			}}
 			source := `
-sequence main {
+sequence main() {
 	r := count_ch + 1
 	r = count_ch + 2
 }
 stage {
-    main
+    main()
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},
@@ -1418,61 +1413,7 @@ stage {
 		It(
 			"Should propagate alignment and time range to multiple outputs",
 			func(ctx SpecContext) {
-				g := arc.Graph{
-					Functions: []ir.Function{
-						{
-							Key: "math_ops",
-							Inputs: types.Params{
-								{Name: "a", Type: types.I64()},
-								{Name: "b", Type: types.I64()},
-							},
-							Outputs: types.Params{
-								{Name: "sum", Type: types.I64()},
-								{Name: "product", Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{
-							sum = a + b
-							product = a * b
-						}`},
-						},
-						{
-							Key: "a",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-						{
-							Key: "b",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I64()},
-							},
-							Body: ir.Body{Raw: `{ return 1 }`},
-						},
-					},
-					Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"a":        {"type": "a"},
-						"b":        {"type": "b"},
-						"math_ops": {"type": "math_ops"},
-					},
-					Edges: graph.Edges{
-						{
-							Source: ir.Handle{
-								Node:  "a",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "a"},
-						},
-						{
-							Source: ir.Handle{
-								Node:  "b",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{Node: "math_ops", Param: "b"},
-						},
-					},
-				}
+				g := sumProductGraph()
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 

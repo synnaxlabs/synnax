@@ -53,7 +53,7 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		Expect(fr.Get(breakIdx).Len()).To(BeEquivalentTo(3))
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
+		Eventually(db.CreateChannel).WithArguments(ctx, ch).Should(Succeed())
 		Expect(breakValues(ctx, db)).To(BeEmpty())
 	},
 		Entry("while the database stays open", false),

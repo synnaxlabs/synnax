@@ -32,7 +32,7 @@ var _ = Describe("Migration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[v10.Key, v10.LinePlot]{DB: db}),
+				gorp.OpenTable(ctx, gorp.TableConfig[v10.Key, *v10.LinePlot]{DB: db}),
 			)
 			rng := uuid.New()
 			window := telem.Window{Variant: telem.DynamicWindow{TimeSpan: telem.Second}}
@@ -45,7 +45,7 @@ var _ = Describe("Migration", func() {
 				},
 				Axes: v10.Axes{X1: v10.Axis{Key: v10.AxisKeyX1, Label: "Time"}},
 			}
-			Expect(gorp.NewCreate[v10.Key, v10.LinePlot]().
+			Expect(gorp.NewCreate[v10.Key, *v10.LinePlot]().
 				Entry(&old).
 				Exec(ctx, db)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -54,9 +54,8 @@ var _ = Describe("Migration", func() {
 				Migrations: []gorp.Migration{v11.Migration},
 			})).To(Succeed())
 			var stored v11.LinePlot
-			Expect(gorp.NewRetrieve[v11.Key, v11.LinePlot]().
-				Where(gorp.MatchKeys[v11.Key, v11.LinePlot](old.Key)).
-				Entry(&stored).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v11.Key, *v11.LinePlot]().
+				Where(gorp.MatchKeys[v11.Key, *v11.LinePlot](old.Key)), &stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored.Ranges).To(Equal([]rangerv4.Ref{
 				{Variant: rangerv4.KeyRef{Key: rng}},

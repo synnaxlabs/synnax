@@ -71,6 +71,9 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
     if (msg.contains("---")) return x::errors::Error(msg);
     switch (status.error_code()) {
         case ::grpc::StatusCode::UNAVAILABLE:
+            // BoringSSL reads the first bytes of a reply that is not TLS as a record
+            // of an unknown version.
+            if (msg.contains("WRONG_VERSION_NUMBER")) return {NO_TLS, msg};
             return {UNREACHABLE, msg};
         case ::grpc::StatusCode::DEADLINE_EXCEEDED:
             return {TIMEOUT, msg};
@@ -146,6 +149,11 @@ ssl_credentials(const std::string &ca_cert) {
 /// @brief the default Pool::unary_timeout.
 const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 
+/// @brief the longest wait of a channel between two tries to connect, give or take 20%.
+/// A call in that wait fails at once, so it must be shorter than the time between the
+/// tries of a caller. The gRPC default grows to two minutes over a long outage.
+const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
+
 class Pool {
     std::mutex mu;
     /// @brief A map of channels to targets.
@@ -160,15 +168,21 @@ public:
     /// @brief how long a unary call waits for its response when its context sets no
     /// deadline. Each attempt of a retried call gets the full time.
     const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT;
+    /// @brief ends each request that has no canceler of its own. Null ends none.
+    const std::shared_ptr<Canceler> canceler;
 
     /// @brief instantiates a gRPC pool that connects with the provided credentials.
     explicit Pool(
         const std::shared_ptr<::grpc::ChannelCredentials> &credentials =
             ::grpc::InsecureChannelCredentials(),
         const Keepalive keepalive = {},
-        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT
+        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT,
+        std::shared_ptr<Canceler> canceler = nullptr
     ):
-        credentials(credentials), keepalive(keepalive), unary_timeout(unary_timeout) {}
+        credentials(credentials),
+        keepalive(keepalive),
+        unary_timeout(unary_timeout),
+        canceler(std::move(canceler)) {}
 
     /// @brief instantiates a gRPC pool that fails every call with err. Use it when
     /// building the credentials fails.
@@ -214,6 +228,10 @@ public:
         // A stream that only receives sends no data, so its keepalive pings must not
         // wait for a budget of pings without data.
         args.SetInt(GRPC_ARG_HTTP2_MAX_PINGS_WITHOUT_DATA, 0);
+        args.SetInt(
+            GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
+            static_cast<int>(MAX_RECONNECT_BACKOFF.count())
+        );
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};
@@ -253,7 +271,7 @@ public:
     ) override {
         Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
         ctx.deadline = opts.deadline;
-        ctx.canceler = opts.canceler;
+        ctx.canceler = opts.canceler != nullptr ? opts.canceler : this->pool->canceler;
         for (const auto &[k, v]: opts.params)
             ctx.set(k, v);
         return mw.exec(ctx, this, request);
@@ -456,7 +474,7 @@ public:
         const std::shared_ptr<Canceler> &canceler
     ) override {
         auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
-        ctx.canceler = canceler;
+        ctx.canceler = canceler != nullptr ? canceler : this->pool->canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);
         return {std::move(stream), err};

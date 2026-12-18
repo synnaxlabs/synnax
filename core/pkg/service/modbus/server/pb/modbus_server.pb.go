@@ -602,12 +602,14 @@ func (x *BaseLocation) GetAddress() uint32 {
 // Read binds a value that read tasks read to its channel.
 type Read struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// key uniquely identifies the binding within the server.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// location is the value that the channel holds.
-	Location *Location `protobuf:"bytes,1,opt,name=location,proto3" json:"location,omitempty"`
+	Location *Location `protobuf:"bytes,2,opt,name=location,proto3" json:"location,omitempty"`
 	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
+	Index uint32 `protobuf:"varint,3,opt,name=index,proto3" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the value.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,4,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -642,6 +644,13 @@ func (*Read) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{5}
 }
 
+func (x *Read) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
 func (x *Read) GetLocation() *Location {
 	if x != nil {
 		return x.Location
@@ -666,10 +675,12 @@ func (x *Read) GetChannel() uint32 {
 // Write binds a value that write tasks write to its command channel.
 type Write struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// key uniquely identifies the binding within the server.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// location is the value that the channel commands.
-	Location *WriteLocation `protobuf:"bytes,1,opt,name=location,proto3" json:"location,omitempty"`
+	Location *WriteLocation `protobuf:"bytes,2,opt,name=location,proto3" json:"location,omitempty"`
 	// channel is the channel whose commands write tasks send to the value.
-	Channel       uint32 `protobuf:"varint,2,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -702,6 +713,13 @@ func (x *Write) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Write.ProtoReflect.Descriptor instead.
 func (*Write) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Write) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
 }
 
 func (x *Write) GetLocation() *WriteLocation {
@@ -2562,14 +2580,16 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\vRegisterBit\x12\x10\n" +
 	"\x03bit\x18\x01 \x01(\rR\x03bit\"(\n" +
 	"\fBaseLocation\x12\x18\n" +
-	"\aaddress\x18\x01 \x01(\rR\aaddress\"v\n" +
-	"\x04Read\x12>\n" +
-	"\blocation\x18\x01 \x01(\v2\".service.modbus_server.pb.LocationR\blocation\x12\x14\n" +
-	"\x05index\x18\x02 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"f\n" +
-	"\x05Write\x12C\n" +
-	"\blocation\x18\x01 \x01(\v2'.service.modbus_server.pb.WriteLocationR\blocation\x12\x18\n" +
-	"\achannel\x18\x02 \x01(\rR\achannel\"\xc1\x01\n" +
+	"\aaddress\x18\x01 \x01(\rR\aaddress\"\x88\x01\n" +
+	"\x04Read\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12>\n" +
+	"\blocation\x18\x02 \x01(\v2\".service.modbus_server.pb.LocationR\blocation\x12\x14\n" +
+	"\x05index\x18\x03 \x01(\rR\x05index\x12\x18\n" +
+	"\achannel\x18\x04 \x01(\rR\achannel\"x\n" +
+	"\x05Write\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12C\n" +
+	"\blocation\x18\x02 \x01(\v2'.service.modbus_server.pb.WriteLocationR\blocation\x12\x18\n" +
+	"\achannel\x18\x03 \x01(\rR\achannel\"\xc1\x01\n" +
 	"\x05Stats\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x04R\brequests\x12\x18\n" +
 	"\aretries\x18\x02 \x01(\x04R\aretries\x12\x1a\n" +

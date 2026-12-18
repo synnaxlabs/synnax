@@ -322,7 +322,7 @@ const ContextMenuContent = ({
   const handleCreateRange = () =>
     handleError(async () => {
       const tr = await getTimeRange();
-      await openCreateRange({ timeRange: tr.numeric });
+      await openCreateRange({ timeRange: tr.string });
     }, "Failed to create range from selection");
   const handleDownloadCSV = () =>
     handleError(async () => {

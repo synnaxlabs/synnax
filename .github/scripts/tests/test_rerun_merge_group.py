@@ -62,6 +62,7 @@ class TestFlaky:
             "Knip",
             "Cesium / Lint (linux)",
             "Stylelint",
+            "Release notes",
         ],
     )
     def test_should_be_false_for_a_failed_stable_check(self, name: str) -> None:

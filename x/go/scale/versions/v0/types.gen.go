@@ -32,7 +32,7 @@ type Breakpoint struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Breakpoint) Validate() error {
-	v := validate.New("Breakpoint")
+	v := validate.New()
 	v.Finite("pre_scaled", b.PreScaled)
 	v.Finite("scaled", b.Scaled)
 	return v.Error()
@@ -82,7 +82,7 @@ func (l *LinearScale) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LinearScale) Validate() error {
-	v := validate.New("LinearScale")
+	v := validate.New()
 	v.Finite("slope", l.Slope)
 	v.Finite("offset", l.Offset)
 	return v.Error()
@@ -108,7 +108,7 @@ func (m *MapScale) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m MapScale) Validate() error {
-	v := validate.New("MapScale")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.PreScaled.Validate(), "pre_scaled") })
 	return v.Error()
 }
@@ -126,7 +126,7 @@ func (TableScale) isScaleVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TableScale) Validate() error {
-	v := validate.New("TableScale")
+	v := validate.New()
 	v.MinItems("breakpoints", t.Breakpoints, 2)
 	v.Increasing("breakpoints", "pre_scaled", len(t.Breakpoints), func(i int) bool { return t.Breakpoints[i-1].PreScaled < t.Breakpoints[i].PreScaled })
 	for i := range t.Breakpoints {
@@ -147,7 +147,7 @@ func (PolynomialScale) isScaleVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PolynomialScale) Validate() error {
-	v := validate.New("PolynomialScale")
+	v := validate.New()
 	v.NotEmptySlice("coeffs", p.Coeffs)
 	return v.Error()
 }
@@ -273,7 +273,7 @@ func (u Scale) Type() Type {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Scale) Validate() error {
-	v := validate.New("Scale")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case LinearScale:

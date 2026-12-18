@@ -10,10 +10,14 @@
 package rbac_test
 
 import (
+	"strconv"
 	"testing"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -25,18 +29,21 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// BenchmarkEnforce measures the access check of one request, which reads the policies
-// of the subject's role.
-func BenchmarkEnforce(b *testing.B) {
+// benchUser opens the RBAC service on an in-memory database and creates a user that
+// holds a role with no policies.
+func benchUser(
+	b *testing.B,
+) (*gorp.DB, *rbactestutil.Services, *user.Service, user.User) {
+	b.Helper()
 	ctx := b.Context()
 	db := gorp.Wrap(memkv.New())
 	stop := testutil.GoRun(ctx, db.Run)
 	closer := io.MultiCloser{}
-	defer func() {
+	b.Cleanup(func() {
 		if err := errors.Join(closer.Close(), stop(), db.Close()); err != nil {
 			b.Error(err)
 		}
-	}()
+	})
 	open := func(c interface{ Close() error }, err error) {
 		if err != nil {
 			b.Fatal(err)
@@ -60,7 +67,24 @@ func BenchmarkEnforce(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	if _, err = rbactestutil.Grant(
+	return db, svc, userSvc, u
+}
+
+// channels returns the resource IDs of n channels.
+func channels(n int) []resource.ID {
+	ids := make([]resource.ID, n)
+	for i := range ids {
+		ids[i] = resource.ID{Type: resource.TypeChannel, Key: strconv.Itoa(i)}
+	}
+	return ids
+}
+
+// BenchmarkEnforce measures the access check of one request, which reads the policies
+// of the subject's role.
+func BenchmarkEnforce(b *testing.B) {
+	ctx := b.Context()
+	db, svc, userSvc, u := benchUser(b)
+	if _, err := rbactestutil.Grant(
 		ctx,
 		db,
 		svc.RBAC,
@@ -78,8 +102,74 @@ func BenchmarkEnforce(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err = svc.RBAC.NewEnforcer(db).Enforce(ctx, req); err != nil {
+		if err := svc.RBAC.NewEnforcer(db).Enforce(ctx, req); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkEnforceObjects measures the access check of a request for n objects, which
+// a policy names one by one.
+func BenchmarkEnforceObjects(b *testing.B) {
+	for _, n := range []int{10, 1000, 10000} {
+		b.Run("objects="+strconv.Itoa(n), func(b *testing.B) {
+			ctx := b.Context()
+			db, svc, userSvc, u := benchUser(b)
+			objects := channels(n)
+			if _, err := rbactestutil.Grant(
+				ctx,
+				db,
+				svc.RBAC,
+				userSvc,
+				u.Key,
+				[]access.Action{access.ActionRetrieve},
+				objects...,
+			); err != nil {
+				b.Fatal(err)
+			}
+			req := access.Request{
+				Subject: user.ResourceID(u.Key),
+				Action:  access.ActionRetrieve,
+				Objects: objects,
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := svc.RBAC.NewEnforcer(db).Enforce(ctx, req); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkAllows measures the check of each row of a read: Allows runs once, and its
+// function runs on each of n rows.
+func BenchmarkAllows(b *testing.B) {
+	subject := user.ResourceID(uuid.New())
+	run := func(b *testing.B, objects, rows []resource.ID) {
+		b.Helper()
+		policies := []policy.Policy{{
+			Key:     uuid.New(),
+			Objects: objects,
+			Actions: []access.Action{access.ActionRetrieve},
+		}}
+		b.ReportAllocs()
+		for b.Loop() {
+			allowed := rbac.Allows(subject, policies, access.ActionRetrieve)
+			for _, row := range rows {
+				if !allowed(row) {
+					b.Fatal("denied")
+				}
+			}
+		}
+	}
+	b.Run("type", func(b *testing.B) {
+		run(b, []resource.ID{{Type: resource.TypeChannel}}, channels(1))
+	})
+	for _, n := range []int{1, 16, 20, 1000, 10000} {
+		b.Run("ids="+strconv.Itoa(n), func(b *testing.B) {
+			ids := channels(n)
+			run(b, ids, ids)
+		})
 	}
 }

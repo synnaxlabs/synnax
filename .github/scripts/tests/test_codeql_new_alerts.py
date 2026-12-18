@@ -15,7 +15,15 @@ from typing import Any
 import pytest
 
 import gh
-from codeql_new_alerts import POLL, TIMEOUT, Alert, check, main, new_alerts
+from codeql_new_alerts import (
+    POLL,
+    TIMEOUT,
+    Alert,
+    analyzed_base,
+    check,
+    main,
+    new_alerts,
+)
 
 REPO = "acme/widgets"
 MAIN = "refs/heads/main"
@@ -381,6 +389,38 @@ class TestMain:
             main(["codeql_new_alerts.py", PULL, MAIN, SHA, *sorted(CATEGORIES)])
         assert exit.value.code == 1
         assert summary.read_text().startswith("before\n## New CodeQL alerts\n")
+
+    @pytest.mark.parametrize(
+        ("base", "analyzed"),
+        [
+            (MAIN, MAIN),
+            ("refs/heads/release/0.62", "refs/heads/release/0.62"),
+            ("refs/heads/sy-1-parent", MAIN),
+        ],
+    )
+    def test_should_replace_a_base_that_gets_no_analysis(
+        self, base: str, analyzed: str
+    ) -> None:
+        assert analyzed_base(base) == analyzed
+
+    @pytest.mark.parametrize("work", [True, False])
+    def test_should_compare_the_child_of_a_pull_request_with_main(
+        self, monkeypatch: pytest.MonkeyPatch, work: bool
+    ) -> None:
+        """Should compare with main, so the alerts of main do not count as new."""
+        api = FakeAPI([[raw(1), raw(5)]])
+        monkeypatch.setattr(gh, "api", api)
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        args = [PULL, "refs/heads/sy-1-parent", SHA]
+        if work:
+            main(["codeql_new_alerts.py", "--work", *args])
+        else:
+            with pytest.raises(SystemExit):
+                main(["codeql_new_alerts.py", *args, *sorted(CATEGORIES)])
+        read = [c[0] for c in api.calls]
+        assert any(f"/alerts?ref={MAIN}&" in path for path in read)
+        assert not any("sy-1-parent" in path for path in read)
 
     def test_should_print_the_shepherd_work_without_waiting(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

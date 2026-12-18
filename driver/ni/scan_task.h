@@ -38,7 +38,6 @@ struct ScanTaskConfig : common::ScanTaskConfig {
 /// @brief finds NI hardware and keeps the NI chassis and devices of the rack in step
 /// with it.
 class Scanner final : public common::Scanner {
-    /// @brief configuration for the scan task.
     const ScanTaskConfig cfg;
     const synnax::task::Task task;
     /// @brief loads the NI System Configuration library.
@@ -47,7 +46,6 @@ class Scanner final : public common::Scanner {
     std::shared_ptr<syscfg::SugaredAPI> syscfg;
     /// @brief loads the NI-DAQmx library, which reads the hardware of each device.
     std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>> dmx;
-    /// @brief ni system configuration session handle.
     NISysCfgSessionHandle session = nullptr;
     /// @brief the filter that selects the NI devices to find. Null while closed.
     NISysCfgFilterHandle filter = nullptr;

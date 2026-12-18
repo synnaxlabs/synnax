@@ -1,0 +1,304 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package framer_test
+
+import (
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	freightertestutil "github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/gorp"
+	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Task commands", func() {
+	var r rack.Rack
+	BeforeEach(func(ctx SpecContext) {
+		r = rack.Rack{Name: "Commands rack"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Rack.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+	})
+	createTask := func(ctx SpecContext, taskType string) task.Task {
+		GinkgoHelper()
+		t := task.Task{
+			Type:   taskType,
+			Rack:   r.Key,
+			Name:   "Scanner",
+			Config: msgpack.EncodedJSON{},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		return t
+	}
+	// operator creates a user that may write any channel and retrieve any record, as
+	// the built-in Operator role may, plus the extra grants.
+	operator := func(
+		ctx SpecContext,
+		action access.Action,
+		objects ...resource.ID,
+	) resource.ID {
+		GinkgoHelper()
+		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+			Name: "api-framer-" + uuid.New().String(),
+		}))
+		MustSucceed(rbactestutil.Grant(
+			ctx, db, rbacSvc, userSvc, u.Key,
+			access.AllActions,
+			resource.ID{Type: resource.TypeFramer},
+		))
+		if len(objects) > 0 {
+			MustSucceed(rbactestutil.Grant(
+				ctx, db, rbacSvc, userSvc, u.Key,
+				[]access.Action{action},
+				objects...,
+			))
+		}
+		return u.ResourceID()
+	}
+	// send writes the samples to the task command channel as subject, and returns the
+	// error that ends the writer.
+	send := func(ctx SpecContext, subject resource.ID, samples ...any) error {
+		GinkgoHelper()
+		key := svc.Task.CommandChannelKey()
+		client, server := freightertestutil.NewStreams[
+			apiframer.WriterRequest,
+			apiframer.WriterResponse,
+		](ctx)
+		done := make(chan error, 1)
+		go func() { done <- apiSvc.Write(subjectCtx(ctx, subject), server) }()
+		Expect(client.Send(apiframer.WriterRequest{
+			Config: apiframer.WriterConfig{
+				Keys:           channel.Keys{key},
+				ControlSubject: testSubject,
+			},
+		})).To(Succeed())
+		Expect(client.Receive()).
+			To(HaveField("Command", svcframer.WriterCommandOpen))
+		Expect(client.Send(apiframer.WriterRequest{
+			Command: svcframer.WriterCommandWrite,
+			Frame:   frame.NewUnary(key, MustSucceed(telem.NewJSONSeries(samples))),
+		})).To(Succeed())
+		Expect(client.CloseSend()).To(Succeed())
+		var err error
+		Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&err))
+		return err
+	}
+	command := func(t task.Task, cmdType string, args msgpack.EncodedJSON) task.Command {
+		return task.Command{Task: t.Key, Type: cmdType, Key: "cmd", Args: args}
+	}
+
+	It(
+		"Should refuse a Kafka connection test from a subject that may not update the task",
+		func(ctx SpecContext) {
+			t := createTask(ctx, "kafka_scan")
+			subject := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, subject, command(t, "test_connection", nil))).
+				To(MatchError(access.ErrDenied))
+		},
+	)
+
+	It("Should allow a Kafka connection test from a subject that may update the task",
+		func(ctx SpecContext) {
+			t := createTask(ctx, "kafka_scan")
+			subject := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, subject, command(t, "test_connection", nil))).
+				To(Succeed())
+		},
+	)
+
+	It("Should allow a Kafka connection test from a subject that may create clusters",
+		func(ctx SpecContext) {
+			t := createTask(ctx, "kafka_scan")
+			subject := operator(
+				ctx,
+				access.ActionCreate,
+				resource.ID{Type: resource.TypeKafkaCluster},
+			)
+			Expect(send(ctx, subject, command(t, "test_connection", nil))).
+				To(Succeed())
+		},
+	)
+
+	It("Should not allow a subject that may create other records", func(
+		ctx SpecContext,
+	) {
+		t := createTask(ctx, "kafka_scan")
+		subject := operator(
+			ctx,
+			access.ActionCreate,
+			resource.ID{Type: resource.TypeOPCUAServer},
+		)
+		Expect(send(ctx, subject, command(t, "test_connection", nil))).
+			To(MatchError(access.ErrDenied))
+	})
+
+	It("Should allow a Kafka browse of a stored cluster", func(ctx SpecContext) {
+		t := createTask(ctx, "kafka_scan")
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, command(t, "browse", nil))).To(Succeed())
+	})
+
+	It("Should refuse a Modbus connection test", func(ctx SpecContext) {
+		t := createTask(ctx, "modbus_scan")
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, command(t, "test_connection", nil))).
+			To(MatchError(access.ErrDenied))
+	})
+
+	DescribeTable("Create access on the records that a scan task connects to",
+		func(ctx SpecContext, taskType string, target, other resource.Type) {
+			t := createTask(ctx, taskType)
+			allowed := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, allowed, command(t, "test_connection", nil))).
+				To(Succeed())
+			denied := operator(ctx, access.ActionCreate, resource.ID{Type: other})
+			Expect(send(ctx, denied, command(t, "test_connection", nil))).
+				To(MatchError(access.ErrDenied))
+		},
+		Entry(
+			"Modbus",
+			"modbus_scan",
+			resource.TypeModbusServer,
+			resource.TypeOPCUAServer,
+		),
+		Entry(
+			"OPC UA",
+			"opc_scan",
+			resource.TypeOPCUAServer,
+			resource.TypeModbusServer,
+		),
+	)
+
+	It("Should allow a connection test on a scan task that the check does not cover",
+		func(ctx SpecContext) {
+			t := createTask(ctx, "mqtt_scan")
+			subject := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, subject, command(t, "test_connection", nil))).
+				To(Succeed())
+		},
+	)
+
+	DescribeTable("OPC UA commands",
+		func(
+			ctx SpecContext,
+			cmdType string,
+			args msgpack.EncodedJSON,
+			allowed bool,
+		) {
+			t := createTask(ctx, "opc_scan")
+			subject := operator(ctx, access.ActionRetrieve)
+			err := send(ctx, subject, command(t, cmdType, args))
+			if allowed {
+				Expect(err).ToNot(HaveOccurred())
+			} else {
+				Expect(err).To(MatchError(access.ErrDenied))
+			}
+		},
+		Entry("test_connection", "test_connection", nil, false),
+		Entry("get_endpoints", "get_endpoints", nil, false),
+		Entry("browse with a connection", "browse", msgpack.EncodedJSON{
+			"connection": map[string]any{"endpoint": "opc.tcp://plc:4840"},
+		}, false),
+		Entry("browse_variables with a connection", "browse_variables", nil, false),
+		Entry("read_node with a connection", "read_node", nil, false),
+		Entry("browse of a stored server", "browse", msgpack.EncodedJSON{
+			"device": "server",
+		}, true),
+		Entry("browse_variables of a stored server", "browse_variables",
+			msgpack.EncodedJSON{"device": "server"}, true),
+		Entry("read_node of a stored server", "read_node", msgpack.EncodedJSON{
+			"device": "server",
+		}, true),
+		Entry("browse with a server connection", "browse", msgpack.EncodedJSON{
+			"serverConnection": map[string]any{"endpoint": "opc.tcp://plc:4840"},
+		}, false),
+		Entry("get_certificate", "get_certificate", nil, true),
+		Entry("get_certificate with a grant", "get_certificate", msgpack.EncodedJSON{
+			"grant": uuid.New().String(),
+		}, false),
+		Entry("browse of a stored server with a grant", "browse", msgpack.EncodedJSON{
+			"device": "server",
+			"grant":  uuid.New().String(),
+		}, false),
+	)
+
+	It("Should allow an operator to start and stop a scan task", func(
+		ctx SpecContext,
+	) {
+		t := createTask(ctx, "opc_scan")
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(
+			ctx,
+			subject,
+			command(t, "start", nil),
+			command(t, "stop", nil),
+		)).To(Succeed())
+	})
+
+	It("Should refuse a connection test for a task that does not exist", func(
+		ctx SpecContext,
+	) {
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, task.Command{
+			Task: uuid.New(),
+			Type: "test_connection",
+			Key:  "cmd",
+		})).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should allow a connection test for a task that does not exist from a subject "+
+		"that may update the task",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			subject := operator(ctx, access.ActionUpdate, task.ResourceID(key))
+			Expect(send(ctx, subject, task.Command{
+				Task: key,
+				Type: "test_connection",
+				Key:  "cmd",
+			})).To(Succeed())
+		},
+	)
+
+	It("Should refuse a sample that is not a command", func(ctx SpecContext) {
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(ctx, subject, "test_connection")).
+			To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should check a command after other commands in one frame", func(
+		ctx SpecContext,
+	) {
+		t := createTask(ctx, "kafka_scan")
+		subject := operator(ctx, access.ActionRetrieve)
+		Expect(send(
+			ctx,
+			subject,
+			command(t, "browse", nil),
+			command(t, "test_connection", nil),
+		)).To(MatchError(access.ErrDenied))
+	})
+})

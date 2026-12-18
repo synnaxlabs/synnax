@@ -104,9 +104,9 @@ writer opens. No channel record, task config, or client library keeps it.
   (RFC 0121 §5.8). At a handoff on one clock the new holder takes over at once, with the
   old holder's records that are not yet queued ahead of its own, so nothing waits.
 - **Stretches**: A session takes one alignment number per clock. A clean next session
-  whose first stamp comes within 3 steps of the clock's last stamp continues the stretch
-  of its clock (RFC 0121 §5.7). So a loop of sessions draws one line and takes no new
-  number, and a task stop still breaks the line, as it does today
+  whose first stamp comes less than 1.5 steps after the clock's last stamp continues the
+  stretch of its clock (RFC 0121 §5.7). So a loop of sessions draws one line and takes
+  no new number, and a task stop still breaks the line, as it does today
   (`pluto/src/vis/line/aether/draw.ts:117-123`).
 - **Pauses**: A pause costs one pointer on the clock. In an adaptive group, the keys
   that reach P pauses (64) together, with one last present frame, move to one clock at
@@ -1124,12 +1124,13 @@ new fields and no break):
    never opens a data channel without its index. From Phase 50 authority is per channel,
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
-3. **Phases**: RFC 0113 Phase 7, which touches `driver/spool` and is not built, takes
-   item 2 and #6165's index-keyed records, since item 1 needs the time groups of Phase
-   30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase 7: it
-   adds the fields of item 1 to #6165's records, fills them in the forwarder, and drains
-   them and an index-keyed segment, with a spec that spools a group with no index and
-   drains it, and one that spools on one release and drains on the next with no loss.
+3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`.
+   Item 2 is not built yet, and it stays with RFC 0113. Item 1 waits for the time groups
+   of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase
+   7: it adds the fields of item 1 to #6165's records, fills them in the forwarder, and
+   drains them and an index-keyed segment, with a spec that spools a group with no index
+   and drains it, and one that spools on one release and drains on the next with no
+   loss.
 4. **Calculations on a rack** (RFC 0113 §3.5): The Driver runs a calculation through a
    C++ twin of the join node, with the live rules of §4.7, built at Phase 55 in
    `arc/cpp/stl`, so a rack never pairs inputs of two clocks by position (hard rule 2).
@@ -1426,8 +1427,7 @@ this RFC, so the issues of these phases take their blockers from this table too.
 
 Other RFCs wait on this one: RFC 0119 Phases 3 and 25 and RFC 0121 Phase 5 on Phase 1,
 which carries code moves that they need; RFC 0121 Phase 8 on Phases 2 to 4, 8, 9, 14,
-19, 24, and 25 (RFC 0121 §12); RFC 0119 Phase 39, which documents the new model, on
-Phases 20 to 28 and 52; and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
+19, 24, and 25 (RFC 0121 §12); and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
 
 Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 13 adds
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
@@ -1687,16 +1687,19 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     table, which imports read. Rejected: entries deleted at the upgrade, under which an
     import of old Arc text that reads an index fails to compile, against "imports always
     migrate". Rejected: one PR with the channel step, over 2,000 lines.
-41. **A stretch continues only across a gap of at most 3 steps**: A line plot draws one
-    line through a stretch. Rejected: continuation at every clean close, which draws a
-    straight line across a task stop of any length, and a new number per session, which
-    uses 2^31 numbers in 6.8 years for one 10 Hz `client.write` loop.
+41. **A stretch continues only across a gap of less than 1.5 steps**: A line plot draws
+    one line through a stretch. A missed sample makes the gap two steps, so its time
+    stays free for a later write. Rejected: 3 steps, whose gap held the samples that a
+    Driver missed in an outage and sent later; continuation at every clean close, which
+    draws a straight line across a task stop of any length, and a new number per
+    session, which uses 2^31 numbers in 6.8 years for one 10 Hz `client.write` loop.
 42. **Line time's clock rules, as one set**: Storage names each clock at open, and no
     producer, config, or record names one. A clock ends with its last user, with no note
     at its making and no sweep. A clock with no record at start is accounted for, never
-    warned. The handoff commits first (decision 22). A stretch continues within 3 steps.
-    A declared group is whole, and only the adaptive group takes any subset. No `Line`
-    flag marks a clock (decision 25). One database counter gives the alignment numbers.
+    warned. The handoff commits first (decision 22). A stretch continues across a gap of
+    less than 1.5 steps. A declared group is whole, and only the adaptive group takes
+    any subset. No `Line` flag marks a clock (decision 25). One database counter gives
+    the alignment numbers.
 43. **Authority per channel from Phase 50**: Rejected: authority per clock, which would
     hang on a key that no user sees.
 44. **A clock with a record raises a status at start, never a refused start**: The
@@ -1712,6 +1715,6 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
 
 Each is a parameter with a default: P, the pauses per open segment before a move (64,
 measured by §4.13); the clock keys per lease (256); the rare-path read bar (2 times);
-the gap, in steps, across which a stretch continues (3); and the step between the
+the gap, in steps, below which a stretch continues (1.5); and the step between the
 arrival stamps of one frame (the samples of a frame spread evenly from the last frame's
 arrival to this one, and 1 ns apart in a first frame).

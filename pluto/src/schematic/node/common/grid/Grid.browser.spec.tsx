@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
 import type { location } from "@synnaxlabs/x";
-import { fireEvent, render, renderHook } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { type Node, ReactFlowProvider, ResizeControlVariant } from "@xyflow/react";
 import {
   type PropsWithChildren,
@@ -598,6 +598,12 @@ describe("Grid drag-and-drop", () => {
 });
 
 describe("Grid resize controls", () => {
+  it("uses the theme's tabular digits for live measurements", async () => {
+    const label = "Shaft length · 70 px";
+    await renderThemed(<Grid.Readout anchor={document.body} label={label} />);
+    expect(treatment(screen.getByText(label))).toBe("numeric");
+  });
+
   const EDGES = ["top", "right", "bottom", "left"];
   const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
 

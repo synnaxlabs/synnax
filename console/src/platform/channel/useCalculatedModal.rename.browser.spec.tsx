@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { Arc, Code } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -70,12 +70,13 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         dataType: DataType.FLOAT32,
         virtual: true,
       });
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${input.name} * 2`,
-      });
+      const ch = await newCalculatedChannel(
+        client,
+        `return ${input.name} * 2`,
+        uniqueName("calc"),
+      );
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the test user cannot retrieve the calculation");
       await renderModalOpener(Channel.useCalculatedModal, [{ channelKey: ch.key }], {
         client,
         createWrapper: createArcConsoleWrapper,
@@ -122,7 +123,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         fireEvent.click(findButton("Save"));
       });
       await waitFor(async () => {
-        const stored = await createTestClient().channels.retrieve(ch.key);
+        const stored = await createTestClient().calculations.retrieve({ key });
         expect(stored.expression).toBe(`return ${renamed} * 2 + 1`);
       });
     });

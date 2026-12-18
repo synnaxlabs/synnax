@@ -105,3 +105,18 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "canceler_test",
+    size = "small",
+    srcs = ["canceler_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":synnax",
+        "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

@@ -89,7 +89,7 @@ func (w WriterConfig) domain() telem.TimeRange {
 }
 
 func (w WriterConfig) Validate() error {
-	v := validate.New("domain.writer_config")
+	v := validate.New()
 	v.Ternary(
 		"end",
 		!w.End.IsZero() && w.End.Before(w.Start),
@@ -258,11 +258,7 @@ func (w *Writer) Finish(ctx context.Context) error {
 }
 
 func (w *Writer) switchFile(ctx context.Context) error {
-	if err := w.internal.Close(); err != nil {
-		return err
-	}
-	// The writer gave up its handle, so a canceled wait would leave it with none.
-	key, size, internal, err := w.fc.acquireWriter(context.WithoutCancel(ctx))
+	key, size, internal, err := w.fc.switchWriter(ctx, w.internal)
 	if err != nil {
 		// The writer has no file handle, so it can no longer write.
 		return errors.Combine(err, w.release())

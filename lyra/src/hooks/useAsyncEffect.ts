@@ -67,8 +67,7 @@ export const useAsyncEffect = (
       // flush the task queue so that the effect from the previous render has a chance
       // to finish before the cleanup function is called.
       await scheduler.nextTask();
-      const maybeCleanup = await effect(signal);
-      return maybeCleanup;
+      return await effect(signal);
     };
     const cleanupPromise = effectFn().catch(console.error);
     return () => {

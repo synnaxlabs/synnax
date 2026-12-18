@@ -85,6 +85,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
           name: "Run in a container",
         },
         {
+          href: "/reference/enterprise/driver/core-outages",
+          name: "Core outages",
+        },
+        {
           href: "/reference/enterprise/driver/cli-reference",
           name: "CLI reference",
         },

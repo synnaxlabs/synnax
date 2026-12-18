@@ -136,7 +136,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("kafka.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clusters", c.Clusters)
 	v.NotNil("secret", c.Secret)

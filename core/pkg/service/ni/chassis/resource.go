@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of NI chassis.
-func (s *Service) Resources() *resource.TableProvider[Key, Chassis] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Chassis]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Chassis] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Chassis]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

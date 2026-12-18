@@ -241,22 +241,25 @@ func head(segments, alignments uint64) *state.Snapshot {
 	}
 }
 
-// run runs s until the spec ends.
-func run(s *state.State) {
+// run runs s until the spec ends, and returns a function that stops it first. Run
+// returns the error that failed s, or nil.
+func run(s *state.State) (stop func()) {
 	GinkgoHelper()
 	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
-	DeferCleanup(func() {
-		if err := s.Err(); err != nil {
-			Expect(s.Close()).To(MatchError(err))
-			Eventually(ran).Should(Receive(MatchError(err)))
-		} else {
-			Expect(s.Close()).To(Succeed())
-			Eventually(ran).Should(Receive(BeNil()))
-		}
+	stop = sync.OnceFunc(func() {
 		cancel()
+		var err error
+		Eventually(ran).Should(Receive(&err))
+		if failed := s.Err(); failed != nil {
+			Expect(err).To(MatchError(failed))
+		} else {
+			Expect(err).ToNot(HaveOccurred())
+		}
 	})
+	DeferCleanup(stop)
+	return stop
 }
 
 func create(id uint64, key, clock uint32) *log.Create {

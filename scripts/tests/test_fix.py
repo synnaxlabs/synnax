@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -102,35 +103,27 @@ def repo(tmp_path: Path) -> Repo:
 def clang_format(repo: Repo, *, body: str) -> None:
     """Puts scripts/clang_format.sh and a clang-format that runs body on PATH."""
     shutil.copy(ROOT / "scripts/clang_format.sh", repo.path / "scripts")
-    bin = repo.path.parent / "bin"
-    bin.mkdir()
-    exe = bin / "clang-format"
-    exe.write_text(f'#!/bin/bash\n[ "$1" = --version ] && exit 0\n{body}\n')
-    exe.chmod(0o755)
+    clang = f'#!/bin/bash\n[ "$1" = --version ] && exit 0\n{body}\n'
+    bin = write_stubs(repo.path.parent / "bin", {"clang-format": clang})
     repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
 
 
 def golangci_lint(repo: Repo) -> None:
     """Puts a golangci-lint on PATH whose fmt appends a line to each file it gets."""
-    bin = repo.path.parent / "bin"
-    bin.mkdir()
-    exe = bin / "golangci-lint"
-    exe.write_text(
+    lint = (
         '#!/bin/bash\n[ "$1" = fmt ] || exit 1\n'
         'for f in "${@:2}"; do echo "// fmt" >> "$f"; done\n'
     )
-    exe.chmod(0o755)
+    bin = write_stubs(repo.path.parent / "bin", {"golangci-lint": lint})
     repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
 
 
 def uv(repo: Repo) -> Path:
     """Puts a uv on PATH that logs each call's arguments, and returns the log."""
-    bin = repo.path.parent / "bin"
-    bin.mkdir()
     log = repo.path.parent / "uv.log"
-    exe = bin / "uv"
-    exe.write_text(f'#!/bin/bash\necho "$*" >> {log}\n')
-    exe.chmod(0o755)
+    bin = write_stubs(
+        repo.path.parent / "bin", {"uv": f'#!/bin/bash\necho "$*" >> {log}\n'}
+    )
     repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
     return log
 

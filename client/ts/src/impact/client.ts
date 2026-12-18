@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
+import type { FileOptions, FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import { caseconv } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import { type PlanChangedError, ValidationError } from "@/errors";
+import { type PlanChangedError, sizeChecked, ValidationError } from "@/errors";
 import type { group } from "@/group";
 import {
   applyRequestZ,
@@ -19,7 +19,8 @@ import {
   type DeleteChange,
   type DeleteGroupsChange,
   type Effect,
-  type ImportChange,
+  importApplyParamsZ,
+  importPlanParamsZ,
   type MoveChannelsChange,
   type MoveGroupsChange,
   type Plan,
@@ -53,6 +54,12 @@ export interface ApplyOptions extends PlanOptions {
   token?: string;
 }
 
+/**
+ * The most picks that the plan or apply of an import takes. The picks of an import go
+ * in the URL of its upload, and the Core takes at most 100 kB of request headers.
+ */
+export const MAX_IMPORT_PICKS = 2_000;
+
 const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   const byRecord: Record<string, Effect> = {};
   for (const { record, effect } of picks) {
@@ -69,12 +76,23 @@ export interface ClientConfig {
   unary: UnaryClient;
   /** unaryNoRetry sends applies, so an apply makes one attempt. */
   unaryNoRetry: UnaryClient;
+  /** file uploads the file of an import, which makes one attempt. */
+  file: FileTransport;
   /**
    * cached are the clients whose cached records an apply writes. Without them, the
    * cache learns of an apply only from the change stream.
    */
   cached?: Cached;
 }
+
+const importPicks = (picks?: Pick[]): Record<string, Effect> => {
+  if (picks != null && picks.length > MAX_IMPORT_PICKS)
+    throw new ValidationError(
+      `an import takes at most ${MAX_IMPORT_PICKS.toLocaleString("en-US")} picks, ` +
+        `and this one has ${picks.length.toLocaleString("en-US")}`,
+    );
+  return wirePicks(picks);
+};
 
 /**
  * Lists every record that a change to records touches, such as a delete, a move, or a
@@ -83,11 +101,13 @@ export interface ClientConfig {
 export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;
+  private readonly file: FileTransport;
   private readonly cached?: Cached;
 
-  constructor({ unary, unaryNoRetry, cached }: ClientConfig) {
+  constructor({ unary, unaryNoRetry, file, cached }: ClientConfig) {
     this.unary = unary;
     this.unaryNoRetry = unaryNoRetry;
+    this.file = file;
     this.cached = cached;
   }
 
@@ -95,15 +115,34 @@ export class Client {
    * Returns the plan of every record that change touches with the picks of options: an
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
-   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
-   * that names no record when the plan holds a record that the caller cannot retrieve.
+   * {@link ValidationError} when two picks name one record, or an import has more than
+   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
+   * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
+   * on the way refuses it as too large, and an `AccessDeniedError` that names no record
+   * when the plan holds a record that the caller cannot retrieve.
    */
-  async plan(change: Change, { picks }: PlanOptions = {}): Promise<Plan> {
-    const res = await this.unary.send(
-      "/impact/plan",
-      { change, picks: wirePicks(picks) },
-      planRequestZ,
-      responseZ,
+  async plan(
+    change: Change | ImportChange,
+    { picks }: PlanOptions = {},
+  ): Promise<Plan> {
+    if (change.type === "import") {
+      const { file, filename, parent, group } = change;
+      const params = { filename, parent, group, picks: importPicks(picks) };
+      return await this.upload("/impact/import/plan", file, {
+        encoding: "JSON",
+        params,
+        paramsSchema: importPlanParamsZ,
+      });
+    }
+    const res = await sizeChecked(
+      async () =>
+        await this.unary.send(
+          "/impact/plan",
+          { change, picks: wirePicks(picks) },
+          planRequestZ,
+          responseZ,
+        ),
+      "change",
     );
     return res.plan;
   }
@@ -112,11 +151,14 @@ export class Client {
    * Carries out change with the picks of options and returns the plan of the entries
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
-   * attempt, with no retry, and an ungroup first fetches each folder that it names and
-   * the cache does not hold. Throws a {@link ValidationError} when two picks name one
-   * record, and an `AccessDeniedError` that names no record, and writes nothing, when
-   * the plan holds a record that the caller cannot retrieve. A pick for a record that
-   * the plan does not hold has no effect.
+   * attempt, with no retry, so a caller waits for at most one request, and an ungroup
+   * first fetches each folder that it names and the cache does not hold. Throws a
+   * {@link ValidationError} when two picks name one record, or an import has more than
+   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
+   * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
+   * on the way refuses it as too large, and an `AccessDeniedError` that names no
+   * record, and writes nothing, when the plan holds a record that the caller cannot
+   * retrieve. A pick for a record that the plan does not hold has no effect.
    *
    * Once apply resolves, the cached records that change and picks name show the change,
    * unless the change stream or this client wrote one of them while apply was in
@@ -127,19 +169,43 @@ export class Client {
    * such as the text of a calculation, and the record that an import makes reach the
    * cache through the change stream.
    */
-  async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
+  async apply(
+    change: Change | ImportChange,
+    { token, picks = [] }: ApplyOptions = {},
+  ): Promise<Plan> {
+    if (change.type === "import") {
+      const { file, filename, parent, group } = change;
+      const params = { filename, parent, group, token, picks: importPicks(picks) };
+      return await this.upload("/impact/import/apply", file, {
+        encoding: "JSON",
+        params,
+        paramsSchema: importApplyParamsZ,
+      });
+    }
     const req = { change, token, picks: wirePicks(picks) };
     const send = async (): Promise<Plan> => {
-      const { plan } = await this.unaryNoRetry.send(
-        "/impact/apply",
-        req,
-        applyRequestZ,
-        responseZ,
+      const { plan } = await sizeChecked(
+        async () =>
+          await this.unaryNoRetry.send("/impact/apply", req, applyRequestZ, responseZ),
+        "change",
       );
       return plan;
     };
     if (this.cached == null) return await send();
     return await sendAndWrite(this.cached, change, picks, send);
+  }
+
+  /** Uploads file to target with options and returns the plan of the response. */
+  private async upload(
+    target: string,
+    file: Blob | Uint8Array<ArrayBuffer>,
+    options: FileOptions,
+  ): Promise<Plan> {
+    const res = await sizeChecked(
+      async () => await this.file.upload(target, file, options, responseZ),
+      "file",
+    );
+    return res.plan;
   }
 }
 
@@ -210,8 +276,14 @@ export const moveGroups = (
   parent,
 });
 
-/** The options of {@link importFile}. */
-export interface ImportFileOptions {
+/**
+ * ImportChange imports a file. Its plan and apply upload the file as the body of the
+ * request, so the Core takes every file that `client.imex.import` takes.
+ */
+export interface ImportChange {
+  type: "import";
+  /** file is the bytes of the file. The client sends it again for each request. */
+  file: Blob | Uint8Array<ArrayBuffer>;
   /**
    * filename is the name of the file, which names the imported record when the file
    * holds no name.
@@ -223,15 +295,17 @@ export interface ImportFileOptions {
   group?: group.Key;
 }
 
+/** The options of {@link importFile}. */
+export type ImportFileOptions = Omit<ImportChange, "type" | "file">;
+
 /**
- * Returns the change that imports the file whose text is file, as `client.imex.import`
- * does. Its plan holds one entry for each raw channel key in the file: the entry of a
- * live channel keeps the link, or drops it when the file's type can drop a link, and
- * shows the path of the channel; the entry of a key of no channel drops the link, or
- * detaches it for a task.
+ * Returns the change that imports file, as `client.imex.import` does. Its plan holds
+ * one entry for each raw channel key in the file: the entry of a live channel keeps the
+ * link, or drops it when the file's type can drop a link, and shows the path of the
+ * channel; the entry of a key of no channel drops the link, or detaches it for a task.
  */
 export const importFile = (
-  file: string,
+  file: Blob | Uint8Array<ArrayBuffer>,
   { filename, parent, group }: ImportFileOptions,
 ): ImportChange => ({ type: "import", file, filename, parent, group });
 

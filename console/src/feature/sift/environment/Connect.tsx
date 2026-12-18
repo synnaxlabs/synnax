@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { sift } from "@synnaxlabs/client";
+import { sift } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
@@ -22,7 +21,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/sift/environment/queries";
-import { INTEGRATION, MAKE, SCAN_TYPE } from "@/feature/sift/environment/scan";
+import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -44,34 +43,15 @@ const TRANSPORT_ITEMS = (
 );
 
 const TransportFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const transport = Form.useFieldValue(path.transport);
   const name = Form.useFieldValue(path.name);
   const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: sift.environment.TransportType) =>
-    set(
-      path.transport,
-      type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type },
-    );
   return (
-    <>
-      <Input.Item label="Transport" padHelpText={false}>
-        <Select.Simple<sift.environment.TransportType>
-          value={transport.type}
-          onChange={handleType}
-          resourceName="transport"
-        >
-          {TRANSPORT_ITEMS}
-        </Select.Simple>
-      </Input.Item>
-      {transport.type === "tls" && (
-        <TLS.Field
-          path={deep.variant(path.transport, "type", "tls")}
-          rack={rack}
-          name={name || DEFAULT_NAME}
-        />
-      )}
-    </>
+    <TLS.TransportField
+      path={path.transport}
+      rack={rack}
+      name={name || DEFAULT_NAME}
+      items={TRANSPORT_ITEMS}
+    />
   );
 };
 
@@ -164,7 +144,7 @@ export const NETWORK: PlatformDevice.Network = {
   description: "Send live and recorded data to Sift for review.",
   icon: <Icon.Logo.Sift />,
   make: MAKE,
-  scanType: SCAN_TYPE,
+  scanType: sift.SCAN_TYPE,
   location: { shape: "address", hiddenSchemes: ["https://", "http://"] },
   Connect,
 };

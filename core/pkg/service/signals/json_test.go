@@ -125,6 +125,7 @@ var _ = Describe("JSON", func() {
 			// The open ack is the barrier: once it arrives, the relay has applied the
 			// streamer's demand, so any update after it reaches the outlet.
 			Eventually(responses.Outlet()).Should(Receive())
+			StartRun(sigs.Run)
 		})
 		AfterEach(func() {
 			requests.Close()

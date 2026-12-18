@@ -67,7 +67,7 @@ func switchLog(
 		second++
 		return headComplete(fs)
 	}).WithTimeout(time.Minute).Should(BeTrue())
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 var _ = Describe("Delete on the pointer log, broken by a head", func() {
@@ -98,7 +98,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			telem.NewSeriesV[int64](30, 31),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(breakValues(ctx, db)).To(Equal([]int64{20, 21, 22, 30, 31}))
 		closeDB()
 	})

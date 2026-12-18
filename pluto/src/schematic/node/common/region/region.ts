@@ -145,7 +145,9 @@ const NON_RENDERED_CONTAINERS = new Set([
   "pattern",
 ]);
 
-const isRendered = (el: Element): boolean => {
+/** isRendered returns whether el sits outside every container that renders nothing,
+ * such as a clip path or a mask. */
+export const isRendered = (el: Element): boolean => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
     if (NON_RENDERED_CONTAINERS.has(p.tagName)) return false;
   return true;

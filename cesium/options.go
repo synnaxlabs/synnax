@@ -164,7 +164,7 @@ func mergeAndValidateOptions(o *options) error {
 			o.L.Error("cesium background error", zap.Error(err))
 		}
 	}
-	v := validate.New("cesium.options")
+	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
 	return v.Error()
 }

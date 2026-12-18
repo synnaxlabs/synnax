@@ -17,3 +17,15 @@
     min-width: 0;
     max-width: max-content;
 }
+
+[role="option"][aria-selected="true"]
+    .pluto-channel__folder:not(.pluto-channel__trigger *) {
+    color: var(--pluto-gray-l10);
+}
+
+/* The pointer can rest on one option while the keyboard highlights another. */
+@container style(--pluto-btn-bg: var(--pluto-fill-hover)) {
+    [role="option"] .pluto-channel__folder:not(.pluto-channel__trigger *) {
+        color: var(--pluto-gray-l10);
+    }
+}

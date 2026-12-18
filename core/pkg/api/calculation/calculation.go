@@ -66,7 +66,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.calculation")
+	v := validate.New()
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("status", c.Status)
 	v.NotNil("rbac", c.RBAC)
@@ -104,6 +104,9 @@ type Input struct {
 	// Group is the group to place the made output in, or nil for the root. Set it only
 	// when the output of Calculation is 0.
 	Group *group.Key `json:"group" msgpack:"group"`
+	// Description is the description of the output to make. Set it only when the output
+	// of Calculation is 0.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // CreateRequest holds the calculations to create.
@@ -163,12 +166,18 @@ func (s *Service) Create(
 			_, err = w.CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: in.Name, Group: in.Group},
+				channel.Channel{
+					Name:        in.Name,
+					Group:       in.Group,
+					Description: in.Description,
+				},
 			)
 		case in.Name != "":
 			err = madeOutputError("name")
 		case in.Group != nil:
 			err = madeOutputError("group")
+		case in.Description != "":
+			err = madeOutputError("description")
 		default:
 			err = w.Create(ctx, &c)
 		}
@@ -273,8 +282,7 @@ func (s *Service) attachStatuses(
 	return nil
 }
 
-// DispatchRequest carries an action sequence to apply to one calculation. DispatchKey
-// is echoed on the broadcast so the sender recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one calculation.
 type DispatchRequest = actions.DispatchRequest[calculation.Key, calculation.Action]
 
 // DispatchResponse holds the actions that the Core adds to a dispatch, such as a set of
@@ -321,7 +329,7 @@ func (s *Service) enforceInputs(
 	tx gorp.Tx,
 	outputs ...channel.Key,
 ) error {
-	inputs, err := s.internal.Inputs(ctx, tx, outputs, nil)
+	inputs, err := s.internal.Inputs(ctx, tx, outputs)
 	if err != nil {
 		return err
 	}

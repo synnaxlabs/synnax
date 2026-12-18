@@ -268,7 +268,7 @@ var _ = Describe("Signal", func() {
 		It("Should send a value to the channel", func() {
 			v := make(chan int, 1)
 			Expect(signal.SendUnderContext(context.Background(), v, 1)).To(Succeed())
-			Expect(<-v).To(Equal(1))
+			Expect(v).To(Receive(Equal(1)))
 		})
 
 		It(

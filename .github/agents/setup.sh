@@ -83,6 +83,7 @@ install_lint || echo "::warning::The custom golangci-lint did not build."
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("localhost", 0))
 print(s.getsockname()[1])')
 nohup "$RUNNER_TEMP/synnax" start -i -m -l "localhost:$port" \
+    --password synnax-test-password \
     > "$RUNNER_TEMP/core.log" 2>&1 &
 pid=$!
 # Another process can take the port first. Setup then fails: it accepts only a port

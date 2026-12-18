@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -141,7 +142,7 @@ var _ = Describe("One clock model check", func() {
 			Expect(s.Write(frameOf(both(
 				[]int64{10, 11}, []int64{10, 11, 12}, []int64{1, 2}, []int64{5, 6, 7},
 			)))).To(BeTrue())
-			<-db.writes.Outlet()
+			Eventually(db.writes.Outlet()).Should(Receive())
 			db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "h", Name: "h"},
 				Channels:       []cesium.ChannelKey{i1, d1},
@@ -170,7 +171,8 @@ var _ = Describe("One clock model check", func() {
 			Expect(s.Write(frameOf(both(
 				[]int64{10, 11}, []int64{10, 11, 12}, []int64{1, 2}, []int64{5, 6, 7},
 			)))).To(BeFalse())
-			res := <-db.writes.Outlet()
+			var res relay.Response
+			Eventually(db.writes.Outlet()).Should(Receive(&res))
 			Expect(res.Frame.ToStorage().KeysSlice()).To(ConsistOf(i2, d2))
 			end, authorized := MustSucceed2(s.Commit())
 			Expect(authorized).To(BeFalse())
@@ -225,7 +227,7 @@ var _ = Describe("One clock model check", func() {
 		write := func(a1, a2, v1, v2 []int64) bool {
 			GinkgoHelper()
 			ok := MustSucceed(s.Write(frameOf(both(a1, a2, v1, v2))))
-			<-db.writes.Outlet()
+			Eventually(db.writes.Outlet()).Should(Receive())
 			return ok
 		}
 		Expect(write([]int64{10}, []int64{10}, []int64{1}, []int64{1})).To(BeTrue())

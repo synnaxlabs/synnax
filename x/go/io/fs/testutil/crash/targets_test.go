@@ -121,7 +121,7 @@ func (e *scripted) Recovered(context.Context) ([]crash.Record, error) {
 	return []crash.Record{*e.record}, nil
 }
 
-func (e *scripted) Close() error {
+func (e *scripted) Close(context.Context) error {
 	if e.image || e.end == nil {
 		return nil
 	}
@@ -152,7 +152,7 @@ func (w *wide) Recovered(
 	return w.records, nil
 }
 
-func (w *wide) Close() error { return w.f.Close() }
+func (w *wide) Close(context.Context) error { return w.f.Close() }
 
 // put writes data to the end of f and syncs f.
 func put(f xfs.File, data []byte) error {
@@ -507,7 +507,7 @@ func (l *headedLog) Recovered(context.Context) ([]crash.Record, error) {
 	return l.records, nil
 }
 
-func (l *headedLog) Close() error { return l.f.Close() }
+func (l *headedLog) Close(context.Context) error { return l.f.Close() }
 
 var _ = DescribeTable("Should bound a loss by the written range of the stale block",
 	func(ctx SpecContext, dropped bool, caught types.GomegaMatcher) {

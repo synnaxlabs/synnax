@@ -79,7 +79,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ):
         BaseReadTaskConfig(cfg, timing_cfg),
         timing_source(cfg.field<std::string>("timing_source", "")),
-        samples_per_chan(sample_rate / stream_rate),
+        samples_per_chan(this->chan_samples_per_read()),
         software_timed(
             (this->timing_source.empty() && task_type == "ni_digital_read") ||
             task_type == "ni_counter_read"
@@ -110,6 +110,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             );
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, this->channels.size());
+        if (!cfg.ok()) return;
         std::vector<synnax::channel::Key> channel_keys;
         channel_keys.reserve(this->channels.size());
         for (const auto &ch: this->channels)

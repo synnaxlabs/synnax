@@ -23,7 +23,6 @@ export interface ConnectionStatus extends Pick<
 
 export interface ConnectionBadgeProps {
   status?: ConnectionStatus;
-  tooltipLocation?: Tooltip.DialogProps["location"];
 }
 
 /**
@@ -31,13 +30,10 @@ export interface ConnectionBadgeProps {
  * tooltip shows the status message and description. With no status, it shows a gray
  * "Unknown" badge with no tooltip.
  */
-export const ConnectionBadge = ({
-  status,
-  tooltipLocation = "bottom",
-}: ConnectionBadgeProps): ReactElement => {
+export const ConnectionBadge = ({ status }: ConnectionBadgeProps): ReactElement => {
   if (status == null) return <Badge.Badge>Unknown</Badge.Badge>;
   return (
-    <Tooltip.Dialog location={tooltipLocation}>
+    <Tooltip.Dialog location="bottom">
       <Status.Summary
         variant={status.variant}
         message={status.message}

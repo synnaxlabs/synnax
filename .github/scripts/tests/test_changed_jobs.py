@@ -190,7 +190,8 @@ def test_should_gate_every_filtered_job_on_its_ci_output() -> None:
     """Every job the change map gates must also run when the CI edit selects it."""
     root = Path(__file__).resolve().parents[3]
     jobs = yaml.safe_load((root / WORKFLOW).read_text())["jobs"]
+    filters = set(yaml.safe_load((root / ".github/filters.yaml").read_text()))
     for job, block in jobs.items():
         condition = str(block.get("if", ""))
-        if FILTER_REF.search(condition):
+        if filters & set(FILTER_REF.findall(condition)):
             assert f"contains(fromJSON(needs.changes.outputs.ci), '{job}')" in condition

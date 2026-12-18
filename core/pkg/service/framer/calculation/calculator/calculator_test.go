@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -61,19 +60,8 @@ var _ = Describe("Calculator", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: NameRules(),
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
+		groupSvc := OpenGroups(ctx, node.DB)
+		channelSvc = OpenService(ctx, node, statusSvc, groupSvc)
 		creator = calctestutil.Creator{
 			DB:      db,
 			Channel: channelSvc,
@@ -124,11 +112,31 @@ var _ = Describe("Calculator", Ordered, func() {
 			Channel:        out,
 			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 		}))
-		return MustOpen(calculator.Open(
+		return MustOpenContext(calculator.Open(
 			ctx,
 			append([]calculator.Config{{Module: mod}}, cfgs...)...,
 		)), out
 	}
+
+	Describe("Close", func() {
+		It("Should release the guest on the ctx of the close after the ctx of the "+
+			"open ends", func(ctx SpecContext) {
+			base := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+			}
+			openCtx, cancel := context.WithCancel(ctx)
+			c, _ := open(openCtx, nil, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base[0].Name + " * 2",
+			})
+			cancel()
+			Expect(c.Close(ctx)).To(Succeed())
+			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1, 2))
+			Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+				To(MatchError(ContainSubstring("module closed with exit_code(0)")))
+		})
+	})
 
 	Describe("History", func() {
 		It("Should fail a step that leaves an input with more samples than the join "+
@@ -1913,7 +1921,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: "return " + b2[0].Name,
 			})
 			g := calculator.Group{calc1, calc2}
-			Expect(g.Close()).To(Succeed())
+			Expect(g.Close(ctx)).To(Succeed())
 		})
 
 		It("Should execute nested calculators", func(ctx SpecContext) {
@@ -2010,7 +2018,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				Channel:        out,
 				Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 			}))
-			return MustOpen(calculator.Open(ctx, calculator.Config{Module: mod})), out
+			return MustOpenContext(
+				calculator.Open(ctx, calculator.Config{Module: mod}),
+			), out
 		}
 
 		Specify(
@@ -2109,7 +2119,9 @@ var _ = Describe("Calculator", Ordered, func() {
 					Channel:        calc,
 					Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
 				}))
-				c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+				c := MustOpenContext(
+					calculator.Open(ctx, calculator.Config{Module: mod}),
+				)
 				fr := frame.NewUnary(
 					base[0].Key(),
 					telem.NewSeriesV[float32](10.0, 20.0, 30.0),

@@ -53,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.certificate")
+	v := validate.New()
 	v.NotNil("certificate", c.Certificate)
 	return v.Error()
 }
@@ -106,7 +106,7 @@ type Input struct {
 
 func (in Input) certificate() (Certificate, error) {
 	base := certificate.Base{Key: in.Key, Name: in.Name}
-	v := validate.New("certificate")
+	v := validate.New()
 	var c Certificate
 	switch in.Source {
 	case secret.SourceStored:
@@ -258,8 +258,6 @@ func (s *Service) fillUses(
 }
 
 // DispatchRequest carries an action sequence to apply to a single certificate.
-// DispatchKey is a client-generated identifier for the batch, echoed on the broadcast
-// so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are the PEM changes that

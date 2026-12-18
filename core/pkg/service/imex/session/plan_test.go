@@ -639,7 +639,17 @@ var _ = Describe("Import plans", func() {
 		))
 	})
 
-	It("Should refuse a pick on the entry of a key of no channel", func(
+	It("Should give a pick on the entry of a key of no channel no effect", func(
+		ctx SpecContext,
+	) {
+		k := kinds["log"]
+		f := fileOf(k, exportRaw(ctx, k), readAll)
+		Expect(plan(ctx, f, map[resource.ID]impact.Effect{
+			lost.ResourceID(): impact.EffectDrop,
+		})).To(Equal(plan(ctx, f, nil)))
+	})
+
+	It("Should refuse a pick that the entry of a live channel does not offer", func(
 		ctx SpecContext,
 	) {
 		k := kinds["log"]
@@ -650,11 +660,11 @@ var _ = Describe("Import plans", func() {
 			db,
 			fileOf(k, exportRaw(ctx, k), readAll),
 			impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
-				lost.ResourceID(): impact.EffectKeep,
+				kept.ResourceID(): impact.EffectDelete,
 			}},
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("cannot take keep")),
+			MatchError(ContainSubstring("cannot take delete")),
 		))
 	})
 
@@ -708,6 +718,23 @@ var _ = Describe("Import plans", func() {
 					))
 				Expect(l.Log.NewRetrieve().Entries(&logs).Exec(ctx, db)).To(Succeed())
 				Expect(logs).To(HaveLen(before))
+			})
+
+		It("Should refuse an apply as a changed plan once a picked channel is gone",
+			func(ctx SpecContext) {
+				k := kinds["log"]
+				f := fileOf(k, exportRaw(ctx, k), readAll)
+				picks := map[resource.ID]impact.Effect{
+					dropped.ResourceID(): impact.EffectDrop,
+				}
+				stale := plan(ctx, f, picks)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return l.Channel.NewWriter(tx).Delete(ctx, dropped.Key(), false)
+				})).To(Succeed())
+				Expect(apply(ctx, f, impact.ApplyOptions{
+					Token: stale.Token,
+					Picks: picks,
+				})).Error().To(BeAssignableToTypeOf(impact.PlanChangedError{}))
 			})
 	})
 })

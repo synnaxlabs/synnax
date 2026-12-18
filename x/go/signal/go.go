@@ -29,10 +29,10 @@ func (c *core) Go(f func(ctx context.Context) error, opts ...RoutineOption) {
 	newRoutine(c, opts).goRun(f)
 }
 
-// GoRange starts a new goroutine controlled by the provided Go that ranges
-// over the values in ch. The goroutine will exit when the context is canceled
-// or the channel is closed. Additional parameters can be passed to the goroutine
-// to modify its behavior. See the RoutineOption documentation for more.
+// GoRange starts a new goroutine controlled by the provided Go that ranges over the
+// values in ch. The goroutine will exit when the context is canceled or the channel is
+// closed. Additional parameters can be passed to the goroutine to modify its behavior.
+// See the RoutineOption documentation for more.
 func GoRange[V any](
 	g Go,
 	ch <-chan V,
@@ -56,10 +56,10 @@ func GoRange[V any](
 	}, opts...)
 }
 
-// GoTick starts a new goroutine controlled by the provided Go that
-// ticks at the provided interval. The goroutine will exit when the context
-// is cancelled. Additional parameters can be passed to the goroutine to
-// modify its behavior. See the RoutineOption documentation for more.
+// GoTick starts a new goroutine controlled by the provided Go that ticks at the
+// provided interval. The goroutine will exit when the context is cancelled. Additional
+// parameters can be passed to the goroutine to modify its behavior. See the
+// RoutineOption documentation for more.
 func GoTick(
 	g Go,
 	interval time.Duration,

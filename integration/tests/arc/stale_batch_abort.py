@@ -22,9 +22,9 @@ func is_low() {{v f64}} bool {{
     return v < 300.0
 }}
 
-start_stale_batch_abort_cmd => main
+start_stale_batch_abort_cmd => main()
 
-sequence main {{
+sequence main() {{
     stage arm {{
         "arm" -> sba_log
         sba_go == 1 => next

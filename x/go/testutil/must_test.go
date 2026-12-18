@@ -86,6 +86,15 @@ var _ = Describe("MustOpenContext", func() {
 	})
 })
 
+var _ = Describe("DeferCloseContext", func() {
+	It("should register a cleanup that closes the value under a ctx", func() {
+		fc := &fakeContextCloser{}
+		DeferCleanup(func() { Expect(fc.closed).To(BeTrue()) })
+		Expect(DeferCloseContext(fc)).To(BeIdenticalTo(fc))
+		Expect(fc.closed).To(BeFalse())
+	})
+})
+
 type fakeCommitter struct {
 	end        int
 	authorized bool

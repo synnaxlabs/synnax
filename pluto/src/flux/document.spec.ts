@@ -485,6 +485,50 @@ describe("createDocumentForm", () => {
       });
     });
 
+    describe("an entry with a key that reads as another index", () => {
+      const renderIndexKeyForm = async () => {
+        const t = await testRack.createTask({
+          name: `document-${id.create()}`,
+          type: "pagerduty_alert",
+          config: {
+            routingKey: ROUTING_KEY,
+            alerts: [
+              { key: "1", status: "st-1" },
+              { key: "0", status: "st-0" },
+            ],
+          },
+        });
+        const { result } = await renderHookSuspended(
+          ({ key }: { key: task.Key }) => useEntryForm({ query: { key } }),
+          { wrapper, initialProps: { key: t.key } },
+        );
+        act(() => result.current.form.set(path.config.alerts[0].status, ""));
+        return { t, result };
+      };
+
+      it("should hold a value that fails its schema", async () => {
+        const { t, result } = await renderIndexKeyForm();
+        await act(async () => expect(await result.current.flush()).toBe(false));
+        expect(result.current.form.get(path.config.alerts[0].status).value).toBe("");
+        expect((await fetchStored(t.key)).config).toMatchObject({
+          alerts: [
+            { key: "1", status: "st-1" },
+            { key: "0", status: "st-0" },
+          ],
+        });
+      });
+
+      it("should leave the held value out of the savable values", async () => {
+        const { result } = await renderIndexKeyForm();
+        expect(result.current.savable().config).toMatchObject({
+          alerts: [
+            { key: "1", status: "st-1" },
+            { key: "0", status: "st-0" },
+          ],
+        });
+      });
+    });
+
     it("should stop blocking a flush when another client removes the entry", async () => {
       const { t, result } = await renderEntryForm();
       await act(async () => {

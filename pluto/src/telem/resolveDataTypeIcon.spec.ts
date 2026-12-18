@@ -57,4 +57,8 @@ describe("resolveDataTypeIcon", () => {
   it("should return undefined for the empty data type", () => {
     expect(Telem.resolveDataTypeIcon(new DataType(""))).toBeUndefined();
   });
+
+  it("should accept a data type as a string", () => {
+    expect(Telem.resolveDataTypeIcon("float64")).toBe(Icon.Decimal);
+  });
 });

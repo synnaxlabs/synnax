@@ -19,8 +19,8 @@ import (
 
 func environmentRack(e *Environment) rack.Key { return e.Rack }
 
-func apiKeyReference(secrets *secret.Service) gorp.Reference[Key, Environment] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[Key, Environment]{
+func apiKeyReference(secrets *secret.Service) gorp.Reference[Key, *Environment] {
+	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Environment]{
 		Name: "api_key",
 		Targets: func(e *Environment) []secret.Key {
 			if e.APIKey == nil {
@@ -34,10 +34,10 @@ func apiKeyReference(secrets *secret.Service) gorp.Reference[Key, Environment] {
 
 func certificateReference(
 	certs *certificate.Service,
-) gorp.Reference[Key, Environment] {
+) gorp.Reference[Key, *Environment] {
 	return certificate.NewReference(
 		certs,
-		certificate.ReferenceConfig[Key, Environment]{
+		certificate.ReferenceConfig[Key, *Environment]{
 			Name: "transport.certificates",
 			Targets: func(e *Environment) []certificate.Key {
 				t, ok := e.Transport.Variant.(TLSTransport)

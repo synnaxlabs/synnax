@@ -17,9 +17,9 @@ import { Border } from "@/schematic/node/common/border";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
+import { Tube } from "@/schematic/tube";
 
-/** STROKE_WIDTH is the width of the cylinder's wall, in screen pixels. */
-const STROKE_WIDTH = 2;
+const { WALL } = Tube;
 
 interface RenderProps extends Partial<
   Pick<
@@ -96,7 +96,7 @@ export const Cylinder = ({
       (straight[1] - along) * k,
     ];
     const frame = Nozzle.frame({ x: at.x * sx, y: at.y * sy }, side, undefined, reach);
-    return [Nozzle.opening(frame, tube, STROKE_WIDTH, unit)];
+    return [Nozzle.opening(frame, tube, WALL, unit)];
   });
   const refreshDeps = `${dimensions.width} ${dimensions.height} ${radiusCSS}`;
   const bgColor = color.cssString(fillColor) ?? "none";
@@ -116,14 +116,14 @@ export const Cylinder = ({
         <path
           d="M23 33.6712C11.9844 36.0332 3 42.4382 3 52.8862V174.568C3 176.225 4.34315 177.568 6 177.568H60C61.6569 177.568 63 176.225 63 174.568V52.8862C63 36.3342 40.4511 29.9292 23 33.6712ZM23 33.6712V13.3181C23 0.318109 42.9975 0.318123 42.9975 13.3181V33.6712"
           vectorEffect="non-scaling-stroke"
-          strokeWidth={STROKE_WIDTH}
+          strokeWidth={WALL}
           transform={transform}
           fill={bgColor}
         />
         <Nozzle.Openings
           openings={openings}
           fill={color.cssString(fillColor)}
-          strokeWidth={STROKE_WIDTH}
+          strokeWidth={WALL}
         />
       </Primitive.SVG>
       <Handle.Boundary refreshDeps={refreshDeps} orientation={orientation}>

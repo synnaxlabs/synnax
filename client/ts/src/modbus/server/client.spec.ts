@@ -19,6 +19,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -333,9 +334,7 @@ describe("Modbus server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["modbus_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.modbus.servers.dispatch(s.key, rename(`${token} renamed`));
       const key = resource.idToString(modbus.server.resourceID(s.key));
       await expect

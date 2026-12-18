@@ -155,6 +155,15 @@ export const dropHighlight = (el: Element): DropHighlight => {
 export const computed = (el: Element, property: string): string =>
   getComputedStyle(el).getPropertyValue(property);
 
+/**
+ * Resolves once a floating dialog shows. The frame shows it only once a resize
+ * observation places it, and WebKit can draw no frame, and so observe nothing, for
+ * longer than a poll waits. Only the spec timeout limits the wait.
+ */
+export const placed = async (dialog: Element): Promise<void> => {
+  while (computed(dialog, "opacity") !== "1") await scheduler.nextFrame();
+};
+
 /** A text treatment: Inter, Inter with tabular digits, or monospace. */
 export type Treatment = "prose" | "numeric" | "code";
 

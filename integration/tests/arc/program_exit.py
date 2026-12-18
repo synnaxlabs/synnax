@@ -24,9 +24,9 @@ exit_flow_in >= {SAMPLE_COUNT} => program.exit(message="Count reached")
 STAGE_SOURCE = """
 import program
 
-start_program_exit_cmd => main
+start_program_exit_cmd => main()
 
-sequence main {
+sequence main() {
     stage burn {
         1 -> exit_stage_ready
         exit_stage_done => program.exit(message="Burn complete", variant="info")
@@ -37,9 +37,9 @@ sequence main {
 SEQUENCE_STEP_SOURCE = """
 import program
 
-start_program_exit_cmd => main
+start_program_exit_cmd => main()
 
-sequence main {
+sequence main() {
     stage hold {
         1 -> exit_seq_ready
         exit_seq_step => next

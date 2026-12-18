@@ -46,6 +46,7 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
+    CrudeTimeSpan,
     CrudeTimestamp,
     DataType,
     MultiSeries,
@@ -72,8 +73,12 @@ def _remove(key: str, path: list[str] | None = None) -> actions_gen.RemoveAction
     return actions_gen.remove(actions_gen.RemovePayload(path=path or [], key=key))
 
 
-def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
-    return actions_gen.insert(actions_gen.InsertPayload(path=path, value=value))
+def _insert(
+    path: list[str], value: JsonValue, after: str | None = None
+) -> actions_gen.InsertAction:
+    return actions_gen.insert(
+        actions_gen.InsertPayload(path=path, value=value, after=after)
+    )
 
 
 # A string holds every 64-bit timestamp exactly.
@@ -484,7 +489,10 @@ class Range(Payload, _Clients):
 
         :param labels: The keys of the labels to add.
         """
-        self._client.dispatch(self.key, [_insert(["labels"], str(k)) for k in labels])
+        # An after key that no entry has puts the entry last, in the order of labels.
+        self._client.dispatch(
+            self.key, [_insert(["labels"], str(k), str(k)) for k in labels]
+        )
 
     def remove_label(self, *labels: label.Key) -> None:
         """Removes labels from the range.
@@ -652,7 +660,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -674,7 +682,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -696,7 +704,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -722,7 +730,7 @@ class Client:
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -773,7 +781,7 @@ class Client:
         :param stages: Keeps ranges in this stage, or in any stage in the list, at the
             Core's clock.
         :param recent: Keeps ranges that overlap the span ending now, or starting now if
-            negative.
+            negative. A number counts nanoseconds, as in a range record.
         :param and_: Keeps ranges that match every filter in the list.
         :param or_: Keeps ranges that match any filter in the list.
         :param not_: Keeps ranges that do not match the filter.
@@ -796,6 +804,8 @@ class Client:
             beside a limit or a cursor.
         """
         single = returns_one(fields, one, limit=limit, after=after)
+        if fields.get("recent") is not None:
+            fields["recent"] = TimeSpan(fields["recent"])
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=list(keys)),
             name=None if names is None else filter.String(in_=list(names)),

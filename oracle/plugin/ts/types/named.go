@@ -11,6 +11,7 @@ package types
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/domain/doc"
 )
@@ -34,13 +35,6 @@ func namedSchema(tsName, value, docText string) string {
 // hasGetter reports whether a field reaches its schema through a getter. The getter
 // can refer back to the schema that holds it, and an interface cannot extend a type
 // that refers to the interface.
-func hasGetter(fields ...[]fieldData) bool {
-	for _, fs := range fields {
-		for _, f := range fs {
-			if f.IsSelfRef {
-				return true
-			}
-		}
-	}
-	return false
+func hasGetter(fields []fieldData) bool {
+	return slices.ContainsFunc(fields, func(f fieldData) bool { return f.IsSelfRef })
 }

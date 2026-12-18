@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp/internal/key"
+	"github.com/synnaxlabs/gorp/internal/keyset"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -31,7 +32,7 @@ func (t *Table[K, E]) register(named bool) error {
 	names := make(set.Set[string], len(t.references))
 	for i, r := range t.references {
 		err := r.validate(t.name)
-		if err == nil && names.Contains(r.referenceName()) {
+		if err == nil && names.Contains(r.Name()) {
 			err = validate.PathedError(
 				errors.Wrap(
 					validate.ErrValidation,
@@ -43,7 +44,7 @@ func (t *Table[K, E]) register(named bool) error {
 		if err != nil {
 			return validate.PathedError(err, t.name, "references", strconv.Itoa(i))
 		}
-		names.Add(r.referenceName())
+		names.Add(r.Name())
 		r.bind(t.name, i)
 	}
 	if err := t.db.registry.register(t.name, t.keyPrefix, t); err != nil {
@@ -185,7 +186,7 @@ func (t *Table[K, E]) links(
 	}
 	var out []Link
 	for _, r := range t.references {
-		out = r.links(out, &e)
+		out = r.links(out, e)
 	}
 	return out, nil
 }
@@ -201,7 +202,7 @@ func (t *Table[K, E]) deleteKeys(ctx context.Context, tx Tx, keys []string) erro
 	if err = w.Delete(ctx, pks...); err != nil || !t.idempotencyData {
 		return err
 	}
-	return t.Idempotency().clearData(ctx, tx, pks)
+	return t.Idempotency().ClearData(ctx, tx, pks)
 }
 
 // issues implements registeredTable.
@@ -242,27 +243,27 @@ func (t *Table[K, E]) detach(
 		var call string
 		switch {
 		case op.drop:
-			ref.dropTarget(&e, op.target)
+			ref.dropTarget(e, op.target)
 			call = "Drop"
 		case ref.onDeletePolicy() == Inline:
-			if err = ref.inlineTarget(ctx, tx, &e, op.target); err != nil {
+			if err = ref.inlineTarget(ctx, tx, e, op.target); err != nil {
 				return err
 			}
 			continue
 		default:
-			ref.detachTarget(&e, op.target)
+			ref.detachTarget(e, op.target)
 			call = "Detach"
 		}
 		// An earlier op can remove the target too, so this checks the link, not a
 		// change.
-		if slices.Contains(ref.targets(&e), op.target) {
+		if slices.Contains(ref.targets(e), op.target) {
 			return errors.Newf(
 				"[gorp] - %s %s still holds %s %s through %s after its %s",
 				t.name,
 				k,
 				op.target.Table,
 				op.target.Key,
-				ref.referenceName(),
+				ref.Name(),
 				call,
 			)
 		}
@@ -299,7 +300,7 @@ func (t *Table[K, E]) delete(
 	for i, e := range entries {
 		keys[i] = e.GorpKey()
 	}
-	return t.Idempotency().clearData(ctx, tx, keys)
+	return t.Idempotency().ClearData(ctx, tx, keys)
 }
 
 // applyOnDelete applies the OnDelete of every reference that points at entries, from
@@ -410,7 +411,7 @@ func (t *Table[K, E]) callHeld(
 // referenceIndex implements registeredTable.
 func (t *Table[K, E]) referenceIndex(name string) (int, bool) {
 	i := slices.IndexFunc(t.references, func(r Reference[K, E]) bool {
-		return r.referenceName() == name
+		return r.Name() == name
 	})
 	return i, i >= 0
 }
@@ -497,7 +498,7 @@ func PlacedIn(ctx context.Context, tx Tx, target Target) ([]Target, error) {
 			return nil, err
 		}
 		for _, k := range keys {
-			out = append(out, Target{Table: ref.ownerTable(), Key: k})
+			out = append(out, Target{Table: ref.referenceID().Table, Key: k})
 		}
 	}
 	return out, nil
@@ -511,6 +512,82 @@ func LinksOf(ctx context.Context, tx Tx, target Target) ([]Link, error) {
 		return nil, err
 	}
 	return t.links(ctx, tx, target.Key)
+}
+
+// FilterReferenced selects entries held through any listed tag, or those held through
+// none of them when referenced is false. It counts staged links and commits in flight.
+// A failed reference index returns ErrIndexInvalid without scanning the holder table.
+func (t *Table[K, E]) FilterReferenced(
+	referenced bool,
+	tag uint8,
+	tags ...uint8,
+) Filter[K, E] {
+	tags = append([]uint8{tag}, tags...)
+	return Filter[K, E]{
+		resolve: func(ctx context.Context, snap Snapshot, point *K) (resolved[K, E], error) {
+			if point != nil {
+				held, err := t.heldKey(ctx, snap, tags, *point)
+				if err != nil || held == referenced {
+					return resolved[K, E]{}, err
+				}
+				return resolved[K, E]{keys: keyset.Of([]K{})}, nil
+			}
+			held, err := t.heldKeys(ctx, snap, tags)
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			codec := key.NewCodec[K](t.keyPrefix)
+			return resolved[K, E]{
+				raw: func(k, _ []byte) (bool, error) {
+					return held.Contains(codec.Decode(k)) == referenced, nil
+				},
+			}, nil
+		},
+	}
+}
+
+func (t *Table[K, E]) heldKey(
+	ctx context.Context,
+	snap Snapshot,
+	tags []uint8,
+	k K,
+) (bool, error) {
+	target := NewTarget(t.name, k)
+	held := false
+	for _, ref := range t.db.registry.referencesTo(t.name) {
+		if !slices.Contains(tags, ref.referenceTag()) {
+			continue
+		}
+		// Each matching index must be valid, even after a hit.
+		ok, err := ref.heldTarget(ctx, snap, target)
+		if err != nil {
+			return false, err
+		}
+		held = held || ok
+	}
+	return held, nil
+}
+
+func (t *Table[K, E]) heldKeys(
+	ctx context.Context,
+	snap Snapshot,
+	tags []uint8,
+) (set.Set[K], error) {
+	held := make(set.Set[K])
+	text := func(s string) {
+		if k, err := key.Parse[K](s); err == nil && key.Format(k) == s {
+			held.Add(k)
+		}
+	}
+	for _, ref := range t.db.registry.referencesTo(t.name) {
+		if !slices.Contains(tags, ref.referenceTag()) {
+			continue
+		}
+		if err := ref.heldTargets(ctx, snap, t.name, held, text); err != nil {
+			return nil, err
+		}
+	}
+	return held, nil
 }
 
 // DependentsEach returns, at each position of keys, the dependents of the entry with
@@ -529,7 +606,7 @@ func (t *Table[K, E]) DependentsEach(
 
 // Targets returns each target that e holds through the references of the table, in the
 // order of the references.
-func (t *Table[K, E]) Targets(e *E) []Target {
+func (t *Table[K, E]) Targets(e E) []Target {
 	targets := make([]Target, 0, len(t.references))
 	for _, r := range t.references {
 		targets = append(targets, r.targets(e)...)
@@ -543,7 +620,7 @@ func (t *Table[K, E]) Targets(e *E) []Target {
 func (t *Table[K, E]) check(
 	ctx context.Context,
 	tx Tx,
-	e *E,
+	e E,
 	relations bool,
 ) (bool, error) {
 	current := true

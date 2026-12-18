@@ -15,7 +15,14 @@ import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { sift } from "@/sift";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  CERTIFICATE,
+  createTestClient,
+  expectLive,
+  recordStream,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -227,6 +234,78 @@ describe("Sift environment", async () => {
       await expect.poll(apiKeyOf).toBe(apiKey.key);
     });
 
+    it("should set and clear the client certificate in both sessions", async () => {
+      const e = await create();
+      const certificate = await client.certificates.create({
+        name: "Client",
+        source: "stored",
+        ...CERTIFICATE,
+      });
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const local = client.sift.environments.watch(e.key);
+      const remote = other.sift.environments.watch(e.key);
+      const setCertificate = async (
+        value: string | null | undefined,
+      ): Promise<void> => {
+        await client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["transport", "client_certificate"], value }),
+        );
+        const expected = {
+          type: "tls",
+          serverTrust: { type: "system_roots" },
+          clientCertificate: value ?? undefined,
+        };
+        expect(expectLive(local.getCached()).transport).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).transport)
+          .toEqual(expected);
+      };
+      await setCertificate(certificate.key);
+      await setCertificate(undefined);
+      await setCertificate(certificate.key);
+      await setCertificate(null);
+    });
+
+    it("should set and clear the port of the address in both sessions", async () => {
+      const e = await create();
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const local = client.sift.environments.watch(e.key);
+      const remote = other.sift.environments.watch(e.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: e.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const e = await create();
+        const live = client.sift.environments.watch(e.key);
+        const sent = client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(e.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(e.address);
+      },
+    );
+
     it("should throw a ValidationError for an invalid result", async () => {
       const e = await create();
       await expect(
@@ -284,17 +363,18 @@ describe("Sift environment", async () => {
       const name = token();
       const e = await create(name);
       const types: resource.Type[] = ["sift_environment"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
+      const stream = await recordStream(client, [sift.environment.SET_CHANNEL_NAME]);
       await client.sift.environments.dispatch(
         e.key,
         sift.environment.set({ path: ["name"], value: `${name} renamed` }),
       );
       const key = resource.idToString(sift.environment.resourceID(e.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
+      await stream.check(
+        expect
+          .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+          .toBe(`${name} renamed`),
+      );
     });
   });
 

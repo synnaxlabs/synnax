@@ -143,7 +143,7 @@ const socketZSchema = z.object({
    * remote is where the socket sends datagrams, and the only host it receives from.
    * Absent when the socket only receives.
    */
-  remote: net.endpointZ.optional(),
+  remote: zod.nullToUndefined(net.endpointZ),
   /**
    * reads holds the channels that deploying read tasks made for each message, keyed by
    * the key of the read entry and the key of the message joined as <entry>#<message>.
@@ -161,7 +161,7 @@ const socketZSchema = z.object({
   /** status is the current status of the socket. */
   status: statusZ.optional(),
   /** group is the group the socket sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type SocketZSchema = typeof socketZSchema;
 export interface SocketZ extends SocketZSchema {}

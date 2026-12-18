@@ -138,36 +138,56 @@ describe("Drawing", () => {
       fittings,
     });
 
+    /** passes returns the passes of a drawing: jackets, linings, walls, cores, tints,
+     * ribs, paths, then what draws over every line. */
+    const passes = (svg: SVGElement): Element[] =>
+      Array.from(svg.querySelectorAll(":scope > g > g"));
+
+    /** span returns the least and greatest x, then y, of the end points of a path of
+     * M, L, A, and Z commands. */
+    const span = (d: string | null): number[] => {
+      const pts = [...(d ?? "").matchAll(/[MLA]([^MLAZ]*)/g)].map(([, args]) =>
+        args.trim().split(/\s+/).map(Number).slice(-2),
+      );
+      const xs = pts.map(([x]) => x);
+      const ys = pts.map(([, y]) => y);
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    };
+
     it("should draw a flange at the end that meets a flanged part, over every line", () => {
       const svg = draw([fitted([{ look: "flanged", at: 1 }, undefined])]);
-      const groups = svg.querySelectorAll("g[transform]");
-      expect(groups).toHaveLength(1);
-      expect(groups[0].getAttribute("transform")).toBe("matrix(1 0 0 1 11 50)");
-      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
-      expect(passes.indexOf(groups[0].parentElement!)).toBe(passes.length - 1);
+      const over = passes(svg).at(-1)!.querySelectorAll("path");
+      // The rings in the line's color, then the seam in the ground.
+      expect(over).toHaveLength(2);
+      expect(over[1].getAttribute("class")).toMatch(/ground/);
+      expect(span(over[0].getAttribute("d"))[0]).toBe(11);
+      expect(svg.querySelector("[transform]")).toBeNull();
     });
 
     it("should draw a socket in the walls of the line", () => {
       const svg = draw([fitted([undefined, { look: "socket_weld", at: 1 }])]);
-      const socket = svg.querySelector("path[transform]");
-      expect(socket?.getAttribute("transform")).toBe("matrix(-1 0 0 -1 199 50)");
-      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
-      expect(passes.indexOf(socket!.parentElement!)).toBe(2);
+      const walls = passes(svg)[2].querySelectorAll("path:not([stroke])");
+      expect(walls).toHaveLength(1);
+      expect(span(walls[0].getAttribute("d")).slice(0, 2)).toEqual([193.5, 199]);
+      expect(svg.querySelector("[transform]")).toBeNull();
     });
 
     it("should flare an olet in the walls of the line, where it starts", () => {
       const svg = draw([fitted([{ look: "olet", at: 6 }, undefined])]);
-      const olet = svg.querySelector("path[transform]");
-      expect(olet?.getAttribute("transform")).toBe("matrix(1 0 0 1 16 50)");
-      const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
-      expect(passes.indexOf(olet!.parentElement!)).toBe(2);
+      const olet = passes(svg)[2].querySelector("path:not([stroke-width])");
+      expect(span(olet?.getAttribute("d") ?? null)).toEqual([14.5, 20, 42, 58]);
     });
 
     it("should draw a look at the half width it is given", () => {
       const svg = draw([fitted([{ look: "block", at: 0, half: 8 }, undefined])]);
-      const group = svg.querySelector("g[transform]");
-      expect(group?.getAttribute("transform")).toBe("matrix(1 0 0 1 10 50)");
-      expect(group?.querySelector("path")?.getAttribute("d")).toMatch(/^M-6 -8H6/);
+      const block = passes(svg).at(-1)!.querySelector("path");
+      expect(span(block?.getAttribute("d") ?? null)).toEqual([2, 18, 42, 58]);
+    });
+
+    it("should draw the color of both ends in one path, then their ground in one", () => {
+      const flanged = { look: "flanged" as const, at: 1 };
+      const svg = draw([fitted([flanged, flanged])]);
+      expect(passes(svg).at(-1)!.querySelectorAll("path")).toHaveLength(2);
     });
 
     it("should draw nothing where a part joins pipes plainly", () => {
@@ -177,6 +197,7 @@ describe("Drawing", () => {
           { look: "plain", at: 1 },
         ]),
       ]);
+      expect(passes(svg).at(-1)!.children).toHaveLength(0);
       expect(svg.querySelector("[transform]")).toBeNull();
     });
   });

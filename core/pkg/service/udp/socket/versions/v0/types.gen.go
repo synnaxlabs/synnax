@@ -85,7 +85,7 @@ type Socket struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Socket) Validate() error {
-	v := validate.New("Socket")
+	v := validate.New()
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {

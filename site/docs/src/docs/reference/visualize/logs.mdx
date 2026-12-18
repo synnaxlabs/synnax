@@ -37,9 +37,10 @@ while the log is open.
 
 You can also run the "Create log" command from the
 [command palette](/reference/get-started/ui-overview#search-and-command-palette). In the
-channels toolbar, double-click an index channel, or a virtual channel that is not
-[calculated](/reference/channels/calculated), to open it in a log. To create a log from
-a Python or TypeScript script, see
+channels toolbar, double-click a channel that a line plot cannot show to open it in a
+new log: an index channel, a virtual channel that is not
+[calculated](/reference/channels/calculated), or a `string`, `json`, `bytes`, or `uuid`
+channel. To create a log from a Python or TypeScript script, see
 [visualizations in code](/reference/visualize/code#create-a-log).
 
 <Video id="console/logs/create" label="Create a log in the Console" />
@@ -53,15 +54,20 @@ a Python or TypeScript script, see
 3. Optional: set an **Alias** of up to 64 characters to show in place of the channel
    name, and a color.
 
+You can also add channels from the channels toolbar. When a log that you can edit has
+the focus, double-click a channel of any type to add it. Or drag channels onto the log,
+or drag one channel onto **Add channel**. A log shows each channel only once, so it does
+not take a channel that it already shows.
+
 A number channel also has **Notation** and **Precision** settings. **Precision** sets
 the number of decimal places, from 0 to 17. It is empty by default and shows **Auto**:
 each value shows as it arrives. A `timestamp` channel has a timestamp format and a
 **Time zone**.
 
-To swap a channel, select a different channel in its channel field. To remove a channel
-and its lines, move the pointer over its channel field and click the close button, or
-focus the field and press **Delete**. To change the channels of a log from a script, see
-[edit a log](/reference/visualize/code#edit-a-log).
+To swap a channel, select a different channel in its channel field, or drag a channel
+onto the field. To remove a channel and its lines, move the pointer over its channel
+field and click the close button, or focus the field and press **Delete**. To change the
+channels of a log from a script, see [edit a log](/reference/visualize/code#edit-a-log).
 
 <Video
   id="console/logs/example"

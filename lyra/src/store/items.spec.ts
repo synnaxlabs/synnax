@@ -55,6 +55,13 @@ describe("useItems", () => {
     expect(result.current.items).toBe(first);
   });
 
+  it("should keep the same array when the keys are a new array of the same keys", () => {
+    const { result, rerender } = renderItems(["a", "b"]);
+    const first = result.current.items;
+    rerender({ keys: ["a", "b"] });
+    expect(result.current.items).toBe(first);
+  });
+
   it("should follow the items of new keys", () => {
     const { result, rerender } = renderItems(["a"]);
     rerender({ keys: ["c"] });

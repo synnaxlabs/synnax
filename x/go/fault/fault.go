@@ -56,7 +56,8 @@ func (g Guard) Check(recovered any) {
 	if g.os() != "windows" || !isHardware(recovered) {
 		return
 	}
-	println(
+	_, _ = fmt.Fprintln(
+		os.Stderr,
 		"fatal error: recovered a hardware fault on Windows, where the heap can be "+
 			"corrupt:",
 		fmt.Sprint(recovered),

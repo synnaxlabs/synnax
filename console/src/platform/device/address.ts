@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { url } from "@synnaxlabs/x";
+
 /**
  * @returns the host and port as one address. An IPv6 host gets brackets, which keep its
  * colons apart from the colon before the port. With no port, it returns the host.
  */
 export const formatAddress = (host: string, port?: number): string =>
-  port == null
-    ? host
-    : `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
+  port == null ? host : url.formatAddress(host, port);

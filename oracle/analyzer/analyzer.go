@@ -123,9 +123,11 @@ func Analyze(
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateNonNilRules(table, diag)
 	validateByteRules(table, diag)
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
+	validateSamplesPerReadRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -168,9 +170,11 @@ func AnalyzeSeeded(
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateNonNilRules(table, diag)
 	validateByteRules(table, diag)
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
+	validateSamplesPerReadRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -2791,7 +2795,9 @@ func finalizeActions(c *analysisCtx) {
 					actions[ai].Domains["doc"] = d
 				}
 			} else if len(actions[ai].Extends) > 0 {
+				own := len(actions[ai].Fields)
 				actions[ai].Fields = unifyActionFields(c, actions[ai])
+				actions[ai].Inherited = len(actions[ai].Fields) - own
 			}
 		}
 	}

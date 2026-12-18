@@ -53,6 +53,17 @@ const [StatusContext, useStatusContext] = context.create<connection.Status>({
 
 export const use = (): Synnax | null => useClientContext();
 
+const [CurrentContext, useIsCurrent] = context.create<boolean>({
+  defaultValue: true,
+  displayName: "Synnax.CurrentContext",
+});
+
+/** Returns the page client only while it belongs to the selected Core. */
+export const useCurrent = (): Synnax | null => {
+  const client = useClientContext();
+  return useIsCurrent() ? client : null;
+};
+
 export const useConnectionStatus = (): connection.Status => useStatusContext();
 
 export interface ConnParams extends SynnaxParams {
@@ -111,6 +122,10 @@ const addClockSkewStatus = (
 
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
+
+// A client that the Core does not authenticate is logged out. The login surface shows
+// why, so it is not a failure to report.
+const loggedOut = (status: connection.Status): boolean => reasonOf(status) === "auth";
 
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
@@ -193,7 +208,20 @@ export const Provider = ({
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
+    if (changed && loggedOut(connStatus)) {
+      // the Core answered, so a failure on screen gives way to the login surface
+      if (failureShownRef.current)
+        addStatus({
+          key: connStatus.key,
+          name: connStatus.name,
+          variant: "success",
+          message: "Connected",
+        });
+      failureShownRef.current = false;
+    } else if (
+      changed &&
+      (connStatus.variant !== "success" || failureShownRef.current)
+    ) {
       addStatus(connStatus);
       failureShownRef.current = connStatus.variant !== "success";
     }
@@ -233,11 +261,13 @@ export const Provider = ({
 
   return (
     <ClientContext value={pageClient}>
-      <StatusContext value={state.status}>
-        <Errors.ResetProvider value={resetKey}>
-          <Aether.Composite path={path}>{children}</Aether.Composite>
-        </Errors.ResetProvider>
-      </StatusContext>
+      <CurrentContext value={current}>
+        <StatusContext value={state.status}>
+          <Errors.ResetProvider value={resetKey}>
+            <Aether.Composite path={path}>{children}</Aether.Composite>
+          </Errors.ResetProvider>
+        </StatusContext>
+      </CurrentContext>
     </ClientContext>
   );
 };

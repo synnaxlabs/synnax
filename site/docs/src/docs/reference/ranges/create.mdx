@@ -2,7 +2,6 @@
 title: "Create ranges"
 description:
   "Create ranges and child ranges in the Console, in code, or in an Arc automation."
-clients: ["console", "python", "typescript", "arc"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -110,7 +109,7 @@ it when the test ends. The range starts when `ranges.create` runs, and ends when
 ```arc channels="start_cmd, stop_cmd" bodies="test, idle, run, done"
 import ranges
 
-sequence test {
+sequence test() {
     run_key str $= ""
     stage idle {
         start_cmd == 1 => run
@@ -125,7 +124,7 @@ sequence test {
     }
 }
 
-true => test
+true => test()
 ```
 
 For child ranges, aborts, and limits, see [create ranges in Arc](/reference/ranges/arc).
@@ -203,7 +202,7 @@ Give the key of the parent range to `parent`:
 ```arc channels="start_cmd, tank_pt" bodies="test, run, hold"
 import ranges
 
-sequence test {
+sequence test() {
     run_key str $= ""
     stage run {
         ranges.create(name="Press test", color="#3bc454") -> run_key
@@ -214,7 +213,7 @@ sequence test {
     }
 }
 
-start_cmd == 1 => test
+start_cmd == 1 => test()
 ```
 
 To end each child range, see

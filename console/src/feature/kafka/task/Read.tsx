@@ -969,7 +969,6 @@ interface BoundMessage extends ICD.BoundMessage<ReadRecord> {
   topic: ReadTopic;
 }
 
-/** @returns the key of the stored channels of a message. */
 const storedKeyOf = ({ topic, source, read }: BoundMessage): string =>
   ICD.Stored.key(
     sourceKey(topic.name, source.recordKey),

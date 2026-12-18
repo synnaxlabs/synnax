@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
@@ -42,10 +41,7 @@ func openChannels(ctx SpecContext, count int) (*gorp.DB, channel.Keys) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
+	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
 	channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	keys := MustSucceed(channeltestutil.CreateVirtual(ctx, node.DB, channelSvc, count))
 	return node.DB, keys
@@ -72,7 +68,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				Name:      "saved",
 				TimeRange: telem.TimeRange{Start: 1, End: 2},
 			}
-			Expect(gorp.NewCreate[ranger.Key, ranger.Range]().
+			Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
 				Entry(&saved).Exec(ctx, db)).To(Succeed())
 			local := uuid.New().String()
 			old := v7.LinePlot{
@@ -101,7 +97,7 @@ var _ = Describe("Stored v7 line plots", func() {
 					},
 				},
 			}
-			Expect(gorp.NewCreate[v7.Key, v7.LinePlot]().
+			Expect(gorp.NewCreate[v7.Key, *v7.LinePlot]().
 				Entry(&old).Exec(ctx, db)).To(Succeed())
 			projects := MustOpen(project.OpenService(ctx, project.ServiceConfig{
 				DB: db,
@@ -115,7 +111,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				Type: ontology.RelationshipTypeParentOf,
 				To:   resource.ID{Type: resource.TypeLineplot, Key: old.Key.String()},
 			}
-			Expect(gorp.NewCreate[string, ontology.Relationship]().
+			Expect(gorp.NewCreate[string, *ontology.Relationship]().
 				Entry(&owner).
 				Exec(ctx, db)).To(Succeed())
 			MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
@@ -125,9 +121,9 @@ var _ = Describe("Stored v7 line plots", func() {
 				Ranger: rangerSvc,
 			}))
 			var got lineplot.LinePlot
-			Expect(gorp.NewRetrieve[lineplot.Key, lineplot.LinePlot]().
-				Where(gorp.MatchKeys[lineplot.Key, lineplot.LinePlot](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[lineplot.Key, *lineplot.LinePlot]().
+				Where(gorp.MatchKeys[lineplot.Key, *lineplot.LinePlot](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Ranges).To(Equal([]ranger.Ref{
 				keyRef(saved.Key.String()),
 				keyRef(local),
@@ -163,7 +159,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				{YAxis: lineplot.YAxisKeyY1, YChannel: 8, XChannel: 6, StrokeWidth: 4},
 			},
 		}
-		Expect(gorp.NewCreate[lineplot.Key, lineplot.LinePlot]().
+		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
@@ -173,9 +169,8 @@ var _ = Describe("Stored v7 line plots", func() {
 			Ranger: rangerSvc,
 		}))
 		var got lineplot.LinePlot
-		Expect(gorp.NewRetrieve[lineplot.Key, lineplot.LinePlot]().
-			Where(gorp.MatchKeys[lineplot.Key, lineplot.LinePlot](stored.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[lineplot.Key, *lineplot.LinePlot]().
+			Where(gorp.MatchKeys[lineplot.Key, *lineplot.LinePlot](stored.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Channels).To(Equal(lineplot.Channels{
 			Y1: []channel.Key{y1},

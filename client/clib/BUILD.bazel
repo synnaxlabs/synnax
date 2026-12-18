@@ -45,13 +45,26 @@ cc_shared_library(
 cc_test(
     name = "synnax_test",
     srcs = ["synnax_test.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_leaf_key.pem",
+    ],
     tags = ["requires-core"],
     deps = [
         ":clib",
         "//client/clib/testutil",
+        "//client/cpp/auth",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/grpc/testutil:server",
+        "//x/cpp/defer",
+        "//x/cpp/env",
+        "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+        "@grpc//:grpc++",
     ],
 )
 

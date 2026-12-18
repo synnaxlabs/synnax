@@ -17,7 +17,8 @@
 # SYNNAX_TEST_HOST and SYNNAX_TEST_PORT (default localhost:9090). When
 # SYNNAX_TEST_CA_CERT_FILE names a CA certificate, the test also runs in each Node.js
 # version, Deno, and Bun against the TLS Core at SYNNAX_TEST_TLS_PORT (default 9091)
-# that the CA signs.
+# that the CA signs. Then untrusted.mjs checks the error for another CA in Node.js,
+# Deno, and Bun.
 
 set -euo pipefail
 
@@ -40,7 +41,7 @@ node --eval '
 for (const name of require("node:fs").readdirSync("node_modules/@synnaxlabs"))
     console.log(require(`@synnaxlabs/${name}/package.json`).name);
 '
-cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" \
+cp "$smoke/smoke.mjs" "$smoke/untrusted.mjs" "$smoke/index.html" "$smoke/importmap.html" \
     "$smoke/worker.mjs" "$smoke/worker.html" .
 require='require("@synnaxlabs/client")'
 echo "Node.js $(node --version)"
@@ -71,10 +72,17 @@ if [ -n "${SYNNAX_TEST_CA_CERT_FILE:-}" ]; then
         env "${tls[@]}" SYNNAX_TEST_CA_CERT="$ca" \
             pnpm --package="node@runtime:$floor" dlx node smoke.mjs
     done
-    # A Deno WebSocket cannot trust a caCert, so Deno takes the CA with --cert.
-    env "${tls[@]}" deno run --allow-net --allow-env="$allow_env" \
-        --cert "$SYNNAX_TEST_CA_CERT_FILE" smoke.mjs
+    env "${tls[@]}" SYNNAX_TEST_CA_CERT="$ca" \
+        deno run --allow-net --allow-env="$allow_env" smoke.mjs
     env "${tls[@]}" SYNNAX_TEST_CA_CERT="$ca" bun smoke.mjs
+    echo "TLS with another CA"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Another CA" \
+        -keyout other.key -out other.crt 2> /dev/null
+    other=("${tls[@]}" SYNNAX_CLIENT_CA_CERT="$work/other.crt")
+    env "${other[@]}" node untrusted.mjs
+    env "${other[@]}" deno run --allow-net --allow-read="$work/other.crt" \
+        --allow-env="$allow_env,SYNNAX_CLIENT_CA_CERT" untrusted.mjs
+    env "${other[@]}" bun untrusted.mjs
 else
     echo "Skipping the TLS runs: SYNNAX_TEST_CA_CERT_FILE is not set"
 fi

@@ -601,6 +601,20 @@ TEST(StrModule, FormatFloatSharpGMatchesGoFmtSprintf) {
     EXPECT_EQ(call_format<float>(f, "call_format_f32", 0.1f, "#10g"), "  0.100000");
 }
 
+/// @brief it should keep the trailing zeros of %#g with a precision when rounding adds
+/// a digit, as Go's fmt does.
+TEST(StrModule, FormatFloatSharpGKeepsZerosWhenRoundingAddsADigit) {
+    StrModuleFixture f;
+    EXPECT_EQ(
+        call_format<double>(f, "call_format_f64", 999999.5, "#.6g"),
+        "1.00000e+06"
+    );
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 999.5, "#.3G"), "1.00E+03");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", -999.5, "#8.3g"), "-1.00e+03");
+    EXPECT_EQ(call_format<float>(f, "call_format_f32", 999.5f, "#.3g"), "1.00e+03");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 9.5, "#.0g"), "1.e+01");
+}
+
 /// @brief it should return an empty string for a verb that is not a float verb.
 TEST(FormatFloatValue, ReturnsEmptyForUnknownVerb) {
     EXPECT_EQ(format_float_value(".2d", 1.0), "");

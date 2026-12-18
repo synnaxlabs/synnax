@@ -18,7 +18,7 @@ export const draw = (canvas: draw2d.Canvas, t: theme.Theme, region: box.Box): vo
     region,
     fill: t.colors.gray.l1,
     stroke: t.colors.border,
-    radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
+    radius: Math.round(t.sizes.border.radius.small * t.sizes.base),
   });
 
 export interface ListProps {

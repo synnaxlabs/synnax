@@ -236,8 +236,8 @@ func (o ObjectZ) Parse(data, dest any) error {
 	return nil
 }
 
-// Validate checks data against the object schema without converting it. It
-// accepts the same inputs as Dump.
+// Validate checks data against the object schema without converting it. It accepts the
+// same inputs as Dump.
 func (o ObjectZ) Validate(data any) error {
 	_, err := o.Dump(data)
 	return err

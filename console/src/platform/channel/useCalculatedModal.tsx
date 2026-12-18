@@ -122,7 +122,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_FORM_VALUES, group },
+    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group },
     afterSave: ({ reset, get }) => {
       // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
@@ -132,7 +132,7 @@ const Calculated = ({
         return;
       }
       // The next channel goes into the same folder.
-      reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
+      reset({ ...Channel.ZERO_CALCULATED_FORM_VALUES, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
@@ -224,7 +224,7 @@ const Calculated = ({
                   )}
                 </Form.Field>
                 <Form.Field
-                  path={path.operations[0].resetChannel}
+                  path={path.operations[0].reset}
                   label="Reset channel"
                   helpText="Resets the calculation when this boolean channel is triggered."
                   grow
@@ -232,7 +232,9 @@ const Calculated = ({
                   {({ value, onChange }) => (
                     <Channel.SelectSingle
                       value={value}
-                      onChange={(v: channel.Key | undefined) => onChange(v ?? 0)}
+                      onChange={(v: channel.Key | null | undefined) =>
+                        onChange(v ?? undefined)
+                      }
                       query={BOOLEAN_QUERY}
                       grow
                       allowNone

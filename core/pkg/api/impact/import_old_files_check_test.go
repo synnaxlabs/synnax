@@ -47,8 +47,8 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		db    *gorp.DB
 		proj  project.Project
 		u     user.User
-		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
-		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		plan  func(freighter.Context, upload) (impact.Plan, error)
+		apply func(freighter.Context, upload) (impact.Plan, error)
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -56,8 +56,8 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc, binder := openRoutes(db, layer)
-		plan = importPlanOf(svc.PlanHandler(binder))
-		apply = importPlanOf(svc.ApplyHandler(binder))
+		plan = uploadOf(svc.ImportPlanHandler(binder))
+		apply = uploadOf(svc.ImportApplyHandler(binder))
 		proj = project.Project{Name: "Stand"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -117,21 +117,23 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		picks map[string]impact.Effect,
 	) uuid.UUID {
 		GinkgoHelper()
-		change := apiimpact.Change{Variant: apiimpact.ImportChange{
-			File:     file,
-			Filename: "Old.json",
-			Parent:   new(project.ResourceID(proj.Key)),
-		}}
-		p := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
-			Change: change, Picks: picks,
-		}))
+		up := upload{
+			file: apiimpact.ImportFile(file),
+			params: apiimpact.ImportApplyParams{
+				ImportPlanParams: apiimpact.ImportPlanParams{
+					Filename: "Old.json",
+					Parent:   new(project.ResourceID(proj.Key)),
+					Picks:    picks,
+				},
+			},
+		}
+		p := MustSucceed(plan(AuthedCtx(ctx, u), up))
 		Expect(p.Entries).To(ContainElement(And(
 			HaveField("Record", lost.ResourceID()),
 			HaveField("Effect", impact.EffectDrop),
 		)))
-		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-			Change: change, Token: p.Token, Picks: picks,
-		}))
+		up.params.Token = p.Token
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), up))
 		Expect(applied.Records).To(HaveLen(1))
 		return uuid.MustParse(applied.Records[0].Key)
 	}

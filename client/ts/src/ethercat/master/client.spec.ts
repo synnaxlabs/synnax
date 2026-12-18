@@ -15,7 +15,12 @@ import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -289,9 +294,7 @@ describe("EtherCAT master", async () => {
       const name = token();
       const m = await create(name);
       const types: resource.Type[] = ["ethercat_master"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       const key = resource.idToString(ethercat.master.resourceID(m.key));
       expect(list.getCached()?.records.map((r) => r.key)).toContain(key);
       await client.ethercat.masters.delete(m.key);

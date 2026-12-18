@@ -254,6 +254,26 @@ class TestClient:
         client.panels.rename(p.key, "After Rename")
         assert client.panels.retrieve(key=p.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, project: sy.project.Key) -> None:
+        """Should insert tabs into a panel, then split one off."""
+        p = client.panels.create(name="Edit", project=project)
+        a = panel.ViewTab(type="docs")
+        b = panel.ViewTab(type="ranges")
+        client.panels.dispatch(
+            p.key,
+            [
+                panel.insert_tabs(panel.InsertTabsPayload(tabs=[a, b])),
+                panel.split_tab(panel.SplitTabPayload(key=b.key, direction="x")),
+            ],
+        )
+        root = client.panels.retrieve(key=p.key).root
+        assert isinstance(root, panel.SplitNode)
+        assert root.direction == "x"
+        assert isinstance(root.first, panel.LeafNode)
+        assert isinstance(root.last, panel.LeafNode)
+        assert [t.key for t in root.first.tabs] == [a.key]
+        assert [t.key for t in root.last.tabs] == [b.key]
+
     def test_delete(self, client: sy.Synnax, project: sy.project.Key) -> None:
         """Should delete a panel."""
         p = client.panels.create(name="To Delete", project=project)

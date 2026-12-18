@@ -90,13 +90,13 @@ i64(tank_b.pt + tank_b.limit) -> tank_b.out
 		h := newRuntimeHarness(ctx, tank+`
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 
-sequence main {
+sequence main() {
     stage hold {
         i64(tank_a.limit) -> tank_a.out
     }
 }
 
-trig => main
+trig => main()
 `, resolver, digests...)
 		defer h.Close(ctx)
 		h.Ingest(trig, telem.NewSeriesV[uint8](1))
@@ -359,26 +359,26 @@ func report(t tank) {
     t.out = i64(t.pt + t.limit)
 }
 
-sequence fill {
+sequence fill() {
     stage open {
         report(tank_a)
     }
 }
 
-trig => fill
+trig => fill()
 `),
 		Entry("a struct value", `
 func report(t tank) {
     t.out = i64(t.pt + t.limit)
 }
 
-sequence fill {
+sequence fill() {
     stage open {
         report(tank{pt = a_pt, out = a_out, limit = 300})
     }
 }
 
-trig => fill
+trig => fill()
 `),
 		Entry("a struct that a function passes on to a second function", `
 func level(t tank) f32 {

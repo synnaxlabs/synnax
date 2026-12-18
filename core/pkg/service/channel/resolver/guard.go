@@ -108,8 +108,8 @@ func heldChannels(
 	}
 	var found []channel.Channel
 	if err := channels.NewRetrieve().
-		Where(func(channel.Retrieve) gorp.Filter[channel.Key, channel.Channel] {
-			return gorp.MatchKeysFunc[channel.Key, channel.Channel](func(
+		Where(func(channel.Retrieve) gorp.Filter[channel.Key, *channel.Channel] {
+			return gorp.MatchKeysFunc[channel.Key, *channel.Channel](func(
 				gorp.Context,
 			) ([]channel.Key, error) {
 				return keys, nil
@@ -258,7 +258,7 @@ func (g *BareGuard) check(
 		}
 		e := &bareReadError{held: h, shown: shown}
 		if shown {
-			e.hint = g.root.PathHint(h.path)
+			e.hint = g.root.PathHint(ctx, h.path)
 		} else if e.topLevel, err = g.topLevel(ctx, h.name); err != nil {
 			return err
 		}

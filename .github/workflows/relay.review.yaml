@@ -8,9 +8,10 @@
 # included in the file licenses/APL.txt.
 
 # Tells Check - Review that a pull request got a review, starts Merge - Auto for a
-# person's verdict on a bot pull request, and wakes Agent - Shepherd. It runs the
-# workflow file of the pull request, so it can only dispatch, and only for a branch of
-# this repository. The run name carries the pull request number.
+# person's verdict on a bot pull request, and wakes Agent - Shepherd. A person's edit of
+# a review only wakes Agent - Shepherd, since the body can hold new findings. It runs
+# the workflow file of the pull request, so it can only dispatch, and only for a branch
+# of this repository. The run name carries the pull request number.
 
 name: Relay - Review
 run-name: ${{ github.event.pull_request.number }}
@@ -19,6 +20,7 @@ on:
   pull_request_review:
     types:
       - submitted
+      - edited
       - dismissed
 
 permissions: {}
@@ -26,6 +28,7 @@ permissions: {}
 jobs:
   relay:
     name: Relay review
+    if: github.event.action != 'edited'
     runs-on:
       ${{ github.event.pull_request.head.repo.full_name == github.repository &&
       fromJSON('["self-hosted", "control"]') || 'ubuntu-latest' }}
@@ -77,7 +80,8 @@ jobs:
     # Skips reviews from bots other than Sedosaur, so an agent's own replies never wake
     # it.
     if:
-      github.event.action == 'submitted' &&
+      (github.event.action == 'submitted' || (github.event.action == 'edited' &&
+      github.event.review.user.type == 'User')) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.review.state != 'approved' && (github.event.review.user.type != 'Bot'
       || github.event.review.user.login == 'sedosaur[bot]')

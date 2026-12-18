@@ -19,7 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax, User as PUser } from "@synnaxlabs/pluto";
-import { location, primitive, TimeSpan } from "@synnaxlabs/x";
+import { location, primitive, TimeSpan, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
@@ -69,7 +69,8 @@ const Content = (): ReactElement => {
     ? "ahead of"
     : "behind";
   const copyAddress = (): void => {
-    if (core != null) copy(`${core.host}:${core.port}`, "Core address", core.name);
+    if (core != null)
+      copy(url.formatAddress(core.host, core.port), "Core address", core.name);
   };
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
   const editable =

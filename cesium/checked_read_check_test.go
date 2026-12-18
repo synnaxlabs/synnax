@@ -85,7 +85,7 @@ var _ = Describe("Checked read check", func() {
 			mu:       &sync.Mutex{},
 			read:     set.New[string](),
 		}
-		db := MustOpen(cesium.Open(
+		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs),
@@ -116,7 +116,7 @@ var _ = Describe("Checked read check", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		flipping.Store(true)
 		read := func(tr telem.TimeRange) []int64 {
 			GinkgoHelper()

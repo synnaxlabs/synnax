@@ -56,4 +56,44 @@ describe("Tabs", () => {
       "typescript",
     ]);
   });
+
+  describe("missing tabs", () => {
+    const notes = (page: ReactElement): Record<string, string> => {
+      document.body.innerHTML = renderToString(page);
+      return Object.fromEntries(
+        [...document.querySelectorAll<HTMLElement>("[data-tabs-missing]")].map((n) => [
+          n.dataset.tabsMissing,
+          n.textContent,
+        ]),
+      );
+    };
+
+    it("should keep a hidden note for each tab the block leaves out", () => {
+      document.body.innerHTML = renderToString(
+        <Tabs.Tabs tabs={TABS} notesMissing exclude={["cpp"]} />,
+      );
+      const note = document.querySelector<HTMLElement>('[data-tabs-missing="cpp"]');
+      expect(note?.hidden).toBe(true);
+      expect(note?.textContent).toBe("Not available in C++.");
+    });
+
+    it("should leave out an unavailable tab and give its reason", () => {
+      const page = <Tabs.Tabs tabs={TABS} unavailable={{ cpp: "It has no client." }} />;
+      expect(keys(page)).toEqual(["python", "typescript"]);
+      expect(notes(page).cpp).toBe("Not available in C++. It has no client.");
+    });
+
+    it("should keep a note for an optional tab the block does not fill", () => {
+      expect(notes(<Tabs.Tabs tabs={TABS} notesMissing />)).toEqual({
+        arc: "Not available in Arc.",
+      });
+    });
+
+    it("should note only unavailable tabs in a block that does not note the rest", () => {
+      const page = (
+        <Tabs.Tabs tabs={TABS} exclude={["cpp"]} unavailable={{ python: "No." }} />
+      );
+      expect(notes(page)).toEqual({ python: "Not available in Python. No." });
+    });
+  });
 });

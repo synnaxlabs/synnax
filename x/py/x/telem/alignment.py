@@ -105,12 +105,13 @@ class Alignment(int):
         """
         return Alignment(self.domain_index, self.sample_index + samples)
 
-    def add(self, other: Alignment) -> Alignment:
+    def add(self, other: CrudeAlignment) -> Alignment:
         """Adds another Alignment to this one.
 
         :param other: The other Alignment to add.
         :returns: A new Alignment with both domain and sample indices added.
         """
+        other = Alignment(other)
         return Alignment(
             self.domain_index + other.domain_index,
             self.sample_index + other.sample_index,

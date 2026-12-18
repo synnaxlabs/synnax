@@ -234,9 +234,45 @@ Paint union on type {
 
         @doc value "is one color."
     }
+    theme {
+        role GrayRole {
+            @doc value "is the gray of the theme, named by its use."
+        }
+
+        @doc value "is a gray of the theme, so the paint follows the theme."
+    }
 
     @doc value  "is the color of a fill or stroke."
     @go marshal
+}
+
+GrayRole enum {
+    ground = "ground" {
+        @doc value "is the gray of the canvas."
+    }
+    box    = "box" {
+        @doc value "is the gray of the fill of a value box."
+    }
+    wall   = "wall" {
+        @doc value "is the gray of the edges of structure, such as a value box border."
+    }
+    quiet  = "quiet" {
+        @doc value "is the gray of the faintest marks."
+    }
+    line   = "line" {
+        @doc value "is the gray of dead or shut parts and of scale lines."
+    }
+    rest   = "rest" {
+        @doc value "is the gray of units, tags, and notes."
+    }
+    text   = "text" {
+        @doc value "is the gray of the names of parts and readings."
+    }
+    key    = "key" {
+        @doc value "is the gray of values and of the brightest marks."
+    }
+
+    @doc value "is a gray of the theme, named by its use on a schematic."
 }
 
 Motion union on type {

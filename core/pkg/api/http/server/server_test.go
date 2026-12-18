@@ -16,10 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -427,10 +425,6 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				s := newServer()
@@ -438,11 +432,8 @@ var _ = Describe("Service", func() {
 				req := func() apiserver.CreateRequest {
 					return apiserver.CreateRequest{Servers: []server.Server{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
-				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				key := res.Servers[0].Key
 				Expect(key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieveServer(ctx, key).Name).To(Equal(s.Name))

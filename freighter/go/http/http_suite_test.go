@@ -67,10 +67,10 @@ func serve(h http.Handler, keepAlives bool) (*http.Server, address.Address) {
 	return srv, address.Address(lis.Addr().String())
 }
 
-// serveRouter serves router and stops its streams after the server shuts down.
+// serveRouter runs router and serves it. Run ends after the server shuts down.
 func serveRouter(router *fhttp.Router) address.Address {
 	GinkgoHelper()
-	DeferCleanup(router.Stop)
+	StartRun(router.Run)
 	_, addr := serve(router, true)
 	return addr
 }

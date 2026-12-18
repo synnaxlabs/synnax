@@ -27,10 +27,12 @@ var _ = Describe("Errors", func() {
 		Entry("InvalidCredentials", auth.ErrInvalidCredentials),
 		Entry("MissingCredentials", auth.ErrMissingCredentials),
 		Entry("RepeatedUsername", auth.ErrRepeatedUsername),
+		Entry("PasswordExists", auth.ErrPasswordExists),
 		Entry("InvalidToken", auth.ErrInvalidToken),
 		Entry("ExpiredToken", auth.ErrExpiredToken),
 		Entry("SessionEnded", auth.ErrSessionEnded),
 		Entry("AccessDenied", auth.ErrAccessDenied),
+		Entry("Busy", auth.ErrBusy),
 		Entry("Auth", auth.ErrAuth),
 	)
 	It("Should not repeat the sentinel message on each hop", func() {

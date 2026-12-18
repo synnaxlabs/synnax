@@ -75,7 +75,7 @@ func (f FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements [config.Config].
 func (f FactoryConfig) Validate() error {
-	v := validate.New("cert.factory")
+	v := validate.New()
 	v.Positive("key_size", f.KeySize)
 	v.Exec(f.KeyAlgorithm.validate)
 	v.NotNil("allow_key_reuse", f.AllowKeyReuse)

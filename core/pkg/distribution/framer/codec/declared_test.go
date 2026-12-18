@@ -170,6 +170,69 @@ var _ = Describe("Declared clocks", func() {
 		).To(Equal(MustSucceed(without.Encode(ctx, multi(keyed{6, data})))))
 	})
 
+	Describe("Many clocks", func() {
+		// onClocks returns the series of keys 1 to n, each on its own clock 100 + key,
+		// and the time series of each clock in clocks.
+		onClocks := func(n int, clocks ...channel.Key) framer.Frame {
+			entries := make([]keyed, 0, n+len(clocks))
+			for k := range channel.Key(n) {
+				clock := uint32(101 + k)
+				entries = append(entries, keyed{
+					k + 1,
+					clocked(telem.NewSeriesV(float32(k)), clock),
+				})
+			}
+			for _, clock := range clocks {
+				entries = append(entries, keyed{clock, timestamps(uint32(clock), 1)})
+			}
+			return multi(entries...)
+		}
+		keysTo := func(n int) channel.Keys {
+			keys := make(channel.Keys, n)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+			}
+			return keys
+		}
+		clocksTo := func(n int) channel.Keys {
+			keys := make(channel.Keys, n)
+			for i := range keys {
+				keys[i] = channel.Key(101 + i)
+			}
+			return keys
+		}
+
+		It("Should keep the time series that many requested series name", func(
+			ctx SpecContext,
+		) {
+			dataTypes := slices.Repeat([]telem.DataType{telem.Float32T}, 12)
+			enc, dec := codec.NewStatic(keysTo(12), dataTypes),
+				codec.NewStatic(keysTo(12), dataTypes)
+			fr := onClocks(12, append(clocksTo(12), 999)...)
+			decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
+			Expect(
+				decoded.KeysSlice(),
+			).To(ConsistOf(append(keysTo(12), clocksTo(12)...)))
+		})
+
+		It("Should drop a time series that only an earlier frame named", func(
+			ctx SpecContext,
+		) {
+			dataTypes := slices.Repeat([]telem.DataType{telem.Float32T}, 12)
+			enc, dec := codec.NewStatic(keysTo(12), dataTypes),
+				codec.NewStatic(keysTo(12), dataTypes)
+			MustSucceed(dec.Decode(MustSucceed(enc.Encode(
+				ctx,
+				onClocks(12, clocksTo(12)...),
+			))))
+			decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(
+				ctx,
+				onClocks(9, clocksTo(12)...),
+			))))
+			Expect(decoded.KeysSlice()).To(ConsistOf(append(keysTo(9), clocksTo(9)...)))
+		})
+	})
+
 	It("Should write one agreed type for a key that the request names twice", func(
 		ctx SpecContext,
 	) {

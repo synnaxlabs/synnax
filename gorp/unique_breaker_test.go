@@ -90,10 +90,10 @@ var _ = Describe("UniqueIndex breaker", func() {
 			}))
 		}
 		createItem = func(ctx context.Context, tx gorp.Tx, i *uniqueItem) error {
-			return items.NewCreate().Entry(&i).Exec(ctx, tx)
+			return items.NewCreate().Entry(i).Exec(ctx, tx)
 		}
 		createFolder = func(ctx context.Context, tx gorp.Tx, f *uniqueFolder) error {
-			return folders.NewCreate().Entry(&f).Exec(ctx, tx)
+			return folders.NewCreate().Entry(f).Exec(ctx, tx)
 		}
 		deleteFolder = func(ctx context.Context, tx gorp.Tx, k string) error {
 			return folders.NewDelete().
@@ -165,10 +165,10 @@ var _ = Describe("UniqueIndex breaker", func() {
 						gorp.NewUniqueIndex(
 							"sibling",
 							uniqueSpaceName,
-							func(i **breakerItem) (uniqueSibling, bool) {
+							func(i *breakerItem) (uniqueSibling, bool) {
 								return uniqueSibling{
-									Parent: (*i).Folder,
-									Name:   (*i).Name,
+									Parent: i.Folder,
+									Name:   i.Name,
 								}, true
 							},
 						),
@@ -180,13 +180,13 @@ var _ = Describe("UniqueIndex breaker", func() {
 								Table:    "folder",
 								OnDelete: gorp.Detach,
 								Kind:     gorp.Place,
-								Targets: func(i **breakerItem) []string {
-									if (*i).Folder == "" {
+								Targets: func(i *breakerItem) []string {
+									if i.Folder == "" {
 										return nil
 									}
-									return []string{(*i).Folder}
+									return []string{i.Folder}
 								},
-								Detach: func(i **breakerItem, _ string) { (*i).Folder = "" },
+								Detach: func(i *breakerItem, _ string) { i.Folder = "" },
 							},
 						),
 						gorp.NewKeyReference(
@@ -195,11 +195,11 @@ var _ = Describe("UniqueIndex breaker", func() {
 								Table:    "folder",
 								OnDelete: gorp.Cascade,
 								Kind:     gorp.Use,
-								Targets: func(i **breakerItem) []string {
-									if (*i).Owner == "" {
+								Targets: func(i *breakerItem) []string {
+									if i.Owner == "" {
 										return nil
 									}
-									return []string{(*i).Owner}
+									return []string{i.Owner}
 								},
 							},
 						),
@@ -210,10 +210,10 @@ var _ = Describe("UniqueIndex breaker", func() {
 				createFolder(ctx, db, &uniqueFolder{Key: "x", Name: "x"}),
 			).To(Succeed())
 			Expect(breakers.NewCreate().
-				Entry(new(&breakerItem{Key: 1, Folder: "x", Name: "pt"})).
+				Entry(&breakerItem{Key: 1, Folder: "x", Name: "pt"}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(breakers.NewCreate().
-				Entry(new(&breakerItem{Key: 2, Owner: "x", Name: "pt"})).
+				Entry(&breakerItem{Key: 2, Owner: "x", Name: "pt"}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(deleteFolder(ctx, db, "x")).To(Succeed())
 			Expect(breakers.NewRetrieve().Count(ctx, db)).To(Equal(1))
@@ -233,7 +233,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 					gorp.NewUniqueIndex(
 						"name",
 						uniqueSpaceName,
-						func(i **uniqueItem) (string, bool) { return (*i).Name, true },
+						func(i *uniqueItem) (string, bool) { return i.Name, true },
 					),
 				},
 			}))
@@ -256,8 +256,8 @@ var _ = Describe("UniqueIndex breaker", func() {
 			DeferCleanup(release)
 			openDB(gated)
 			openFolders(ctx)
-			sibling := func(f **breakerFailing) (uniqueSibling, bool) {
-				return uniqueSibling{Name: (*f).Name}, true
+			sibling := func(f *breakerFailing) (uniqueSibling, bool) {
+				return uniqueSibling{Name: f.Name}, true
 			}
 			opened := make(chan error, 1)
 			go func() {

@@ -67,7 +67,7 @@ var _ = Describe("Check: the publish of the index before the data commits of a "
 				start telem.TimeStamp,
 			) *cesium.Writer {
 				GinkgoHelper()
-				return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys(),
 					Clock:    index,
 					Start:    start,
@@ -122,7 +122,7 @@ var _ = Describe("Check: the publish of the index before the data commits of a "
 				later := open(ctx, false, 30*telem.SecondTS)
 				write(ctx, later, 30, 9)
 				commit(ctx, later)
-				Expect(later.Close()).To(Succeed())
+				Expect(later.Close(ctx)).To(Succeed())
 				mu.Lock()
 				seen, blocked = nil, 0
 				mu.Unlock()
@@ -247,8 +247,8 @@ var _ = Describe("Check: the publish of the index before the data commits of a "
 						BeTrue(),
 						"the commit of the storing writer waited for the history handler",
 					)
-					Expect(u.Close()).To(Succeed())
-					Expect(s.Close()).To(Succeed())
+					Expect(u.Close(ctx)).To(Succeed())
+					Expect(s.Close(ctx)).To(Succeed())
 					expectStored(ctx, []telem.TimeStamp{10}, []int64{1})
 					expectPublishOrder()
 				},
@@ -277,9 +277,9 @@ var _ = Describe("Check: the publish of the index before the data commits of a "
 					Expect(commit(ctx, u2)).To(Equal(12*telem.SecondTS + 1))
 					write(ctx, s, 13, 4)
 					Expect(commit(ctx, s)).To(Equal(13*telem.SecondTS + 1))
-					Expect(u1.Close()).To(Succeed())
-					Expect(u2.Close()).To(Succeed())
-					Expect(s.Close()).To(Succeed())
+					Expect(u1.Close(ctx)).To(Succeed())
+					Expect(u2.Close(ctx)).To(Succeed())
+					Expect(s.Close(ctx)).To(Succeed())
 					expectStored(ctx, []telem.TimeStamp{10, 13}, []int64{1, 4})
 					expectPublishOrder()
 				},

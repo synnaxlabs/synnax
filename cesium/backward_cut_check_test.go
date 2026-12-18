@@ -36,9 +36,9 @@ var _ = Describe(
 					}, opts...)...,
 				))
 				stop := StartRun(db.Run)
-				DeferCleanup(func() {
+				DeferCleanup(func(ctx SpecContext) {
 					stop()
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
@@ -63,7 +63,7 @@ var _ = Describe(
 						telem.NewSeries(values),
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				}
 				write(ctx, 10, 0)
 				write(ctx, 30, 100)
@@ -98,12 +98,12 @@ var _ = Describe(
 				// chunk holds three points. The first chunk fills on the second domain
 				// with its first group cut, so it moves to the first domain to finish
 				// that group.
-				Expect(iter.SeekLast()).To(BeTrue())
-				Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.SeekLast(ctx)).To(BeTrue())
+				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 				Expect(values()).To(Equal([]float64{102.5, 105.5, 108.5}))
-				Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 				Expect(values()).To(Equal([]float64{1.5, 5.5, 8.5}))
-				Expect(iter.Prev(cesium.AutoSpan)).To(BeFalse())
+				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
 				Expect(iter.Error()).To(Succeed())
 			},
 			Entry("in the domain layout"),

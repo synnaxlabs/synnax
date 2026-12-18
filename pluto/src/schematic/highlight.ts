@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import { observe } from "@synnaxlabs/x";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** HighlightStore holds the keys of the symbols and lines that a schematic outlines. */
@@ -19,19 +20,14 @@ export interface HighlightStore {
 
 export const createHighlightStore = (): HighlightStore => {
   let keys: ReadonlySet<string> = new Set();
-  const listeners = new Set<() => void>();
+  const listeners = new observe.Observer<void>();
   return {
-    subscribe: (onChange) => {
-      listeners.add(onChange);
-      return () => {
-        listeners.delete(onChange);
-      };
-    },
+    subscribe: (onChange) => listeners.onChange(onChange),
     has: (key) => keys.has(key),
     set: (next) => {
       if (next.length === keys.size && next.every((k) => keys.has(k))) return;
       keys = new Set(next);
-      listeners.forEach((f) => f());
+      listeners.notify();
     },
   };
 };

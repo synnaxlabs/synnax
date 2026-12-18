@@ -51,14 +51,14 @@ type binding struct {
 func (b binding) GorpKey() string { return b.Key }
 
 func channelReference[E gorp.Entry[string]](
-	channels func(*E) []*channel.Key,
+	channels func(E) []*channel.Key,
 ) *gorp.KeyReference[string, E, channel.Key] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, channel.Key]{
 		Name:     "channel",
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets: func(e *E) []channel.Key {
+		Targets: func(e E) []channel.Key {
 			held := channels(e)
 			keys := make([]channel.Key, len(held))
 			for i, k := range held {
@@ -69,7 +69,7 @@ func channelReference[E gorp.Entry[string]](
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			e *E,
+			e E,
 			to map[channel.Key]channel.Key,
 		) error {
 			for _, k := range channels(e) {
@@ -88,18 +88,15 @@ var _ = Describe("Move", func() {
 		channels *channel.Service
 		groups   *group.Service
 		svc      *tree.Service
-		panels   *gorp.Table[string, panel]
-		bindings *gorp.Table[string, binding]
+		panels   *gorp.Table[string, *panel]
+		bindings *gorp.Table[string, *binding]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		// The holders have no generated codec, so the store encodes with msgpack.
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups = OpenGroups(ctx, db)
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel:   node.Channel,
@@ -111,10 +108,10 @@ var _ = Describe("Move", func() {
 			Group:     groups,
 			Retargets: func(id gorp.ReferenceID) bool { return id.Table == "panel" },
 		}))
-		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, panel]{
+		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *panel]{
 			DB:   db,
 			Name: "panel",
-			References: []gorp.Reference[string, panel]{
+			References: []gorp.Reference[string, *panel]{
 				channelReference(func(p *panel) []*channel.Key {
 					keys := make([]*channel.Key, len(p.Channels))
 					for i := range p.Channels {
@@ -124,10 +121,10 @@ var _ = Describe("Move", func() {
 				}),
 			},
 		}))
-		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, binding]{
+		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *binding]{
 			DB:   db,
 			Name: "binding",
-			References: []gorp.Reference[string, binding]{
+			References: []gorp.Reference[string, *binding]{
 				channelReference(func(b *binding) []*channel.Key {
 					return []*channel.Key{&b.Channel}
 				}),
@@ -219,9 +216,8 @@ var _ = Describe("Move", func() {
 	shown := func(ctx SpecContext, key string) []channel.Key {
 		GinkgoHelper()
 		var p panel
-		Expect(panels.NewRetrieve().
-			Where(gorp.MatchKeys[string, panel](key)).
-			Entry(&p).
+		Expect(gorp.BindValue(panels.NewRetrieve().
+			Where(gorp.MatchKeys[string, *panel](key)), &p).
 			Exec(ctx, db)).To(Succeed())
 		return p.Channels
 	}
@@ -241,8 +237,8 @@ var _ = Describe("Move", func() {
 	}
 	tombstoneExists := func(ctx SpecContext, k channel.Key) bool {
 		GinkgoHelper()
-		return MustSucceed(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Where(gorp.MatchKeys[channel.Key, channel.Tombstone](k)).
+		return MustSucceed(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](k)).
 			Exists(ctx, db))
 	}
 	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
@@ -330,7 +326,70 @@ var _ = Describe("Move", func() {
 		return dead, p, b
 	}
 
+	// allowing returns an Allowed that accepts each record that keep accepts.
+	allowing := func(keep func(resource.ID) bool) func(resource.ID) (bool, error) {
+		return func(id resource.ID) (bool, error) { return keep(id), nil }
+	}
+	// panelsOnly is an Allowed that hides each record that is not a panel.
+	panelsOnly := allowing(func(id resource.ID) bool { return id.Type == "panel" })
+	// everyRecord is an Allowed that accepts each record.
+	everyRecord := allowing(func(resource.ID) bool { return true })
+
 	Describe("PlanMove", func() {
+		It("Should not count a kept holder that the caller cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			planned := plan(
+				ctx,
+				[]channel.Key{live.Key()},
+				&g,
+				impact.PlanOptions{Allowed: panelsOnly},
+			)
+			Expect(planned.Kept).To(BeZero())
+			applied := MustSucceed(move(
+				ctx,
+				[]channel.Key{live.Key()},
+				&g,
+				impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
+			))
+			Expect(applied.Kept).To(BeZero())
+		})
+
+		It("Should count a kept holder that the caller can retrieve", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			planned := plan(
+				ctx,
+				[]channel.Key{live.Key()},
+				&g,
+				impact.PlanOptions{Allowed: everyRecord},
+			)
+			Expect(planned.Kept).To(BeEquivalentTo(1))
+		})
+
+		It("Should fail with the error of Allowed", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			failed := errors.New("cannot check")
+			Expect(svc.PlanMove(
+				ctx,
+				db,
+				[]channel.Key{live.Key()},
+				&g.Key,
+				nil,
+				impact.PlanOptions{
+					Allowed: func(resource.ID) (bool, error) { return false, failed },
+				},
+			)).Error().To(MatchError(failed))
+		})
+
 		It("Should list each holder that a heal moves and the healed tombstone", func(
 			ctx SpecContext,
 		) {
@@ -526,9 +585,8 @@ var _ = Describe("Move", func() {
 			Expect(groupOf(ctx, live.Key())).To(Equal(&g.Key))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			var held binding
-			Expect(bindings.NewRetrieve().
-				Where(gorp.MatchKeys[string, binding](b)).
-				Entry(&held).
+			Expect(gorp.BindValue(bindings.NewRetrieve().
+				Where(gorp.MatchKeys[string, *binding](b)), &held).
 				Exec(ctx, db)).To(Succeed())
 			Expect(held.Channel).To(Equal(dead.Key()))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
@@ -724,6 +782,36 @@ var _ = Describe("Move", func() {
 	})
 
 	Describe("PlanRename", func() {
+		It("Should not count a kept holder that the caller cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, UniqueChannelName(), &g)
+			planned := MustSucceed(svc.PlanRename(
+				ctx,
+				db,
+				live.Key(),
+				dead.Name,
+				nil,
+				impact.PlanOptions{Allowed: panelsOnly},
+			))
+			Expect(planned.Kept).To(BeZero())
+			var applied impact.Plan
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = svc.ApplyRename(
+					ctx,
+					tx,
+					live.Key(),
+					dead.Name,
+					nil,
+					impact.ApplyOptions{Token: planned.Token, Allowed: panelsOnly},
+				)
+				return err
+			})).To(Succeed())
+			Expect(applied.Kept).To(BeZero())
+		})
+
 		It("Should list each holder that a heal moves and the healed tombstone", func(
 			ctx SpecContext,
 		) {
@@ -1135,6 +1223,31 @@ var _ = Describe("Move", func() {
 	})
 
 	Describe("Ungroup", func() {
+		It("Should not count a kept holder that the caller cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			parent := createFolder(ctx, nil)
+			f := createFolder(ctx, &parent)
+			dead, _, _ := deletedAt(ctx, &parent)
+			create(ctx, dead.Name, &f)
+			keys := []group.Key{f.Key}
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, panelsOnly))
+			Expect(planned.Kept).To(BeZero())
+			var applied impact.Plan
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				applied, err = svc.ApplyUngroup(
+					ctx,
+					tx,
+					keys,
+					nil,
+					panelsOnly,
+					planned.Token,
+				)
+				return err
+			})).To(Succeed())
+			Expect(applied.Kept).To(BeZero())
+		})
+
 		It("Should list and apply the heals of the members, with no choices", func(
 			ctx SpecContext,
 		) {
@@ -1142,7 +1255,9 @@ var _ = Describe("Move", func() {
 			f := createFolder(ctx, &parent)
 			dead, p, _ := deletedAt(ctx, &parent)
 			live := create(ctx, dead.Name, &f)
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil))
+			planned := MustSucceed(
+				svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil, nil),
+			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, parent.Name+"."+dead.Name),
 				{Record: panelID(p), Effect: impact.EffectRetarget},
@@ -1153,6 +1268,7 @@ var _ = Describe("Move", func() {
 					ctx,
 					tx,
 					[]group.Key{f.Key},
+					nil,
 					nil,
 					planned.Token,
 				)
@@ -1165,7 +1281,7 @@ var _ = Describe("Move", func() {
 
 		ungroup := func(ctx SpecContext, groups []group.Key, token string) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(ctx, tx, groups, nil, token)
+				_, err := svc.ApplyUngroup(ctx, tx, groups, nil, nil, token)
 				return err
 			})
 		}
@@ -1178,7 +1294,7 @@ var _ = Describe("Move", func() {
 			free := createFree(ctx, name+"_time", &parent)
 			calc := createCalculated(ctx, name, &f)
 			groups := []group.Key{f.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
 			Expect(planned.Entries).To(Equal([]impact.Entry{{
 				Record: channel.ResourceID(free.Key()),
 				Effect: impact.EffectDelete,
@@ -1198,7 +1314,7 @@ var _ = Describe("Move", func() {
 			free := createFree(ctx, name+"_time", &outer)
 			createCalculated(ctx, name, &inner)
 			groups := []group.Key{outer.Key, inner.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
 			Expect(planned.Entries).To(BeEmpty())
 			Expect(ungroup(ctx, groups, planned.Token)).
 				To(MatchError(ContainSubstring(free.Name)))

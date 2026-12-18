@@ -15,7 +15,9 @@ from uuid import uuid4
 import pydantic
 import pytest
 
+import freighter
 import synnax as sy
+from freighter import http as freighter_http
 from synnax import project
 from synnax.exceptions import NotFoundError
 from x import filter
@@ -123,6 +125,23 @@ class TestProject:
         client.projects.rename(p.key, "After Rename")
         assert client.projects.retrieve(key=p.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply actions to a project in order."""
+        p = client.projects.create(name="Before")
+        client.projects.dispatch(
+            p.key,
+            [
+                project.set(project.SetPayload(path=["name"], value="First")),
+                project.set(project.SetPayload(path=["name"], value="Second")),
+            ],
+        )
+        assert client.projects.retrieve(key=p.key).name == "Second"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no project has the key."""
+        with pytest.raises(NotFoundError):
+            client.projects.rename(uuid4(), "Missing")
+
     def test_retrieve_missing_raises(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when retrieving a missing project by key."""
         with pytest.raises(NotFoundError):
@@ -225,6 +244,30 @@ class TestProjectExportImport:
         with pytest.raises(NotFoundError):
             client.projects.export(uuid4(), dest)
         assert not dest.exists()
+
+    def test_import_too_large(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should report both byte counts when the client refuses a bundle."""
+        path = tmp_path / "large.zip"
+        path.write_bytes(bytes(freighter.REQUEST_SIZE_LIMIT + 1))
+        message = "the file has 4,194,305 bytes, and an import takes at most 4,194,304"
+        with pytest.raises(sy.TooLargeError, match=message) as exc:
+            client.projects.import_(path)
+        assert isinstance(exc.value.__cause__, freighter.RequestTooLarge)
+        assert exc.value.__cause__.size == path.stat().st_size
+
+    def test_import_refused_by_core(
+        self, client: sy.Synnax, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should report a 413 without guessing the bundle size limit."""
+        size = freighter.REQUEST_SIZE_LIMIT + 1
+        monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", size)
+        path = tmp_path / "large.zip"
+        path.write_bytes(bytes(size))
+        message = r"^the Core or a proxy on the way refused the file as too large$"
+        with pytest.raises(sy.TooLargeError, match=message) as exc:
+            client.projects.import_(path)
+        assert isinstance(exc.value.__cause__, freighter.RequestTooLarge)
+        assert exc.value.__cause__.limit is None
 
     def test_import_without_manifest_raises(
         self, client: sy.Synnax, tmp_path: Path

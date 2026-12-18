@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_preview_command.sh"
 
@@ -41,12 +42,7 @@ class Host:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for name, body in (("aws", FAKE_AWS), ("sleep", "#!/bin/sh\n")):
-            fake = bin_dir / name
-            fake.write_text(body)
-            fake.chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"aws": FAKE_AWS, "sleep": "#!/bin/sh\n"})
         (path / "calls").touch()
         self.env = {
             **os.environ,

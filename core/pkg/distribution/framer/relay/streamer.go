@@ -90,7 +90,7 @@ func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 
 // Validate implements config.Config.
 func (c StreamerConfig) Validate() error {
-	v := validate.New("streamer_config")
+	v := validate.New()
 	v.NotNil("send_open_ack", c.SendOpenAck)
 	v.NotNil("missed_requested", c.MissedRequested)
 	return v.Error()

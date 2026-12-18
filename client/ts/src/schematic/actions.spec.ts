@@ -479,6 +479,15 @@ describe("schematic reducer", () => {
       expect(freed.nodes[1]).toEqual(node("n1", 0, 0));
     });
 
+    it.each([null, undefined])(
+      "should clear the parent of a node with a set of %s",
+      (value) => {
+        const state = empty({ nodes: [group("g1"), inGroup(node("n1", 0, 0), "g1")] });
+        const freed = apply(state, set(["nodes", "n1", "parent"], value));
+        expect(freed.nodes[1]).toHaveProperty("parent", undefined);
+      },
+    );
+
     it("should set the parent of a node inserted earlier in the batch", () => {
       const insert = schematic.setNode({ node: node("n1", 0, 0) });
       const batch = [insert, set(["nodes", "n1", "parent"], "g1")];

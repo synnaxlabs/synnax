@@ -146,8 +146,8 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			db, stop := openDB(ctx, nextLogFS{FS: mem, next: next, end: end})
 			// The open fills log 1 with zeros.
 			end.Store(0)
-			DeferCleanup(func() {
-				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			})
 			// The checkpointer of a DB that closes must get past the open of log 2.
 			DeferCleanup(prepare)
@@ -209,7 +209,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Expect(a.Sync(ctx)).To(full)
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))
-			Expect(a.Close()).To(full)
+			Expect(a.Close(ctx)).To(full)
 			prepare()
 			// A writer of the stamps that A lost commits once the log switches to the
 			// next log. Each writer before it fails and takes back its own samples.
@@ -226,13 +226,13 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				if err == nil {
 					err = c.Sync(ctx)
 				}
-				return errors.Join(err, c.Close())
+				return errors.Join(err, c.Close(ctx))
 			}).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(b.Sync(ctx)).To(Succeed())
-			Expect(b.Close()).To(Succeed())
+			Expect(b.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))
-			Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			db, stop = openDB(ctx, mem)
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))

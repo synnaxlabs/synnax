@@ -12,6 +12,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from scripts_common import write_stubs
+
 SCRIPT = Path(__file__).resolve().parents[3] / "infra" / "agent-runner" / "seat.sh"
 ACCOUNT = re.search(r"^account=(\d+)$", SCRIPT.read_text(), re.MULTILINE)
 TOKEN = "sk-ant-oat01-abc_DEF-123"
@@ -55,12 +57,7 @@ def run(
     seat: dict[str, str] | None = None,
 ) -> tuple[int, str]:
     """Runs seat.sh with a stub aws and gh, and returns its exit code and stderr."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, stub in (("aws", aws_stub), ("gh", GH)):
-        path = bin_dir / name
-        path.write_text(stub)
-        path.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"aws": aws_stub, "gh": GH})
     calls = tmp_path / "calls"
     calls.touch()
     result = subprocess.run(

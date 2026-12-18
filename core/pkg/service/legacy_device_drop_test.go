@@ -63,8 +63,7 @@ var _ = Describe("Legacy device drop", func() {
 	tableEmpty := func(ctx context.Context) {
 		GinkgoHelper()
 		var left []device.Device
-		Expect(gorp.NewRetrieve[device.Key, device.Device]().
-			Entries(&left).
+		Expect(gorp.BindValues(gorp.NewRetrieve[device.Key, *device.Device](), &left).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(left).To(BeEmpty())
 		itr := MustSucceed(node.DB.KV().OpenIterator(
@@ -133,16 +132,16 @@ var _ = Describe("Legacy device drop", func() {
 			Name:       "Bus",
 			Properties: msgpack.EncodedJSON{"port": "can0"},
 		}
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
+		Expect(gorp.WrapWriter[device.Key, *device.Device](node.DB).Set(
 			ctx,
-			unknown,
-			badNI,
-			knownNI,
-			canDev,
+			&unknown,
+			&badNI,
+			&knownNI,
+			&canDev,
 		)).To(Succeed())
-		Expect(gorp.WrapWriter[status.Key, status.Status[any]](node.DB).Set(
+		Expect(gorp.WrapWriter[status.Key, *status.Status[any]](node.DB).Set(
 			ctx,
-			status.Status[any]{
+			&status.Status[any]{
 				Key:     uuid.New().String(),
 				Name:    unknown.Name,
 				Variant: status.VariantSuccess,
@@ -151,7 +150,9 @@ var _ = Describe("Legacy device drop", func() {
 			},
 		)).To(Succeed())
 		r = role.Role{Key: uuid.New(), Name: "Operator"}
-		Expect(gorp.WrapWriter[role.Key, role.Role](node.DB).Set(ctx, r)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[role.Key, *role.Role](node.DB).Set(ctx, &r),
+		).To(Succeed())
 		pol = policy.Policy{
 			Key:  uuid.New(),
 			Name: "Devices",
@@ -163,7 +164,7 @@ var _ = Describe("Legacy device drop", func() {
 			},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](node.DB).Set(ctx, pol)).
+		Expect(gorp.WrapWriter[policy.Key, *policy.Policy](node.DB).Set(ctx, &pol)).
 			To(Succeed())
 	})
 

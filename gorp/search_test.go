@@ -26,9 +26,9 @@ import (
 )
 
 func indexedText(
-	e **indexedEntry,
+	e *indexedEntry,
 ) []string {
-	return []string{(*e).Name, (*e).Category}
+	return []string{e.Name, e.Category}
 }
 
 func newTextIndex() *gorp.SearchIndex[int32, *indexedEntry] {
@@ -77,7 +77,7 @@ var _ = Describe("SearchIndex", func() {
 
 	stage := func(ctx SpecContext, tx gorp.Tx, entry *indexedEntry) {
 		GinkgoHelper()
-		Expect(table.NewCreate().Entry(&entry).Exec(ctx, tx)).To(Succeed())
+		Expect(table.NewCreate().Entry(entry).Exec(ctx, tx)).To(Succeed())
 	}
 
 	find := func(ctx SpecContext, tx gorp.Tx, term string) []int32 {
@@ -124,11 +124,11 @@ var _ = Describe("SearchIndex", func() {
 
 		It("Should index entries that a committed tx writes", func(ctx SpecContext) {
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 5, Name: "flow meter"})).
+				Entry(&indexedEntry{ID: 5, Name: "flow meter"}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(find(ctx, db, "flow")).To(Equal([]int32{5}))
 			Expect(table.NewCreate().
-				Entry(new(&indexedEntry{ID: 5, Name: "valve"})).
+				Entry(&indexedEntry{ID: 5, Name: "valve"}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(find(ctx, db, "flow")).To(BeEmpty())
 			Expect(table.NewDelete().
@@ -348,8 +348,8 @@ var _ = Describe("SearchIndex", func() {
 		It("Should read the full matches for the other filters only up to the first "+
 			"they keep", func(ctx SpecContext) {
 			var checked []int32
-			counted := gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
-				checked = append(checked, (*e).ID)
+			counted := gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+				checked = append(checked, e.ID)
 				return true, nil
 			})
 			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
@@ -388,8 +388,8 @@ var _ = Describe("SearchIndex", func() {
 			func(ctx SpecContext) {
 				errCheck := errors.New("check failed")
 				failing := gorp.Match(
-					func(_ gorp.Context, e **indexedEntry) (bool, error) {
-						if (*e).ID == 1 {
+					func(_ gorp.Context, e *indexedEntry) (bool, error) {
+						if e.ID == 1 {
 							return false, errCheck
 						}
 						return false, nil
@@ -410,7 +410,7 @@ var _ = Describe("SearchIndex", func() {
 				)
 				searching := gorp.Match(func(
 					gctx gorp.Context,
-					_ **indexedEntry,
+					_ *indexedEntry,
 				) (bool, error) {
 					if !armed {
 						return true, nil
@@ -442,7 +442,7 @@ var _ = Describe("SearchIndex", func() {
 				stage(ctx, tx, &indexedEntry{ID: 5, Name: "valve"})
 				armed := true
 				renaming := gorp.Match(
-					func(_ gorp.Context, e **indexedEntry) (bool, error) {
+					func(_ gorp.Context, e *indexedEntry) (bool, error) {
 						if armed {
 							armed = false
 							stage(ctx, tx, &indexedEntry{
@@ -451,7 +451,7 @@ var _ = Describe("SearchIndex", func() {
 								Category: "analog",
 							})
 						}
-						return (*e).ID != 1, nil
+						return e.ID != 1, nil
 					},
 				)
 				Expect(retrieveIDs(ctx, tx, table.NewRetrieve().
@@ -476,7 +476,7 @@ var _ = Describe("SearchIndex", func() {
 			createIndexed(ctx, failing, searchEntries...)
 			failed = newTextIndex()
 			categories = gorp.NewLookupIndex(
-				"category", func(e **indexedEntry) string { return (*e).Category },
+				"category", func(e *indexedEntry) string { return e.Category },
 			)
 			DeferClose(openIndexedTable(ctx, failing, categories, failed))
 			Expect(categories.Get(ctx, nil, "x")).Error().
@@ -546,14 +546,14 @@ var _ = Describe("SearchIndex", func() {
 })
 
 func notID(id int32) gorp.Filter[int32, *indexedEntry] {
-	return gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
-		return (*e).ID != id, nil
+	return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+		return e.ID != id, nil
 	})
 }
 
 func matchName(name string) gorp.Filter[int32, *indexedEntry] {
-	return gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
-		return (*e).Name == name, nil
+	return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+		return e.Name == name, nil
 	})
 }
 
@@ -567,8 +567,8 @@ var _ = Describe("NewWeightedSearchIndex", func() {
 	weighted := func() *gorp.SearchIndex[int32, *indexedEntry] {
 		return gorp.NewWeightedSearchIndex(
 			"text",
-			func(e **indexedEntry) []string { return []string{(*e).Name} },
-			func(e **indexedEntry) []string { return []string{(*e).Category} },
+			func(e *indexedEntry) []string { return []string{e.Name} },
+			func(e *indexedEntry) []string { return []string{e.Category} },
 		)
 	}
 	find := func(
@@ -614,7 +614,7 @@ var _ = Describe("NewWeightedSearchIndex", func() {
 		createIndexed(ctx, failing, entries...)
 		idx := weighted()
 		categories := gorp.NewLookupIndex(
-			"category", func(e **indexedEntry) string { return (*e).Category },
+			"category", func(e *indexedEntry) string { return e.Category },
 		)
 		DeferClose(openIndexedTable(ctx, failing, categories, idx))
 		Expect(categories.Get(ctx, nil, "x")).Error().

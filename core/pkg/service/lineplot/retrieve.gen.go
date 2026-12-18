@@ -30,7 +30,7 @@ const tableName = "lineplot"
 // Retrieve is used to retrieve LinePlot records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, LinePlot]
+	gorp    gorp.Retrieve[Key, *LinePlot]
 	indexes indexes
 }
 
@@ -39,13 +39,13 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name           *gorp.SortedIndex[Key, LinePlot, string]
-	group          *gorp.KeyReference[Key, LinePlot, group.Key]
-	project        *gorp.KeyReference[Key, LinePlot, project.Key]
-	rangesColorKey *gorp.KeyReference[Key, LinePlot, color.Key]
-	linesColorKey  *gorp.KeyReference[Key, LinePlot, color.Key]
-	rulesColorKey  *gorp.KeyReference[Key, LinePlot, color.Key]
-	search         *gorp.SearchIndex[Key, LinePlot]
+	name           *gorp.SortedIndex[Key, *LinePlot, string]
+	group          *gorp.KeyReference[Key, *LinePlot, group.Key]
+	project        *gorp.KeyReference[Key, *LinePlot, project.Key]
+	rangesColorKey *gorp.KeyReference[Key, *LinePlot, color.Key]
+	linesColorKey  *gorp.KeyReference[Key, *LinePlot, color.Key]
+	rulesColorKey  *gorp.KeyReference[Key, *LinePlot, color.Key]
+	search         *gorp.SearchIndex[Key, *LinePlot]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -53,11 +53,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, LinePlot, string](
+		name: gorp.NewSortedIndex[Key, *LinePlot, string](
 			"name",
 			func(e *LinePlot) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -83,7 +83,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, project.Key]{
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, project.Key]{
 			Name:     "project",
 			Table:    "project",
 			OnDelete: gorp.Cascade,
@@ -108,7 +108,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rangesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
+		rangesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
 			Name:     "ranges.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -227,10 +227,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Ranges {
@@ -254,7 +255,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		linesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
+		linesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
 			Name:     "lines.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -322,10 +323,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i3 := range e.Lines {
@@ -338,7 +340,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rulesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
+		rulesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
 			Name:     "rules.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -406,10 +408,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i3 := range e.Rules {
@@ -422,7 +425,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, LinePlot](
+		search: gorp.NewSearchIndex[Key, *LinePlot](
 			"search",
 			func(e *LinePlot) []string {
 				return []string{e.Name}
@@ -433,8 +436,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, LinePlot] {
-	return []gorp.Index[Key, LinePlot]{
+func (i indexes) all() []gorp.Index[Key, *LinePlot] {
+	return []gorp.Index[Key, *LinePlot]{
 		i.name,
 		i.search,
 	}
@@ -442,8 +445,8 @@ func (i indexes) all() []gorp.Index[Key, LinePlot] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, LinePlot] {
-	return []gorp.Reference[Key, LinePlot]{
+func (i indexes) references() []gorp.Reference[Key, *LinePlot] {
+	return []gorp.Reference[Key, *LinePlot]{
 		i.group,
 		i.project,
 		i.rangesColorKey,
@@ -455,13 +458,13 @@ func (i indexes) references() []gorp.Reference[Key, LinePlot] {
 // MatchSearch matches the lineplots whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, LinePlot]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *LinePlot]
 
 // OrderBy walks the lineplots in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -471,7 +474,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, LinePlot] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *LinePlot] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -483,7 +486,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, LinePlot] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *LinePlot] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -500,27 +503,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, LinePlot]
+type Filter = gorp.BoundFilter[Retrieve, Key, *LinePlot]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *LinePlot) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, LinePlot](f)
+	return gorp.MatchBound[Retrieve, Key, *LinePlot](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, LinePlot](fs...)
+	return gorp.AndBound[Retrieve, Key, *LinePlot](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, LinePlot](fs...)
+	return gorp.OrBound[Retrieve, Key, *LinePlot](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, LinePlot](f)
+	return gorp.NotBound[Retrieve, Key, *LinePlot](f)
 }
 
 // Search filters the lineplots to those whose text matches
@@ -538,8 +541,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, LinePlot] {
-		return gorp.MatchKeys[Key, LinePlot](keys...)
+	return func(Retrieve) gorp.Filter[Key, *LinePlot] {
+		return gorp.MatchKeys[Key, *LinePlot](keys...)
 	}
 }
 
@@ -547,7 +550,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -555,7 +558,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for lineplots whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -563,13 +566,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // lineplots with keys to v.
 func setGroup(
-	table *gorp.Table[Key, LinePlot],
+	table *gorp.Table[Key, *LinePlot],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, LinePlot] {
+) gorp.Update[Key, *LinePlot] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, LinePlot](keys...)).
-		Change(func(_ gorp.Context, e LinePlot) LinePlot {
+		Where(gorp.MatchKeys[Key, *LinePlot](keys...)).
+		Change(func(_ gorp.Context, e *LinePlot) *LinePlot {
 			e.Group = v
 			return e
 		})
@@ -579,7 +582,7 @@ func setGroup(
 // whose Project matches any of the provided
 // values.
 func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.project.Filter(vals...)
 	}
 }
@@ -587,7 +590,7 @@ func MatchProjects(vals ...project.Key) Filter {
 // MatchHasProject returns a filter for lineplots whose
 // Project holds a target when has is true, and holds none when has is false.
 func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.project.FilterHolding(has)
 	}
 }
@@ -605,14 +608,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple lineplots match, the first one is
 // used.
 func (r Retrieve) Entry(e *LinePlot) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of lineplots as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]LinePlot) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

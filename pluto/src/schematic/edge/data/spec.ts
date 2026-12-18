@@ -12,8 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import type { Spec } from "@/schematic/edge/spec";
 
-export const spec: Spec<"data", schematic.DataEdgeConfig> = Segmented.createSpec(
-  "data",
-  "Data",
-  { glyph: "circle" },
-);
+export const spec: Spec<"data", schematic.DataEdgeConfig> = {
+  ...Segmented.createSpec("data", "Data", { glyph: "circle" }),
+  wire: true,
+};

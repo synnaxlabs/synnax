@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of secrets.
-func (s *Service) Resources() *resource.TableProvider[Key, Secret] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Secret]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Secret] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Secret]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

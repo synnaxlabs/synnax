@@ -8,23 +8,24 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
-from collections.abc import Awaitable
+import threading
 
 
-async def ticks_while[T](aw: Awaitable[T]) -> tuple[T, int]:
-    """Awaits aw and counts the ticks a concurrent task gets on the event loop. A call
-    that blocks the loop leaves the count near zero.
-    """
-    ticks = 0
+class LoopResponse:
+    """Checks whether the event loop answers while a worker waits."""
 
-    async def tick() -> None:
-        nonlocal ticks
-        while True:
-            await asyncio.sleep(0.01)
-            ticks += 1
+    def __init__(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._reply = threading.Event()
+        self.received = False
 
-    ticker = asyncio.create_task(tick())
-    try:
-        return await aw, ticks
-    finally:
-        ticker.cancel()
+    def request(self) -> None:
+        self._reply.clear()
+        self._loop.call_soon_threadsafe(self._reply.set)
+
+    def wait(self) -> None:
+        self.received = self._reply.wait(timeout=5)
+
+    def request_and_wait(self) -> None:
+        self.request()
+        self.wait()

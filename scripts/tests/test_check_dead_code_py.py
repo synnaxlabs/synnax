@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 from check_dead_code_py import Finding, compare, main, parse, roots, to_baseline
 
@@ -83,11 +84,7 @@ class Repo:
 
     def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.root = root
-        bin_dir = root / "bin"
-        bin_dir.mkdir()
-        uvx = bin_dir / "uvx"
-        uvx.write_text(FAKE_UVX)
-        uvx.chmod(0o755)
+        bin_dir = write_stubs(root / "bin", {"uvx": FAKE_UVX})
         (root / ".github").mkdir()
         (root / "scripts").mkdir()
         (root / "pyproject.toml").write_text(

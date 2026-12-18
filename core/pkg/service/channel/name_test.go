@@ -67,7 +67,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 	}
 	createAgain := func(ctx SpecContext, ch *channel.Channel) error {

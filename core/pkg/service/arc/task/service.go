@@ -46,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("arc.task.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -54,7 +54,7 @@ func (c ServiceConfig) Validate() error {
 // Service owns the stored configuration records of the Arc task type.
 type Service struct {
 	// Config stores arc task configuration records.
-	Config  *config.Service[Config]
+	Config  *config.Service[Config, *Config]
 	indexes indexes
 	closer  xio.MultiCloser
 }
@@ -71,7 +71,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Config, err = config.OpenService(
-		ctx, config.ServiceConfig[Config]{
+		ctx, config.ServiceConfig[Config, *Config]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            Type,
@@ -97,8 +97,8 @@ func (s *Service) Close() error { return s.closer.Close() }
 
 // MatchArcs returns a filter for the tasks that run any of the Arcs with keys.
 func (s *Service) MatchArcs(arcs ...arc.Key) task.Filter {
-	return func(task.Retrieve) gorp.Filter[task.Key, task.Task] {
-		return s.indexes.arcKey.FilterAs[task.Task](arcs...)
+	return func(task.Retrieve) gorp.Filter[task.Key, *task.Task] {
+		return s.indexes.arcKey.FilterAs[*task.Task](arcs...)
 	}
 }
 

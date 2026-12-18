@@ -114,3 +114,22 @@ class TestClient:
             ],
         )
         assert [t.name for t in tables] == ["Multi 1", "Multi 2"]
+
+    def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should add a row to a table, then replace the config of a cell."""
+        t = client.tables.create(name="Edit", project=project.key)
+        cell = table.Cell(key="a", config=table.TextCellConfig(value="Before"))
+        replaced = table.Cell(key="a", config=table.TextCellConfig(value="After"))
+        client.tables.dispatch(
+            t.key,
+            [
+                table.add_row(
+                    table.AddRowPayload(index=0, key="r", size=40, cells=[cell])
+                ),
+                table.set_cell(table.SetCellPayload(cell=replaced)),
+            ],
+        )
+        [row] = client.tables.retrieve(key=t.key).rows
+        assert row.key == "r"
+        assert row.size == 40
+        assert row.cells == [replaced]

@@ -57,19 +57,14 @@ command_keys(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
     return keys;
 }
 
-/// @returns the method and URL of req, to name it in a status.
-std::string describe(const Request &req) {
-    return std::string(to_string(req.method)) + " " + req.url;
-}
-
 /// @returns the error of a sent request whose data names the request, or nil when the
 /// endpoint accepted it.
 x::errors::Error
 send_error(const Request &req, const Response &resp, const x::errors::Error &req_err) {
-    if (req_err) return {req_err, describe(req) + ": " + req_err.data()};
+    if (req_err) return {req_err, req.describe() + ": " + req_err.data()};
     const auto status_err = errors::from_status(resp.status_code);
     if (!status_err) return x::errors::NIL;
-    auto msg = describe(req) + " returned " + std::to_string(resp.status_code);
+    auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
     if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
     return {status_err, msg};
 }
@@ -248,12 +243,12 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         );
         if (result.refused)
             refused.push_back(
-                "Dropped a command for " + describe(base) + ": " +
+                "Dropped a command for " + base.describe() + ": " +
                 result.refused.data() + "."
             );
         if (result.error) {
             if (first_error_type.empty()) first_error_type = result.error.type();
-            error_msgs.push_back(describe(base) + ": " + result.error.data());
+            error_msgs.push_back(base.describe() + ": " + result.error.data());
         }
     }
 

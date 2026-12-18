@@ -28,16 +28,14 @@ func alphaEntries() []TableEntry {
 
 var _ = Describe("Translator", func() {
 	It("Should pack the color into one field", func() {
-		msg := MustSucceed(
-			pb.ColorToPB(color.Color{R: 0x12, G: 0x34, B: 0x56, A: 0x78}),
-		)
+		msg := pb.ColorToPB(color.Color{R: 0x12, G: 0x34, B: 0x56, A: 0x78})
 		Expect(msg.GetRgba()).To(Equal(uint32(0x12345678)))
 	})
 
 	DescribeTable("Should round-trip every alpha through the wire",
 		func(a int) {
 			original := color.Color{R: 10, G: 20, B: 30, A: uint8(a)}
-			data := MustSucceed(proto.Marshal(MustSucceed(pb.ColorToPB(original))))
+			data := MustSucceed(proto.Marshal(pb.ColorToPB(original)))
 			var msg pb.Color
 			Expect(proto.Unmarshal(data, &msg)).To(Succeed())
 			Expect(pb.ColorFromPB(&msg)).To(Equal(original))

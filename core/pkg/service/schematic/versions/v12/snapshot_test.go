@@ -44,9 +44,9 @@ var _ = Describe("SnapshotMigration", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v11.Key, v11.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v11.Key, v11.Schematic]().
-			Entries(&[]v11.Schematic{snapshot, ranged, live}).
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v11.Key, *v11.Schematic]{DB: db}))
+		Expect(gorp.NewCreate[v11.Key, *v11.Schematic]().
+			Entries(&[]*v11.Schematic{&snapshot, &ranged, &live}).
 			Exec(ctx, db)).To(Succeed())
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -60,8 +60,7 @@ var _ = Describe("SnapshotMigration", func() {
 			Migrations:      []gorp.Migration{v12.SnapshotMigration},
 		})).To(Succeed())
 		stored = nil
-		Expect(gorp.NewRetrieve[v11.Key, v11.Schematic]().
-			Entries(&stored).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v11.Key, *v11.Schematic](), &stored).
 			Exec(ctx, db)).To(Succeed())
 	})
 

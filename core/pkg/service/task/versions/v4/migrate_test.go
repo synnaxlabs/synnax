@@ -27,7 +27,7 @@ var _ = Describe("Migration", func() {
 	It("Should lift a stored v3 task to v4", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Task]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Task]{
 			DB:   db,
 			Name: string(resource.TypeTask),
 		}))
@@ -40,7 +40,7 @@ var _ = Describe("Migration", func() {
 			ConfigHash: "hash",
 			Internal:   true,
 		}
-		Expect(gorp.NewCreate[v3.Key, v3.Task]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v3.Key, *v3.Task]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -48,9 +48,8 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v4.Migration},
 		})).To(Succeed())
 		var got v4.Task
-		Expect(gorp.NewRetrieve[v4.Key, v4.Task]().
-			Where(gorp.MatchKeys[v4.Key, v4.Task](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v4.Key, *v4.Task]().
+			Where(gorp.MatchKeys[v4.Key, *v4.Task](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v4.Task{
 			Key:        old.Key,

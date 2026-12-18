@@ -146,7 +146,7 @@ func extractSemanticTokens(
 		}
 		// A member of a stage or sequence parameter is a stage or a sequence.
 		if parameterMembers.Contains(i) {
-			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeFunction)
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeStage)
 			continue
 		}
 		var prevType, nextType int

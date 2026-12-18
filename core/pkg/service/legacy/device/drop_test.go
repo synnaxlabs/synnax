@@ -89,7 +89,7 @@ var _ = Describe("DropMigration", func() {
 			Properties: msgpack.EncodedJSON{},
 		}
 		Expect(ddb.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, d)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
 		})).To(Succeed())
 	}
 	run := func(ctx SpecContext) {
@@ -103,7 +103,7 @@ var _ = Describe("DropMigration", func() {
 	exists := func(ctx SpecContext, key device.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(svc.NewRetrieve().
-			Where(gorp.MatchKeys[device.Key, device.Device](key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](key)).
 			Exists(ctx, ddb))
 	}
 	objects := func(ctx SpecContext) []resource.ID {

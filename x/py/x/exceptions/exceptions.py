@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any, override
 
 from pydantic import BaseModel
 
@@ -22,6 +23,16 @@ class Error(Exception):
     """The base of every exception class that Synnax defines, and of every error that
     the Core sends. Built-in exceptions such as TimeoutError do not inherit it.
     """
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        # The default calls the class with args, which fails for a subclass whose
+        # constructor takes other arguments. A multiprocessing.Pool then hangs.
+        return _rebuild, (type(self), self.args), self.__dict__
+
+
+def _rebuild(cls: type[Error], args: tuple[Any, ...]) -> Error:
+    return cls.__new__(cls, *args)
 
 
 class ExceptionPayload(BaseModel):

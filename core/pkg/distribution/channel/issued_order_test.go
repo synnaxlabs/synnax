@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -66,6 +67,8 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 		}
 		svc := open()
 		MustSucceed(svc.Allocate(ctx, []channel.Channel{ch}))
+		release := sync.OnceFunc(func() { close(slow.release) })
+		DeferCleanup(release)
 		slow.holding.Store(true)
 		allocate := func() <-chan []channel.Channel {
 			done := make(chan []channel.Channel, 1)
@@ -76,7 +79,7 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 			return done
 		}
 		firstDone := allocate()
-		<-slow.entered
+		Eventually(slow.entered).Should(BeClosed())
 		secondDone := allocate()
 		// A second Allocate that does not wait for the first writes its counter first.
 		var second []channel.Channel
@@ -84,10 +87,12 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 		case second = <-secondDone:
 		case <-time.After(200 * time.Millisecond):
 		}
-		close(slow.release)
-		first := (<-firstDone)[0]
+		release()
+		var allocated []channel.Channel
+		Eventually(firstDone).Should(Receive(&allocated))
+		first := allocated[0]
 		if second == nil {
-			second = <-secondDone
+			Eventually(secondDone).Should(Receive(&second))
 		}
 		last := second[0]
 		Expect(last.LocalKey).To(Equal(first.LocalKey + 1))

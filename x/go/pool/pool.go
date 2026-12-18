@@ -67,14 +67,12 @@ func (p *Pool[K, A]) Acquire(key K) (A, error) {
 	if p.pool == nil {
 		return types.Zero[A](), ErrClosed
 	}
-	if adapters, ok := p.pool[key]; ok {
-		for _, adapter := range adapters {
-			if adapter.Healthy() {
-				if err := adapter.Acquire(); err != nil {
-					return types.Zero[A](), err
-				}
-				return adapter, nil
+	for _, adapter := range p.pool[key] {
+		if adapter.Healthy() {
+			if err := adapter.Acquire(); err != nil {
+				return types.Zero[A](), err
 			}
+			return adapter, nil
 		}
 	}
 	return p.open(key)

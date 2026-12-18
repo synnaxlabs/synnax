@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Reports every exported Go identifier that no other package uses, in every Go module
-# for three GOOS values. CI fails a change only on the findings it adds, for Linux.
+# for three GOOS values. CI fails a change only on the findings it adds, for Linux and
+# Windows.
 
 name: Check - Go exports
 

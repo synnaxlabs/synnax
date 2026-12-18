@@ -78,6 +78,11 @@ x::errors::Error Config::enroll() {
     if (const auto err = client.auth->authenticate()) return err;
     const auto [cluster_key, key_err] = parse_cluster_key(client.connectivity->check());
     if (key_err) return key_err;
+    // A stop waits for these calls, as one that it cuts could leave a rack or a key
+    // that nothing uses.
+    auto creator_cfg = this->connection;
+    creator_cfg.canceler = this->cancelers.closing;
+    const auto creator = synnax::Synnax(creator_cfg, {}, client.auth);
     std::pair<synnax::rack::Rack, x::errors::Error> res;
     bool created = false;
     if (this->remote_info.rack_key != 0 &&
@@ -86,22 +91,22 @@ x::errors::Error Config::enroll() {
         if (res.second.matches(x::errors::NOT_FOUND)) {
             LOG(INFO) << "rack " << this->remote_info.rack_key
                       << " not found. Creating a new rack";
-            res = create_rack(client);
+            res = create_rack(creator);
             created = true;
         }
     } else {
-        res = create_rack(client);
+        res = create_rack(creator);
         created = true;
     }
     if (res.second) return res.second;
-    auto [key, create_err] = client.api_keys.create(
+    auto [key, create_err] = creator.api_keys.create(
         API_KEY_NAME,
         synnax::rack::resource_id(res.first.key)
     );
     if (create_err) {
         // A retry creates another rack, so remove the one no key logs in as.
         if (created)
-            if (const auto del_err = client.racks.del(res.first.key))
+            if (const auto del_err = creator.racks.del(res.first.key))
                 LOG(WARNING) << "failed to remove rack " << res.first.key << ": "
                              << del_err;
         if (!create_err.matches(synnax::auth::ERR_ACCESS_DENIED)) return create_err;
@@ -129,11 +134,11 @@ Config::log_in(x::args::Parser &args, const synnax::Config &conn) {
     if (auto err = cfg.load_persisted_state(args)) return {cfg, err};
     const auto &saved = cfg.connection;
     if (!saved.api_key.empty()) {
-        // Each client applies SYNNAX_CLIENT_CA_CERT, so the comparison does too.
+        // Each client applies the TLS environment, so the comparison does too.
         auto conn_pair = conn;
-        conn_pair.override_tls_default();
+        if (auto err = conn_pair.override_tls_default()) return {cfg, err};
         auto saved_pair = saved;
-        saved_pair.override_tls_default();
+        if (auto err = saved_pair.override_tls_default()) return {cfg, err};
         const auto [conn_tls, conn_err] = conn_pair.tls();
         if (conn_err) return {cfg, conn_err};
         const auto [saved_tls, saved_err] = saved_pair.tls();
@@ -201,28 +206,45 @@ x::errors::Error Config::load_remote() {
     );
 }
 
-x::errors::Error Config::check_core() const {
-    const auto client = synnax::Synnax(this->connection);
-    const auto core = client.connectivity->check();
+namespace {
+/// @returns CORE_CHANGED when core is not cluster, or the error of the check that gave
+/// core.
+x::errors::Error
+match_cluster(const synnax::connection::State &core, const x::uuid::UUID &cluster) {
     const auto [cluster_key, err] = parse_cluster_key(core);
     if (err) return err;
-    if (cluster_key != this->remote_info.cluster_key)
-        return x::errors::Error(
-            CORE_CHANGED,
-            "the Core is now cluster " + cluster_key.to_string() + ", not " +
-                this->remote_info.cluster_key.to_string() +
-                ". The Driver stops so that it can start again on the new cluster"
-        );
-    const bool incompatible = !synnax::connection::versions_compatible(
-        driver::version::get(),
-        core.node_version
+    if (cluster_key == cluster) return x::errors::NIL;
+    return x::errors::Error(
+        CORE_CHANGED,
+        "the Core is now cluster " + cluster_key.to_string() + ", not " +
+            cluster.to_string() +
+            ". The Driver stops so that it can start again on the new cluster"
     );
-    if (incompatible != this->incompatible_core_version.has_value())
+}
+}
+
+x::errors::Error
+check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster) {
+    return match_cluster(client.connectivity->check(), cluster);
+}
+
+x::errors::Error
+Config::check_core(const synnax::Synnax &client, const Compatible &compatible) const {
+    const auto core = client.connectivity->check();
+    if (const auto err = match_cluster(core, this->remote_info.cluster_key)) return err;
+    const bool incompatible = !compatible(core.node_version);
+    if (incompatible == this->incompatible_core_version.has_value())
+        return x::errors::NIL;
+    if (incompatible)
         return x::errors::Error(
-            CORE_CHANGED,
-            "the Core now runs version " + core.node_version +
-                ". The Driver stops so that it can start again for this version"
+            NEEDS_UPDATE,
+            "Core " + core.node_version + " runs another minor than Driver " +
+                std::string(driver::version::get()) + "."
         );
-    return x::errors::NIL;
+    return x::errors::Error(
+        CORE_CHANGED,
+        "the Core now runs version " + core.node_version +
+            ". The Driver stops so that it can start again for this version"
+    );
 }
 }

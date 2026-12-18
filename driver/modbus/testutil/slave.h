@@ -56,7 +56,7 @@ struct SlaveConfig {
     std::string host = "127.0.0.1";
     /// @brief the TCP port to listen on. 0 picks a free port, which port() returns
     /// after start.
-    int port = 1502;
+    int port = 0;
     /// @brief function codes the slave answers with an illegal function exception.
     std::set<int> reject_function_codes;
     /// @brief units the slave never answers, as if they were offline.

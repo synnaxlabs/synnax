@@ -51,7 +51,7 @@ const readZSchema = z.object({
    * record of the topic whose key no other read of the topic names, keyless records
    * included.
    */
-  recordKey: z.string().min(1, "Record key is required").optional(),
+  recordKey: zod.nullToUndefined(z.string().min(1, "Record key is required")),
   /** message is the ICD message that the values of the records hold. */
   message: icd.messageKeyZ
     .min(1, "Message is required")
@@ -278,7 +278,7 @@ const clusterZSchema = z.object({
   /** status is the current connection status of the cluster. */
   status: statusZ.optional(),
   /** group is the group the cluster sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type ClusterZSchema = typeof clusterZSchema;
 export interface ClusterZ extends ClusterZSchema {}

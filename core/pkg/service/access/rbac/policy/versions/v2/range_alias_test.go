@@ -38,16 +38,15 @@ var _ = Describe("RangeAliasMigration", func() {
 			},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
-		Expect(gorp.WrapWriter[v2.Key, v2.Policy](db).Set(ctx, p)).To(Succeed())
+		Expect(gorp.WrapWriter[v2.Key, *v2.Policy](db).Set(ctx, &p)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Policy",
 			Migrations: []gorp.Migration{v2.RangeAliasMigration},
 		})).To(Succeed())
 		var out v2.Policy
-		Expect(gorp.NewRetrieve[v2.Key, v2.Policy]().
-			Where(gorp.MatchKeys[v2.Key, v2.Policy](p.Key)).
-			Entry(&out).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Policy]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Policy](p.Key)), &out).
 			Exec(ctx, db)).To(Succeed())
 		Expect(out.Objects).To(Equal([]resource.ID{channel}))
 	})

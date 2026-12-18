@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type task } from "@synnaxlabs/client";
+import { ni, rack, type task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { closedBounds } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-export const PREFIX = "ni";
+export const PREFIX = rack.integrationZ.enum.ni;
 
 export type Units = ni.Units;
 export type AccelUnits = ni.AccelUnits;
@@ -106,14 +106,39 @@ const tableScaleZ = ni.tableScaleZ
     }
   });
 
+const polynomialScaleZ = ni.polynomialScaleZ.refine(
+  ({ reverseCoeffs }) => reverseCoeffs.length > 0,
+  { message: "Reverse coefficients are required", path: ["reverseCoeffs"] },
+);
+
 export const SCALE_SCHEMAS = {
   ...ni.SCALE_SCHEMAS,
   map: mapScaleZ,
+  polynomial: polynomialScaleZ,
   table: tableScaleZ,
 } as Record<ScaleType, z.ZodType<Scale>>;
 
 export const createScale = (type: ScaleType): Scale =>
-  SCALE_SCHEMAS[type].parse({ type });
+  (ni.SCALE_SCHEMAS as Record<ScaleType, z.ZodType<Scale>>)[type].parse({ type });
+
+const validateScales = ({
+  value: channels,
+  issues,
+}: z.core.ParsePayload<Array<AIChannel | AOChannel | CIChannel>>) =>
+  channels.forEach((channel, i) => {
+    if (!("customScale" in channel)) return;
+    const { customScale } = channel;
+    const result = SCALE_SCHEMAS[customScale.type].safeParse(customScale);
+    result.error?.issues.forEach(({ message, path }) =>
+      issues.push({
+        code: "custom",
+        message,
+        continue: true,
+        path: [i, "customScale", ...path],
+        input: channels,
+      }),
+    );
+  });
 
 export type AIChannel = ni.AIChannel;
 export type AIChannelType = ni.device.AIChannelType;
@@ -365,10 +390,11 @@ const deployStateRateZ = z.number().positive().max(50000);
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
+      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -388,10 +414,11 @@ export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
 export const counterReadConfigZ = ni.counterReadConfigZ;
 
 export const deployCounterReadConfigZ = ni.counterReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
+      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -424,6 +451,7 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
+    .check(validateScales)
     .check(Task.validateWriteChannels)
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
@@ -442,7 +470,7 @@ export type AnalogWriteSchemas = typeof ANALOG_WRITE_SCHEMAS;
 export const digitalReadConfigZ = ni.digitalReadConfigZ;
 
 export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.diChannelZ)

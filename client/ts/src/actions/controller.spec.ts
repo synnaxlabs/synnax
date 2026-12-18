@@ -1840,6 +1840,40 @@ describe("actions.Controller", () => {
       expect(docs.get("missing")).toBeUndefined();
     });
 
+    describe("a frame during a retrieve of the uncached doc", () => {
+      it("fetches the doc again when the read predates the frame", async () => {
+        const { fetch, calls } = createHeldFetch();
+        const { docs, controller } = setupStore({ fetch });
+        const read = docs.retrieve(["k"]);
+        await expect.poll(() => calls.length).toBe(1);
+        controller.applyRemote("k", 5, "foreign-1", [set("a", 1)]);
+        calls[0](readOf(4, { a: 0 }));
+        await read;
+        await expect.poll(() => calls.length).toBe(2);
+        calls[1](readOf(5, { a: 1 }));
+        await expect.poll(() => docs.get("k")?.values).toEqual({ a: 1 });
+      });
+
+      it("does not fetch the doc again when the read holds the frame", async () => {
+        const held = createHeldFetch();
+        const fetch = vi.fn(async (_: string[]) => await held.fetch());
+        const { calls } = held;
+        const { docs, controller } = setupStore({ fetch });
+        const read = docs.retrieve(["k"]);
+        await expect.poll(() => calls.length).toBe(1);
+        controller.applyRemote("k", 5, "foreign-1", [set("a", 1)]);
+        calls[0](readOf(5, { a: 1 }));
+        await read;
+        // A refetch of "k" would join this batch.
+        const next = docs.retrieve(["j"]);
+        await expect.poll(() => calls.length).toBe(2);
+        calls[1]({ records: [{ key: "j", values: {} }], seq: 6 });
+        await next;
+        expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k"], ["j"]]);
+        expect(docs.get("k")?.values).toEqual({ a: 1 });
+      });
+    });
+
     describe("listed fields", () => {
       const listed = (a: Action) => a.type === "set" && a.key === "name";
 

@@ -42,7 +42,7 @@ type env struct {
 	db     *gorp.DB
 	grants *grant.Service
 	svc    *secret.Service
-	racks  *gorp.Table[rack.Key, rack.Rack]
+	racks  *gorp.Table[rack.Key, *rack.Rack]
 	now    telem.TimeStamp
 	// folder is the secrets folder of the Core's rack. Nil for no folder.
 	folder fs.FS
@@ -72,7 +72,7 @@ func newStore(ctx SpecContext) *env {
 	e.db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(e.db.Run)
 	e.grants = MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: e.db}))
-	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   e.db,
 		Name: "rack",
 	}))
@@ -109,11 +109,11 @@ func (d *device) DecodeOrc(r *orc.Reader) (err error) {
 // openDevices opens a table of devices that use their password secret.
 func (e *env) openDevices(ctx SpecContext) {
 	GinkgoHelper()
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, device]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *device]{
 		DB:   e.db,
 		Name: "device",
-		References: []gorp.Reference[string, device]{
-			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, device, secret.Key]{
+		References: []gorp.Reference[string, *device]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *device, secret.Key]{
 				Name:     "password",
 				Table:    "secret",
 				OnDelete: gorp.Restrict,
@@ -208,10 +208,10 @@ var _ = Describe("Service", func() {
 				e := newStore(ctx)
 				old := MustSucceed(gorp.OpenTable(
 					ctx,
-					gorp.TableConfig[v0.Key, v0.Secret]{DB: e.db, Name: "secret"},
+					gorp.TableConfig[v0.Key, *v0.Secret]{DB: e.db, Name: "secret"},
 				))
 				base := v0.Base{Key: uuid.New(), Name: "Key"}
-				Expect(gorp.NewCreate[v0.Key, v0.Secret]().
+				Expect(gorp.NewCreate[v0.Key, *v0.Secret]().
 					Entry(&v0.Secret{Variant: v0.FileSecret{Base: base, FileName: "k"}}).
 					Exec(ctx, e.db)).To(Succeed())
 				Expect(old.Close()).To(Succeed())
@@ -298,7 +298,7 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx)
 				s := e.createStored(ctx, "Password", "hunter2")
 				e.openDevices(ctx)
-				Expect(gorp.NewCreate[string, device]().
+				Expect(gorp.NewCreate[string, *device]().
 					Entry(&device{Key: "d1", Password: s.Base().Key}).
 					Exec(ctx, e.db)).To(Succeed())
 				Expect(e.svc.Uses(ctx, e.db, s.Base().Key)).
@@ -314,7 +314,7 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx)
 				renamed := e.createStored(ctx, "Before", "a")
 				deleted := e.createStored(ctx, "Deleted", "b")
-				var changes []gorp.EntryChange[secret.Key, secret.Secret]
+				var changes []gorp.EntryChange[secret.Key, *secret.Secret]
 				DeferCleanup(
 					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
@@ -337,7 +337,10 @@ var _ = Describe("Service", func() {
 				kinds := make(map[secret.Key]gorp.ChangeKind, len(changes))
 				names := make(map[secret.Key]string, len(changes))
 				for _, ch := range changes {
-					kinds[ch.Key], names[ch.Key] = ch.Kind, ch.Value.Base().Name
+					kinds[ch.Key] = ch.Kind
+					if ch.Kind != gorp.ChangeDelete {
+						names[ch.Key] = ch.Value.Base().Name
+					}
 				}
 				Expect(kinds).To(Equal(map[secret.Key]gorp.ChangeKind{
 					created.Base().Key: gorp.ChangeCreate,
@@ -357,7 +360,7 @@ var _ = Describe("Service", func() {
 				var kinds []gorp.ChangeKind
 				DeferCleanup(e.svc.Observe().OnChange(func(
 					_ context.Context,
-					r gorp.TxReader[secret.Key, secret.Secret],
+					r gorp.TxReader[secret.Key, *secret.Secret],
 				) {
 					for ch := range r {
 						kinds = append(kinds, ch.Kind)

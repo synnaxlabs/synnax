@@ -97,7 +97,7 @@ var _ = Describe(
 					},
 					Name: func(_ context.Context, err error) error { return err },
 				}
-				body := MustSucceed(framer.NewCSVEncoder(ctx).Encode(res))
+				body := MustSucceed(encode(ctx, framer.NewCSVEncoder(), res))
 				lines := strings.Split(strings.TrimSpace(string(body)), "\n")
 				stamps := make([]string, 0, len(lines))
 				for _, line := range lines[1:] {

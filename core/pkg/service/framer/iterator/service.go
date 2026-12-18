@@ -81,15 +81,19 @@ func (c Config) distribution() framer.IteratorConfig {
 }
 
 func (c Config) validate() error {
-	v := validate.New("iterator.config")
+	v := validate.New()
 	// A read without a reduction keeps every sample.
 	if c.Reduction.Variant != nil {
 		v.Exec(c.Reduction.Validate)
 	}
+	if len(c.UntimedKeys) == 0 {
+		return v.Error()
+	}
+	read := set.New(c.Keys...)
 	for _, key := range c.UntimedKeys {
 		v.Ternaryf(
 			"untimed_keys",
-			!c.Keys.Contains(key),
+			!read.Contains(key),
 			"channel %d is not requested",
 			key,
 		)
@@ -136,7 +140,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("iterator")
+	v := validate.New()
 	v.NotNil("framer", cfg.Framer)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("calculation", cfg.Calculation)
@@ -215,7 +219,7 @@ func addCalculationSegments(
 	sizes map[channel.Key]uint32,
 ) (routeInletsTo, routeOutletFrom address.Address) {
 	routeInletsTo, routeOutletFrom = "calculation", "calculation"
-	p.SetSegment("calculation", calcs, confluence.DeferErr(calcs.close))
+	p.SetSegment("calculation", calcs)
 	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
 		stride.Factor > 1 {
 		p.SetSegment("downsampler", newDownsampler(stride.Factor))
@@ -322,7 +326,7 @@ func (s *Service) openCalculated(
 	// The stored read opens last, since nothing closes it before the pacer flows.
 	if len(storedCfg.Keys) > 0 {
 		if pc.stored, err = s.cfg.Framer.NewStreamIterator(ctx, storedCfg); err != nil {
-			return nil, nil, nil, errors.Combine(err, pc.close())
+			return nil, nil, nil, errors.Combine(err, pc.close(ctx))
 		}
 	}
 	return pc, sizer, sizes, nil

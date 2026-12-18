@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"slices"
 	"sync"
 	"time"
@@ -56,13 +57,13 @@ var _ = Describe(
 		}
 		// closeWriters closes every writer of the spec, then checks each close, so a
 		// failed close leaves no writer for a later spec.
-		closeWriters := func() {
+		closeWriters := func(ctx context.Context) {
 			GinkgoHelper()
 			ws := writers
 			writers = nil
 			errs := make([]error, 0, len(ws))
 			for _, w := range ws {
-				errs = append(errs, w.Close())
+				errs = append(errs, w.Close(ctx))
 			}
 			for _, err := range errs {
 				Expect(err).ToNot(HaveOccurred())
@@ -76,14 +77,14 @@ var _ = Describe(
 			fs = xfs.NewMem()
 			opts = append([]cesium.Option{cesium.WithErrorHandler(record)}, o...)
 			db = openDBOnFS(ctx, fs, opts...)
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(closeWriters)
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
 		}
 		reopen := func(ctx SpecContext) {
 			GinkgoHelper()
-			closeWriters()
-			Expect(db.Close()).To(Succeed())
+			closeWriters(ctx)
+			Expect(db.Close(ctx)).To(Succeed())
 			db = openDBOnFS(ctx, fs, opts...)
 		}
 		open := func(
@@ -188,7 +189,7 @@ var _ = Describe(
 		) {
 			create(ctx, o...)
 			commitBeforeStamp(ctx)
-			closeWriters()
+			closeWriters(ctx)
 			Expect(at(ctx, 2)).To(Equal([]int64{2}))
 			Expect(all(ctx)).To(Equal([]int64{1, 2}))
 			reopen(ctx)
@@ -277,7 +278,7 @@ var _ = Describe(
 					)
 				}
 				expect()
-				closeWriters()
+				closeWriters(ctx)
 				expect()
 				expectReports(1)
 				reopen(ctx)
@@ -379,7 +380,7 @@ var _ = Describe(
 					)
 				}
 				expect()
-				closeWriters()
+				closeWriters(ctx)
 				expect()
 				expectReports(2)
 				reopen(ctx)
@@ -470,7 +471,7 @@ var _ = Describe(
 					MustSucceed2(b.Commit(ctx, nil))
 				}
 				expectData(ctx, samples, seconds)
-				closeWriters()
+				closeWriters(ctx)
 				expectData(ctx, samples, seconds)
 				switch outcome {
 				case dropsA:
@@ -542,7 +543,7 @@ var _ = Describe(
 			samples := []int64{110, 120, 150, 151}
 			seconds := map[int]int64{11: 110, 12: 120, 15: 150, 16: 151}
 			expectData(ctx, samples, seconds)
-			closeWriters()
+			closeWriters(ctx)
 			expectData(ctx, samples, seconds)
 			reopen(ctx)
 			expectData(ctx, samples, seconds)
@@ -569,7 +570,7 @@ var _ = Describe(
 						w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(ts)), nil),
 					)
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				}
 				stampOnce(11, 12)
 				keys := []cesium.ChannelKey{data}
@@ -588,7 +589,7 @@ var _ = Describe(
 					seconds[16] = 113
 				}
 				expectData(ctx, samples, seconds)
-				closeWriters()
+				closeWriters(ctx)
 				expectData(ctx, samples, seconds)
 				expectReports(1)
 				reopen(ctx)

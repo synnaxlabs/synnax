@@ -655,7 +655,7 @@ var _ = Describe("Delete", func() {
 			Model:    "model",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, d)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
 		})).To(Succeed())
 		Expect(del(
 			deleterOf(ctx, r),

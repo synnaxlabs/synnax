@@ -15,10 +15,11 @@ For code examples, see the
 
 ## Installation
 
-The Synnax Python client is available on PyPI. To install it, run:
+The Synnax Python client is available on PyPI. Use a client with the same major and
+minor version as your Core. Replace `X.Y` with that version:
 
 ```bash
-pip install synnax
+pip install "synnax==X.Y.*"
 ```
 
 ## Contributing

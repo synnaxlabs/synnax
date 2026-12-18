@@ -81,7 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("symbol")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	v.NotNil("imex", c.ImEx)
@@ -94,7 +94,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Symbol]
+	table   *gorp.Table[Key, *Symbol]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -114,7 +114,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Symbol]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Symbol]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -126,9 +126,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}),
 		// A named color delete or an enumeration retarget rewrites the symbol outside
 		// any symbol write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, sym Symbol) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sym *Symbol) error {
 			s.state.Dispatcher().
-				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: sym}))
+				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: *sym}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -139,7 +139,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Symbol]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Symbol]{
 			Changes:    s.table.Changes,
 			Resource:   ResourceID,
 			SetName:    "sy_schematic_symbol_set",

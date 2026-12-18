@@ -68,6 +68,8 @@ const clean = (el: Element, base: URL, labels: Map<string, string>): void => {
     if (child.type === "comment") return [];
     if (child.type !== "element") return [child];
     if (UI_TAGS.has(child.tagName) || child.properties.role === "tablist") return [];
+    // The export shows every tab, so a note that a block lacks one is noise.
+    if (child.properties.dataTabsMissing != null) return [];
     const names = classes(child);
     if (names.some((name) => UI_CLASSES.includes(name))) return [];
     if (names.includes("article-description") && text(child).trim() === "") return [];

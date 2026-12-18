@@ -225,7 +225,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		}
 		parked := parkFS{FS: failing, park: parkB}
 		fsys := parkFS{FS: parked, park: parkA}
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(fsys)))
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fsys)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,

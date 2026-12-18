@@ -107,7 +107,7 @@ var _ = Describe("History handlers that call the DB", func() {
 			), nil); err == nil {
 				_, _, err = w.Commit(ctx, nil)
 			}
-			return xerrors.Join(err, w.Close())
+			return xerrors.Join(err, w.Close(ctx))
 		},
 		"a delete": func(ctx context.Context) error {
 			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, written)
@@ -161,7 +161,7 @@ var _ = Describe("History handlers that call the DB", func() {
 				telem.NewSeriesV[int64](1, 2),
 			}), nil))
 			MustSucceed2(later.Commit(ctx, nil))
-			Expect(later.Close()).To(Succeed())
+			Expect(later.Close(ctx)).To(Succeed())
 		})
 		// open opens a writer of keys at the start of the commits before the later
 		// samples.
@@ -196,7 +196,7 @@ var _ = Describe("History handlers that call the DB", func() {
 						), nil); err == nil {
 							_, _, err = other.Commit(ctx, nil)
 						}
-						return xerrors.Join(err, other.Close())
+						return xerrors.Join(err, other.Close(ctx))
 					}()
 				}),
 			)
@@ -226,7 +226,7 @@ var _ = Describe("History handlers that call the DB", func() {
 				if err == nil {
 					_, _, err = w.Commit(ctx, nil)
 				}
-				return xerrors.Join(err, w.Close())
+				return xerrors.Join(err, w.Close(ctx))
 			}),
 			Entry("a held commit of the clock", func(ctx context.Context) error {
 				keys := []cesium.ChannelKey{clock, data}
@@ -247,7 +247,7 @@ var _ = Describe("History handlers that call the DB", func() {
 				if err == nil {
 					err = w.CommitHeld(ctx, keys)
 				}
-				return xerrors.Join(err, w.Close())
+				return xerrors.Join(err, w.Close(ctx))
 			}),
 			Entry("a write that restarts a data domain", func(
 				ctx context.Context,
@@ -259,7 +259,7 @@ var _ = Describe("History handlers that call the DB", func() {
 				}
 				stamps, err := open(ctx, []cesium.ChannelKey{clock})
 				if err != nil {
-					return xerrors.Join(err, w.Close())
+					return xerrors.Join(err, w.Close(ctx))
 				}
 				if _, _, err = w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(2),
@@ -279,7 +279,7 @@ var _ = Describe("History handlers that call the DB", func() {
 						telem.NewSeriesV[int64](2),
 					}), nil)
 				}
-				return xerrors.Join(err, stamps.Close(), w.Close())
+				return xerrors.Join(err, stamps.Close(ctx), w.Close(ctx))
 			}),
 			Entry("an end of a domain that another writer wrote", func(
 				ctx context.Context,
@@ -291,7 +291,7 @@ var _ = Describe("History handlers that call the DB", func() {
 				}
 				wrote, err := open(ctx, keys)
 				if err != nil {
-					return xerrors.Join(err, w.Close())
+					return xerrors.Join(err, w.Close(ctx))
 				}
 				if _, _, err = wrote.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(2, 3),
@@ -301,7 +301,7 @@ var _ = Describe("History handlers that call the DB", func() {
 					// claim, then ends the domains.
 					_, err = w.EndDomain(ctx, nil)
 				}
-				return xerrors.Join(err, wrote.Close(), w.Close())
+				return xerrors.Join(err, wrote.Close(ctx), w.Close(ctx))
 			}),
 		)
 	})
@@ -363,7 +363,7 @@ var _ = Describe("History handlers that call the DB", func() {
 			}),
 		)
 		closed := make(chan error, 1)
-		go func() { closed <- w.Close() }()
+		go func() { closed <- w.Close(ctx) }()
 		Eventually(closed, 5*time.Second).Should(Receive(Succeed()))
 		Eventually(called).Should(Receive(Succeed()))
 	})

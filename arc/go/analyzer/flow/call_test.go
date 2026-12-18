@@ -78,12 +78,12 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		},
 		Entry("arguments by position", `start => main(50.0, valve_a)`),
 		Entry("a call alone on a line of a stage", `
-			stage holder {
+			stage holder() {
 				main(50.0, valve_a)
 			}
 		`),
 		Entry("a call alone on a line of a sequence", `
-			sequence outer {
+			sequence outer() {
 				main(50.0, valve_a)
 			}
 		`),
@@ -92,6 +92,22 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		Entry("two calls with different arguments", `
 			start => main(50.0, valve_a)
 			start => main(80.0, valve_b)
+		`),
+		Entry("a member after a call", `start => main(50.0, valve_a).vent`),
+		Entry("a variable that declares its sequence", `
+			a := sequence {
+				stage one {
+					1.0 -> valve_a
+				}
+			}
+			start => a
+			start => a.one
+		`),
+		Entry("a variable that declares its stage", `
+			a := stage {
+				1.0 -> valve_a
+			}
+			start => a
 		`),
 		Entry("a top-level constant and a top-level alias", `
 			high := 80.0
@@ -109,13 +125,12 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		`),
 		Entry("the parameters of a calling stage as arguments", `
 			stage outer(top f64, out chan f64) {
-				a := main(top, out)
-				start => a
+				start => main(top, out)
 			}
 			start => outer(50.0, valve_a)
 		`),
 		Entry("a variable of the calling sequence", `
-			sequence outer {
+			sequence outer() {
 				local := 5.0
 				a := main(local, valve_a)
 				stage idle {
@@ -128,7 +143,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => main(double, valve_a)
 		`),
 		Entry("an expression over a variable of the calling sequence", `
-			sequence outer {
+			sequence outer() {
 				local := 5.0
 				a := main(local * 2.0, valve_a)
 				stage idle {
@@ -155,45 +170,45 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 		`),
 		Entry("a call that is a step of a sequence", `
-			sequence outer {
+			sequence outer() {
 				main(50.0, valve_a)
 			}
 		`),
 		Entry("a call that is an item of a stage", `
-			stage outer {
+			stage outer() {
 				main(50.0, valve_a)
 			}
 		`),
 		Entry("the name of a sequence as a step of a sequence", `
-			sequence plain {
+			sequence plain() {
 				1.0 -> valve_a
 			}
-			sequence outer {
-				plain
+			sequence outer() {
+				plain()
 			}
 		`),
 		Entry("the name of a stage as a step of a sequence", `
-			stage plain {
+			stage plain() {
 				1.0 -> valve_a
 			}
-			sequence outer {
-				plain
+			sequence outer() {
+				plain()
 			}
 		`),
 		Entry("the name of a sequence as an item of a stage", `
-			sequence plain {
+			sequence plain() {
 				1.0 -> valve_a
 			}
-			stage outer {
-				plain
+			stage outer() {
+				plain()
 			}
 		`),
 		Entry("the name of a stage as an item of a stage", `
-			stage plain {
+			stage plain() {
 				1.0 -> valve_a
 			}
-			stage outer {
-				plain
+			stage outer() {
+				plain()
 			}
 		`),
 		Entry("a value parameter as the source of a flow", `
@@ -228,48 +243,38 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			a := hold(out=valve_a)
 		`),
-		Entry("a variable in a stage that a call by name declares", `
-			stage holder {
-				a := main(valve=valve_a, limit=50.0)
-				start => a
+		Entry("a call by name in a stage", `
+			stage holder() {
+				start => main(valve=valve_a, limit=50.0)
 			}
 		`),
 		Entry("a variable that the name of a sequence declares", `
-			sequence plain {
+			sequence plain() {
 				1.0 -> valve_a
 			}
-			a := plain
+			a := plain()
 		`),
 		Entry("a variable that the name of a stage declares", `
-			stage plain {
+			stage plain() {
 				1.0 -> valve_a
 			}
-			a := plain
+			a := plain()
 		`),
 		Entry("a flow that starts the copy of a sequence that a variable names", `
 			a := main(50.0, valve_a)
 			start => a
 		`),
 		Entry("a flow that starts the copy of a stage that a variable names", `
-			stage plain {
+			stage plain() {
 				1.0 -> valve_a
 			}
-			a := plain
+			a := plain()
 			start => a
 		`),
 		Entry("two flows that start the copy of a body that one variable names", `
 			a := main(50.0, valve_a)
 			start => a
 			pressure > 80.0 => a
-		`),
-		Entry("a flow above the variable that it names", `
-			start => a
-			a := main(50.0, valve_a)
-		`),
-		Entry("a variable above the variable that it names", `
-			b := a
-			a := main(50.0, valve_a)
-			start => b
 		`),
 		Entry("a variable that names the copy of a second variable", `
 			a := main(50.0, valve_a)
@@ -292,7 +297,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => a.vent
 		`),
 		Entry("a flow that starts a stage two sequences down", `
-			sequence outer {
+			sequence outer() {
 				sequence phase {
 					stage hold {
 						stage watch {
@@ -301,22 +306,127 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 					}
 				}
 			}
-			a := outer
+			a := outer()
 			start => a.phase.hold
+		`),
+	)
+
+	It("Should report a member of a variable above its declaration", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyze(bCtx, `
+			start => a.press
+			a := main(50.0, valve_a)
+		`)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		d := (*ctx.Diagnostics)[0]
+		Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
+		Expect(d.Message).To(Equal("a.press does not exist"))
+	})
+
+	DescribeTable("Should report a use of a variable above its declaration",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.SymbolUndefined.Code))
+			Expect(d.Message).To(Equal("undefined symbol: a"))
+		},
+		Entry("a flow that starts it", `
+			start => a
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable that names its copy", `
+			b := a
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable that declares its sequence", `
+			start => a
+			a := sequence {
+				stage press {
+				}
+			}
+		`),
+		Entry("an argument of a call", `
+			stage watch(target sequence) {
+				start => target
+			}
+			start => watch(a)
+			a := main(50.0, valve_a)
+		`),
+		Entry("a stage declared above it", `
+			stage watch(target sequence) {
+				start => target
+			}
+			stage holder() {
+				watch(a)
+			}
+			a := main(50.0, valve_a)
+		`),
+	)
+
+	DescribeTable(
+		"Should accept a use of a variable of a sequence above its declaration",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a line that goes to it", `
+			sequence holder() {
+				stage idle {
+					start => a
+				}
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("a line that goes to a stage of it", `
+			sequence holder() {
+				stage idle {
+					start => a.vent
+				}
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("an argument of a call", `
+			stage watch(target sequence) {
+				start => target
+			}
+			sequence holder() {
+				watch(a)
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("an argument of a variable above it", `
+			stage watch(target sequence) {
+				start => target
+			}
+			sequence holder() {
+				w := watch(a)
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("a variable that declares its stage", `
+			sequence holder() {
+				stage idle {
+					start => a
+				}
+				a := stage {
+				}
+			}
 		`),
 	)
 
 	DescribeTable("Should report a call of a member of a variable one time",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, `
-				sequence outer {
+				sequence outer() {
 					sequence phase {
 						stage hold {
 							1.0 -> valve_a
 						}
 					}
 				}
-				a := outer
+				a := outer()
 			`+source)
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			d := (*ctx.Diagnostics)[0]
@@ -335,12 +445,12 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	DescribeTable("Should report a member inside a stage with the name to use",
 		func(bCtx SpecContext, line, member, stage, use string) {
 			ctx := analyze(bCtx, `
-				stage monitor {
+				stage monitor() {
 					stage watch {
 						1.0 -> valve_a
 					}
 				}
-				sequence outer {
+				sequence outer() {
 					stage hold {
 						sequence inner {
 							sequence deep {
@@ -358,8 +468,8 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 						}
 					}
 				}
-				m := monitor
-				a := outer
+				m := monitor()
+				a := outer()
 				b := a
 			`+line)
 			Expect(*ctx.Diagnostics).To(HaveLen(1))
@@ -390,6 +500,170 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			"start => a.hold.inner.deep.low", "a.hold.inner", "hold", "a.hold"),
 		Entry("a member through a second variable",
 			"start => b.hold.inner", "b.hold.inner", "hold", "b.hold"),
+		Entry("a member after the call of a stage",
+			"start => monitor().watch", "monitor().watch", "monitor", "monitor()"),
+		Entry(
+			"a member of a stage after a call",
+			"start => outer().hold.inner",
+			"outer().hold.inner",
+			"hold",
+			"outer().hold",
+		),
+	)
+
+	DescribeTable("Should report a wrong member after a call",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, `
+				func double(x f64) f64 {
+					return x * 2.0
+				}
+			`+source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+			Expect(d.Message).To(Equal("invalid transition target: " + message))
+		},
+		Entry("a member that the sequence does not have",
+			"start => main(50.0, valve_a).nope",
+			"sequence 'main' has no stage or sequence 'nope'"),
+		Entry("a member of a member that the sequence does not have",
+			"start => main(50.0, valve_a).press.nope",
+			"sequence 'main' has no stage or sequence 'press.nope'"),
+		Entry("a member after the call of a function",
+			"pressure -> double(pressure).value -> valve_a",
+			"'double' is a function, so no member can follow its call"),
+	)
+
+	DescribeTable("Should report a variable that declares a wrong stage or sequence",
+		func(bCtx SpecContext, source string, code any, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(Equal(message))
+		},
+		Entry("a name on the sequence", `
+			a := sequence run {
+				stage one {
+					1.0 -> valve_a
+				}
+			}
+		`, codes.NamedFlowBody.Code, "a stage or sequence cannot have a name here"),
+		Entry("parentheses on the sequence", `
+			a := sequence() {
+				stage one {
+					1.0 -> valve_a
+				}
+			}
+		`, codes.BodyDeclaration.Code,
+			"invalid stage or sequence declaration: a sequence with a parameter list "+
+				"needs a name"),
+		Entry("parentheses on a stage in a sequence", `
+			sequence holder() {
+				a := stage() {
+					1.0 -> valve_a
+				}
+			}
+		`, codes.BodyDeclaration.Code,
+			"invalid stage or sequence declaration: sequence members cannot declare "+
+				"parameters"),
+		Entry("a declaration in a function", `
+			func f() f64 {
+				a := stage {
+					1.0 -> valve_a
+				}
+				return 1.0
+			}
+		`, codes.BodyDeclaration.Code,
+			"invalid stage or sequence declaration: a function cannot declare a "+
+				"stage or sequence"),
+	)
+
+	DescribeTable("Should check a member after a call in a routing table entry",
+		func(bCtx SpecContext, entry string, code any, message string) {
+			ctx := analyze(bCtx, `
+				func double(x f64) f64 {
+					return x * 2.0
+				}
+				func pick() {value f64} (yes bool, no bool) {
+					yes = value > 1.0
+					no = value < 1.0
+				}
+				stage monitor() {
+					stage watch {
+						1.0 -> valve_a
+					}
+				}
+				pressure -> pick() -> {
+					yes: `+entry+`,
+					no: main(20.0, valve_b)
+				}
+			`)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(Equal(message))
+		},
+		Entry(
+			"a member that the sequence does not have",
+			"main(80.0, valve_a).nope",
+			codes.TransitionTarget.Code,
+			"invalid transition target: sequence 'main' has no stage or sequence 'nope'",
+		),
+		Entry(
+			"a member inside a stage",
+			"monitor().watch",
+			codes.PartialStart.Code,
+			"partial start of a stage: 'monitor().watch' is inside the stage 'monitor'",
+		),
+		Entry("a member after a call of a function",
+			"double(1.0).value",
+			codes.TransitionTarget.Code,
+			"invalid transition target: 'double' is a function, so no member can "+
+				"follow its call"),
+	)
+
+	DescribeTable("Should report one error for a wrong use of a variable of a copy",
+		func(bCtx SpecContext, source string, code any, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(Equal(message))
+		},
+		Entry("a call in an assignment to the variable", `
+			sequence holder() {
+				a := main(50.0, valve_a)
+				stage again {
+					a = main(60.0, valve_b)
+				}
+			}`,
+			codes.AssignmentTarget.Code,
+			"invalid assignment: cannot assign to 'a', a variable of a sequence"),
+		Entry("a name in an assignment to the variable", `
+			sequence holder() {
+				a := main(50.0, valve_a)
+				b := main(60.0, valve_b)
+				stage again {
+					a = b
+				}
+			}`,
+			codes.AssignmentTarget.Code,
+			"invalid assignment: cannot assign to 'a', a variable of a sequence"),
+		Entry("a call of the variable in a declaration at the top level", `
+			a := main(50.0, valve_a)
+			b := a()
+			start => b
+			start => b`,
+			codes.NotCallable.Code,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
+		Entry("a call of the variable in a declaration in a sequence", `
+			sequence holder() {
+				b := a()
+				a := main(50.0, valve_a)
+			}`,
+			codes.NotCallable.Code,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
 	)
 
 	DescribeTable(
@@ -402,15 +676,15 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		Entry(
 			"the bare name",
 			`start => main`,
-			"invalid transition target: main has parameters",
+			"invalid transition target: main needs parentheses",
 		),
 		Entry("a call of a sibling stage with no trigger", `
-			sequence outer {
+			sequence outer() {
 				stage idle {
 				}
 				idle()
 			}
-		`, "invalid transition target: idle has no parameters"),
+		`, "invalid transition target: idle is not a top-level stage or sequence"),
 		Entry("a value parameter as the sink of a flow", `
 			stage follow(amount f64) {
 				1.0 -> amount
@@ -418,7 +692,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => follow(1.0)
 		`, "cannot reassign parameter 'amount'"),
 		Entry("a channel alias of the calling sequence for a channel parameter", `
-			sequence outer {
+			sequence outer() {
 				out := valve_a
 				a := main(50.0, out)
 				stage idle {
@@ -449,7 +723,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			"missing required argument: parameter 'valve' of sequence 'main'"),
 		Entry("a call alone on a line of a variable that names a copy of a sequence", `
 			a := main(50.0, valve_a)
-			stage holder {
+			stage holder() {
 				a(60.0, valve_a)
 			}`,
 			"not callable: 'a' names a variable of a sequence and takes no arguments"),
@@ -458,15 +732,15 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => a(60.0, valve_a)`,
 			"not callable: 'a' names a variable of a sequence and takes no arguments"),
 		Entry("a call of a variable that names a copy of a stage", `
-			stage plain {
+			stage plain() {
 				1.0 -> valve_a
 			}
-			a := plain
+			a := plain()
 			start => a()`,
 			"not callable: 'a' names a variable of a stage and takes no arguments"),
 		Entry("a member that does not exist alone on a line", `
 			a := main(50.0, valve_a)
-			stage holder {
+			stage holder() {
 				a.nope
 			}`,
 			"a.nope does not exist"),
@@ -505,83 +779,83 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			start => hold()
 		`, "missing required argument: parameter 'out' of stage 'hold'"),
-		Entry("parentheses on a sequence with no parameters", `
-			sequence plain {
+		Entry("no parentheses on a sequence with no parameters", `
+			sequence plain() {
 				stage idle {
 				}
 			}
-			start => plain()
-		`, "invalid transition target: plain has no parameters"),
-		Entry("parentheses on a stage with no parameters", `
-			stage plain {
+			start => plain
+		`, "invalid transition target: plain needs parentheses"),
+		Entry("no parentheses on a stage with no parameters", `
+			stage plain() {
 			}
-			start => plain()
-		`, "invalid transition target: plain has no parameters"),
+			start => plain
+		`, "invalid transition target: plain needs parentheses"),
 		Entry("an argument for a sequence with no parameters", `
-			sequence plain {
+			sequence plain() {
 				stage idle {
 				}
 			}
 			start => plain(50.0)
-		`, "invalid transition target: plain has no parameters"),
+		`, "too many arguments: sequence 'plain' takes at most 0"),
 		Entry("an argument for a stage with no parameters", `
-			stage plain {
+			stage plain() {
 			}
 			start => plain(50.0)
-		`, "invalid transition target: plain has no parameters"),
+		`, "too many arguments: stage 'plain' takes at most 0"),
 		Entry("parentheses on a stage of the calling sequence", `
-			sequence outer {
+			sequence outer() {
 				stage first {
 					start => second()
 				}
 				stage second {
 				}
 			}
-		`, "invalid transition target: second has no parameters"),
-		Entry("parentheses on a sequence in a routing table entry", `
+		`, "invalid transition target: second is not a top-level stage or sequence"),
+		Entry("no parentheses on a sequence in a routing table entry", `
 			func split() {value f64} (high f64, low f64) {
 				high = value
 				low = value
 			}
-			sequence plain {
+			sequence plain() {
 				stage idle {
 				}
 			}
 			pressure -> split() -> {
-				high: true => plain(),
+				high: true => plain,
 				low: true => main(20.0, valve_b)
 			}
-		`, "invalid transition target: plain has no parameters"),
-		Entry("parentheses on a stage in a routing table entry", `
+		`, "invalid transition target: plain needs parentheses"),
+		Entry("no parentheses on a stage in a routing table entry", `
 			func split() {value f64} (high f64, low f64) {
 				high = value
 				low = value
 			}
-			stage plain {
+			stage plain() {
 			}
 			pressure -> split() -> {
-				high: true => plain(),
+				high: true => plain,
 				low: true => main(20.0, valve_b)
 			}
-		`, "invalid transition target: plain has no parameters"),
+		`, "invalid transition target: plain needs parentheses"),
 		Entry("the name of a sequence with parameters as a step", `
-			sequence outer {
+			sequence outer() {
 				main
 			}
-		`, "invalid transition target: main has parameters"),
+		`, "invalid transition target: main needs parentheses"),
 		Entry("a missing argument in a call that is a step", `
-			sequence outer {
+			sequence outer() {
 				main(50.0)
 			}
 		`, "missing required argument: parameter 'valve' of sequence 'main'"),
-		Entry("parentheses on a sequence that is a step", `
-			sequence plain {
+		Entry("the name of a sequence with no parameters as a step", `
+			sequence plain() {
 				1.0 -> valve_a
 			}
-			sequence outer {
-				plain()
+			sequence outer() {
+				plain
 			}
-		`, "invalid transition target: plain has no parameters"),
+		`, "invalid transition target: plain needs parentheses"),
 	)
 
 	It("Should take a module constant as a value argument", func(bCtx SpecContext) {
@@ -607,25 +881,89 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			To(Equal("use main()"))
 	})
 
-	DescribeTable("Should say how to start one called with no parameter list",
+	DescribeTable("Should say how to start one named with no parentheses",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
 			Expect(*ctx.Diagnostics).To(HaveLen(1))
 			Expect((*ctx.Diagnostics)[0].Notes).To(HaveLen(1))
-			Expect((*ctx.Diagnostics)[0].Notes[0].Message).
-				To(Equal("use plain with no parentheses"))
+			Expect((*ctx.Diagnostics)[0].Notes[0].Message).To(Equal("use plain()"))
+			Expect((*ctx.Diagnostics)[0].Fixes).To(HaveLen(1))
+			Expect(
+				(*ctx.Diagnostics)[0].Fixes[0].Title,
+			).To(Equal("Add the parentheses"))
+			Expect((*ctx.Diagnostics)[0].Fixes[0].Edits).To(HaveLen(1))
+			Expect((*ctx.Diagnostics)[0].Fixes[0].Edits[0].NewText).To(Equal("()"))
 		},
 		Entry("a sequence", `
-			sequence plain {
+			sequence plain() {
+				stage idle {
+				}
+			}
+			start => plain
+		`),
+		Entry("a stage", `
+			stage plain() {
+			}
+			start => plain
+		`),
+	)
+
+	It("Should say how to go to a step called with parentheses", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyze(bCtx, `
+			sequence outer() {
+				stage first {
+					start => second()
+				}
+				stage second {
+				}
+			}
+		`)
+		Expect(*ctx.Diagnostics).To(HaveLen(1))
+		Expect((*ctx.Diagnostics)[0].Notes).To(HaveLen(1))
+		Expect((*ctx.Diagnostics)[0].Notes[0].Message).
+			To(Equal("use second with no parentheses"))
+	})
+
+	DescribeTable("Should start one with no parameters by a call",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		},
+		Entry("a sequence", `
+			sequence plain() {
 				stage idle {
 				}
 			}
 			start => plain()
 		`),
 		Entry("a stage", `
-			stage plain {
+			stage plain() {
 			}
 			start => plain()
+		`),
+		Entry("a sequence in a routing table entry", `
+			func split() {value f64} (high f64, low f64) {
+				high = value
+				low = value
+			}
+			sequence plain() {
+				stage idle {
+				}
+			}
+			pressure -> split() -> {
+				high: true => plain(),
+				low: true => main(20.0, valve_b)
+			}
+		`),
+		Entry("a sequence that is a step", `
+			sequence plain() {
+				1.0 -> valve_a
+			}
+			sequence outer() {
+				plain()
+			}
 		`),
 	)
 
@@ -692,7 +1030,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		bCtx SpecContext,
 	) {
 		ctx := analyze(bCtx, `
-			sequence outer {
+			sequence outer() {
 				out := valve_a
 				a := main(50.0, out)
 				stage idle {
@@ -724,7 +1062,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		stage monitor(run sequence) {
 			skip => run
 		}
-		sequence hotfire {
+		sequence hotfire() {
 			stage s1 {
 				watch(s2)
 			}
@@ -740,7 +1078,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				0.0 -> valve
 			}
 		}
-		x := hotfire
+		x := hotfire()
 	`
 	channels := []symbol.Symbol{
 		{
@@ -777,7 +1115,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		},
 		Entry("a step of the sequence that holds the call", ``),
 		Entry("a named argument", `
-			sequence main {
+			sequence main() {
 				stage press {
 					watch(target=vent)
 				}
@@ -787,7 +1125,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			}
 		`),
 		Entry("a step that is a sequence, for a sequence parameter", `
-			sequence main {
+			sequence main() {
 				stage press {
 					monitor(vent)
 				}
@@ -802,7 +1140,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			stage outer(t stage) {
 				watch(t)
 			}
-			sequence main {
+			sequence main() {
 				stage press {
 					outer(vent)
 				}
@@ -833,34 +1171,80 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			}
 			start => outer(x)
 		`),
-		Entry("the parameter alone on a line", `
+		Entry("a call of a top-level sequence", `start => monitor(hotfire())`),
+		Entry(
+			"a call of a top-level sequence with arguments",
+			`start => monitor(fill(10.0))`,
+		),
+		Entry("a call of a top-level stage, in a call in a stage", `
+			stage vent() {
+				0.0 -> valve
+			}
+			sequence main() {
+				stage press {
+					watch(vent())
+				}
+			}
+		`),
+		Entry("a call of a top-level sequence in the declaration of a variable", `
+			a := monitor(hotfire())
+			start => a
+		`),
+		Entry("a second name for the parameter after an arrow", `
 			stage again(r sequence) {
-				r
+				a := r
+				skip => a
 			}
 			start => again(x)
 		`),
+		Entry("a member of a second name for the parameter after an arrow", `
+			stage jump(hf sequence) {
+				a := hf
+				skip => a.s1
+			}
+			start => jump(x)
+		`),
+		Entry("a second name for the parameter as an argument", `
+			stage outer(r sequence) {
+				a := r
+				monitor(a)
+			}
+			start => outer(x)
+		`),
 	)
 
-	DescribeTable("Should tell the user to pass a variable for a top-level body",
-		func(bCtx SpecContext, source, note string) {
+	DescribeTable(
+		"Should report the name of a top-level body as an argument with a fix",
+		func(bCtx SpecContext, source, name string) {
 			ctx := analyze(bCtx, source)
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			d := (*ctx.Diagnostics)[0]
-			Expect(d.Code).To(Equal(codes.FuncArgValue.Code))
+			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+			Expect(d.Message).To(Equal(
+				"invalid transition target: " + name + " needs parentheses",
+			))
 			Expect(d.Notes).To(HaveLen(1))
-			Expect(d.Notes[0].Message).To(Equal(note))
-			Expect(d.Fixes).To(BeEmpty())
+			Expect(d.Notes[0].Message).To(Equal("use " + name + "()"))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Add the parentheses"))
 		},
-		Entry(
-			"a name",
-			`start => monitor(hotfire)`,
-			"declare a variable, such as x := hotfire, and pass the variable",
-		),
-		Entry(
-			"a call",
-			`start => monitor(fill(10.0))`,
-			"declare a variable, such as x := fill(...), and pass the variable",
-		),
+		Entry("a sequence", `start => monitor(hotfire)`, "hotfire"),
+		Entry("a sequence with parameters", `start => monitor(fill)`, "fill"),
+		Entry("a sequence for a stage parameter", `start => watch(hotfire)`, "hotfire"),
+		Entry("a stage in a call in a stage", `
+			stage vent() {
+				0.0 -> valve
+			}
+			sequence main() {
+				stage press {
+					watch(vent)
+				}
+			}
+		`, "vent"),
+		Entry("a sequence in the declaration of a variable", `
+			a := monitor(hotfire)
+			start => a
+		`, "hotfire"),
 	)
 
 	DescribeTable("Invalid",
@@ -870,13 +1254,13 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
 		},
 		Entry(
-			"a sequence for a stage parameter",
-			`start => watch(hotfire)`,
+			"a call of a sequence with no parameters, for a stage parameter",
+			`start => watch(hotfire())`,
 			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
 				"must be a stage",
 		),
 		Entry("a stage for a sequence parameter", `
-			sequence main {
+			sequence main() {
 				stage press {
 					monitor(vent)
 				}
@@ -893,7 +1277,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
 			"must be a stage"),
 		Entry("a member inside a stage of a variable", `
-			sequence deep {
+			sequence deep() {
 				stage hold {
 					1.0 -> valve
 					stage inner {
@@ -901,7 +1285,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 					}
 				}
 			}
-			d := deep
+			d := deep()
 			start => watch(d.hold.inner)
 		`, "partial start of a stage: 'd.hold.inner' is inside the stage 'hold'"),
 		Entry(
@@ -944,39 +1328,32 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				"must be a stage",
 		),
 		Entry(
-			"the name of a top-level sequence",
-			`start => monitor(hotfire)`,
-			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
-				"cannot be the top-level sequence 'hotfire'",
+			"a call of a top-level sequence with a missing argument",
+			`start => monitor(fill())`,
+			"missing required argument: parameter 'limit' of sequence 'fill'",
 		),
-		Entry(
-			"a call of a top-level sequence",
-			`start => monitor(fill(10.0))`,
-			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
-				"cannot be the top-level sequence 'fill'",
-		),
-		Entry(
-			"a top-level sequence with parameters and no call",
-			`start => monitor(fill)`,
-			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
-				"cannot be the top-level sequence 'fill'",
-		),
-		Entry("a top-level stage in a call in a stage", `
-			stage vent {
-				0.0 -> valve
+		Entry("a call of a sequence from the same sequence, as an argument", `
+			sequence loop() {
+				monitor(loop())
 			}
-			sequence main {
-				stage press {
-					watch(vent)
-				}
+		`, "circular function call: sequence 'loop' cannot hold a copy of itself"),
+		Entry("a second name for a member of the parameter", `
+			stage bad(r sequence) {
+				a := r.s1
 			}
-		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
-			"cannot be the top-level stage 'vent'"),
-		Entry("a top-level sequence in the declaration of a variable", `
-			a := monitor(hotfire)
-			start => a
-		`, "invalid argument value: argument for parameter 'run' of stage 'monitor' "+
-			"cannot be the top-level sequence 'hotfire'"),
+		`, "invalid assignment: 'a' cannot name the member 'r.s1'"),
+		Entry("a call of a second name for the parameter", `
+			stage bad(r sequence) {
+				a := r
+				start => a()
+			}
+		`, "not callable: 'a' names a parameter of a sequence and takes no arguments"),
+		Entry("a second declaration of a second name for the parameter", `
+			stage bad(r sequence) {
+				a := r
+				a := r
+			}
+		`, "name conflict: name a conflicts with existing variable at line 27, col 4"),
 		Entry("a call of the parameter", `
 			stage bad(r sequence) {
 				start => r(1.0)
@@ -1015,53 +1392,13 @@ var _ = Describe("BodyNoun", func() {
 	})
 })
 
-var _ = Describe("BodyName", func() {
-	It("Should give the name of a top-level body and none for a member", func(
-		bCtx SpecContext,
-	) {
-		ast := MustSucceed(parser.Parse(`
-			sequence main {
-				stage press {
-				}
-			}
-			stage hold {
-			}
-		`))
-		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
-		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-		main := MustSucceed(ctx.Scope.Resolve(bCtx, "main"))
-		Expect(flow.BodyName(main)).To(Equal("sequence 'main'"))
-		Expect(flow.BodyName(MustSucceed(ctx.Scope.Resolve(bCtx, "hold")))).
-			To(Equal("stage 'hold'"))
-		Expect(flow.BodyName(main.FindChild("press"))).To(Equal("this stage"))
-	})
-})
-
-var _ = Describe("PlacedMember", func() {
-	It(
-		"Should name the variable that holds the member, with a go to in the note",
-		func() {
-			node := MustSucceed(parser.Parse("stage main {\nf.open\n}")).TopLevelItem(0)
-			d := flow.PlacedMember(node, "f.open")
-			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
-			Expect(d.Message).To(Equal(
-				"invalid transition target: 'f.open' already has its place, in 'f'",
-			))
-			Expect(d.Notes).To(HaveExactElements(
-				HaveField("Message", "did you mean 'cond => f.open'?"),
-			))
-		},
-	)
-})
-
 var _ = Describe("Uses of a stage or sequence by name", func() {
 	const declarations = `
 		sequence main(limit f64) {
 			stage press {
 			}
 		}
-		stage hold {
+		stage hold() {
 		}
 	`
 	// analyze returns the context of declarations and source, with its syntax tree.
@@ -1092,16 +1429,16 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 	}
 
 	Describe("UsedBody", func() {
-		It("Should find a call, a name in a flow, and a name alone on a line", func(
+		It("Should find a call in a flow and a call alone on a line", func(
 			bCtx SpecContext,
 		) {
 			ctx, ast := analyze(bCtx, `
-				a := hold
+				a := hold()
 				start => main(1.0)
-				start => hold
+				start => hold()
 				start => a
-				stage holder {
-					hold
+				stage holder() {
+					hold()
 				}
 			`)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
@@ -1128,34 +1465,14 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			for _, line := range ast.AllTopLevelItem()[3:] {
 				walk(line)
 			}
-			Expect(found).To(Equal([]string{"main(1.0)", "hold", "hold"}))
+			Expect(found).To(Equal([]string{"main(1.0)", "hold()", "hold()"}))
 		})
 	})
 
 	Describe("AnalyzeBodyName", func() {
-		DescribeTable("Should accept a name alone on a line",
-			func(bCtx SpecContext, source string) {
-				ctx, _ := analyze(bCtx, source)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-			},
-			Entry("an external stage", "stage holder {\nhold\n}"),
-			Entry("a variable that the stage declares",
-				"stage holder {\na := main(1.0)\n    a\n}"),
-			Entry("a variable that the sequence declares",
-				"sequence outer {\na := main(1.0)\nstage first {\n}\na\n}"),
-			Entry("a second name of a variable",
-				"stage holder {\na := main(1.0)\nb := a\nb\n}"),
-			Entry("a sequence parameter in a stage",
-				"stage holder(run sequence) {\n    run\n}"),
-			Entry("a sequence parameter as a step of a sequence",
-				"sequence outer(last sequence) {\n  stage first {\n  }\n  last\n}"),
-			Entry("a stage parameter in a stage",
-				"stage holder(target stage) {\n  target\n}"),
-		)
-
 		It("Should report the name of a step of the sequence", func(bCtx SpecContext) {
 			ctx, _ := analyze(bCtx, `
-				sequence outer {
+				sequence outer() {
 					stage press {
 					}
 					press
@@ -1165,13 +1482,31 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
 			Expect(
 				d.Message,
-			).To(Equal("invalid transition target: 'press' already has its place at line 10"))
+			).To(Equal("invalid transition target: 'press' already runs at line 10"))
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal("did you mean 'cond => press'?"))
 			Expect(d.Fixes).To(BeEmpty())
 		})
 
-		DescribeTable("Should report a name that cannot have its place at the line",
+		DescribeTable("Should report the name of a top-level body with a fix",
+			func(bCtx SpecContext, name string) {
+				ctx, _ := analyze(bCtx, "stage holder() {\n"+name+"\n}")
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+				Expect(d.Message).To(Equal(
+					"invalid transition target: " + name + " needs parentheses",
+				))
+				Expect(d.Notes).To(HaveLen(1))
+				Expect(d.Notes[0].Message).To(Equal("use " + name + "()"))
+				Expect(d.Fixes).To(HaveLen(1))
+				Expect(d.Fixes[0].Title).To(Equal("Add the parentheses"))
+			},
+			Entry("a stage with no parameters", "hold"),
+			Entry("a sequence with parameters", "main"),
+		)
+
+		DescribeTable("Should report a label alone on a line",
 			func(bCtx SpecContext, source, message string, line, character int) {
 				ctx, _ := analyze(bCtx, source)
 				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
@@ -1183,57 +1518,100 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				Expect(d.Fixes).To(BeEmpty())
 			},
 			Entry(
-				"a stage with parameters and no call",
-				"stage holder {\nmain\n}",
-				"main has parameters", 8, 0,
-			),
-			Entry(
 				"a step of the body of a variable",
-				"stage holder {\na := main(1.0)\n    a.press\n}",
-				"'a.press' already has its place, in 'a'", 9, 4,
+				"sequence holder() {\na := main(1.0)\n    a.press\n}",
+				"'a.press' already runs in 'a'", 9, 4,
 			),
 			Entry(
 				"a stage inside a stage of a variable",
-				"stage monitor {\nstage watch {\n}\n}\nstage holder {\nm := monitor\n"+
-					"  m.watch\n}",
-				"'m.watch' already has its place, in 'm'", 13, 2,
+				"stage monitor() {\nstage watch {\n}\n}\nsequence holder() {\n"+
+					"m := monitor()\n  m.watch\n}",
+				"'m.watch' already runs in 'm'",
+				13,
+				2,
 			),
 			Entry(
 				"a top-level variable as a step of a sequence",
-				"a := main(1.0)\nsequence outer {\n  a\n}",
-				"top-level variable 'a' is not a member of sequence 'outer'", 9, 2,
+				"a := main(1.0)\nsequence outer() {\n  a\n}",
+				"a line of sequence 'outer' cannot go to the top-level variable 'a'",
+				9,
+				2,
 			),
 			Entry(
 				"a top-level variable in a stage",
-				"h := hold\nstage holder {\n  h\n}",
-				"top-level variable 'h' is not a member of stage 'holder'", 9, 2,
+				"h := hold()\nstage holder() {\n  h\n}",
+				"a line of stage 'holder' cannot go to the top-level variable 'h'",
+				9,
+				2,
 			),
 			Entry(
 				"a second name of a top-level variable",
-				"a := main(1.0)\nb := a\nstage holder {\n  b\n}",
-				"top-level variable 'b' is not a member of stage 'holder'", 10, 2,
+				"a := main(1.0)\nb := a\nstage holder() {\n  b\n}",
+				"a line of stage 'holder' cannot go to the top-level variable 'b'",
+				10,
+				2,
+			),
+			Entry(
+				"a sequence parameter in a stage",
+				"stage holder(run sequence) {\n    run\n}",
+				"'run' is a label and runs nothing alone on a line", 8, 4,
+			),
+			Entry(
+				"a sequence parameter as a step of a sequence",
+				"sequence outer(last sequence) {\n  stage first {\n  }\n  last\n}",
+				"'last' is a label and runs nothing alone on a line", 10, 2,
+			),
+			Entry(
+				"a stage parameter in a stage",
+				"stage holder(target stage) {\n  target\n}",
+				"'target' is a label and runs nothing alone on a line", 8, 2,
+			),
+			Entry(
+				"a second name of a parameter",
+				"stage holder(run sequence) {\nr := run\nr\n}",
+				"'r' is a label and runs nothing alone on a line", 9, 0,
+			),
+			Entry(
+				"a variable of a sequence below its declaration",
+				"sequence outer() {\nstage first {\n}\na := main(1.0)\na\n}",
+				"'a' already runs at line 11", 11, 0,
+			),
+			Entry(
+				"a variable of a sequence above its declaration",
+				"sequence outer() {\na\nstage first {\n}\na := main(1.0)\n}",
+				"'a' already runs at line 12", 8, 0,
+			),
+			Entry(
+				"a second name of a variable of a sequence",
+				"sequence outer() {\nb := a\na := main(1.0)\nb\n}",
+				"'b' already runs at line 10", 10, 0,
+			),
+			Entry(
+				"a variable of a sequence that declares its stage",
+				"sequence outer() {\na := stage {\n}\na\n}",
+				"'a' already runs at line 9", 10, 0,
 			),
 			Entry(
 				"a variable of a sequence in a stage of the sequence",
-				"sequence outer {\na := main(1.0)\nstage first {\n  a\n}\n}",
-				"'a' can have its place only in the sequence that declares it", 10, 2,
+				"sequence outer() {\na := main(1.0)\nstage first {\n  a\n}\n}",
+				"'a' already runs at line 9", 10, 2,
 			),
 			Entry(
 				"a step of a sequence parameter",
 				"stage holder(run sequence) {\n    run.press\n}",
-				"'run.press' already has its place, in 'run'", 8, 4,
+				"'run.press' is a label and runs nothing alone on a line", 8, 4,
 			),
 			Entry(
 				"a parameter of a sequence in a stage of the sequence",
 				"sequence outer(last sequence) {\n  stage first {\n    last\n  }\n}",
-				"'last' can have its place only in the sequence that declares it", 9, 4,
+				"'last' is a label and runs nothing alone on a line", 9, 4,
 			),
 		)
 
 		It("Should report a member that the body of the variable does not have", func(
 			bCtx SpecContext,
 		) {
-			ctx, _ := analyze(bCtx, "a := main(1.0)\nstage holder {\n  a.nope\n}")
+			ctx, _ := analyze(bCtx, "a := main(1.0)\nstage holder() {\n  a.nope\n}")
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			d := (*ctx.Diagnostics)[0]
 			Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
@@ -1244,14 +1622,14 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 		It("Should leave an expression that names no stage or sequence", func(
 			bCtx SpecContext,
 		) {
-			ctx, ast := analyze(bCtx, "stage holder {\nstart\n}")
+			ctx, ast := analyze(bCtx, "stage holder() {\nstart\n}")
 			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
 		})
 
 		It("Should leave a channel path that starts with the name of a variable", func(
 			bCtx SpecContext,
 		) {
-			ctx, ast := analyze(bCtx, "stage holder {\na.trig\n}\na := main(1.0)")
+			ctx, ast := analyze(bCtx, "stage holder() {\na.trig\n}\na := main(1.0)")
 			Expect(ctx.Diagnostics.Errors()).To(BeEmpty(), ctx.Diagnostics.String())
 			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
 		})
@@ -1298,7 +1676,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 					To(HaveField("Name", name))
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
-			Entry("a name", "a := hold", "hold"),
+			Entry("a call with no arguments", "a := hold()", "hold"),
 			Entry("a call", "a := main(1.0)", "main"),
 		)
 
@@ -1319,13 +1697,17 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 				Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
 			},
-			Entry("a name with parameters and no call",
-				"a := main", "main", "invalid transition target: main has parameters"),
 			Entry(
-				"a call of a stage with no parameters",
-				"a := hold()",
+				"a name with parameters and no call",
+				"a := main",
+				"main",
+				"invalid transition target: main needs parentheses",
+			),
+			Entry(
+				"a name with no parameters and no call",
+				"a := hold",
 				"hold",
-				"invalid transition target: hold has no parameters",
+				"invalid transition target: hold needs parentheses",
 			),
 			Entry("a call with no argument for a parameter",
 				"a := main()", "main",
@@ -1347,13 +1729,13 @@ var _ = Describe("A go to in a stage or sequence", func() {
 				0.0 -> valve
 			}
 		}
-		stage abort {
+		stage abort() {
 			0.0 -> valve
 		}
 		stage watch(target stage) {
 			pressure > 500.0 => target
 		}
-		top := abort
+		top := abort()
 		tank := fill(10.0)
 	`
 	channels := []symbol.Symbol{
@@ -1387,7 +1769,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			ctx := analyze(bCtx, source)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
-		Entry("a top-level stage from the top level", `start => abort`),
+		Entry("a top-level stage from the top level", `start => abort()`),
 		Entry("a call of a top-level sequence from the top level", `
 			start => fill(20.0)
 		`),
@@ -1396,7 +1778,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			start => tank.close
 		`),
 		Entry("a step of the sequence that holds the line", `
-			sequence main {
+			sequence main() {
 				stage press {
 					start => vent
 				}
@@ -1406,7 +1788,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			}
 		`),
 		Entry("a step of a sequence two levels up", `
-			sequence main {
+			sequence main() {
 				sequence inner {
 					stage press {
 						start => vent
@@ -1417,14 +1799,16 @@ var _ = Describe("A go to in a stage or sequence", func() {
 				}
 			}
 		`),
-		Entry("a variable that the stage of the line declares", `
-			stage main {
-				a := abort
-				start => a
+		Entry("a variable that the sequence of the line declares below the line", `
+			sequence main() {
+				stage idle {
+					start => f
+				}
+				f := fill(20.0)
 			}
 		`),
-		Entry("a variable that the sequence of the line declares", `
-			sequence main {
+		Entry("a variable that the sequence of the line declares above the line", `
+			sequence main() {
 				f := fill(20.0)
 				stage idle {
 					start => f
@@ -1432,16 +1816,55 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			}
 		`),
 		Entry("a member of a variable that the sequence of the line declares", `
-			sequence main {
-				f := fill(20.0)
+			sequence main() {
 				stage idle {
 					start => f.close
 				}
+				f := fill(20.0)
+			}
+		`),
+		Entry("a call of a top-level stage from a stage", `
+			stage main() {
+				start => abort()
+			}
+		`),
+		Entry("a call of a top-level sequence from a stage", `
+			stage main() {
+				start => fill(20.0)
+			}
+		`),
+		Entry("a member after a call of a top-level sequence from a stage", `
+			stage main() {
+				start => fill(20.0).close
+			}
+		`),
+		Entry("a call of a top-level stage from a stage of a sequence", `
+			sequence main() {
+				stage idle {
+					start => abort()
+				}
+			}
+		`),
+		Entry("a call of a top-level stage from a routing table", `
+			func pick() {value f64} (low f64, high f64) {
+				low = value
+				high = value
+			}
+			stage main() {
+				pressure -> pick() -> {
+					low: abort(),
+					high: next
+				}
+			}
+		`),
+		Entry("a call of a top-level stage from a stage in place", `
+			start => stage {
+				pressure > 1.0 => abort()
 			}
 		`),
 		Entry("a top-level stage alone on a line", `
-			stage main {
-				abort
+			stage main() {
+				abort()
 			}
 		`),
 		Entry("a top-level variable as an argument at the top level", `
@@ -1463,92 +1886,24 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(note))
 		},
-		Entry("a top-level stage from a stage", `
-			stage main {
-				start => abort
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := abort', and go to 'x'",
-		),
-		Entry("a call of a top-level sequence from a stage", `
-			stage main {
-				start => fill(20.0)
-			}
-		`,
-			"invalid transition target: 'fill' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := fill(20.0)', and go to 'x'",
-		),
-		Entry("a top-level stage from a stage of a sequence", `
-			sequence main {
-				stage idle {
-					start => abort
-				}
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of sequence 'main'",
-			"declare a variable in the sequence, such as 'x := abort', and go to 'x'",
-		),
-		Entry("a top-level stage from a routing table", `
-			func pick() {value f64} (low f64, high f64) {
-				low = value
-				high = value
-			}
-			stage main {
-				pressure -> pick() -> {
-					low: abort,
-					high: next
-				}
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := abort', and go to 'x'",
-		),
-		Entry("a top-level stage from a stage in place", `
-			start => stage {
-				pressure > 1.0 => abort
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of this stage",
-			"declare a variable in the stage, such as 'x := abort', and go to 'x'",
-		),
-		Entry("the sequence that holds the line", `
-			sequence main {
-				stage idle {
-					start => main
-				}
-			}
-		`,
-			"invalid transition target: 'main' is not a member of sequence 'main'",
-			"go to the first step of the sequence to run it again",
-		),
-		Entry("the stage that holds the line", `
-			stage main {
-				start => main
-			}
-		`,
-			"invalid transition target: 'main' is not a member of stage 'main'",
-			"",
-		),
 		Entry("a top-level variable", `
-			stage main {
+			stage main() {
 				start => top
 			}
 		`,
-			"invalid transition target: top-level variable 'top' is not a member of "+
-				"stage 'main'",
-			"declare the variable in the stage, or pass it to a stage or sequence "+
-				"parameter",
+			"invalid transition target: a line of stage 'main' cannot go to the "+
+				"top-level variable 'top'",
+			"pass it to a stage or sequence parameter",
 		),
 		Entry("a member of a top-level variable", `
-			sequence main {
+			sequence main() {
 				stage idle {
 					start => tank.close
 				}
 			}
 		`,
-			"invalid transition target: top-level variable 'tank' is not a member of "+
-				"sequence 'main'",
+			"invalid transition target: a line of sequence 'main' cannot go to the "+
+				"top-level variable 'tank'",
 			"declare the variable in the sequence, or pass it to a stage or sequence "+
 				"parameter",
 		),

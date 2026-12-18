@@ -25,14 +25,10 @@ var _ = Describe("Pointer entries", func() {
 	var (
 		loader  *MockFileLoader
 		pointer *query.Plugin
-		value   *query.Plugin
 	)
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		opts := query.DefaultOptions()
-		value = query.New(opts)
-		opts.PointerEntries = true
-		pointer = query.New(opts)
+		pointer = query.New(query.DefaultOptions())
 		loader.Add("schemas/rack", `
 			@go output "core/pkg/service/rack"
 
@@ -188,15 +184,6 @@ var _ = Describe("Pointer entries", func() {
 		return squash(string(MustSucceed(format.Source([]byte(raw)))))
 	}
 
-	// expectDerefs expects each function that Gorp passes a pointer to an entry of the
-	// Go type name to read the entry into e first.
-	expectDerefs := func(content, name string) {
-		GinkgoHelper()
-		params := strings.Count(content, "pe **"+name)
-		Expect(params).To(BeNumerically(">", 0))
-		Expect(strings.Count(content, "e := *pe")).To(Equal(params))
-	}
-
 	It("Should hold pointer entries in every Gorp type", func() {
 		content := generate(pointer, device, "device")
 		Expect(content).To(And(
@@ -231,50 +218,40 @@ var _ = Describe("Pointer entries", func() {
 		))
 		Expect(content).ToNot(Or(
 			contain("[Key, Device"),
-			contain("func(e *Device"),
+			contain("**Device"),
+			contain("e := *pe"),
 		))
-		expectDerefs(content, "Device")
 	})
 
-	It("Should read each entry in its callbacks through a pointer", func() {
+	It("Should pass each entry to its callbacks as a pointer", func() {
 		content := generate(pointer, device, "device")
 		Expect(content).To(And(
-			contain(`func(pe **Device) string {
-				e := *pe
+			contain(`func(e *Device) string {
 				return compare.TextKey(string(e.Name))
 			},`),
-			contain(`func(pe **Device) string {
-				e := *pe
+			contain(`func(e *Device) string {
 				return e.Username
 			},`),
-			contain(`func(pe **Device) (string, bool) {
-				e := *pe
+			contain(`func(e *Device) (string, bool) {
 				if e.Serial == nil {`),
-			contain(`func(pe **Device) (string, bool) {
-				e := *pe
+			contain(`func(e *Device) (string, bool) {
 				return e.Resource, true
 			},`),
-			contain(`Targets: func(pe **Device) []rack.Key {
-				e := *pe
+			contain(`Targets: func(e *Device) []rack.Key {
 				return []rack.Key{e.Rack}
 			},`),
-			contain(`Detach: func(pe **Device, _ rack.Key) {
-				e := *pe
+			contain(`Detach: func(e *Device, _ rack.Key) {
 				e.Shelf = nil
 			},`),
-			contain(`Locate: func(pe **Device, t gorp.Target) []string {
-				e := *pe
+			contain(`Locate: func(e *Device, t gorp.Target) []string {
 				for i, v := range e.Owners {`),
-			contain(`				pe **Device,
+			contain(`				e *Device,
 				to map[rack.Key]rack.Key,
-			) error {
-				e := *pe`),
-			contain(`func(pe **Device) group.Sibling {
-				e := *pe
+			) error {`),
+			contain(`func(e *Device) group.Sibling {
 				var s group.Sibling`),
 			contain(
-				`return gorp.Match(func(_ gorp.Context, pe **Device) (bool, error) {
-			e := *pe
+				`return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
 			return e.Internal == v, nil
 		})`,
 			),
@@ -294,11 +271,7 @@ var _ = Describe("Pointer entries", func() {
 		Expect(generate(pointer, device, "device")).To(And(
 			contain(
 				`func Match(f func(ctx gorp.Context, r Retrieve, e *Device) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, *Device](
-		func(ctx gorp.Context, r Retrieve, e **Device) (bool, error) {
-			return f(ctx, r, *e)
-		},
-	)
+	return gorp.MatchBound[Retrieve, Key, *Device](f)
 }`,
 			),
 			contain(`func (r Retrieve) Entry(e *Device) Retrieve {
@@ -309,24 +282,6 @@ var _ = Describe("Pointer entries", func() {
 	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }`),
-		))
-	})
-
-	It("Should keep value entries when the flag is off", func() {
-		content := generate(value, device, "device")
-		Expect(content).To(And(
-			contain("gorp gorp.Retrieve[Key, Device]"),
-			contain(`Targets: func(e *Device) []rack.Key {
-				return []rack.Key{e.Rack}
-			},`),
-			contain("return gorp.MatchBound[Retrieve, Key, Device](f)"),
-			contain("r.gorp = r.gorp.Entry(e)"),
-			contain("r.gorp = r.gorp.Entries(es)"),
-		))
-		Expect(content).ToNot(Or(
-			contain("*Device]"),
-			contain("pe **"),
-			contain("BindValue"),
 		))
 	})
 
@@ -351,10 +306,9 @@ var _ = Describe("Pointer entries", func() {
 			contain(
 				"gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, swatch.Key]{",
 			),
-			contain(`				pe **ReadConfig,
+			contain(`				e *ReadConfig,
 				t swatch.Key,
 			) error {
-				e := *pe
 				var target swatch.Swatch
 				if err := gorp.BindValue(
 					gorp.NewRetrieve[swatch.Key, *swatch.Swatch]().
@@ -365,7 +319,6 @@ var _ = Describe("Pointer entries", func() {
 				}`),
 			contain("e.Fill.Variant = target.Inline()"),
 		))
-		expectDerefs(content, "ReadConfig")
 	})
 
 	It("Should order a generic type over pointers", func() {
@@ -388,6 +341,5 @@ var _ = Describe("Pointer entries", func() {
 			),
 			contain("name *gorp.SortedIndex[uuid.UUID, *Event[any], string]"),
 		))
-		expectDerefs(content, "Event[any]")
 	})
 })

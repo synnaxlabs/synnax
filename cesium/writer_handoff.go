@@ -18,20 +18,21 @@ import (
 
 // Handoff moves every key of the clock of from, with its open segments and the records
 // that from has not logged, to to, as one event. Open to with Inheriting, so that the
-// claims of from do not refuse its open. Both writers then start a new stretch, to
-// writes the moved keys from its start, and a later Sync or Close of to makes the moved
-// records durable, which a Sync or Close of from no longer does. A write of a moved key
-// on from fails as a write of a key that another writer claims. Handoff fails with a
-// validation error when the writers write other clocks, when one of them does not write
-// its clock, or when one stores samples and the other does not, and as an open of to
-// does when its start lies in the stored data of a moved key. It refuses the move when
-// from has uncommitted samples, which the caller commits first, when from is bounded or
-// does not claim every one of its keys, when to does not write every key of from or
-// does not claim a key that from does not write, when a moved segment holds a sample at
-// or after the start of to, when a writer failed or closed, and on the old layout. An
-// error that refuses the move is marked with ErrHandoffRefused. Handoff moves nothing
-// on an error, and closes neither writer. After a Handoff, to claims every key that it
-// writes. Neither writer may be in use during Handoff.
+// claims of from do not refuse its open. Both writers then start a new stretch. to
+// claims the moved keys from its start or, when it opened with no start, from its first
+// write. A later Sync or Close of to makes the moved records durable, which a Sync or
+// Close of from no longer does. A write of a moved key on from fails as a write of a
+// key that another writer claims. Handoff fails with a validation error when the
+// writers write other clocks, when one of them does not write its clock, or when one
+// stores samples and the other does not, and as an open of to does when its start lies
+// in the stored data of a moved key. It refuses the move when from has uncommitted
+// samples, which the caller commits first, when from is bounded or does not claim every
+// one of its keys, when to does not write every key of from or does not claim a key
+// that from does not write, when a moved segment holds a sample at or after the start
+// of to, or after its open when it has no start, when a writer failed or closed, and on
+// the old layout. An error that refuses the move is marked with ErrHandoffRefused.
+// Handoff moves nothing on an error, and closes neither writer. After a Handoff, to
+// claims every key that it writes. Neither writer may be in use during Handoff.
 func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 	from.guard.check()
 	to.guard.check()

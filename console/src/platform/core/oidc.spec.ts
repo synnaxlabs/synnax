@@ -42,6 +42,7 @@ vi.mock("@synnaxlabs/client", async (importOriginal) => {
         tauri.tokenless.push(params);
         return client.auth.createTokenlessClient(params);
       },
+      redeemInviteWithPassword: async () => ({ token: "sys_token" }),
       createSession: async (_: unknown, proof: unknown) => {
         tauri.proofs.push(proof);
         return { token: "sys_token", session: {} };
@@ -165,6 +166,26 @@ describe("oidc", () => {
       await expect(Core.logInDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
         "must use HTTPS or HTTP",
       );
+    });
+  });
+
+  describe("redeemInviteWithPassword", () => {
+    it("should redeem on a CNSA 2.0 Core through the TLS proxy", async () => {
+      runtime.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        runtime.tlsProxy = undefined;
+      });
+      const core = { key: "alpha", host: "localhost", port: 9090, insecure: false };
+      await Core.redeemInviteWithPassword({ ...core, cnsa2: true }, "invite", {
+        username: "ada",
+        password: "secret",
+      });
+      expect(tauri.tokenless[tauri.tokenless.length - 1]).toEqual({
+        host: "localhost",
+        port: 9090,
+        insecure: false,
+        tlsProxy: TLS_PROXY,
+      });
     });
   });
 

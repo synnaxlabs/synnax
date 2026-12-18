@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { rack } from "@synnaxlabs/client";
 import { http, zod } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 export const MAKE = "http";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "http";
+export const INTEGRATION_KEY = rack.integrationZ.enum.http;
 
 export const headersZ = http.headerZ.array().check(
   zod.uniqueBy<http.Header, "name">(

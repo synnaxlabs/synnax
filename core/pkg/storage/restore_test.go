@@ -11,10 +11,13 @@ package storage_test
 
 import (
 	"archive/tar"
+	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -22,6 +25,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	xio "github.com/synnaxlabs/x/io"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,6 +40,50 @@ const (
 	// staleFile has the name of a Pebble table, which a restore must not leave.
 	staleFile = "999999.sst"
 )
+
+var (
+	errRemove = errors.New("remove failed")
+	errUnlock = errors.New("unlock failed")
+)
+
+// removeFailFS fails each Remove of name after the first. A restore removes the
+// directory that it unpacks a backup into before and after it unpacks the backup.
+type removeFailFS struct {
+	xfs.FS
+	name    string
+	removes *int
+}
+
+func (f removeFailFS) Remove(name string) error {
+	if name == f.name {
+		*f.removes++
+		if *f.removes > 1 {
+			return errRemove
+		}
+	}
+	return f.FS.Remove(name)
+}
+
+func (f removeFailFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return removeFailFS{FS: sub, name: f.name, removes: f.removes}, nil
+}
+
+// unlockFailFS releases each lock that it takes, and then returns errUnlock.
+type unlockFailFS struct{ vfs.FS }
+
+func (f unlockFailFS) Lock(name string) (io.Closer, error) {
+	lock, err := f.FS.Lock(name)
+	if err != nil {
+		return nil, err
+	}
+	return xio.CloserFunc(func() error {
+		return errors.Combine(errUnlock, lock.Close())
+	}), nil
+}
 
 var _ = Describe("Restore", func() {
 	var dir string
@@ -275,7 +324,6 @@ var _ = Describe("Restore", func() {
 			writeFile(filepath.Join(dir, restoreMarkerFile), name)
 			interrupt()
 			before := entries(dir)
-			Expect(storage.Layout()).To(ContainElements(before))
 			Expect(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
@@ -521,6 +569,39 @@ var _ = Describe("Restore", func() {
 		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 	})
 
+	It(
+		"Should return no backup when it cannot remove the backup that it unpacked",
+		func(ctx SpecContext) {
+			openAt(ctx, dir, "0.59.0")
+			openAt(ctx, dir, "0.60.0")
+			name := onlyBackup(dir)
+			b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
+				Dirname: dir,
+				FS: removeFailFS{
+					FS:      xfs.Default,
+					name:    path.Join("backups", name+".restore"),
+					removes: new(int),
+				},
+			}))
+			Expect(b.Restore(name)).Error().To(MatchError(errRemove))
+			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
+		},
+	)
+
+	It(
+		"Should return no backup when it cannot release the lock",
+		func(ctx SpecContext) {
+			openAt(ctx, dir, "0.59.0")
+			openAt(ctx, dir, "0.60.0")
+			b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
+				Dirname: dir,
+				KVFS:    unlockFailFS{FS: vfs.Default},
+			}))
+			Expect(b.Restore(onlyBackup(dir))).Error().To(MatchError(errUnlock))
+			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
+		},
+	)
+
 	It("Should not restore while a Core runs on the data", func(ctx SpecContext) {
 		openAt(ctx, dir, "0.59.0")
 		openAt(ctx, dir, "0.60.0")
@@ -551,7 +632,8 @@ var _ = Describe("Undo", func() {
 		openAt(ctx, dir, "0.59.0")
 		openAt(ctx, dir, "0.60.0")
 		name := MustSucceed(newBackups(dir).Undo()).Backup.Name
-		Expect(newBackups(dir).Undo()).Error().To(SatisfyAll(
+		res, err := newBackups(dir).Undo()
+		Expect(err).To(SatisfyAll(
 			MatchError(
 				func(err error) bool { return errors.Is(err, storage.ErrUndone) },
 				"storage.ErrUndone",
@@ -560,8 +642,36 @@ var _ = Describe("Undo", func() {
 				"The last update is already undone. To restore backup %s again", name,
 			)),
 		))
+		Expect(res.Backup.Name).To(Equal(name))
+		Expect(res.Backup.Version).To(Equal("0.59.0"))
 		MustSucceed(newBackups(dir).Restore(name))
 	})
+
+	It(
+		"Should report a lock release failure on a second undo",
+		func(ctx SpecContext) {
+			openAt(ctx, dir, "0.59.0")
+			openAt(ctx, dir, "0.60.0")
+			undone := MustSucceed(newBackups(dir).Undo())
+			b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
+				Dirname: dir,
+				KVFS:    unlockFailFS{FS: vfs.Default},
+			}))
+			Expect(b.Undo()).Error().To(SatisfyAll(
+				MatchError(errUnlock),
+				Not(MatchError(
+					func(err error) bool { return errors.Is(err, storage.ErrUndone) },
+					"storage.ErrUndone",
+				)),
+			))
+			res, err := newBackups(dir).Undo()
+			Expect(err).To(MatchError(
+				func(err error) bool { return errors.Is(err, storage.ErrUndone) },
+				"storage.ErrUndone",
+			))
+			Expect(res).To(Equal(storage.Restored{Backup: undone.Backup}))
+		},
+	)
 
 	DescribeTable(
 		"Should finish a restore that did not finish",
@@ -588,8 +698,10 @@ var _ = Describe("Undo", func() {
 		res := MustSucceed(newBackups(dir).Undo())
 		Expect(res.Backup.Version).To(Equal(storage.UnknownVersion))
 		Expect(filepath.Join(dir, "VERSION")).ToNot(BeAnExistingFile())
-		Expect(newBackups(dir).Undo()).Error().
+		again, err := newBackups(dir).Undo()
+		Expect(err).
 			To(MatchError(ContainSubstring("The last update is already undone")))
+		Expect(again).To(Equal(storage.Restored{Backup: res.Backup}))
 	})
 
 	It(

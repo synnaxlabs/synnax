@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -28,6 +29,11 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+/// @brief how long a spec waits for the statuses of a scan task.
+constexpr auto TIMEOUT = std::chrono::seconds(4);
+/// @brief how often a spec checks the statuses of a scan task while it waits.
+constexpr auto INTERVAL = std::chrono::milliseconds(1);
+
 /// @brief returns a scan config that scans at rate.
 synnax::task::ScanConfig
 scan_config(const x::telem::Rate rate, const bool disabled = false) {
@@ -264,6 +270,18 @@ synnax::task::Task new_rack_task() {
     return task;
 }
 
+/// @brief execs the command of type with key on scan_task, which runs task.
+void exec(
+    ScanTask &scan_task,
+    const synnax::task::Task &task,
+    const std::string &type,
+    const std::string &key
+) {
+    synnax::task::Command cmd{.task = task.key, .type = type, .key = key};
+    x::breaker::Breaker cancel;
+    scan_task.exec(cmd, cancel);
+}
+
 /// @brief it should delegate unknown commands to scanner exec handler.
 TEST(TestScanTask, testCustomCommandDelegation) {
     x::breaker::Breaker cancel;
@@ -363,7 +381,6 @@ TEST(TestScanTask, testRunningTransitions) {
 /// @brief it should refuse a start while disabled, and answer it with a status that
 /// names the state.
 TEST(TestScanTask, testDisabledRefusesStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const auto task = new_test_task_record();
     ScanTask scan_task(
@@ -374,12 +391,7 @@ TEST(TestScanTask, testDisabledRefusesStart) {
         scan_config(x::telem::HERTZ * 1, true),
         std::make_unique<MockClusterAPI>()
     );
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = synnax::task::START_CMD_TYPE,
-        .key = "start_1",
-    };
-    scan_task.exec(cmd, cancel);
+    exec(scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
     EXPECT_FALSE(scan_task.running());
     ASSERT_EQ(ctx->snapshot().size(), 1);
     const auto s = ctx->snapshot()[0];
@@ -393,7 +405,6 @@ TEST(TestScanTask, testDisabledRefusesStart) {
 /// @brief it should answer a stop and a refused start with the disabled status after a
 /// manual scan sent a status of its own.
 TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const auto task = new_test_task_record();
     auto scanner = std::make_unique<MockScanner>(
@@ -410,24 +421,9 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
         scan_config(x::telem::HERTZ * 1, true),
         std::make_unique<MockClusterAPI>()
     );
-    synnax::task::Command scan{
-        .task = task.key,
-        .type = SCAN_CMD_TYPE,
-        .key = "scan_1",
-    };
-    scan_task.exec(scan, cancel);
-    synnax::task::Command stop{
-        .task = task.key,
-        .type = synnax::task::STOP_CMD_TYPE,
-        .key = "stop_1",
-    };
-    scan_task.exec(stop, cancel);
-    synnax::task::Command start{
-        .task = task.key,
-        .type = synnax::task::START_CMD_TYPE,
-        .key = "start_1",
-    };
-    scan_task.exec(start, cancel);
+    exec(scan_task, task, SCAN_CMD_TYPE, "scan_1");
+    exec(scan_task, task, synnax::task::STOP_CMD_TYPE, "stop_1");
+    exec(scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
     EXPECT_FALSE(scan_task.running());
     const auto statuses = ctx->snapshot();
     ASSERT_EQ(statuses.size(), 3);
@@ -449,21 +445,13 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
 /// early on a scanner start failure, and the pipeline it leaves behind must not block
 /// the retry.
 TEST(TestScanTask, testStartRecoversAfterFailedStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto start_err = x::errors::Error(x::errors::INTERNAL, "scanner unavailable");
     const auto scan_task = new_test_task(ctx, task, {}, {start_err});
 
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = synnax::task::START_CMD_TYPE,
-        .key = "start_1",
-    };
-    cancel.start();
-    scan_task->exec(cmd, cancel);
+    exec(*scan_task, task, synnax::task::START_CMD_TYPE, "start_1");
     x::defer::defer stop([&] { scan_task->stop(false); });
-    cancel.stop();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start scan task");
@@ -472,14 +460,7 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     // The thread is over once run() returns, so the pipeline must report stopped.
     ASSERT_EVENTUALLY_FALSE(scan_task->running());
 
-    synnax::task::Command retry{
-        .task = task.key,
-        .type = synnax::task::START_CMD_TYPE,
-        .key = "start_2",
-    };
-    cancel.start();
-    scan_task->exec(retry, cancel);
-    cancel.stop();
+    exec(*scan_task, task, synnax::task::START_CMD_TYPE, "start_2");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(ctx->snapshot()[1].message, "Started scan task");
@@ -490,7 +471,6 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
 /// @brief it should answer a start on an already-running task with its current
 /// status, since nothing else writes one.
 TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
@@ -498,15 +478,8 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
 
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = synnax::task::START_CMD_TYPE,
-        .key = "start_again",
-    };
     const auto before = x::telem::Timestamp::now();
-    cancel.start();
-    scan_task->exec(cmd, cancel);
-    cancel.stop();
+    exec(*scan_task, task, synnax::task::START_CMD_TYPE, "start_again");
 
     ASSERT_EQ(ctx->snapshot().size(), 2);
     const auto ack = ctx->snapshot()[1];
@@ -521,19 +494,11 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
 /// @brief it should answer a stop on a task that never started, using the variant
 /// seeded at construction.
 TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = synnax::task::STOP_CMD_TYPE,
-        .key = "stop_1",
-    };
-    cancel.start();
-    scan_task->exec(cmd, cancel);
-    cancel.stop();
+    exec(*scan_task, task, synnax::task::STOP_CMD_TYPE, "stop_1");
 
     ASSERT_EQ(ctx->snapshot().size(), 1);
     const auto ack = ctx->snapshot()[0];
@@ -545,19 +510,11 @@ TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
 
 /// @brief it should answer a command type nothing handles with an error.
 TEST(TestScanTask, testUnknownCommandAnswersWithError) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = "not_a_command",
-        .key = "unknown_1",
-    };
-    cancel.start();
-    scan_task->exec(cmd, cancel);
-    cancel.stop();
+    exec(*scan_task, task, "not_a_command", "unknown_1");
 
     ASSERT_EQ(ctx->snapshot().size(), 1);
     const auto ack = ctx->snapshot()[0];
@@ -570,20 +527,12 @@ TEST(TestScanTask, testUnknownCommandAnswersWithError) {
 /// @brief it should not let a scan warning claim the key of the start that
 /// preceded it.
 TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task, {x::errors::Error("scan failed")});
 
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = synnax::task::START_CMD_TYPE,
-        .key = "start_cmd",
-    };
-    cancel.start();
-    scan_task->exec(cmd, cancel);
+    exec(*scan_task, task, synnax::task::START_CMD_TYPE, "start_cmd");
     x::defer::defer stop([&] { scan_task->stop(false); });
-    cancel.stop();
 
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[0].details.cmd, "start_cmd");
@@ -648,18 +597,29 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
     );
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        3,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].message, "Failed to scan for devices");
     EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
+}
+
+/// @brief it should not warn about a scan that the stop of the Driver cut.
+TEST(TestScanTask, CancelledScanSendsNoWarning) {
+    const auto ctx = create_context();
+    const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
+    const auto scan_task = new_test_task(
+        ctx,
+        new_test_task_record(),
+        {x::errors::CANCELLED, partial}
+    );
+    scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 2, TIMEOUT, INTERVAL);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
 }
 
 /// @brief it should send the data of the scanner with a scan warning, and warn again
@@ -678,12 +638,7 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
     );
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        3,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].details.data, first);
@@ -701,19 +656,8 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = ANSWERED_CMD_TYPE,
-        .key = "answered_cmd",
-    };
-    x::breaker::Breaker cancel;
-    scan_task->exec(cmd, cancel);
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        4,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    exec(*scan_task, task, ANSWERED_CMD_TYPE, "answered_cmd");
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 4, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[2].message, "Answered");
     EXPECT_EQ(ctx->snapshot()[3].variant, synnax::status::VARIANT_WARNING);
@@ -728,163 +672,119 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     scan_task->start();
     x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = ANSWERED_CMD_TYPE,
-        .key = "answered_cmd",
-    };
-    x::breaker::Breaker cancel;
-    scan_task->exec(cmd, cancel);
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->snapshot().size(),
-        3,
-        std::chrono::seconds(4),
-        std::chrono::milliseconds(1)
-    );
+    exec(*scan_task, task, ANSWERED_CMD_TYPE, "answered_cmd");
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(ctx->snapshot().size(), 3, TIMEOUT, INTERVAL);
     scan_task->stop(false);
     EXPECT_EQ(ctx->snapshot()[1].message, "Answered");
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
 }
 
+/// @brief SignalScan is a scan task at 50 Hz whose scanner records the signals of the
+/// channels it streams.
+struct SignalScan {
+    MockClusterAPI *cluster_api;
+    RecordingScanner *scanner;
+    std::unique_ptr<ScanTask> task;
+
+    /// @param channels the signal channels. With none, the task opens no signal stream.
+    explicit SignalScan(const std::vector<synnax::channel::Channel> &channels) {
+        auto api = std::make_unique<MockClusterAPI>();
+        this->cluster_api = api.get();
+        std::vector<std::string> names;
+        names.reserve(channels.size());
+        for (const auto &ch: channels)
+            names.push_back(ch.name);
+        if (!channels.empty()) {
+            api->signal_channels = channels;
+            api->signals = std::make_shared<SignalQueue>();
+        }
+        auto scanner = std::make_unique<RecordingScanner>(names);
+        this->scanner = scanner.get();
+        this->task = std::make_unique<ScanTask>(
+            std::move(scanner),
+            std::make_shared<task::MockContext>(nullptr),
+            new_rack_task(),
+            x::breaker::Config{},
+            scan_config(x::telem::HERTZ * 50),
+            std::move(api)
+        );
+    }
+};
+
+const synnax::channel::Channel THING_SET{.key = 100, .name = "sy_thing_set"};
+
 /// @brief it should pass the frames of a channel that the scanner names to on_signal.
 TEST(TestScanTask, PassesScannerSignalsToScanner) {
-    synnax::channel::Channel thing_set;
-    thing_set.key = 100;
-    thing_set.name = "sy_thing_set";
-    auto cluster_api = std::make_unique<MockClusterAPI>();
-    auto *cluster_api_ptr = cluster_api.get();
-    cluster_api->signal_channels = {thing_set};
-    cluster_api->signals = std::make_shared<SignalQueue>();
-    auto scanner = std::make_unique<RecordingScanner>(
-        std::vector<std::string>{"sy_thing_set"}
-    );
-    auto *scanner_ptr = scanner.get();
-    ScanTask scan_task(
-        std::move(scanner),
-        std::make_shared<task::MockContext>(nullptr),
-        new_rack_task(),
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 50),
-        std::move(cluster_api)
-    );
-    scan_task.start();
-    x::defer::defer stop([&] { scan_task.stop(); });
+    SignalScan scan({THING_SET});
+    scan.task->start();
+    x::defer::defer stop([&] { scan.task->stop(); });
     x::telem::Frame frame(1);
-    frame.emplace(thing_set.key, x::telem::Series(std::string(R"({"key":"a"})")));
-    cluster_api_ptr->signals->send(std::move(frame));
-    scan_task.stop();
-    std::lock_guard lock(scanner_ptr->mu);
-    ASSERT_EQ(scanner_ptr->received.size(), 1);
-    EXPECT_EQ(scanner_ptr->received[0].first, "sy_thing_set");
+    frame.emplace(THING_SET.key, x::telem::Series(std::string(R"({"key":"a"})")));
+    scan.cluster_api->signals->send(std::move(frame));
+    scan.task->stop();
+    std::lock_guard lock(scan.scanner->mu);
+    ASSERT_EQ(scan.scanner->received.size(), 1);
+    EXPECT_EQ(scan.scanner->received[0].first, "sy_thing_set");
     EXPECT_EQ(
-        scanner_ptr->received[0].second,
+        scan.scanner->received[0].second,
         std::vector<std::string>{R"({"key":"a"})"}
     );
-    ASSERT_EQ(cluster_api_ptr->requested_channels.size(), 1);
+    ASSERT_EQ(scan.cluster_api->requested_channels.size(), 1);
     EXPECT_EQ(
-        cluster_api_ptr->requested_channels[0],
+        scan.cluster_api->requested_channels[0],
         std::vector<std::string>{"sy_thing_set"}
     );
-    ASSERT_EQ(cluster_api_ptr->streamed_channels.size(), 1);
+    ASSERT_EQ(scan.cluster_api->streamed_channels.size(), 1);
     EXPECT_EQ(
-        cluster_api_ptr->streamed_channels[0],
-        std::vector<synnax::channel::Key>{thing_set.key}
+        scan.cluster_api->streamed_channels[0],
+        std::vector<synnax::channel::Key>{THING_SET.key}
     );
 }
 
 /// @brief it should open no signal stream for a scanner without signals.
 TEST(TestScanTask, OpensNoStreamWithoutSignals) {
-    auto cluster_api = std::make_unique<MockClusterAPI>();
-    auto *cluster_api_ptr = cluster_api.get();
-    auto scanner = std::make_unique<RecordingScanner>();
-    auto *scanner_ptr = scanner.get();
-    ScanTask scan_task(
-        std::move(scanner),
-        std::make_shared<task::MockContext>(nullptr),
-        new_rack_task(),
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 50),
-        std::move(cluster_api)
-    );
-    scan_task.start();
-    x::defer::defer stop([&] { scan_task.stop(); });
-    ASSERT_EVENTUALLY_GE(scanner_ptr->scans.load(), 2);
-    scan_task.stop();
-    EXPECT_TRUE(cluster_api_ptr->requested_channels.empty());
-    EXPECT_TRUE(cluster_api_ptr->streamed_channels.empty());
+    SignalScan scan({});
+    scan.task->start();
+    x::defer::defer stop([&] { scan.task->stop(); });
+    ASSERT_EVENTUALLY_GE(scan.scanner->scans.load(), 2);
+    scan.task->stop();
+    EXPECT_TRUE(scan.cluster_api->requested_channels.empty());
+    EXPECT_TRUE(scan.cluster_api->streamed_channels.empty());
 }
 
 /// @brief it should pass each series of a frame to the scanner with the channel that
 /// carries it.
 TEST(TestScanTask, RoutesEachSignalByChannel) {
-    synnax::channel::Channel thing_set;
-    thing_set.key = 100;
-    thing_set.name = "sy_thing_set";
-    synnax::channel::Channel thing_delete;
-    thing_delete.key = 101;
-    thing_delete.name = "sy_thing_delete";
-    auto cluster_api = std::make_unique<MockClusterAPI>();
-    auto *cluster_api_ptr = cluster_api.get();
-    cluster_api->signal_channels = {thing_set, thing_delete};
-    cluster_api->signals = std::make_shared<SignalQueue>();
-    auto scanner = std::make_unique<RecordingScanner>(
-        std::vector<std::string>{"sy_thing_set", "sy_thing_delete"}
-    );
-    auto *scanner_ptr = scanner.get();
-    ScanTask scan_task(
-        std::move(scanner),
-        std::make_shared<task::MockContext>(nullptr),
-        new_rack_task(),
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 50),
-        std::move(cluster_api)
-    );
-    scan_task.start();
-    x::defer::defer stop([&] { scan_task.stop(); });
+    const synnax::channel::Channel thing_delete{.key = 101, .name = "sy_thing_delete"};
+    SignalScan scan({THING_SET, thing_delete});
+    scan.task->start();
+    x::defer::defer stop([&] { scan.task->stop(); });
     x::telem::Frame frame(2);
     frame.emplace(thing_delete.key, x::telem::Series(std::string("b")));
-    frame.emplace(thing_set.key, x::telem::Series(std::string("a")));
-    cluster_api_ptr->signals->send(std::move(frame));
-    scan_task.stop();
-    std::lock_guard lock(scanner_ptr->mu);
-    ASSERT_EQ(scanner_ptr->received.size(), 2);
-    EXPECT_EQ(scanner_ptr->received[0].first, "sy_thing_delete");
-    EXPECT_EQ(scanner_ptr->received[0].second, std::vector<std::string>{"b"});
-    EXPECT_EQ(scanner_ptr->received[1].first, "sy_thing_set");
-    EXPECT_EQ(scanner_ptr->received[1].second, std::vector<std::string>{"a"});
+    frame.emplace(THING_SET.key, x::telem::Series(std::string("a")));
+    scan.cluster_api->signals->send(std::move(frame));
+    scan.task->stop();
+    std::lock_guard lock(scan.scanner->mu);
+    ASSERT_EQ(scan.scanner->received.size(), 2);
+    EXPECT_EQ(scan.scanner->received[0].first, "sy_thing_delete");
+    EXPECT_EQ(scan.scanner->received[0].second, std::vector<std::string>{"b"});
+    EXPECT_EQ(scan.scanner->received[1].first, "sy_thing_set");
+    EXPECT_EQ(scan.scanner->received[1].second, std::vector<std::string>{"a"});
 }
 
 /// @brief it should stop the signal stream when a scan throws, so that the task can
 /// start again.
 TEST(TestScanTask, StopsSignalsWhenAScanThrows) {
-    synnax::channel::Channel thing_set;
-    thing_set.key = 100;
-    thing_set.name = "sy_thing_set";
-    auto cluster_api = std::make_unique<MockClusterAPI>();
-    auto *cluster_api_ptr = cluster_api.get();
-    cluster_api->signal_channels = {thing_set};
-    cluster_api->signals = std::make_shared<SignalQueue>();
-    auto scanner = std::make_unique<RecordingScanner>(
-        std::vector<std::string>{"sy_thing_set"}
-    );
-    auto *scanner_ptr = scanner.get();
-    scanner_ptr->throws = true;
-    ScanTask scan_task(
-        std::move(scanner),
-        std::make_shared<task::MockContext>(nullptr),
-        new_rack_task(),
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 50),
-        std::move(cluster_api)
-    );
-    ASSERT_TRUE(scan_task.start());
-    x::defer::defer stop([&] { scan_task.stop(); });
-    ASSERT_EVENTUALLY_FALSE(scan_task.running());
-    ASSERT_TRUE(cluster_api_ptr->signals->is_closed());
-    scanner_ptr->throws = false;
-    cluster_api_ptr->signals = std::make_shared<SignalQueue>();
-    ASSERT_TRUE(scan_task.start());
-    ASSERT_EVENTUALLY_GE(scanner_ptr->scans.load(), 3);
+    SignalScan scan({THING_SET});
+    scan.scanner->throws = true;
+    ASSERT_TRUE(scan.task->start());
+    x::defer::defer stop([&] { scan.task->stop(); });
+    ASSERT_EVENTUALLY_FALSE(scan.task->running());
+    ASSERT_TRUE(scan.cluster_api->signals->is_closed());
+    scan.scanner->throws = false;
+    scan.cluster_api->signals = std::make_shared<SignalQueue>();
+    ASSERT_TRUE(scan.task->start());
+    ASSERT_EVENTUALLY_GE(scan.scanner->scans.load(), 3);
 }
 }

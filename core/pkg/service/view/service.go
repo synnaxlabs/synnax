@@ -46,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("view.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -56,7 +56,7 @@ func (c ServiceConfig) Validate() error {
 // mechanisms for listening to changes in views.
 type Service struct {
 	cfg     ServiceConfig
-	table   *gorp.Table[Key, View]
+	table   *gorp.Table[Key, *View]
 	indexes indexes
 	closer  xio.MultiCloser
 	state   *actions.State[Key, Action]
@@ -73,7 +73,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.state = actions.NewState[Key, Action](s.cfg.DB)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, View]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *View]{
 		DB:              s.cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -87,7 +87,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if err = s.cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[Key, View]{
+		signals.TableConfig[Key, *View]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
 		},

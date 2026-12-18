@@ -12,8 +12,8 @@
 // value. The merge rule is the non-interleaving list CRDT in which each character is
 // anchored to an existing character on its left or right, so that concurrent runs of
 // text inserted at the same position are never interleaved. Contiguous characters
-// authored by one replica are stored as a single run node, split only when a
-// concurrent edit anchors inside the run.
+// authored by one replica are stored as a single run node, split only when a concurrent
+// edit anchors inside the run.
 //
 // The Insert, Delete, and ID types are generated from schemas/crdt.oracle and shared
 // with the TypeScript implementation (@synnaxlabs/x crdt); the two runtimes materialize

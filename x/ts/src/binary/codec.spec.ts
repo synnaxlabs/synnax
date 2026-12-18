@@ -440,6 +440,18 @@ describe("Codec", () => {
         city: ["New York", "Boston"],
       });
     });
+
+    it("should round-trip text that a spreadsheet would run as a formula", () => {
+      const sampleData = [
+        { "=key": "-cmd", note: "'-flow" },
+        { "=key": "=1+1", note: "'abc" },
+      ];
+      const encoded = binary.CSV_CODEC.encode(sampleData);
+      expect(binary.CSV_CODEC.decode(encoded)).toEqual({
+        "=key": ["-cmd", "=1+1"],
+        note: ["'-flow", "'abc"],
+      });
+    });
   });
 
   describe("Text", () => {

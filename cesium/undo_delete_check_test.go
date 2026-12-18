@@ -58,7 +58,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, start, keys...)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// setUp writes the channels on the old layout, converts them to the pointer log,
 	// and undoes the conversion. It returns the disk, after a crash that keeps every
@@ -70,7 +70,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		db := openDBOnFS(ctx, fs)
 		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, 1, keys...)
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		backUpMeta(fs, backup)
 		convert(ctx, fs, rand.NewPCG(1, 2), 10)
 		Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
@@ -96,7 +96,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 				Eventually(func() []string { return entryNames(fs, dir) }).
 					Should(ConsistOf(names))
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"))
 			for dir, names := range files {
 				Expect(entryNames(image, dir)).To(ConsistOf(names), dir)
@@ -106,7 +106,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 				Expect(db.RetrieveChannel(ctx, key)).Error().
 					To(MatchError(cesium.ErrChannelNotFound))
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -155,7 +155,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 					Should(ConsistOf(names))
 			}
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"))
 			for file, data := range kept {
 				Expect(xfs.ReadFile(image, file)).To(Equal(data), file)
@@ -179,7 +179,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			}
 			Expect(values).To(Equal([]float64{1, 2, 3}))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			mu.Lock()
 			defer mu.Unlock()
 			Expect(reported).To(BeEmpty())

@@ -15,6 +15,7 @@ import {
   control,
   Diagram,
   Properties,
+  Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
 import { color, control as xcontrol, narrow, sticky, xy } from "@synnaxlabs/x";
@@ -46,6 +47,8 @@ export type ToolbarTab = z.infer<typeof toolbarTabZ>;
 const toolbarStateZ = z.object({
   selectedTab: toolbarTabZ.default("symbols"),
   selectedSymbolGroup: z.string().default("general"),
+  /** The set of built-in symbols that the symbols tab offers. */
+  symbolSet: Schematic.Node.symbolSetZ.default("full"),
   /** The last tab selected in a symbol's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
   /** Whether a click in the symbols tab changes the selected symbols. */
@@ -183,6 +186,10 @@ export interface SetSelectedSymbolGroupPayload extends KeyedPayload {
   group: string;
 }
 
+export interface SetSymbolSetPayload extends KeyedPayload {
+  set: Schematic.Node.SymbolSet;
+}
+
 export interface SetPropertiesTabPayload extends KeyedPayload {
   tab: Properties.TabKey;
 }
@@ -297,6 +304,17 @@ export const { actions, reducer } = createSlice({
     >((state, { payload: { group } }) => {
       state.toolbar.selectedSymbolGroup = group;
     }),
+    // A pick of a set keeps the selected group when the set holds it, else selects its
+    // twin in the set.
+    setSymbolSet: withSelectedState<SetSymbolSetPayload, SliceState>(
+      (state, { payload: { set } }) => {
+        state.toolbar.symbolSet = set;
+        state.toolbar.selectedSymbolGroup = Schematic.Node.groupIn(
+          set,
+          state.toolbar.selectedSymbolGroup,
+        );
+      },
+    ),
     setPropertiesTab: withSelectedState<SetPropertiesTabPayload, SliceState>(
       (state, { payload: { tab } }) => {
         state.toolbar.propertiesTab = tab;
@@ -358,6 +376,7 @@ export const {
   setLegendVisible,
   selectToolbarTab,
   setSelectedSymbolGroup,
+  setSymbolSet,
   setPropertiesTab,
   setChanging,
   setEditable,
@@ -399,6 +418,7 @@ export const MIDDLEWARE = [
     setLegendVisible,
     selectToolbarTab,
     setSelectedSymbolGroup,
+    setSymbolSet,
     setPropertiesTab,
     setChanging,
     setEditable,

@@ -20,16 +20,16 @@ import (
 
 func serverRack(s *Server) rack.Key { return s.Rack }
 
-func authReference(secrets *secret.Service) gorp.Reference[Key, Server] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[Key, Server]{
+func authReference(secrets *secret.Service) gorp.Reference[Key, *Server] {
+	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Server]{
 		Name:    "auth",
 		Targets: func(s *Server) []secret.Key { return auth.Secrets(s.Auth) },
 		Rack:    serverRack,
 	})
 }
 
-func certificateReference(certs *certificate.Service) gorp.Reference[Key, Server] {
-	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Server]{
+func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Server] {
+	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Server]{
 		Name: "transport.certificates",
 		Targets: func(s *Server) []certificate.Key {
 			t, ok := s.Transport.Variant.(tls.TLSTransport)

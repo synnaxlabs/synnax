@@ -61,7 +61,9 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					handled = append(handled, err)
 				})}, o...)
 				opened := openDBOnFS(ctx, openFS(), o...)
-				DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(opened.Close(ctx)).To(Succeed()) },
+				)
 				db = opened
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			}
@@ -82,7 +84,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(ts)), nil),
 				)
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			open := func(
 				ctx SpecContext,
@@ -111,10 +113,10 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				MustSucceed(w.EndDomain(ctx, nil))
 			}
 			// closeAll closes each open writer, and returns their errors.
-			closeAll := func() []error {
+			closeAll := func(ctx SpecContext) []error {
 				errs := make([]error, 0, len(writers))
 				for _, w := range writers {
-					errs = append(errs, w.Close())
+					errs = append(errs, w.Close(ctx))
 				}
 				writers = nil
 				return errs
@@ -172,7 +174,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				}))
 				write(ctx, d, 130)
 				MustSucceed2(d.Commit(ctx, nil))
-				Expect(d.Close()).To(Succeed())
+				Expect(d.Close(ctx)).To(Succeed())
 				return a
 			}
 
@@ -196,7 +198,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					later := open(ctx, 30, data)
 					write(ctx, later, 300)
 					got := commit(ctx, dropped)
-					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 					Expect(got).To(Equal(result{end: 13*telem.SecondTS + 1}))
 				},
 				Entry("in one file"),
@@ -226,7 +228,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					write(ctx, other, 130)
 					got := commit(ctx, dropped)
 					at12, at13 := at(ctx, 12), at(ctx, 13)
-					closeErrs := closeAll()
+					closeErrs := closeAll(ctx)
 					closed12, closed13 := at(ctx, 12), at(ctx, 13)
 					Expect(closeErrs).To(HaveEach(Succeed()))
 					Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
@@ -262,7 +264,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					write(ctx, open(ctx, later, data), 220)
 					got := commit(ctx, held)
 					at10, at11 := at(ctx, 10), at(ctx, 11)
-					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 					Expect(got).To(Equal(result{end: 11*telem.SecondTS + 1}))
 					Expect(at10).To(Equal([]int64{100}))
 					Expect(at11).To(Equal([]int64{110}))
@@ -295,7 +297,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					By("Writing again in the same new domain")
 					write(ctx, d, 140)
 					afterSecond := reports()
-					closeErrs := closeAll()
+					closeErrs := closeAll(ctx)
 					afterClose := reports()
 					Expect(closeErrs).To(HaveEach(Succeed()))
 					Expect(beforeWrite).To(BeEmpty())
@@ -339,7 +341,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 						write(ctx, d, 130)
 					}
 					afterWrite := reports()
-					closeErrs := closeAll()
+					closeErrs := closeAll(ctx)
 					afterClose := reports()
 					Expect(closeErrs).To(HaveEach(Succeed()))
 					Expect(at10).To(Equal([]int64{100}))
@@ -361,7 +363,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				create(ctx)
 				stamp(ctx, 10, 11, 12)
 				write(ctx, open(ctx, 10, data), 100, 110)
-				closeErrs := closeAll()
+				closeErrs := closeAll(ctx)
 				Expect(closeErrs).To(HaveEach(Succeed()))
 				Expect(reports()).To(BeEmpty())
 				Expect(at(ctx, 10)).To(BeEmpty())
@@ -400,7 +402,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					if then == closesFirst {
 						first, last = a, d
 					}
-					Expect(first.Close()).To(Succeed())
+					Expect(first.Close(ctx)).To(Succeed())
 					afterFirst := reports()
 					switch then {
 					case stampsAndCommits:
@@ -416,10 +418,10 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 						endDomain(ctx, a)
 					}
 					beforeLast := reports()
-					Expect(last.Close()).To(Succeed())
+					Expect(last.Close(ctx)).To(Succeed())
 					afterLast := reports()
 					at13 := at(ctx, 13)
-					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 					afterClose := reports()
 					expectReport := func(got []error, when string) {
 						GinkgoHelper()
@@ -490,13 +492,13 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					e := open(ctx, 14, data)
 					write(ctx, e, 140)
 					MustSucceed2(e.Commit(ctx, nil))
-					Expect(d.Close()).To(Succeed())
-					Expect(e.Close()).To(Succeed())
+					Expect(d.Close(ctx)).To(Succeed())
+					Expect(e.Close(ctx)).To(Succeed())
 					afterClose := reports()
 					if ends {
 						endDomain(ctx, a)
 					}
-					Expect(a.Close()).To(Succeed())
+					Expect(a.Close(ctx)).To(Succeed())
 					afterLast := reports()
 					at13, at14 := at(ctx, 13), at(ctx, 14)
 					Expect(afterClose).To(BeEmpty(), "reports at the closes of d and e")
@@ -532,7 +534,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					})
 					got := result{end: end, skipped: didSkip, err: err}
 					at13, afterCommit := at(ctx, 13), reports()
-					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 					Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
 					Expect(at13).To(BeEmpty())
 					Expect(afterCommit).To(BeEmpty())
@@ -555,7 +557,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				))
 				got := commit(ctx, a)
 				stamps, at13 := samplesOf(ctx, idx, 13), at(ctx, 13)
-				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 				Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
 				Expect(stamps).To(BeEmpty())
 				Expect(at13).To(BeEmpty())
@@ -581,7 +583,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				stamp(ctx, 13)
 				got := commit(ctx, a)
 				at13, otherAt13 := at(ctx, 13), samplesOf(ctx, other, 13)
-				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 				Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
 				Expect(at13).To(Equal([]int64{130}))
 				Expect(otherAt13).To(BeEmpty())
@@ -595,7 +597,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				stamp(ctx, 13)
 				got := commit(ctx, open(ctx, 13, data))
 				at13 := at(ctx, 13)
-				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 				Expect(got).To(Equal(result{end: 13 * telem.SecondTS}))
 				Expect(at13).To(Equal([]int64{130}))
 				Expect(reports()).To(BeEmpty())
@@ -623,11 +625,11 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				}))
 				write(ctx, d, 200, 210, 220)
 				MustSucceed2(d.Commit(ctx, nil))
-				Expect(d.Close()).To(Succeed())
+				Expect(d.Close(ctx)).To(Succeed())
 				stamp(ctx, 22)
 				got := commit(ctx, a)
 				stored := [][]int64{at(ctx, 20), at(ctx, 21), at(ctx, 22)}
-				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 				Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
 				Expect(stored).To(Equal([][]int64{{200}, {210}, {220}}))
 				Expect(reports()).To(BeEmpty())
@@ -671,7 +673,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				afterA := [][]int64{at(ctx, 13), at(ctx, 14)}
 				Expect(commit(ctx, o)).To(Equal(result{end: 13*telem.SecondTS + 1}))
 				afterO := [][]int64{at(ctx, 13), at(ctx, 14)}
-				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 				Expect(afterA).To(Equal([][]int64{{130}, {140}}))
 				Expect(afterO).To(Equal(afterA))
 				Expect(reports()).To(BeEmpty())
@@ -701,7 +703,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				Expect(commit(ctx, a)).To(Equal(result{end: 14*telem.SecondTS + 1}))
 				afterSecond := [][]int64{at(ctx, 13), at(ctx, 14)}
 				Expect(commit(ctx, o)).To(Equal(result{end: 13*telem.SecondTS + 1}))
-				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 				Expect(afterFirst).To(Equal([][]int64{{130}, {}}))
 				Expect(afterSecond).To(Equal(afterFirst))
 				Expect(at(ctx, 13)).To(Equal([]int64{130}))
@@ -737,7 +739,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					}))
 					write(ctx, d, 130)
 					MustSucceed2(d.Commit(ctx, nil))
-					Expect(d.Close()).To(Succeed())
+					Expect(d.Close(ctx)).To(Succeed())
 					// The data of the write lands after the sample of d, where the
 					// index stamps nothing, so only its stamp lands.
 					MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{13}, 131), nil))
@@ -746,7 +748,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 							To(Equal(result{end: 13*telem.SecondTS + 1}))
 					}
 					stamps, at13 := samplesOf(ctx, idx, 13), at(ctx, 13)
-					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(closeAll(ctx)).To(HaveEach(Succeed()))
 					Expect(stamps).To(HaveLen(1))
 					Expect(at13).To(Equal([]int64{130}))
 					Expect(reports()).To(ConsistOf(SatisfyAll(
@@ -799,8 +801,8 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 							To(Equal(result{end: 3*telem.SecondTS + 1}))
 						want = [][]int64{{1}, {1}, {1}, {2}, {1}, {3}}
 					}
-					Expect(b.Close()).To(Succeed())
-					Expect(a.Close()).To(Succeed())
+					Expect(b.Close(ctx)).To(Succeed())
+					Expect(a.Close(ctx)).To(Succeed())
 					Expect(afterA).To(Equal([][]int64{{1}, {1}, {0}, {}, {0}, {}}))
 					Expect(stored()).To(Equal(want))
 				},

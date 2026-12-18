@@ -262,7 +262,7 @@ var _ = Describe("CopyOutages", func() {
 		var once sync.Once
 		DeferCleanup(stat.Observe().OnChange(func(
 			_ context.Context,
-			changes gorp.TxReader[status.Key, status.Status[any]],
+			changes gorp.TxReader[status.Key, *status.Status[any]],
 		) {
 			for ch := range changes {
 				if ch.Value.Owner == nil || *ch.Value.Owner != r.ResourceID() ||

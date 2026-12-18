@@ -84,7 +84,7 @@ func (e *stretchEngine) Commit(
 		after := []telem.TimeStamp{stamps[len(stamps)-1] + 1}
 		_, _, err = w.Write(ctx, stretchFrame(after, r.Payload[:1]), nil)
 	}
-	if err = errors.Join(err, w.Close()); err != nil {
+	if err = errors.Join(err, w.Close(ctx)); err != nil {
 		return 0, err
 	}
 	return e.ack, nil
@@ -228,7 +228,7 @@ func written(
 	}))
 	live, _ := MustSucceed2(w.Write(ctx, fr, nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	return aligned(live)
 }
 
@@ -297,7 +297,7 @@ var _ = Describe("Stretch check", func() {
 		n := first[0].DomainIndex()
 		Expect(first).To(Equal(stretch(n, 0, 10)))
 		Expect(
-			stretchSession(ctx, e.db, everySecond(13, 15)),
+			stretchSession(ctx, e.db, everySecond(11, 13)),
 		).To(Equal(stretch(n, 10, 3)))
 		fr := MustSucceed(e.db.Read(ctx, telem.TimeRangeMax, takeoverKeys...))
 		Expect(aligned(fr)).To(Equal(stretch(n, 0, 13)))
@@ -307,8 +307,8 @@ var _ = Describe("Stretch check", func() {
 	})
 
 	DescribeTable(
-		"Should continue a stretch only in a session that starts within 3 "+
-			"of its last steps after its last stamp",
+		"Should continue a stretch only in a session that starts less than 1.5 of "+
+			"its smallest steps after its last stamp",
 		func(
 			ctx SpecContext,
 			stamps []telem.TimeStamp,
@@ -326,19 +326,26 @@ var _ = Describe("Stretch check", func() {
 			}
 			Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
 		},
+		Entry("half a step after", everySecond(1, 10), 10500*telem.MillisecondTS, true),
 		Entry("1 step after", everySecond(1, 10), 11*telem.SecondTS, true),
-		Entry("3 steps after", everySecond(1, 10), 13*telem.SecondTS, true),
 		Entry(
-			"3 steps and a tick after",
+			"a tick less than 1.5 steps after",
 			everySecond(1, 10),
-			13*telem.SecondTS+1,
-			false,
+			11500*telem.MillisecondTS-1,
+			true,
 		),
-		Entry("3 long last steps after", seconds(1, 2, 3, 10), 31*telem.SecondTS, true),
+		Entry("1.5 steps after", everySecond(1, 10), 11500*telem.MillisecondTS, false),
 		Entry(
-			"3 short last steps and a tick after",
+			"a short step after a long last step",
+			seconds(1, 2, 3, 10),
+			11*telem.SecondTS,
+			true,
+		),
+		Entry("a long last step after", seconds(1, 2, 3, 10), 17*telem.SecondTS, false),
+		Entry(
+			"a long step after a short last step",
 			seconds(2, 4, 6, 9, 10),
-			13*telem.SecondTS+1,
+			12*telem.SecondTS,
 			false,
 		),
 	)
@@ -350,7 +357,7 @@ var _ = Describe("Stretch check", func() {
 		first := writeSpan(ctx, w, 1, 10)
 		MustSucceed2(w.Commit(ctx, nil))
 		writeSpan(ctx, w, 11, 12)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		second := stretchSession(ctx, e.db, everySecond(13, 14))
 		started(second, first[0].DomainIndex())
 		Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
@@ -362,7 +369,7 @@ var _ = Describe("Stretch check", func() {
 			w := openAt(ctx, e.db, 1)
 			first := writeSpan(ctx, w, 1, 10)
 			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			second := stretchSession(ctx, e.db, everySecond(11, 12))
 			started(second, first[0].DomainIndex())
 			Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
@@ -378,7 +385,7 @@ var _ = Describe("Stretch check", func() {
 		second := writeSpan(ctx, w, 6, 10)
 		started(second, first[0].DomainIndex())
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		n := second[0].DomainIndex()
 		third := stretchSession(ctx, e.db, everySecond(11, 12))
 		Expect(third).To(Equal(stretch(n, 5, 2)))
@@ -431,7 +438,7 @@ var _ = Describe("Stretch check", func() {
 			first := writeSpan(ctx, w, 1, 10)
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			failing.Store(false)
 			second := stretchSession(ctx, e.db, everySecond(11, 12))
 			started(second, first[0].DomainIndex())
@@ -449,7 +456,7 @@ var _ = Describe("Stretch check", func() {
 		writeSpan(ctx, w, 50, 60)
 		MustSucceed2(w.Commit(ctx, nil))
 		failing.Store(true)
-		Expect(w.Close()).To(MatchError(syscall.EIO))
+		Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 		failing.Store(false)
 		third := stretchSession(ctx, e.db, everySecond(11, 12))
 		started(third, first[0].DomainIndex())
@@ -468,7 +475,7 @@ var _ = Describe("Stretch check", func() {
 		failing.Store(true)
 		Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
 		failing.Store(false)
-		Expect(w.Close()).To(MatchError(syscall.EIO))
+		Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 		second := stretchSession(ctx, e.db, everySecond(11, 12))
 		started(second, first[0].DomainIndex())
 		Expect(stored(ctx, e.db)).To(Equal(second))
@@ -486,7 +493,7 @@ var _ = Describe("Stretch check", func() {
 		}))
 		streamed := writeSpan(ctx, w, 1, 10)
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(streamed[0].DomainIndex()).To(BeNumerically(">=", telem.LeadingDomain))
 		second := stretchSession(ctx, e.db, everySecond(11, 12))
 		started(second, streamed[0].DomainIndex())
@@ -561,7 +568,7 @@ var _ = Describe("Stretch check", func() {
 					})
 					fr, _ = MustSucceed2(w.Write(ctx, fr, nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					live[c] = append(live[c], alignments(fr, keys[c][0])...)
 				}
 			})

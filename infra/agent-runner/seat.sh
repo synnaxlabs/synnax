@@ -160,11 +160,10 @@ case $action in
             echo "Seat $seat has no runners tag: run terraform apply" >&2
             exit 1
         fi
-        if [ "$pool" = review ]; then
-            labels=review,seat-$seat
-        else
-            labels=agent,agent-$agent,seat-$seat
-        fi
+        case $pool in
+            review | issue) labels=$pool,seat-$seat ;;
+            *) labels=agent,agent-$agent,seat-$seat ;;
+        esac
         # All runners run as the runner user, so they share its agent login. SSM runs
         # the script with sh, which has no pipefail.
         run "set -eu

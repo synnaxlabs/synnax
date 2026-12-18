@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"os"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,7 +33,7 @@ var _ = Describe("Delete intents", func() {
 	// open opens db with no Run, since the specs close it themselves.
 	open := func(ctx SpecContext) {
 		GinkgoHelper()
-		db = DeferClose(openDBOnFS(
+		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fsys,
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
@@ -59,7 +60,7 @@ var _ = Describe("Delete intents", func() {
 	}
 	// deleteAtClose deletes each key in its own call while an iterator holds them, then
 	// closes db, so each intent is live at the next open.
-	deleteAtClose := func(keys ...cesium.ChannelKey) {
+	deleteAtClose := func(ctx context.Context, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
 		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -68,9 +69,9 @@ var _ = Describe("Delete intents", func() {
 		for _, key := range keys {
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		}
-		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+		Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 		Expect(i.Close()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	readAt := func(n int, off int64) []byte {
 		GinkgoHelper()
@@ -96,7 +97,7 @@ var _ = Describe("Delete intents", func() {
 		key := create(ctx)
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(fsys.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(size()).To(BeNumerically(">", 0))
 		open(ctx)
 		Expect(size()).To(BeZero())
@@ -106,10 +107,10 @@ var _ = Describe("Delete intents", func() {
 		ctx SpecContext,
 	) {
 		key := create(ctx)
-		deleteAtClose(key)
+		deleteAtClose(ctx, key)
 		Expect(fsys.Remove(channelKeyToPath(key))).To(Succeed())
 		open(ctx)
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		Expect(size()).To(BeZero())
 		Expect(errs).ToNot(Receive())
@@ -119,14 +120,14 @@ var _ = Describe("Delete intents", func() {
 		ctx SpecContext,
 	) {
 		key := create(ctx)
-		deleteAtClose(key)
+		deleteAtClose(ctx, key)
 		intent := size()
 		writeAt([]byte{9, 9, 9}, intent)
 		open(ctx)
 		Expect(db.RetrieveChannel(ctx, key)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
 		Eventually(fsys.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(errs).ToNot(Receive())
 		// The clear of the intent follows the intent, where the torn bytes were.
 		Expect(size()).To(Equal(2 * intent))
@@ -135,7 +136,7 @@ var _ = Describe("Delete intents", func() {
 	It("Should report a damaged batch before an intact one, and keep the data of "+
 		"its delete", func(ctx SpecContext) {
 		damaged, intact := create(ctx), create(ctx)
-		deleteAtClose(damaged, intact)
+		deleteAtClose(ctx, damaged, intact)
 		// The checksum of the first batch is its bytes 4 to 7.
 		writeAt([]byte{^readAt(1, 4)[0]}, 4)
 		open(ctx)
@@ -155,7 +156,7 @@ var _ = Describe("Delete intents", func() {
 	DescribeTable("Should report a batch whose count is damaged before an intact one, "+
 		"and keep the intents after it", func(ctx SpecContext, count []byte) {
 		damaged, intact := create(ctx), create(ctx)
-		deleteAtClose(damaged, intact)
+		deleteAtClose(ctx, damaged, intact)
 		// The count of the first batch is its bytes 0 to 3.
 		writeAt(count, 0)
 		open(ctx)
@@ -180,7 +181,7 @@ var _ = Describe("Delete intents", func() {
 		BeforeEach(func() { disk = MustSucceed(fault.New(fault.Config{})) })
 		openOn := func(ctx SpecContext, fsys fs.FS) *cesium.DB {
 			GinkgoHelper()
-			return DeferClose(openDBOnFS(
+			return DeferCloseContext(openDBOnFS(
 				ctx,
 				fsys,
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
@@ -203,7 +204,7 @@ var _ = Describe("Delete intents", func() {
 				key := createOn(ctx, db)
 				Expect(disk.SyncDir("")).To(Succeed())
 				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{
 					DataSurvivalRate: 1,
 					EntriesOrdered:   true,
@@ -223,9 +224,9 @@ var _ = Describe("Delete intents", func() {
 			}))
 			Expect(db.Delete([]cesium.ChannelKey{first})).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{second})).To(Succeed())
-			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
 			Expect(i.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			image := MustSucceed(disk.Crash(fault.CrashConfig{
 				DataSurvivalRate:  1,
 				EntrySurvivalRate: 1,

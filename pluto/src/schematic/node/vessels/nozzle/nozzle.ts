@@ -9,11 +9,12 @@
 
 import { type location, xy } from "@synnaxlabs/x";
 
-import type { Handle } from "@/schematic/node/common/handle";
 import { Part } from "@/schematic/node/common/part";
+import { Tube } from "@/schematic/tube";
 
 /** FILLET is the radius of the curve that joins each pipe wall to a vessel wall. */
 const FILLET = 5;
+const { WALL } = Tube;
 
 /** SAMPLES is how many points a cover takes along a curved vessel wall. */
 const SAMPLES = 13;
@@ -72,13 +73,14 @@ const STUB = 12;
 
 /** BLIND is the tube of a blind nozzle that no pipe holds, as a part draws for when no
  * pipe holds it. */
-export const BLIND: Handle.Tube = { width: 10, wall: 1.5 };
+export const BLIND: Tube.Tube = { width: Tube.DEFAULT_WIDTH };
 
-/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
-export interface Flange extends Part.Flange {
-  /** transform is the SVG transform from the flange's frame, in screen pixels along the
-   * pipe and across it, to the vessel's drawing. */
-  transform: string;
+/** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
+export interface Flange {
+  /** rings are the two rings. Fill them in the vessel's color. */
+  rings: Part.Placed;
+  /** seam is the gap between the rings. Fill it with the ground. */
+  seam: Part.Placed;
 }
 
 /**
@@ -98,7 +100,7 @@ export interface Opening {
   /** covers are where the vessel wall opens across the pipe, where the fillets replace
    * the pipe walls, and the bore of the neck. Cut them from the wall. Outside what the
    * vessel holds, fill them with the ground, then with the vessel's fill. */
-  covers: string[];
+  covers: Part.Placed[];
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
@@ -122,7 +124,17 @@ const round = (v: number): number => Math.round(v * 100) / 100;
 
 const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
 
-const poly = (points: xy.XY[]): string => `M${points.map(pt).join("L")}Z`;
+// The tank and all of its covers must wind clockwise to form a single clip.
+const poly = (points: xy.XY[]): string => {
+  let area = 0;
+  let prev = points[points.length - 1];
+  for (const p of points) {
+    area += prev.x * p.y - p.x * prev.y;
+    prev = p;
+  }
+  if (area < 0) points.reverse();
+  return `M${points.map(pt).join("L")}Z`;
+};
 
 const range = (a: number, b: number, n: number): number[] =>
   Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
@@ -166,7 +178,7 @@ const extent = (
  */
 export const opening = (
   { at, out, across, wall, reach }: Frame,
-  tube: Handle.Tube,
+  tube: Tube.Tube,
   strokeWidth: number,
   scale: number = 1,
   nozzle?: Neck,
@@ -174,7 +186,7 @@ export const opening = (
   const P = (s: number, v: number): xy.XY =>
     xy.translate(at, xy.scale(across, s), xy.scale(out, v));
   const half = tube.width / 2 / scale;
-  const pipeWall = tube.wall / scale;
+  const pipeWall = WALL / scale;
   const fillet = FILLET / scale;
   // The middle and the inner edge of each pipe wall.
   const [sp, s0] = [half - pipeWall / 2, half - pipeWall];
@@ -256,9 +268,11 @@ export const opening = (
           `M${pt(P(side * sp, from))}L${pt(P(side * sp, top))}`,
       )
       .join("");
-  const k = 1 / scale;
-  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
-  const transform = `matrix(${axes.map(round).join(" ")})`;
+  // Covers of many openings join into few paths, so each holds the box it fills.
+  const placed = covers.map((d) => ({
+    d,
+    box: Part.bounds(d, { perPixel: 1 / scale }),
+  }));
   const stub =
     nozzle?.blind === true
       ? {
@@ -266,13 +280,21 @@ export const opening = (
           width: tube.width + (flanged ? 2 * Part.OUT : 0),
         }
       : undefined;
-  if (!flanged) return { covers, fillets, necks, start, stub };
+  if (!flanged) return { covers: placed, fillets, necks, start, stub };
+  // The flange's frame runs in screen pixels along the pipe and across it.
+  const k = 1 / scale;
+  const f: Part.Frame = {
+    origin: { x: round(at.x), y: round(at.y) },
+    along: { x: round(out.x * k), y: round(out.y * k) },
+    across: { x: round(across.x * k), y: round(across.y * k) },
+  };
+  const { rings, seam } = Part.flange(face * scale, tube.width / 2);
   return {
-    covers,
+    covers: placed,
     fillets,
     necks,
     start,
     stub,
-    flange: { ...Part.flange(face * scale, tube.width / 2), transform },
+    flange: { rings: Part.place(rings.join(""), f), seam: Part.place(seam, f) },
   };
 };

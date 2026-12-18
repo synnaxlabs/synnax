@@ -27,7 +27,7 @@ var _ = Describe("Migration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Panel]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Panel]{DB: db}))
 		old := v1.Panel{
 			Key:  uuid.New(),
 			Name: "Main",
@@ -38,7 +38,7 @@ var _ = Describe("Migration", func() {
 				}},
 			}}},
 		}
-		Expect(gorp.NewCreate[v1.Key, v1.Panel]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Panel]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -46,9 +46,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var got v2.Panel
-		Expect(gorp.NewRetrieve[v2.Key, v2.Panel]().
-			Where(gorp.MatchKeys[v2.Key, v2.Panel](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Panel]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Panel](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v2.Panel{Key: old.Key, Name: "Main", Root: old.Root}))
 	})
 })

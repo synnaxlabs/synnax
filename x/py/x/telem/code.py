@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from x.telem.data_type import DataType
+from x.telem.data_type import CrudeDataType, DataType
 from x.telem.types_gen import DataTypeCode
 
 _DATA_TYPES: dict[int, DataType] = {
@@ -34,9 +34,11 @@ _CODES: dict[DataType, DataTypeCode] = {
 }
 
 
-def code_of(data_type: DataType) -> DataTypeCode:
-    """:returns: the type code of data_type."""
-    return _CODES[data_type]
+def code_of(data_type: CrudeDataType) -> DataTypeCode:
+    """:returns: the type code of data_type.
+    :raises ValueError: When data_type names no data type.
+    """
+    return _CODES[DataType(data_type)]
 
 
 def data_type_of(code: int) -> DataType | None:

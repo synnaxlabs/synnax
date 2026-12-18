@@ -75,7 +75,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		GinkgoHelper()
 		ch := stored(ctx, k)
 		ch.Name = name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 			To(Succeed())
 	}
 	quoted := func(s string) string { return fmt.Sprintf("%+q", s) }

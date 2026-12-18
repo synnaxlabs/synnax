@@ -15,6 +15,13 @@ import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
 import {
+  membership,
+  type Predicate,
+  project,
+  type Reply,
+  type Source,
+} from "@/query/selection";
+import {
   type Answer,
   answerOf,
   fetchSurvivors,
@@ -134,8 +141,12 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   private readonly creating = new Set<K>();
   private readonly refetch: () => void;
 
-  constructor(cfg: UsesConfig<K, R, Q>) {
+  constructor(cfg: UsesConfig<K, R, Q>);
+  constructor(cfg: UsesConfig<K, R, Q> & Predicate<Q | Single<K>>) {
     const { name, cache, table, key } = cfg;
+    const selects = cfg[membership];
+    const selections =
+      selects == null ? undefined : new Set<(keys: Set<string>) => void>();
     this.cfg = cfg;
     // No table fetch, so the reconcile after a reconnect cannot write uses.
     // The uses show in views of the records, so a failure names the records.
@@ -175,7 +186,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const onChange = (keys: Set<string> | "all"): void => {
       this.changes.count++;
       if (keys === "all") this.named = "all";
-      else this.name(keys);
+      else {
+        selections?.forEach((notify) => notify(keys));
+        this.name(keys);
+      }
       this.refetch();
     };
     listenReferenceChanges(cache, cfg.type, table.name, onChange);
@@ -194,9 +208,19 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       (event, q: Q | Single<K>) => (q.includeUses === true ? [event.key] : null),
       { contentOnly: true },
     );
-    this.trigger = {
+    const changes: Source<Q | Single<K>, K> = {
       ...base,
+      [membership]: selects,
       attach: (params, onEvent, members) => {
+        if (selections != null && selects?.(params) === true) {
+          const notify = (keys: Set<string>): void => {
+            if (selects(params, keys)) onEvent("refetch");
+          };
+          // The query may have missed a link while it had no subscribers.
+          if (this.changes.count > 0) onEvent("refetch");
+          selections.add(notify);
+          return () => selections.delete(notify);
+        }
         const detach = base.attach(params, onEvent, members);
         if (params.includeUses !== true) return detach;
         this.watchers.add(members);
@@ -206,8 +230,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
         };
       },
       covers: (params, members) =>
-        params.includeUses !== true || members.every((key) => store.get(key) != null),
+        params.includeUses !== true ||
+        selects?.(params) === true ||
+        members.every((key) => store.get(key) != null),
     };
+    this.trigger = changes;
     const normalize = ({ key, includeUses }: Single<K>): Single<K> =>
       includeUses === true ? { key, includeUses } : { key };
     this.single = {
@@ -277,7 +304,16 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   async fetch(request: Q): Promise<Answer<R>> {
     if (request.includeUses !== true) return answerOf(await this.cfg.retrieve(request));
     const changes = this.changes.count;
-    const { records, seq } = await this.retrieve(request);
+    const answer = await this.retrieve(request);
+    const { records, seq } = answer;
+    if (answer[project] != null) {
+      const reply: Reply<R> = {
+        records: records.map(this.cfg.strip ?? stripCopy),
+        seq,
+        [project]: answer[project],
+      };
+      return reply;
+    }
     this.store.relay(
       records.map(({ key, uses }) => ({ key, uses })),
       "fetch",
@@ -339,11 +375,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   // A delete of a record that a retrieve returns makes its uses stale, so the retrieve
   // runs again.
-  private async retrieve(request: Q): Promise<Answer<R>> {
+  private async retrieve(request: Q): Promise<Reply<R>> {
     const { deletes } = this;
     const since = deletes.seq;
     deletes.inFlight++;
-    let answer: Answer<R>;
+    let answer: Reply<R>;
     try {
       answer = answerOf(await this.cfg.retrieve(request));
     } finally {

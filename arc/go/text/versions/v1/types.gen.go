@@ -32,7 +32,7 @@ type Document struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Document) Validate() error {
-	v := validate.New("Document")
+	v := validate.New()
 	for i := range d.Inserts {
 		v.Exec(func() error { return validate.PathedError(d.Inserts[i].Validate(), "inserts", strconv.Itoa(i)) })
 	}
@@ -52,7 +52,7 @@ type Text struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Text) Validate() error {
-	v := validate.New("Text")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(t.Doc.Validate(), "doc") })
 	return v.Error()
 }

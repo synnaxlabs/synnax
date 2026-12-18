@@ -47,11 +47,7 @@ export const DELETE_CHANNEL_NAME = "sy_ni_chassis_delete";
 
 type Stored = Omit<Chassis, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -75,12 +71,14 @@ export class Client extends statused.Client<
   "chassis"
 > {
   /**
-   * Builds requests that move chassis between groups. The group must sit under
-   * the rack of each one.
+   * Builds requests that move chassis between groups. The group must sit under the rack
+   * of each one.
    */
   readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
     (key, acts) => this.dispatchRequest(key, acts),
   );
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
@@ -96,15 +94,11 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...chassis }: Chassis): Stored => chassis,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   /**

@@ -167,13 +167,13 @@ var _ = Describe("Modules", func() {
 	) {
 		m := newArc(arc.TypeModule, arc.Base{Name: "um_link_m", Source: textSource(`
 export func f() {t u8} i64 { return 1 }
-export sequence s { stage a { 1 -> um_link_seq } }
+export sequence s() { stage a { 1 -> um_link_seq } }
 `)})
 		a := newArc(arc.TypeAutomation, arc.Base{Name: "um_link_a", Source: textSource(`
 import um_link_m
 
 um_link_trig -> um_link_m.f() -> um_link_fn
-um_link_trig == 1 => um_link_m.s
+um_link_trig == 1 => um_link_m.s()
 `)})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			for name, dt := range map[string]telem.DataType{

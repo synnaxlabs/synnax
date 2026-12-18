@@ -32,6 +32,7 @@ trap cleanup EXIT
 echo "Starting Synnax with --auto-cert on localhost:$PORT..."
 "$BINARY" start \
     -m \
+    --password synnax-test-password \
     -d "$WORK/data" \
     --auto-cert \
     --listen "localhost:$PORT" \
@@ -62,6 +63,7 @@ wait "$PID" 2> /dev/null || true
 echo "Restarting on 127.0.0.1:$PORT to force a certificate refresh..."
 "$BINARY" start \
     -m \
+    --password synnax-test-password \
     -d "$WORK/data" \
     --auto-cert \
     --listen "127.0.0.1:$PORT" \

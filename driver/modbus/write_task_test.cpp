@@ -75,6 +75,17 @@ protected:
         };
     }
 
+    /// @brief points dev at the slave on port.
+    void serve(const std::uint16_t port) {
+        this->dev = ASSERT_NIL_P(
+            testutil::create_server(
+                *client,
+                task.rack,
+                device::ConnectionConfig{"127.0.0.1", port}
+            )
+        );
+    }
+
     /// @brief parses task_cfg as the config of the write task.
     void parse_config(const x::json::json &task_cfg) {
         auto p = x::json::Parser(task_cfg);
@@ -177,6 +188,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -201,6 +213,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     auto int16_ch = ASSERT_NIL_P(client->channels.create(
@@ -330,12 +343,11 @@ TEST_F(ModbusWriteTest, testInvalidWriteConfiguration) {
     ASSERT_OCCURRED_AS(p4.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should parse the device key and the persist fields of a stored config.
-TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
+/// @brief it should parse the device key and the start fields of a stored config.
+TEST_F(ModbusWriteTest, testParsesDeviceAndStartFields) {
     this->setup_task_config();
     const x::json::json task_cfg{
         {"auto_start", true},
-        {"data_saving_disabled", true},
         {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -348,7 +360,6 @@ TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
     ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
     EXPECT_EQ(cfg->device_key, this->dev.key.to_string());
     EXPECT_TRUE(cfg->auto_start);
-    EXPECT_TRUE(cfg->data_saving_disabled);
 }
 
 /// @brief it should reject a config with no device or an empty device.
@@ -404,6 +415,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     auto coil1 = ASSERT_NIL_P(client->channels.create(
@@ -482,6 +494,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -526,6 +539,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -552,6 +566,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     // Create three UINT8 channels for sequential holding registers
@@ -617,9 +632,9 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
 TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
@@ -717,7 +732,7 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
         testutil::create_server(
             *client,
             task.rack,
-            device::ConnectionConfig{"127.0.0.1", 1502},
+            device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1, .max_write_bits = 1}
         )
     );
@@ -777,7 +792,7 @@ TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
         testutil::create_server(
             *client,
             task.rack,
-            device::ConnectionConfig{"127.0.0.1", 1502},
+            device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1,
              .write_function = synnax::modbus::server::WRITE_FUNCTION_SINGLE}
         )
@@ -879,10 +894,10 @@ TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
 TEST_F(ModbusWriteTest, testRegisterBitWrite) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     slave_cfg.holding_registers[4] = static_cast<uint16_t>(0xFF00);
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
@@ -910,9 +925,9 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
 TEST_F(ModbusWriteTest, testSharedCommandChannel) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
@@ -948,9 +963,9 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
 TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     const auto cmd_ch = ASSERT_NIL_P(client->channels.create(

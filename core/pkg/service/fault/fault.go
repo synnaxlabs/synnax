@@ -180,8 +180,7 @@ func clearStale(
 	pending map[string]status.Status[any],
 ) error {
 	var raised []status.Status[any]
-	if err := gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Entries(&raised).
+	if err := gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
 		Exec(ctx, tx); err != nil {
 		return err
 	}

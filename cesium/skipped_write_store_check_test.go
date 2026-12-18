@@ -58,7 +58,7 @@ var _ = Describe("Check: a later commit after a write that skipped a channel", f
 						MustSucceed2(w.Write(ctx, at(13), nil))
 						MustSucceed2(w.Commit(ctx, nil))
 					}
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					Expect(skipped).To(BeTrue())
 					Expect(first).To(BeFalse())
 					Expect(second).To(BeFalse())
@@ -123,7 +123,7 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 					cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
 					cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
 				)).To(Succeed())
-				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idx, held, other},
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,

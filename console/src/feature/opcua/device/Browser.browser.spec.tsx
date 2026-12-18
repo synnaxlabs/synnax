@@ -96,12 +96,7 @@ describe("Browser structures", () => {
     );
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
-    expect(rootArgs).toMatchObject({
-      serverConnection: { endpoint: dev.connection.endpoint },
-      nodeId: "",
-      field: "",
-    });
-    expect(rootArgs).not.toHaveProperty("device");
+    expect(rootArgs).toEqual({ device: dev.key, nodeId: "", field: "" });
     const members = await browse([
       member("Speed", "Speed", "float64"),
       member("Position", "Position", ""),
@@ -225,12 +220,7 @@ describe("Browser search", () => {
     fireEvent.change(input, { target: { value: "ns=2;s=TankPressure" } });
     fireEvent.keyDown(input, { key: "Enter" });
     const { args } = await read.answered;
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: dev.connection.endpoint },
-      nodeId: "ns=2;s=TankPressure",
-      field: "",
-    });
-    expect(args).not.toHaveProperty("device");
+    expect(args).toEqual({ device: dev.key, nodeId: "ns=2;s=TankPressure", field: "" });
     await screen.findByText("Read, History");
   });
 

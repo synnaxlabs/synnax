@@ -31,8 +31,8 @@ func migrateSeed(ctx SpecContext, seed v0.Arc) v1.Arc {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Arc]{DB: db}))
-	Expect(gorp.NewCreate[v0.Key, v0.Arc]().
+	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Arc]{DB: db}))
+	Expect(gorp.NewCreate[v0.Key, *v0.Arc]().
 		Entry(&seed).Exec(ctx, db)).To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
@@ -40,9 +40,9 @@ func migrateSeed(ctx SpecContext, seed v0.Arc) v1.Arc {
 		Migrations: append([]gorp.Migration{v0.Migration}, v1.Migrations...),
 	})).To(Succeed())
 	var got v1.Arc
-	Expect(gorp.NewRetrieve[v1.Key, v1.Arc]().
-		Where(gorp.MatchKeys[v1.Key, v1.Arc](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Arc]().
+		Where(gorp.MatchKeys[v1.Key, *v1.Arc](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 

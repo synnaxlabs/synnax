@@ -89,7 +89,7 @@ import control
 
 authority 100
 
-sequence fill {
+sequence fill() {
     stage pressurize {
         control.set_authority(value=220, channel=press_vlv_cmd)
         1 -> press_vlv_cmd
@@ -101,5 +101,5 @@ sequence fill {
     }
 }
 
-start_cmd == 1 => fill
+start_cmd == 1 => fill()
 ```

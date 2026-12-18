@@ -163,9 +163,9 @@ var WriteMigration = migrate.New(
 	"v63_mqtt_write_icd",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var olds []v2.WriteConfig
-		if err := gorp.NewRetrieve[uuid.UUID, v2.WriteConfig]().
-			Entries(&olds).
-			Exec(ctx, tx); err != nil || len(olds) == 0 {
+		if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v2.WriteConfig](), &olds).
+			Exec(ctx, tx); err != nil ||
+			len(olds) == 0 {
 			return err
 		}
 		news := make([]WriteConfig, len(olds))
@@ -186,7 +186,9 @@ var WriteMigration = migrate.New(
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, WriteConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *WriteConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )
 

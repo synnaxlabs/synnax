@@ -437,6 +437,53 @@ var _ = Describe("Delete", Ordered, func() {
 		Expect(exists(ctx, ch.Key())).To(BeTrue())
 	})
 
+	Describe("Kept", func() {
+		// noSchematics is an Allowed that hides each schematic.
+		noSchematics := func(id resource.ID) (bool, error) {
+			return id.Type != resource.TypeSchematic, nil
+		}
+
+		It("Should count only the weak holders that Allowed accepts", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, channel.Channel{})
+			createSchematic(ctx, ch.Key())
+			Expect(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{},
+			)).To(HaveField("Kept", Equal(uint32(1))))
+			planned := MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{Allowed: noSchematics},
+			))
+			Expect(planned.Kept).To(BeZero())
+			applied := MustSucceed(apply(
+				ctx,
+				impact.ApplyOptions{Token: planned.Token, Allowed: noSchematics},
+				ch.Key(),
+			))
+			Expect(applied.Kept).To(BeZero())
+		})
+
+		It("Should fail with the error of Allowed", func(ctx SpecContext) {
+			ch := createChannel(ctx, channel.Channel{})
+			createSchematic(ctx, ch.Key())
+			failed := errors.New("cannot check")
+			Expect(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{
+					Allowed: func(resource.ID) (bool, error) { return false, failed },
+				},
+			)).Error().To(MatchError(failed))
+		})
+	})
+
 	Describe("Plan and token", func() {
 		plan := func(ctx SpecContext, keys ...channel.Key) impact.Plan {
 			GinkgoHelper()

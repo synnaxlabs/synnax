@@ -79,7 +79,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			Context("Threshold = 0", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
-					db = MustOpen(cesium.Open(ctx, "",
+					db = MustOpenContext(cesium.Open(ctx, "",
 						cesium.WithGCConfig(cesium.GCConfig{
 							MaxGoroutine: 10,
 							TryInterval:  10 * telem.Millisecond.Duration(),
@@ -145,7 +145,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			Context("Threshold != 0", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
-					db = MustOpen(cesium.Open(ctx, "",
+					db = MustOpenContext(cesium.Open(ctx, "",
 						cesium.WithGCConfig(cesium.GCConfig{
 							MaxGoroutine: 10,
 							TryInterval:  10 * telem.Millisecond.Duration(),
@@ -228,7 +228,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			Context("Multiple files", func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
-					db = MustOpen(cesium.Open(ctx, "",
+					db = MustOpenContext(cesium.Open(ctx, "",
 						cesium.WithGCConfig(cesium.GCConfig{
 							MaxGoroutine: 10,
 							TryInterval:  10 * telem.Millisecond.Duration(),
@@ -354,7 +354,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 					func(ctx SpecContext) {
 						ins, logs := ObservedInstrumentation(zapcore.ErrorLevel)
 						faulty := WrapFaultyFS(openFS(), WithFailRename("1.domain"))
-						failing := MustOpen(cesium.Open(
+						failing := MustOpenContext(cesium.Open(
 							ctx,
 							"",
 							cesium.WithGCConfig(cesium.GCConfig{
@@ -440,7 +440,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				End:   17 * telem.SecondTS,
 			})).To(Succeed())
 		}
-		Expect(setup.Close()).To(Succeed())
+		Expect(setup.Close(ctx)).To(Succeed())
 		sizes := func() []int64 {
 			GinkgoHelper()
 			out := make([]int64, len(keys))
@@ -482,7 +482,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()
 		Eventually(ran).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		after := sizes()
 		var rewritten int
 		for i := range keys {

@@ -89,7 +89,15 @@ func DescribeCases[K gorp.Key, R gorp.Entry[K], W, F any, Q Retrieve[Q, F, R]](
 }
 
 // Create creates each record of v in db, one transaction per record.
-func Create[K gorp.Key, R gorp.Entry[K], W any](
+func Create[
+	K gorp.Key,
+	R gorp.Entry[K],
+	W any,
+	PR interface {
+		*R
+		gorp.Entry[K]
+	},
+](
 	ctx context.Context,
 	db *gorp.DB,
 	v Vectors[R, W],
@@ -97,7 +105,7 @@ func Create[K gorp.Key, R gorp.Entry[K], W any](
 	ginkgo.GinkgoHelper()
 	for _, r := range v.Records {
 		gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[K, R]().Entry(&r).Exec(ctx, tx)
+			return gorp.NewCreate[K, PR]().Entry(&r).Exec(ctx, tx)
 		})).To(gomega.Succeed())
 	}
 }

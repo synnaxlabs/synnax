@@ -249,9 +249,9 @@ var _ = Describe("TS aliases", func() {
 			`span: spanZ.refine((v) => Number(v.valueOf()) !== 0, "Span is required"),`,
 		),
 		Entry(
-			"bounds on an alias of a timespan",
+			"bounds on an alias of a timespan, which compare its value",
 			"span Span {\n@validate min 1\n}",
-			"span: spanZ.check(z.gte(1)),",
+			`span: spanZ.refine((v) => v.valueOf() >= 1, "must be at least 1"),`,
 		),
 		Entry(
 			"a step on a timespan, which divides its nanoseconds",

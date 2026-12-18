@@ -9,13 +9,14 @@
 
 import {
   connection,
+  InvalidTokenError,
   type Synnax as Client,
   type SynnaxParams,
 } from "@synnaxlabs/client";
 import { createSeverableProxy, testClientParams } from "@synnaxlabs/client/testutil";
 import { Status as Base } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
-import { TimeSpan } from "@synnaxlabs/x";
+import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -342,6 +343,89 @@ describe("Synnax.Provider", () => {
       await waitFor(() => expect(result.current.status.key).not.toEqual(first));
       await waitForSuccess();
       expect(connected()).toEqual([]);
+      unmount();
+    });
+
+    const authFailures = (
+      notifications: ReturnType<
+        typeof renderLive
+      >["result"]["current"]["notifications"],
+    ) => notifications.filter(({ message }) => message === "Failed to authenticate");
+
+    const waitForAuthError = async (
+      result: ReturnType<typeof renderLive>["result"],
+    ): Promise<void> => {
+      await waitFor(
+        () => {
+          const { status } = result.current;
+          expect(status.variant === "error" && status.details.reason).toEqual("auth");
+        },
+        { timeout: 10000 },
+      );
+    };
+
+    it("should not add a status for a cookie client with no session cookie", async () => {
+      disableActEnvironment();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { result, unmount } = renderLive({ ...params, sessionCookie: true });
+      await waitForAuthError(result);
+      expect(authFailures(result.current.notifications)).toEqual([]);
+      unmount();
+    });
+
+    it("should not add a status when the Core refuses a saved token", async () => {
+      disableActEnvironment();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { result, unmount } = renderLive({ ...params, token: "not-a-token" });
+      await waitForAuthError(result);
+      const { status, notifications } = result.current;
+      expect(InvalidTokenError.matches(status.details.error)).toBe(true);
+      expect(authFailures(notifications)).toEqual([]);
+      unmount();
+    });
+
+    it("should clear a shown failure when a cookie client turns out logged out", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { connected, result, unmount } = renderLive({
+        ...params,
+        sessionCookie: true,
+        // The proxy listens on this machine, even when the Core runs on another.
+        host: "localhost",
+        port: proxy.port,
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+        retry: {
+          baseInterval: TimeSpan.milliseconds(10),
+          maxInterval: TimeSpan.milliseconds(50),
+          scale: 1.5,
+        },
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        await proxy.restore();
+        await waitForAuthError(result);
+        await waitFor(() => expect(connected()).toHaveLength(1));
+        expect(
+          result.current.notifications.filter(({ variant }) => variant !== "success"),
+        ).toEqual([]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
+    it("should not add a status when the Core refuses a password", async () => {
+      disableActEnvironment();
+      const { result, unmount } = renderLive({
+        ...testClientParams(),
+        password: `wrong-${id.create()}`,
+      });
+      await waitForAuthError(result);
+      expect(authFailures(result.current.notifications)).toEqual([]);
       unmount();
     });
 

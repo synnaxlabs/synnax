@@ -108,7 +108,9 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			},
 		}
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).Set(ctx, sch)
+			return gorp.WrapWriter[schematic.Key, *schematic.Schematic](
+				tx,
+			).Set(ctx, &sch)
 		})).To(Succeed())
 		stop(old)
 

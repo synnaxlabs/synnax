@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { certificate, secret } from "@synnaxlabs/client";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 const EXPIRY_WARNING = TimeSpan.days(30);
 
@@ -42,8 +42,9 @@ export interface Validity {
 /** Describes whether the details of a certificate are valid at the given time. */
 export const describeDetails = (
   { notBefore, notAfter }: certificate.Details,
-  now: TimeStamp,
+  crudeNow: CrudeTimeStamp,
 ): Validity => {
+  const now = new TimeStamp(crudeNow);
   const formatDate = (ts: TimeStamp) => UTC.format(ts.date());
   if (now.before(notBefore))
     return { text: `Valid from ${formatDate(notBefore)}`, status: "warning" };
@@ -60,17 +61,18 @@ export const describeDetails = (
  */
 export const summarizeCertificate = (
   c: certificate.Certificate,
-  now: TimeStamp,
+  now: CrudeTimeStamp,
 ): Validity | null => {
   if (c.details == null) return null;
-  if (now.afterEq(c.details.notAfter)) return { text: "Expired", status: "error" };
+  if (new TimeStamp(now).afterEq(c.details.notAfter))
+    return { text: "Expired", status: "error" };
   return describeDetails(c.details, now);
 };
 
 /** Describes whether a certificate is valid at the given time. */
 export const describeCertificate = (
   c: certificate.Certificate,
-  now: TimeStamp,
+  now: CrudeTimeStamp,
 ): Validity => {
   if (c.source === "stored") return describeDetails(c.details, now);
   if (c.details == null) return { text: c.path };

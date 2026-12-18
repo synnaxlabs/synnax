@@ -94,7 +94,7 @@ var _ = Describe("Create order", func() {
 			)).To(Succeed())
 			m.armed.Store(false)
 			Expect(stop()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(m.err).ToNot(HaveOccurred())
 			Expect(m.images).ToNot(BeEmpty())
 			for _, img := range m.images {
@@ -154,7 +154,7 @@ var _ = Describe("Create order", func() {
 						img.step,
 					)
 				}
-				Expect(recovered.Close()).To(Succeed())
+				Expect(recovered.Close(ctx)).To(Succeed())
 				Expect(reported).To(
 					ConsistOf(skipped...),
 					"the channels that the open after a crash at the %s skipped",

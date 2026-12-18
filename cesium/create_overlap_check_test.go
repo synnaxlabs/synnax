@@ -105,7 +105,7 @@ var _ = Describe("Create and removal overlap", func() {
 		s.release()
 		Eventually(creates).Should(Receive(BeNil()))
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		imageDB := MustSucceed(cesium.Open(
 			ctx,
@@ -119,6 +119,6 @@ var _ = Describe("Create and removal overlap", func() {
 		// so Open skips it.
 		Expect(imageDB.RetrieveChannel(ctx, created)).Error().
 			To(MatchError(cesium.ErrMetaInvalid))
-		Expect(imageDB.Close()).To(Succeed())
+		Expect(imageDB.Close(ctx)).To(Succeed())
 	})
 })

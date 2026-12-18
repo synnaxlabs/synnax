@@ -37,10 +37,10 @@ var _ = Describe("Migration", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustSucceed(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v1.ReadConfig]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v1.ReadConfig]{DB: db}),
 		)
 		Expect(
-			gorp.NewCreate[uuid.UUID, v1.ReadConfig]().Entry(&stored).Exec(ctx, db),
+			gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().Entry(&stored).Exec(ctx, db),
 		).To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -53,9 +53,9 @@ var _ = Describe("Migration", func() {
 			Migrations:      []gorp.Migration{v2.ReadMigration},
 		})).To(Succeed())
 		var got v2.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v2.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v2.ReadConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v2.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v2.ReadConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got, logs
 	}
 

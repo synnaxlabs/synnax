@@ -28,9 +28,9 @@ const tableName = "task"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Task, string]
-	rack   *gorp.KeyReference[Key, Task, rack.Key]
-	search *gorp.SearchIndex[Key, Task]
+	name   *gorp.SortedIndex[Key, *Task, string]
+	rack   *gorp.KeyReference[Key, *Task, rack.Key]
+	search *gorp.SearchIndex[Key, *Task]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -38,11 +38,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Task, string](
+		name: gorp.NewSortedIndex[Key, *Task, string](
 			"name",
 			func(e *Task) string { return compare.TextKey(string(e.Name)) },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Task, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Task, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Cascade,
@@ -65,7 +65,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Task](
+		search: gorp.NewSearchIndex[Key, *Task](
 			"search",
 			func(e *Task) []string {
 				return []string{e.Name, e.Type}
@@ -76,8 +76,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Task] {
-	return []gorp.Index[Key, Task]{
+func (i indexes) all() []gorp.Index[Key, *Task] {
+	return []gorp.Index[Key, *Task]{
 		i.name,
 		i.search,
 	}
@@ -85,8 +85,8 @@ func (i indexes) all() []gorp.Index[Key, Task] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Task] {
-	return []gorp.Reference[Key, Task]{
+func (i indexes) references() []gorp.Reference[Key, *Task] {
+	return []gorp.Reference[Key, *Task]{
 		i.rack,
 	}
 }
@@ -94,13 +94,13 @@ func (i indexes) references() []gorp.Reference[Key, Task] {
 // MatchSearch matches the tasks whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Task] {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Task]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Task]
 
 // OrderBy walks the tasks in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -110,7 +110,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Task] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Task] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -122,7 +122,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Task] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Task] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,

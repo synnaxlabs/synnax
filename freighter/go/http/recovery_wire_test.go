@@ -26,7 +26,7 @@ import (
 var _ = Describe("Recovery (wire)", func() {
 	It("should contain a handler panic and keep serving", func(ctx context.Context) {
 		router := MustSucceed(
-			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+			fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 		)
 		server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 		server.Use(recovery.Middleware(alamos.Instrumentation{}, fault.Guard{}))

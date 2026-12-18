@@ -32,10 +32,10 @@ const tableName = "channel"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, Channel, string]
-	group   *gorp.KeyReference[Key, Channel, group.Key]
-	search  *gorp.SearchIndex[Key, Channel]
-	sibling *gorp.UniqueIndex[Key, Channel, group.Sibling]
+	name    *gorp.SortedIndex[Key, *Channel, string]
+	group   *gorp.KeyReference[Key, *Channel, group.Key]
+	search  *gorp.SearchIndex[Key, *Channel]
+	sibling *gorp.UniqueIndex[Key, *Channel, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -43,11 +43,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Channel, string](
+		name: gorp.NewSortedIndex[Key, *Channel, string](
 			"name",
 			func(e *Channel) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Channel, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -73,7 +73,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewWeightedSearchIndex[Key, Channel](
+		search: gorp.NewWeightedSearchIndex[Key, *Channel](
 			"search",
 			func(e *Channel) []string {
 				return []string{string(e.Name)}
@@ -85,7 +85,7 @@ func newIndexes() indexes {
 				return []string{e.Description}
 			},
 		),
-		sibling: group.NewMemberIndex[Key, Channel](
+		sibling: group.NewMemberIndex[Key, *Channel](
 			resource.TypeChannel,
 			func(e *Channel) group.Sibling {
 				var s group.Sibling
@@ -101,8 +101,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Channel] {
-	return []gorp.Index[Key, Channel]{
+func (i indexes) all() []gorp.Index[Key, *Channel] {
+	return []gorp.Index[Key, *Channel]{
 		i.name,
 		i.search,
 		i.sibling,
@@ -111,8 +111,8 @@ func (i indexes) all() []gorp.Index[Key, Channel] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Channel] {
-	return []gorp.Reference[Key, Channel]{
+func (i indexes) references() []gorp.Reference[Key, *Channel] {
+	return []gorp.Reference[Key, *Channel]{
 		i.group,
 	}
 }
@@ -120,13 +120,13 @@ func (i indexes) references() []gorp.Reference[Key, Channel] {
 // MatchSearch matches the channels whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Channel]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Channel]
 
 // OrderBy walks the channels in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -136,7 +136,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Channel] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -148,7 +148,7 @@ func OrderByNameAfter(
 	value Name,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Channel] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -165,27 +165,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Channel]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Channel]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Channel) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Channel](f)
+	return gorp.MatchBound[Retrieve, Key, *Channel](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Channel](fs...)
+	return gorp.AndBound[Retrieve, Key, *Channel](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Channel](fs...)
+	return gorp.OrBound[Retrieve, Key, *Channel](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Channel](f)
+	return gorp.NotBound[Retrieve, Key, *Channel](f)
 }
 
 // Search filters the channels to those whose text matches
@@ -203,8 +203,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] {
-		return gorp.MatchKeys[Key, Channel](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Channel] {
+		return gorp.MatchKeys[Key, *Channel](keys...)
 	}
 }
 
@@ -212,7 +212,7 @@ func MatchKeys(keys ...Key) Filter {
 // channels whose Name matches any of the
 // provided values.
 func MatchNames(vals ...Name) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -231,7 +231,7 @@ func MatchNames(vals ...Name) Filter {
 // channels whose Leaseholder matches any of the
 // provided values.
 func MatchLeaseholders(vals ...node.Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] {
+	return func(Retrieve) gorp.Filter[Key, *Channel] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
 			return want.Contains(e.Leaseholder), nil
@@ -243,7 +243,7 @@ func MatchLeaseholders(vals ...node.Key) Filter {
 // channels whose DataType matches any of the
 // provided values.
 func MatchDataTypes(vals ...telem.DataType) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] {
+	return func(Retrieve) gorp.Filter[Key, *Channel] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
 			return want.Contains(e.DataType), nil
@@ -254,7 +254,7 @@ func MatchDataTypes(vals ...telem.DataType) Filter {
 // MatchIsIndex returns a filter for channels by their
 // IsIndex field.
 func MatchIsIndex(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] {
+	return func(Retrieve) gorp.Filter[Key, *Channel] {
 		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
 			return e.IsIndex == v, nil
 		})
@@ -265,7 +265,7 @@ func MatchIsIndex(v bool) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -273,7 +273,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for channels whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -281,13 +281,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // channels with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Channel],
+	table *gorp.Table[Key, *Channel],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Channel] {
+) gorp.Update[Key, *Channel] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		Change(func(_ gorp.Context, e Channel) Channel {
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		Change(func(_ gorp.Context, e *Channel) *Channel {
 			e.Group = v
 			return e
 		})
@@ -306,14 +306,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple channels match, the first one is
 // used.
 func (r Retrieve) Entry(e *Channel) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of channels as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Channel) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

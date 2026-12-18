@@ -72,8 +72,8 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 				telem.TimeStampMax,
 			))),
 		))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

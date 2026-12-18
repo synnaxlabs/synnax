@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -33,12 +34,15 @@ var _ = Describe("Migration", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.View]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.View]{DB: db}))
 	})
 
 	create := func(ctx SpecContext, views ...v0.View) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v0.Key, v0.View]().Entries(&views).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v0.Key, *v0.View]().Entries(new(lo.ToSlicePtr(views))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		ids := make([]resource.ID, 0, len(views)+1)
 		for _, v := range views {
@@ -54,7 +58,11 @@ var _ = Describe("Migration", func() {
 				To:   id,
 			}
 		}
-		Expect(gorp.WrapWriter[string, ontology.Relationship](db).Set(ctx, rels...)).
+		Expect(
+			gorp.WrapWriter[string, *ontology.Relationship](
+				db,
+			).Set(ctx, lo.ToSlicePtr(rels)...),
+		).
 			To(Succeed())
 	}
 
@@ -69,9 +77,8 @@ var _ = Describe("Migration", func() {
 
 	retrieve := func(ctx SpecContext, key uuid.UUID) (v1.View, error) {
 		var v v1.View
-		err := gorp.NewRetrieve[v1.Key, v1.View]().
-			Where(gorp.MatchKeys[v1.Key, v1.View](key)).
-			Entry(&v).Exec(ctx, db)
+		err := gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.View]().
+			Where(gorp.MatchKeys[v1.Key, *v1.View](key)), &v).Exec(ctx, db)
 		return v, err
 	}
 
@@ -150,14 +157,16 @@ var _ = Describe("Migration", func() {
 			Expect(retrieve(ctx, undecodableStatus.Key)).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(retrieve(ctx, kept.Key)).Error().ToNot(HaveOccurred())
-			Expect(gorp.NewRetrieve[string, ontology.Resource]().
-				Where(gorp.MatchKeys[string, ontology.Resource](
+			Expect(gorp.NewRetrieve[string, *ontology.Resource]().
+				Where(gorp.MatchKeys[string, *ontology.Resource](
 					dropped.ResourceID().String(),
 				)).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			var rels []ontology.Relationship
-			Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-				Entries(&rels).Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(rels).To(ConsistOf(ontology.Relationship{
 				From: rootID,
 				Type: ontology.RelationshipTypeParentOf,

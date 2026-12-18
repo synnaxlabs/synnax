@@ -51,13 +51,11 @@ func (s *Service) taskBindings(
 		reads  []ReadConfig
 		writes []WriteConfig
 	)
-	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
-		Entries(&reads).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &reads).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
-	if err := gorp.NewRetrieve[uuid.UUID, WriteConfig]().
-		Entries(&writes).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig](), &writes).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}

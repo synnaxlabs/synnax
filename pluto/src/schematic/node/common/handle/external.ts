@@ -16,9 +16,9 @@ export {
   type HeldLine,
   occupiedOf,
   OccupiedProvider,
-  type Tube,
   useEnds,
   useHeld,
+  useTubes,
 } from "@/schematic/node/common/handle/occupied";
 export * from "@/schematic/node/common/handle/position";
 export * from "@/schematic/node/common/handle/Rectangle";

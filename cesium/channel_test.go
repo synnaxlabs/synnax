@@ -139,7 +139,7 @@ var _ = Describe("Channel", Ordered, func() {
 						sub := MustSucceed(fs.Sub("closed-fs"))
 						key := cesium.ChannelKey(1)
 						subDB := openDBOnFS(ctx, sub)
-						Expect(subDB.Close()).To(Succeed())
+						Expect(subDB.Close(ctx)).To(Succeed())
 						Expect(subDB.CreateChannel(
 							ctx,
 							cesium.Channel{
@@ -160,7 +160,7 @@ var _ = Describe("Channel", Ordered, func() {
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
-						Expect(subDB.Close()).To(Succeed())
+						Expect(subDB.Close(ctx)).To(Succeed())
 
 						Expect(subDB.RetrieveChannel(ctx, key)).Error().
 							To(MatchError(cesium.ErrDBClosed))
@@ -591,7 +591,7 @@ var _ = Describe("Channel create", func() {
 			}()
 			Eventually(h.held).Should(BeClosed())
 			closed := make(chan error, 1)
-			go func() { closed <- db.Close() }()
+			go func() { closed <- db.Close(ctx) }()
 			Consistently(closed, 100*time.Millisecond).ShouldNot(Receive())
 			release()
 			Eventually(created).Should(Receive(MatchError(cesium.ErrDBClosed)))

@@ -69,7 +69,7 @@ type Header struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h Header) Validate() error {
-	v := validate.New("Header")
+	v := validate.New()
 	v.NotEmptyString("name", h.Name)
 	if h.Name != "" {
 		v.Ternary("name", !validatePattern0.MatchString(string(h.Name)), "Header name must be a token, with no spaces or separators")
@@ -89,7 +89,7 @@ type QueryParam struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (q QueryParam) Validate() error {
-	v := validate.New("QueryParam")
+	v := validate.New()
 	v.NotEmptyString("parameter", q.Parameter)
 	return v.Error()
 }

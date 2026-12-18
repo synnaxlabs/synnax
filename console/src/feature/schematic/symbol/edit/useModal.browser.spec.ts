@@ -433,6 +433,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
     });
 
+    it("saves a gray of the theme as the stroke of the whole drawing", async () => {
+      const createKey = uuid.create();
+      const { picker } = await openCreateModal({ createKey });
+      await loadSVG(picker);
+      expect(
+        await within(getInspector()).findByText("Whole drawing · Every shape"),
+      ).toBeDefined();
+      fireEvent.click(
+        (await openPaint("Stroke")).getByRole("menuitem", { name: "Theme gray" }),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rest" }));
+      fireEvent.change(findNameInput(), {
+        target: { value: uniqueName("theme_gray_symbol") },
+      });
+      fireEvent.click(findButton("Create"));
+      await waitFor(async () => {
+        const created = await client.schematics.symbols.retrieve(createKey);
+        expect(created.data.looks).toEqual([
+          { key: expect.any(String), stroke: { type: "theme", role: "rest" } },
+        ]);
+      });
+    });
+
     // createWithPart opens the editor on a new drawing with one new part, Part 1. The
     // name of the symbol sits in the inspector of the whole drawing, so it goes first.
     const createWithPart = async () => {

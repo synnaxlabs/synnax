@@ -18,7 +18,6 @@ import {
   sized,
   type Valve,
 } from "@/schematic/node/valves/drawing";
-import { SYMBOL as ISO_CHECK } from "@/schematic/node/valves/IsoCheck";
 
 /** GRID_BODIES are the bodies that take every actuator, with the name each shows. */
 export const GRID_BODIES = {
@@ -39,6 +38,8 @@ export const GRID_ACTUATORS = {
   none: "None",
   solenoid: "Solenoid",
   pneumatic: "Pneumatic",
+  piston: "Piston",
+  positioner: "Positioner",
   motor: "Motor",
   proportional: "Proportional",
   cryogenic: "Cryogenic",
@@ -74,7 +75,6 @@ const NAMED: Partial<Record<`${GridBody}.${GridActuator}`, string>> = {
   "butterfly.none": "butterfly_valve_one",
 };
 
-/** nameOf returns the built-in name of the valve with the body and the actuator. */
 const nameOf = (body: GridBody, actuator: GridActuator): string =>
   NAMED[`${body}.${actuator}`] ??
   (actuator === "none" ? BASES[body] : `${BASES[body]}_${actuator}`);
@@ -120,7 +120,6 @@ export const ALIASES: Record<string, string> = {
   angled_spring_loaded_relief_valve: "angled_relief_valve",
 };
 
-// PAIRS holds the pair that each name of the grid draws, its aliases included.
 const PAIRS: ReadonlyMap<string, Pair> = new Map([
   ...GRID_PAIRS,
   ...Object.entries(ALIASES).flatMap(([alias, name]): [string, Pair][] => {
@@ -201,7 +200,6 @@ export const SIZED: Record<string, Custom.Sized> = record.map(VALVES, (v) => siz
  * default width. */
 export const BUILTINS: Record<string, schematic.symbol.Spec> = {
   ...record.map(SIZED, (s) => s.draw()),
-  iso_check_valve: ISO_CHECK,
 };
 
 // PORTS holds the key and side of each pipe port of each grid body. A pipe holds its
@@ -252,7 +250,6 @@ export const NAMES: Record<string, Names> = {
   },
   four_way_valve: { name: "Four way", label: "Four way valve" },
   gate_valve: { name: "Gate", label: "Gate valve" },
-  iso_check_valve: { name: "ISO check", label: "ISO check valve" },
   manual_valve: { name: "Manual", label: "Manual valve" },
   needle_valve: { name: "Needle", label: "Needle valve" },
   normally_open_solenoid_valve: {

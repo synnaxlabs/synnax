@@ -40,7 +40,7 @@ type TimestampConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TimestampConfig) Validate() error {
-	v := validate.New("TimestampConfig")
+	v := validate.New()
 	v.Ternaryf("format", !t.Format.IsValid(), "invalid format: %v", t.Format)
 	v.Ternaryf("tz", !t.Tz.IsValid(), "invalid tz: %v", t.Tz)
 	return v.Error()
@@ -93,7 +93,7 @@ func (c *ChannelEntry) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelEntry) Validate() error {
-	v := validate.New("ChannelEntry")
+	v := validate.New()
 	v.Ternaryf("notation", !c.Notation.IsValid(), "invalid notation: %v", c.Notation)
 	v.Exec(func() error { return validate.PathedError(c.Timestamp.Validate(), "timestamp") })
 	return v.Error()
@@ -120,7 +120,7 @@ type Log struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Log) Validate() error {
-	v := validate.New("Log")
+	v := validate.New()
 	for i := range l.Channels {
 		v.Exec(func() error { return validate.PathedError(l.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

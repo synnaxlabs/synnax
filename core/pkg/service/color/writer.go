@@ -25,7 +25,7 @@ import (
 // Writer creates, changes, and deletes named colors in a transaction.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Named]
+	table      *gorp.Table[Key, *Named]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -99,20 +99,20 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 	return w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, Named](key)).
-		ChangeErr(func(_ gorp.Context, n Named) (Named, error) {
-			next, err := Reduce(n, acts...)
+		Where(gorp.MatchKeys[Key, *Named](key)).
+		ChangeErr(func(_ gorp.Context, n *Named) (*Named, error) {
+			next, err := Reduce(*n, acts...)
 			if err != nil {
-				return Named{}, err
+				return nil, err
 			}
 			if err = check(next); err != nil {
-				return Named{}, err
+				return nil, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(n.Group) {
-				return next, nil
+				return &next, nil
 			}
 			if isBuiltin(n.Key) {
-				return Named{}, errors.Wrapf(
+				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot move built-in color %s out of the Series palette",
 					n.Name,
@@ -125,9 +125,9 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 				resource.TypeColor,
 				nil,
 			); err != nil {
-				return Named{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx)
 }
@@ -137,8 +137,8 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 // color, and then deletes none of them.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Named](keys...)).
-		Guard(func(_ gorp.Context, n Named) error {
+		Where(gorp.MatchKeys[Key, *Named](keys...)).
+		Guard(func(_ gorp.Context, n *Named) error {
 			if isBuiltin(n.Key) {
 				return errors.Wrapf(
 					validate.ErrValidation,

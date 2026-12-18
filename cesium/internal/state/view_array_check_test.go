@@ -64,7 +64,7 @@ var _ = Describe("Check: the arrays of the views of a segment", func() {
 			slot(clk, 8*i),
 			slot(data, 4*i),
 		)
-		Expect(w.Commit(c)).To(Succeed())
+		Expect(w.Commit(nil, c)).Error().To(Succeed())
 		return c
 	}
 	// pointerOf returns the pointer of the data key that c, the commit of sample i,

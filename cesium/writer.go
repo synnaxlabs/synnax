@@ -127,21 +127,21 @@ func (w *idxWriter) persist() error {
 // stamps of the clock. When they are still not durable after SyncClock, it takes back
 // the commits that no sync made durable, and returns an error. Close returns the error
 // that broke the writer, if any, joined with any error from the release. A second Close
-// returns the same error.
-func (w *Writer) Close() error {
+// returns the same error. Close calls SyncClock and reports its history changes on ctx.
+func (w *Writer) Close(ctx context.Context) error {
 	w.guard.check()
 	if w.closed {
 		return w.err
 	}
 	if w.err == nil && w.log == nil && !w.idx.writingToIdx {
-		w.err = w.idx.commitAsked(context.Background())
+		w.err = w.idx.commitAsked(ctx)
 	}
 	w.closed = true
 	if w.log != nil {
-		w.err = errors.Join(w.err, w.log.close(w.err != nil))
+		w.err = errors.Join(w.err, w.log.close(ctx, w.err != nil))
 		return w.err
 	}
-	err := errors.Join(w.idx.persist(), w.idx.Close())
+	err := errors.Join(w.idx.persist(), w.idx.Close(ctx))
 	w.err = errors.Combine(w.err, err)
 	return w.err
 }

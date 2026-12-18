@@ -84,14 +84,14 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 				},
 			))).To(Succeed())
 		}
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	// reopen opens the DB, runs change, and closes the DB.
 	reopen := func(ctx SpecContext, change func(db *cesium.DB)) {
 		GinkgoHelper()
 		db, _ := openReporting(ctx, disk)
 		change(db)
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	remove := func(
 		ctx SpecContext,
@@ -200,7 +200,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 				(14*sec + 1).Range(30*sec),
 			)).To(Succeed())
 			disk.SetOptions()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Expect(samples(ctx, clock)).To(Equal(kept))
 			Expect(samples(ctx, value)).To(Equal(kept))
 		},
@@ -235,7 +235,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 			disk.SetOptions()
 			Expect(readIndex(clock)).To(Equal(stamps))
 			Expect(readIndex(value)).To(Equal(b))
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			all := []int64{12, 13, 14, 20, 21, 22, 23, 30, 31}
 			Expect(samples(ctx, clock)).To(Equal(all))
 			Expect(samples(ctx, value)).To(Equal(all))
@@ -303,7 +303,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 				)).To(Succeed())
 				Expect(removeClock()).To(Succeed())
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			left := []int64{12, 13, 14, 20, 21, 22, 23, 30, 31}
 			if dataFirst {
 				left = kept
@@ -370,7 +370,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 				))).To(Succeed())
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			lost := []cesium.ChannelKey{value}
 			if lostClock {
 				lost = append(lost, clock)
@@ -412,7 +412,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 				Expect(err).ToNot(HaveOccurred())
 			}
 			disk.SetOptions()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 
 			reopen(ctx, func(db *cesium.DB) {
 				for _, key := range both {

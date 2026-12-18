@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { useNow } from "@synnaxlabs/lyra/hooks";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 const secondsUntil = (at: TimeStamp, now: TimeStamp): number =>
   Math.max(0, Math.ceil(new TimeSpan(at.valueOf() - now.valueOf()).seconds));
@@ -17,10 +17,11 @@ const secondsUntil = (at: TimeStamp, now: TimeStamp): number =>
  * Whole seconds remaining until `at`, clamped at zero. Re-renders the caller each time
  * the count drops.
  */
-export const useCountdown = (at: TimeStamp): number => {
+export const useCountdown = (at: CrudeTimeStamp): number => {
+  const end = new TimeStamp(at);
   const now = useNow((now) => {
-    const remaining = secondsUntil(at, now);
-    return remaining === 0 ? null : at.sub(TimeSpan.seconds(remaining - 1));
+    const remaining = secondsUntil(end, now);
+    return remaining === 0 ? null : end.sub(TimeSpan.seconds(remaining - 1));
   });
-  return secondsUntil(at, now);
+  return secondsUntil(end, now);
 };

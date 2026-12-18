@@ -28,7 +28,14 @@ import { node } from "@/node";
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "builtin" | "virtual" | "path" | "groups" | "within" | "grouped"
+  | "builtin"
+  | "virtual"
+  | "path"
+  | "groups"
+  | "within"
+  | "grouped"
+  | "calculated"
+  | "used"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -71,10 +78,7 @@ const inputsShape = {
   isIndex: filter.boolInputZ.exactOptional(),
   /** builtin matches the built-in channels, or every other channel when false. */
   builtin: filter.boolInputZ.exactOptional(),
-  /**
-   * virtual matches virtual channels, or every other channel when false. The channel
-   * API counts the output of a calculation as not virtual.
-   */
+  /** virtual matches virtual channels, or every other channel when false. */
   virtual: z.boolean().exactOptional(),
   /**
    * path matches the channels at full paths: the names of the folders from the top,
@@ -89,6 +93,16 @@ const inputsShape = {
   within: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the channels in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /**
+   * calculated matches the channels that calculations write, or every other channel
+   * when false. It counts every calculation, also one that the subject cannot retrieve.
+   */
+  calculated: z.boolean().exactOptional(),
+  /**
+   * used matches channels that a record reads or writes through a stored link, or
+   * channels with no such link when false. Records the caller cannot retrieve count.
+   */
+  used: filter.boolInputZ.exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -136,6 +150,8 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "groups",
         "within",
         "grouped",
+        "calculated",
+        "used",
       ]),
     );
 

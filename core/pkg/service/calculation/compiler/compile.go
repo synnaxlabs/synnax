@@ -70,7 +70,7 @@ func (c Config) Override(other Config) Config {
 }
 
 func (c Config) Validate() error {
-	v := validate.New("arc.runtime")
+	v := validate.New()
 	v.NonZero("channel.key", c.Channel.Key())
 	v.Ternaryf(
 		"calculation.output",

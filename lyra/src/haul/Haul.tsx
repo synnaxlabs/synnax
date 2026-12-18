@@ -264,7 +264,10 @@ export const Provider = memo(
     const start: ContextValue["start"] = (source, items, onSuccessfulDrop) => {
       const key = id.create();
       ref.current = { key, source, items, onSuccessfulDrop };
-      setDragging({ key, source, items });
+      const next = { key, source, items };
+      // A drop target's handler for the event that started the drag must see it.
+      stateRef.current = next;
+      setDragging(next);
     };
 
     const finish = (key: string, result: OnSuccessfulDropProps | null) => {
@@ -456,16 +459,16 @@ export const useDrag = ({ type, key }: UseDragProps): UseDragReturn => {
     setPreview(event, preview, anchor);
     dimSources(event.currentTarget);
     // A source that unmounts mid-drag fires `dragend` on a detached node, which never
-    // reaches here. Mouse events resume only once a drag is over, so the first one ends
-    // a drag its own source cannot.
-    document.addEventListener(
-      "mousemove",
-      (e) => {
-        if (startedRef.current.items.length === 0) return;
-        end(xy.construct({ x: e.screenX, y: e.screenY }));
-      },
-      { once: true },
-    );
+    // reaches here. Mouse events resume only once a drag is over, so the first one with
+    // no button held ends a drag its own source cannot. Firefox fires one move with the
+    // button held just after dragstart.
+    const handleMouseMove = (e: MouseEvent) => {
+      if (e.buttons !== 0) return;
+      document.removeEventListener("mousemove", handleMouseMove);
+      if (startedRef.current.items.length === 0) return;
+      end(xy.construct({ x: e.screenX, y: e.screenY }));
+    };
+    document.addEventListener("mousemove", handleMouseMove);
   };
   // Dragend reports a drop effect when a drop happened, maybe in another window.
   const onDragEnd = (e: DragEvent | MouseEvent) =>

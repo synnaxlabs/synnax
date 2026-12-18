@@ -12,7 +12,7 @@
 Position | Slave  | Terminal
 ---------|--------|-----------------------------------------------------------------
 1        | EK1100 | The coupler. It has no process data.
-2        | EL1008 | 8 digital inputs. Inputs 1 to 5 and 7 connect to the EL2008.
+2        | EL1008 | 8 digital inputs. Inputs 1 to 5 connect to the EL2008.
 3        | EL2008 | 8 digital outputs. Output N connects to input N of the EL1008.
 4        | EL4002 | 2 analog outputs, 0 to 10 V. Output N connects to input N of the
          |        | EL3102.
@@ -36,7 +36,7 @@ EL3102 = 5
 SLAVES = {EL1008: "EL1008", EL2008: "EL2008", EL4002: "EL4002", EL3102: "EL3102"}
 """The name of each slave that a test uses, by position."""
 
-_WIRED = (1, 2, 3, 4, 5, 7)
+_WIRED = (1, 2, 3, 4, 5)
 """The digital channels that connect the EL2008 to the EL1008."""
 _FULL_SCALE = 32767
 """The raw value of 10 V on the EL4002 and the EL3102."""

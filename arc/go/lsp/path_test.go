@@ -261,7 +261,7 @@ vent_cmd == 1 => lib.tank_a.vent
 	DescribeTable(
 		"Should complete no member inside a stage",
 		func(ctx SpecContext, declared, typed string) {
-			content := `sequence outer {
+			content := `sequence outer() {
     stage hold {
         sequence inner {
             stage low {
@@ -270,7 +270,7 @@ vent_cmd == 1 => lib.tank_a.vent
         }
     }
 }
-stage monitor {
+stage monitor() {
     stage watch {
         1 -> vent_a_cmd
     }
@@ -282,11 +282,11 @@ stage monitor {
 				Expect(HasCompletion(items, label)).To(BeFalse(), label)
 			}
 		},
-		Entry("of the body of the variable", "m := monitor", "vent_cmd == 1 => m."),
-		Entry("of a stage of a sequence", "a := outer", "vent_cmd == 1 => a.hold."),
+		Entry("of the body of the variable", "m := monitor()", "vent_cmd == 1 => m."),
+		Entry("of a stage of a sequence", "a := outer()", "vent_cmd == 1 => a.hold."),
 		Entry(
 			"two bodies into a stage",
-			"a := outer",
+			"a := outer()",
 			"vent_cmd == 1 => a.hold.inner.",
 		),
 	)
@@ -335,9 +335,9 @@ var _ = Describe("A stage or sequence as a parameter in the LSP", func() {
 }
 stage monitor(hf sequence) {
     skip_cmd => hf.s1
-    hf
+    relay(hf)
 }
-sequence hotfire {
+sequence hotfire() {
     stage s1 {
         watch(s2)
     }
@@ -345,8 +345,11 @@ sequence hotfire {
         1 -> vent_cmd
     }
 }
-x := hotfire
+x := hotfire()
 start_cmd => monitor(x)
+stage relay(r sequence) {
+    tank_pt > 60 => r
+}
 `
 	var (
 		server *lsp.Server
@@ -397,7 +400,7 @@ start_cmd => monitor(x)
 		Entry("after an arrow", uint32(1), uint32(21), "target", "stage"),
 		Entry("before a member", uint32(4), uint32(16), "hf", "sequence"),
 		Entry("on a member", uint32(4), uint32(19), "hf", "sequence"),
-		Entry("alone on a line", uint32(5), uint32(4), "hf", "sequence"),
+		Entry("as an argument", uint32(5), uint32(10), "hf", "sequence"),
 	)
 
 	DescribeTable("Should color a member of the parameter as a stage",
@@ -408,7 +411,7 @@ start_cmd => monitor(x)
 				Line:      line,
 				StartChar: char,
 				Length:    2,
-				TokenType: lsp.SemanticTokenTypeFunction,
+				TokenType: tokenTypeStage,
 			}))
 		},
 		Entry("after a flow", uint32(4), uint32(19)),
@@ -430,7 +433,7 @@ start_cmd => monitor(x)
 			Expect(starts).To(Equal([]protocol.Position{
 				{Line: 3, Character: 14},
 				{Line: 4, Character: 16},
-				{Line: 5, Character: 4},
+				{Line: 5, Character: 10},
 			}))
 		},
 		Entry("from the declaration", uint32(3), uint32(14)),

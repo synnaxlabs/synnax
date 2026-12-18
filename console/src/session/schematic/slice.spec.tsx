@@ -219,6 +219,43 @@ describe("Schematic Slice", () => {
       expect(read(Schematic.useGet).toolbar.selectedSymbolGroup).toBe("valves");
     });
 
+    it("should offer the full set of symbols by default", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      expect(read(Schematic.useGet).toolbar.symbolSet).toBe("full");
+    });
+
+    it.each([
+      ["keep the general group", "general", "general"],
+      ["select the twin of a group of built-ins", "valves", "iso_valves"],
+      ["select the general group for a group with no twin", "sensors", "general"],
+      [
+        "keep a group of custom symbols",
+        "5c8f3b5e-1b2a-4c3d-9e4f-0a1b2c3d4e5f",
+        "5c8f3b5e-1b2a-4c3d-9e4f-0a1b2c3d4e5f",
+      ],
+    ])("should %s on a pick of the ISO set", (_, group, selected) => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.setSelectedSymbolGroup({ key: KEY, group }));
+      store.dispatch(Schematic.setSymbolSet({ key: KEY, set: "iso" }));
+      expect(read(Schematic.useGet).toolbar).toMatchObject({
+        symbolSet: "iso",
+        selectedSymbolGroup: selected,
+      });
+    });
+
+    it("should select the twin of an ISO group on a pick of the full set", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.setSymbolSet({ key: KEY, set: "iso" }));
+      store.dispatch(
+        Schematic.setSelectedSymbolGroup({ key: KEY, group: "iso_meters" }),
+      );
+      store.dispatch(Schematic.setSymbolSet({ key: KEY, set: "full" }));
+      expect(read(Schematic.useGet).toolbar).toMatchObject({
+        symbolSet: "full",
+        selectedSymbolGroup: "meters",
+      });
+    });
+
     it("should leave the properties tab unset by default", () => {
       store.dispatch(Schematic.create({ key: KEY }));
       expect(read(Schematic.useGet).toolbar.propertiesTab).toBeUndefined();
@@ -569,6 +606,7 @@ describe("sliceStateZ", () => {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },
       },
+      toolbar: { ...stored.toolbar, symbolSet: "full" },
       snap: { disabled: false, mode: "partner" },
       layers: { hidden: false, width: 240 },
     });
