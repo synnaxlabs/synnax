@@ -689,7 +689,6 @@ var _ = Describe("Open", func() {
 		) {
 			logger, _ := newTestLogger()
 			dir := GinkgoT().TempDir()
-			before := telem.Now()
 			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
 			apiKey := readStateKey(filepath.Join(dir, "driver", "state.json"))
 			Expect(d.Close()).To(Succeed())
@@ -699,8 +698,9 @@ var _ = Describe("Open", func() {
 				Where(apikey.MatchKeys(id.Credential)).
 				Entry(&k).
 				Exec(ctx, db)).To(Succeed())
-			Expect(k.Expires).To(BeNumerically(">=", before.Add(maxKeyLifetime)))
-			Expect(k.Expires).To(BeNumerically("<=", telem.Now().Add(maxKeyLifetime)))
+			Expect(k.Expires).To(Equal(
+				telem.NewTimeStamp(keyClock.Now()).Add(maxKeyLifetime),
+			))
 		})
 
 		It("Should reuse its API key across Core processes", func(ctx SpecContext) {
