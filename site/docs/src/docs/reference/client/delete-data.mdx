@@ -98,7 +98,14 @@ The Core rejects a delete in these cases:
 - **No permission** -> your user needs permission to delete the data of each channel.
   Users with the Viewer role cannot delete data.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+In the "Delete data" dialog, select `time` with `temperature` and `pressure` under
+**Channels**. When you select `time` alone, the delete fails.
+
+  </Fragment>
 
   <Fragment slot="python">
 

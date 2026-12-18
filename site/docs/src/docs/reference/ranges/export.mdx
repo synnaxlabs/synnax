@@ -101,7 +101,11 @@ before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download
 A script exports data on a schedule, or as the last step of a test. The Core writes the
 file, so the script never holds the whole export in memory.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The Console steps are in "Export a range" and "Export from a line plot".',
+  }}
+>
 
   <Fragment slot="python">
 

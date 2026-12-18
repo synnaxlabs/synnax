@@ -78,7 +78,11 @@ Console creates a new project and opens it.
 A script can back up a project on a schedule, or copy it to a different Core. It uses
 the same `.zip` file as the Console.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'See "Copy a project to a file" for the Console steps.',
+  }}
+>
 
   <Fragment slot="python">
 
