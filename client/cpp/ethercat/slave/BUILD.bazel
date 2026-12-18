@@ -30,7 +30,7 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/ethercat/slave:slave_grpc",
         "//core/pkg/service/ethercat/slave:slave_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:ethercat_slave_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

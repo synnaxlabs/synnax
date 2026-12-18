@@ -32,7 +32,7 @@ cc_library(
         "//client/cpp/status",
         "//client/cpp/task",
         "//core/pkg/api/rack:rack_grpc",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:rack_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

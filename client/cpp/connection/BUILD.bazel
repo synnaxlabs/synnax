@@ -40,7 +40,7 @@ cc_library(
     deps = [
         ":versions",
         "//client/cpp/errors",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:connectivity_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/errors",
