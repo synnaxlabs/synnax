@@ -154,11 +154,13 @@ ReadTaskConfig create_config(
     return cfg;
 }
 
-/// @brief Options sets the timeout and request cap of the connection of a source.
+/// @brief Options sets the timeout and request cap of the connection of a source, and
+/// the backoff of the source.
 struct Options {
     x::telem::TimeSpan timeout = x::telem::SECOND;
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
     std::map<std::string, std::string> auth_query_params;
+    x::breaker::Config backoff{.name = "test"};
 };
 
 /// @brief builds the source of cfg against the server at base_url the way
@@ -186,7 +188,8 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
             std::move(cfg),
             processor,
             std::move(requests),
-            std::move(readers)
+            std::move(readers),
+            opts.backoff
         ),
         std::move(processor),
     };
@@ -1836,9 +1839,9 @@ TEST(HTTPReadTask, StatusChannelWrites2xx) {
     EXPECT_GT(fr.at<std::int64_t>(idx.key, 0), 0);
 }
 
-/// @brief it should fill the frame with the status code of a 500 response, and still
-/// return a temporary error so the task backs off from a device that rejects every
-/// request.
+/// @brief it should return the status code of a 500 response with a warning, since the
+/// pipeline drops the frame of a read that returns an error, then wait out the backoff
+/// before the next read, and stop the task after the last retry.
 TEST(HTTPReadTask, StatusChannelWrites5xxAndBacksOff) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/a", "overheated", 500)}}
@@ -1849,13 +1852,55 @@ TEST(HTTPReadTask, StatusChannelWrites5xxAndBacksOff) {
     auto ep = create_float_endpoint(client, "/a");
     const auto [status, idx] = create_indexed_channel(client, x::telem::INT32_T);
     ep.endpoint.status_channel = status.key;
-    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
-    ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
-    EXPECT_NE(res.error.data().find("/a returned 500: overheated"), std::string::npos)
-        << res.error.data();
+    const auto backoff = 200 * x::telem::MILLISECOND;
+    auto [source, _] = make_source(
+        client,
+        create_config({ep}),
+        server.base_url(),
+        {.backoff = {
+             .name = "test",
+             .base_interval = backoff,
+             .max_retries = 2,
+             .scale = 1,
+         }}
+    );
+    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+
+    x::telem::Frame fr;
+    auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Failed to read data");
+    EXPECT_NE(
+        res.warning.description.find("/a returned 500: overheated"),
+        std::string::npos
+    ) << res.warning.description;
+    EXPECT_NE(
+        res.warning.description.find("Next retry 1/2 in 0.2 s."),
+        std::string::npos
+    ) << res.warning.description;
     EXPECT_EQ(fr.size(), 2);
     EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 500);
     EXPECT_TRUE(fr.contains(idx.key));
+
+    fr.clear();
+    const auto start = x::telem::Timestamp::now();
+    res = source->read(breaker, fr);
+    EXPECT_GE(x::telem::Timestamp::now() - start, backoff);
+    ASSERT_NIL(res.error);
+    EXPECT_NE(res.warning.description.find("Next retry 2/2"), std::string::npos)
+        << res.warning.description;
+    EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 500);
+
+    fr.clear();
+    res = source->read(breaker, fr);
+    ASSERT_OCCURRED_AS(res.error, errors::CRITICAL_ERROR);
+    EXPECT_NE(
+        res.error.data().find("Every request failed 2 times in a row"),
+        std::string::npos
+    ) << res.error.data();
+    EXPECT_TRUE(fr.empty());
 }
 
 /// @brief it should write a header that holds a number to a number channel, and a
@@ -2214,6 +2259,69 @@ TEST(HTTPReadTask, BuildReadersRejectsResponseIndexOfTwoEndpoints) {
         "endpoint GET /b: channel " + status_b.name +
             " shares its index channel with the response channels of endpoint GET "
             "/a. Pick a channel with another index."
+    );
+}
+
+/// @brief it should stop waiting before each read once a request succeeds.
+TEST(HTTPReadTask, StatusChannelBackoffResetsAfterSuccess) {
+    auto failing = route("/a", "", 500);
+    failing.remaining_failures = 1;
+    testutil::Server server(testutil::ServerConfig{.routes = {failing}});
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_response_endpoint("/a");
+    const auto [status, idx] = create_indexed_channel(client, x::telem::INT32_T);
+    ep.endpoint.status_channel = status.key;
+    const auto backoff = x::telem::SECOND;
+    auto [source, _] = make_source(
+        client,
+        create_config({ep}),
+        server.base_url(),
+        {.backoff = {.name = "test", .base_interval = backoff}}
+    );
+    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    x::telem::Frame fr;
+    auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 500);
+
+    fr.clear();
+    auto start = x::telem::Timestamp::now();
+    res = source->read(breaker, fr);
+    EXPECT_GE(x::telem::Timestamp::now() - start, backoff);
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 200);
+
+    fr.clear();
+    start = x::telem::Timestamp::now();
+    res = source->read(breaker, fr);
+    EXPECT_LT(x::telem::Timestamp::now() - start, backoff);
+    EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 200);
+}
+
+/// @brief it should name the other endpoint, not this one, when two endpoints with the
+/// same method and path share the index of their response channels.
+TEST(HTTPReadTask, BuildReadersNamesOtherEndpointOfSameName) {
+    const auto client = new_test_client();
+    auto a = create_response_endpoint("/status");
+    auto b = create_response_endpoint("/status");
+    a.endpoint.query_params = {{.parameter = "unit", .value = "1"}};
+    b.endpoint.query_params = {{.parameter = "unit", .value = "2"}};
+    const auto [mode, idx] = create_indexed_channel(client, x::telem::STRING_T);
+    const auto status = create_channel_on(client, x::telem::INT32_T, idx.key);
+    a.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    b.endpoint.status_channel = status.key;
+    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /status: channel " + status.name +
+            " shares its index channel with the response channels of endpoint GET "
+            "/status. Pick a channel with another index."
     );
 }
 }

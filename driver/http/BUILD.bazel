@@ -39,6 +39,7 @@ cc_library(
         "//driver/pipeline",
         "//driver/secret",
         "//driver/task",
+        "//x/cpp/breaker",
         "//x/cpp/json",
         "//x/cpp/json:convert",
         "//x/cpp/loop",

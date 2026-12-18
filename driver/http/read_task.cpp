@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <format>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -62,6 +63,8 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
 namespace {
 /// @brief Writer names the endpoint that writes a channel of a read task.
 struct Writer {
+    /// @brief position is the position of the endpoint in the task.
+    std::size_t position;
     /// @brief endpoint is the name of the endpoint.
     std::string endpoint;
     /// @brief response is true when the channel holds a response value of the
@@ -127,13 +130,15 @@ void add_fields(
     }
 }
 
-/// @brief builds the response channels of ep, the endpoint named name, from channels,
-/// and claims each of them and their index channels in writers.
+/// @brief builds the response channels of ep, the endpoint named name at position in
+/// the task, from channels, and claims each of them and their index channels in
+/// writers.
 /// @returns CONFIGURATION_ERROR when a channel does not exist, is an index channel,
 /// cannot hold its value, or is a channel or shares an index channel that another
 /// writer in writers writes.
 std::pair<ResponseChannels, x::errors::Error> response_channels(
     const ::synnax::http::ReadEndpoint &ep,
+    const std::size_t position,
     const std::string &name,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     std::map<synnax::channel::Key, Writer> &writers
@@ -171,11 +176,11 @@ std::pair<ResponseChannels, x::errors::Error> response_channels(
                 "timestamp channel."
             );
         const auto by = [&](const Writer &w) {
-            return w.endpoint == name ? std::string("this endpoint") : w.endpoint;
+            return w.position == position ? std::string("this endpoint") : w.endpoint;
         };
         const auto [other, claimed] = writers.try_emplace(
             key,
-            Writer{.endpoint = name, .response = true}
+            Writer{.position = position, .endpoint = name, .response = true}
         );
         if (!claimed)
             return config_err(
@@ -186,7 +191,7 @@ std::pair<ResponseChannels, x::errors::Error> response_channels(
             return {ch, x::errors::NIL};
         const auto [index_other, index_claimed] = writers.try_emplace(
             ch.index,
-            Writer{.endpoint = name, .response = true}
+            Writer{.position = position, .endpoint = name, .response = true}
         );
         if (!index_claimed)
             return config_err(
@@ -238,7 +243,8 @@ std::pair<Readers, x::errors::Error> build_readers(
     readers.responses.reserve(endpoints.size());
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, Writer> writers;
-    for (const auto &ep: endpoints) {
+    for (std::size_t i = 0; i < endpoints.size(); i++) {
+        const auto &ep = endpoints[i];
         const auto name = endpoint_name(ep.method, ep.path);
         const auto config_err = [&](const std::string &msg) {
             return std::pair{
@@ -274,7 +280,7 @@ std::pair<Readers, x::errors::Error> build_readers(
             for (const auto key: reader.channels()) {
                 const auto [other, claimed] = writers.try_emplace(
                     key,
-                    Writer{.endpoint = name, .response = false}
+                    Writer{.position = i, .endpoint = name, .response = false}
                 );
                 if (!claimed)
                     return {
@@ -290,6 +296,7 @@ std::pair<Readers, x::errors::Error> build_readers(
         }
         auto [response, response_err] = response_channels(
             ep,
+            i,
             name,
             readers.channels,
             writers
@@ -400,12 +407,14 @@ ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
-    Readers readers
+    Readers readers,
+    x::breaker::Config backoff
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
     requests(std::move(requests)),
     readers(std::move(readers)),
+    backoff(std::move(backoff)),
     sample_clock(this->cfg.rate) {
     for (const auto &reader: this->readers.endpoints)
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
@@ -435,6 +444,10 @@ std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
 common::ReadResult
 ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     common::ReadResult res;
+    if (this->rejections > 0) {
+        breaker.wait_for(this->backoff.interval(this->rejections));
+        if (!breaker.running()) return res;
+    }
     this->sample_clock.wait(breaker);
 
     const auto tick_start = x::telem::Timestamp::now();
@@ -517,20 +530,46 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             "The device was unreachable, so the Driver did not send " +
             std::to_string(skipped) + " requests"
         );
-    // An error, not a warning, so the pipeline breaker backs off from a device that
-    // rejects every request. Always temporary: a 401 during a token refresh or a 404
-    // while a device reboots must not stop the task. fr keeps the status codes and
-    // headers of the rejected requests, but the pipeline does not yet write the frame
-    // of a read that returns an error.
+    // Back off from a device that fails every request, and stop only after the last
+    // retry: a 401 during a token refresh or a 404 while a device reboots must not stop
+    // the task. The pipeline drops the frame of a read that returns an error, so a read
+    // that holds the status codes or headers of rejected requests backs off itself.
     if (const auto failures = skipped + failed + rejected;
         failures == this->requests.size()) {
-        res.error = x::errors::Error(
-            unreachable == failures ? errors::UNREACHABLE_ERROR
-                                    : errors::TEMPORARY_ERROR,
-            x::strings::join(warnings, "; ")
-        );
+        auto description = x::strings::join(warnings, "; ");
+        if (fr.empty()) {
+            this->rejections = 0;
+            res.error = x::errors::Error(
+                unreachable == failures ? errors::UNREACHABLE_ERROR
+                                        : errors::TEMPORARY_ERROR,
+                description
+            );
+            return res;
+        }
+        this->rejections++;
+        if (this->backoff.max_retries != x::breaker::RETRY_INFINITELY &&
+            std::cmp_greater(this->rejections, this->backoff.max_retries)) {
+            fr.clear();
+            res.error = x::errors::Error(
+                errors::CRITICAL_ERROR,
+                "Every request failed " + std::to_string(this->backoff.max_retries) +
+                    " times in a row: " + description
+            );
+            return res;
+        }
+        res.warning = {
+            .message = "Failed to read data",
+            .description = std::format(
+                "{} Next retry {}/{} in {:.1f} s.",
+                description,
+                this->rejections,
+                this->backoff.max_retries,
+                this->backoff.interval(this->rejections).seconds()
+            ),
+        };
         return res;
     }
+    this->rejections = 0;
     std::string overrun;
     if (failed == 0 && skipped == 0 && !this->requests.empty() &&
         this->requests.size() > this->requests.front().max_concurrent_requests &&
@@ -593,20 +632,21 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
 
     auto requests = build_requests(conn, cfg.endpoints);
 
-    const bool auto_start = cfg.auto_start;
-    auto source = std::make_unique<ReadTaskSource>(
-        std::move(cfg),
-        processor,
-        std::move(requests),
-        std::move(readers)
-    );
-
     // About one day of backoff before the task stops.
     auto breaker_cfg = x::breaker::Config{
         .name = task.name,
         .max_retries = 761,
         .max_interval = 2 * x::telem::MINUTE,
     };
+
+    const bool auto_start = cfg.auto_start;
+    auto source = std::make_unique<ReadTaskSource>(
+        std::move(cfg),
+        processor,
+        std::move(requests),
+        std::move(readers),
+        breaker_cfg
+    );
 
     auto read_task = std::make_unique<common::ReadTask>(
         task,
