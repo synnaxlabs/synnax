@@ -1563,6 +1563,36 @@ var _ = Describe("Torn records", func() {
 	)
 
 	DescribeTable(
+		"Should start a fixed-type data record that an old delete stored one stamp "+
+			"early one stamp later, when a sector edge cuts it between its times and "+
+			"its size and the order of the writes is out of reach",
+		func(r tornRoot) {
+			for _, tear := range between {
+				moved, n := r.torn(2, 1, tear)
+				want := upTo(0, n+1)
+				Expect(moved.convert()).To(
+					Equal(append(want, upTo(n+2, n+5)...)),
+					"tear %d", tear,
+				)
+			}
+		},
+		Entry("as the first record of its data file", tornRoot{
+			index:     whole,
+			data:      []record{{10, 11, 0, 1}, {20, 51, 2, 3}},
+			stamps:    every(10, 80),
+			values:    every(10, 80),
+			dataRolls: []int{1},
+		}),
+		Entry("right after an index roll", tornRoot{
+			index:      []record{{10, 11, 0, 1}, {20, 81, 1, 7}},
+			data:       []record{{10, 11, 0, 1}, {20, 51, 2, 3}},
+			stamps:     every(10, 80),
+			values:     every(10, 80),
+			indexRolls: []int{1},
+		}),
+	)
+
+	DescribeTable(
 		"Should end a fixed-type data record that an old delete stored with one "+
 			"sample more than stamps at the next stamp, when a sector edge cuts it "+
 			"between its times and its size",

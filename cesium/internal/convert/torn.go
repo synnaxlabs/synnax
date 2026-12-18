@@ -735,20 +735,30 @@ func (s *splitter) writeOrder(
 }
 
 // tookFirst reports whether the sample right before d, which starts at from in the
-// index, is one that no record holds and that took the first stamp of d, by the order
-// of the writes: the first sample of d that an old delete took when it stored the start
-// one stamp early. Samples that a delete took from the record before d take the stamps
-// before that one.
+// index, is one that no record holds and that took the first stamp of d: the first
+// sample of d that an old delete took when it stored the start one stamp early. By the
+// order of the writes, samples that a delete took from the record before d take the
+// stamps before that one. With no such order to read, any unused sample right before d
+// counts.
 func (s *splitter) tookFirst(d pointer, from spot) (bool, error) {
 	prev, off, ok := s.previous(d)
-	if !ok || off == d.offset {
+	if off == d.offset {
 		return false, nil
 	}
-	o, ok, err := s.writeOrder(d, prev, off, from)
-	if err != nil || !ok {
+	if ok {
+		o, known, err := s.writeOrder(d, prev, off, from)
+		if err != nil {
+			return false, err
+		}
+		if known {
+			return o.last+o.between == o.own, nil
+		}
+	}
+	unused, _, err := s.span(d.file, off, d.offset, 1)
+	if err != nil {
 		return false, err
 	}
-	return o.last+o.between == o.own, nil
+	return unused > 0, nil
 }
 
 // swapped reports whether n samples that no whole record holds lie in the file of d
