@@ -235,6 +235,7 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	ch.split()
 	ch.respan()
 	for _, s := range slices.Clone(ch.segs) {
+		c.testCandidate(s)
 		c.bury(s)
 	}
 	if gone {

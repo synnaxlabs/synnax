@@ -8,16 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { arc, type rack, status, task } from "@synnaxlabs/client";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { array, deep, type record, verbs, xy } from "@synnaxlabs/x";
+import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { Node } from "@/arc/graph/node";
 import { Scope } from "@/arc/scope";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Task } from "@/task";
-import type { Diagram } from "@/vis/diagram";
 
 const RESOURCE_NAME = "Arc";
 const PLURAL_RESOURCE_NAME = "Arcs";
@@ -85,78 +82,6 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.arcs.watch(query)),
 });
 
-// graphOf returns the graph of a graph-mode Arc. Only the graph editor reads it, and it
-// renders only for a graph-mode Arc.
-const graphOf = (a: arc.Arc): arc.graph.Graph => {
-  if (a.source.mode !== "graph") throw new Error(`${a.name} is not a graph-mode Arc`);
-  return a.source.graph;
-};
-
-// useAllNodes returns every graph node of the Arc with the given key as diagram
-// nodes. graph.Node is a structural superset of Diagram.Node, so the cached array
-// is returned by reference with no translation, keeping selections referentially
-// stable across unrelated cache updates.
-export const useAllNodes = Scope.bindHook(
-  createSelector<Diagram.Node[]>((a) => graphOf(a).nodes),
-);
-
-export interface NodesParams extends KeyParams {
-  keys: string[];
-}
-
-// useNodes returns only the graph nodes whose keys are in the given set. The
-// result is compared by value, so a consumer that tracks a selection re-renders only
-// when its nodes change, not on every node mutation.
-export const useNodes = Scope.bindHook(
-  createSelector<Diagram.Node[], NodesParams>(
-    (a, { keys }) => {
-      if (keys.length === 0) return [];
-      const keySet = new Set(keys);
-      return graphOf(a).nodes.filter((n) => keySet.has(n.key));
-    },
-    (a, b) => array.equal(a, b),
-  ),
-);
-
-// useAllEdges returns every graph edge of the Arc with the given key as diagram
-// edges. graph.Edge is a structural superset of Diagram.Edge, so the cached array
-// is returned by reference with no translation, keeping selections referentially
-// stable across unrelated cache updates.
-export const useAllEdges = Scope.bindHook(
-  createSelector<Diagram.Edge[]>((a) => graphOf(a).edges),
-);
-
-export interface NodePropsParams extends KeyParams {
-  nodeKey: string;
-}
-
-// useNodeConfig returns the typed config for a single graph node. Returned by
-// reference, so the selection only re-runs when that node's config changes.
-export const useNodeConfig = Scope.bindHook(
-  createSelector<Node.Config, NodePropsParams>(
-    (a, { nodeKey }) => graphOf(a).inputs[nodeKey] as Node.Config,
-  ),
-);
-
-const useDocumentNodeForm = Flux.createDocumentForm<
-  arc.Key,
-  arc.Arc,
-  typeof Node.configZ,
-  NodePropsParams
->({
-  name: "Arc node",
-  schema: Node.configZ,
-  domain: (client) => client.arcs,
-  useEnsure,
-  toValues: (a, { nodeKey }) => graphOf(a).inputs[nodeKey] as Node.Config,
-  pathOf: ({ nodeKey }) => ["graph", "inputs", nodeKey],
-});
-
-const useNodeFormBase = (query: NodePropsParams) => useDocumentNodeForm({ query });
-
-/** A form over one node's inputs in the cached Arc graph. */
-export const useNodeForm = Scope.bindHook(useNodeFormBase);
-
 // useMode returns the representation mode of the Arc with the given key. It
 // requires the arc to be cached, so callers must render it beneath an Arc.Suspended
 // boundary that has retrieved the arc.
@@ -176,37 +101,6 @@ export const useType = Scope.bindHook(createSelector(({ type }) => type));
 export const useDirectory = Scope.bindHook(
   createSelector(({ directory }) => directory),
 );
-
-export interface AddNodeProps {
-  key: string;
-  type: string;
-  position?: xy.Crude;
-}
-
-// useAddNode returns a callback that appends a node of the given function type at
-// the given position, seeding its config from the type's default props. The Arc key
-// is resolved from the surrounding scope unless overridden.
-export const useAddNode = (keyOverride?: arc.Key) => {
-  const key = Scope.use(keyOverride);
-  const theme = Theming.use();
-  const { dispatch } = useDispatch();
-  return ({ key: nodeKey, type, position }: AddNodeProps) => {
-    const spec = (Node.REGISTRY as Record<string, Node.Spec>)[type];
-    if (spec == null) return;
-    dispatch({
-      key,
-      actions: [
-        arc.setNode({
-          node: { key: nodeKey, position: xy.construct(position ?? xy.ZERO) },
-        }),
-        arc.setNodeInputs({
-          key: nodeKey,
-          inputs: spec.defaultConfig(theme) as record.Unknown,
-        }),
-      ],
-    });
-  };
-};
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   name: PLURAL_RESOURCE_NAME,

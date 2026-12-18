@@ -93,6 +93,10 @@ class TestReviewBodies:
         gh.reviews(review(1), review(2, state="CHANGES_REQUESTED"))
         assert gh.run() == [1, 2]
 
+    def test_should_print_an_approval_with_a_body(self, gh: Harness) -> None:
+        gh.reviews(review(1, state="APPROVED", body="nit: rename x"))
+        assert gh.run() == [1]
+
     def test_should_print_the_fields_of_the_review(self, gh: Harness) -> None:
         gh.reviews(review(1))
         result = subprocess.run(
@@ -114,7 +118,8 @@ class TestReviewBodies:
             review(1, body=" \n "),
             review(1, kind="Bot", login="sedosaur"),
             review(1, login="agent"),
-            review(1, state="APPROVED"),
+            review(1, state="APPROVED", body=""),
+            review(1, state="APPROVED", body=" \n "),
             review(1, state="DISMISSED"),
         ],
     )

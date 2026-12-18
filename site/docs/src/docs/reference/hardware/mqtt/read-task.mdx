@@ -353,7 +353,11 @@ quality of service 1.
 In code, bind the timestamp field to the index channel, and put the key of the field in
 `index` on the message:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The Console steps start at "To read the time from the payload".',
+  }}
+>
   <Fragment slot="python">
 
 ```python

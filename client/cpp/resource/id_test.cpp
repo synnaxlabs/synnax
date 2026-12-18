@@ -13,6 +13,8 @@
 #include "client/cpp/resource/types.gen.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/service/resource/pb/resource.pb.h"
+
 namespace synnax::resource {
 /// @brief it should construct an ID with type and key.
 TEST(ResourceID, testConstruction) {

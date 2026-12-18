@@ -204,13 +204,14 @@ var _ = Describe("Update with a Core service", func() {
 			server := httptest.NewServer(http.FileServer(http.Dir(files)))
 			DeferCleanup(server.Close)
 			cfg = release.DefaultConfig
-			cfg.URL, cfg.PublicKeys = server.URL, []string{signer.PublicKey}
+			cfg.URL = server.URL
+			cfg.Ed25519Keys = map[string]string{"1": signer.Ed25519Key}
 			cfg.MLDSAKeys = map[string]string{"1": signer.MLDSAKey}
 		})
 
-		// publish adds the Linux Core file, its minisign signature, and its ML-DSA
-		// signature to the release of version.
-		publish := func(version string, core, signature []byte) {
+		// publish adds the Linux Core file core to the release of version, with an
+		// Ed25519 signature of signed and an ML-DSA signature of core.
+		publish := func(version string, core, signed []byte) {
 			GinkgoHelper()
 			path := filepath.Join(
 				files,
@@ -220,7 +221,11 @@ var _ = Describe("Update with a Core service", func() {
 			)
 			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 			Expect(os.WriteFile(path, core, 0o644)).To(Succeed())
-			Expect(os.WriteFile(path+".sig", signature, 0o644)).To(Succeed())
+			Expect(os.WriteFile(
+				path+".ed25519",
+				signer.SignEd25519("1", filepath.Base(path), version, signed),
+				0o644,
+			)).To(Succeed())
 			Expect(os.WriteFile(
 				path+".mldsa",
 				signer.SignMLDSA("1", filepath.Base(path), version, core),
@@ -232,7 +237,7 @@ var _ = Describe("Update with a Core service", func() {
 			publish(
 				"0.61.0",
 				fakeCore("0.61.0"),
-				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.61.0")),
+				fakeCore("0.61.0"),
 			)
 			systemctl.OnStart(fmt.Sprintf(
 				"printf 0.61.0 > %q",
@@ -250,7 +255,7 @@ var _ = Describe("Update with a Core service", func() {
 			publish(
 				"0.61.0",
 				fakeCore("0.61.0"),
-				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.62.0")),
+				fakeCore("0.62.0"),
 			)
 			Expect(run("0.61.0")).To(MatchError(release.ErrSignature))
 			Expect(systemctl.Calls()).To(BeEmpty())
@@ -262,7 +267,7 @@ var _ = Describe("Update with a Core service", func() {
 			publish(
 				"0.61.0",
 				fakeCore("0.61.0"),
-				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.61.0")),
+				fakeCore("0.61.0"),
 			)
 			Expect(os.Remove(filepath.Join(
 				files,
@@ -283,7 +288,7 @@ var _ = Describe("Update with a Core service", func() {
 			publish(
 				"0.61.0",
 				fakeCore("0.62.0"),
-				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.62.0")),
+				fakeCore("0.62.0"),
 			)
 			Expect(run("0.61.0")).To(MatchError(
 				"The release file synnax-v0.61.0-linux holds Core 0.62.0.",
@@ -294,7 +299,7 @@ var _ = Describe("Update with a Core service", func() {
 
 		It("Should keep the Core when the file does not run", func() {
 			core := []byte("#!/bin/sh\nexit 1\n")
-			publish("0.61.0", core, signer.Sign("synnax-v0.61.0-linux", core))
+			publish("0.61.0", core, core)
 			Expect(run("0.61.0")).To(MatchError(ContainSubstring(
 				"The release file synnax-v0.61.0-linux does not run on this computer",
 			)))
