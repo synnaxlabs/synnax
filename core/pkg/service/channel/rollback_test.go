@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -21,6 +22,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("Create rollback", func() {
@@ -62,5 +64,24 @@ var _ = Describe("Create rollback", func() {
 				return svc.NewWriter(tx).Create(ctx, &again)
 			})).To(Succeed())
 			Expect(stored(ctx, again.Key())).To(Succeed())
+		})
+
+	It("Should log a failed delete of the storage channel of a rolled back create",
+		func(ctx SpecContext) {
+			ins, logs := alamostestutil.ObservedInstrumentation(zapcore.ErrorLevel)
+			node = testutil.NewNode(ctx)
+			svc = openService(ctx, node, channel.ServiceConfig{Instrumentation: ins})
+			ch := newIndex()
+			rollback := errors.New("rollback")
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				gorp.BeforeCommit(tx, func(ctx context.Context) error {
+					return errors.Combine(node.Storage.TS.Close(ctx), rollback)
+				})
+				return nil
+			})).To(MatchError(rollback))
+			Expect(logs.FilterMessageSnippet("create rolled back").Len()).To(Equal(1))
 		})
 })
