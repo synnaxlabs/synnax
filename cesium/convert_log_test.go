@@ -472,8 +472,8 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(xfs.ReadFile(disk, "7/meta.json")).To(BeEmpty())
 	})
 
-	It("Should open a root whose old layout held a virtual channel with no error at "+
-		"each open", func(ctx SpecContext) {
+	It("Should open a root whose old layout held a virtual channel with no error and "+
+		"no stored size at each open", func(ctx SpecContext) {
 		root := append(oldRootOf("two-writers"), oldlayout.Key{
 			Channel: oldlayout.Channel{
 				Key:      7,
@@ -493,6 +493,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			)
 			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+			Expect(db.Keys()).To(ContainElement(cesium.StoredKey{Key: 7}))
 			closeDB()
 			Expect(errs).ToNot(Receive())
 		}
