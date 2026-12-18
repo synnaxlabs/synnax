@@ -137,13 +137,15 @@ ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
-    Readers readers
+    Readers readers,
+    const x::telem::TimeSpan stalled_warning_delay
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
     requests(std::move(requests)),
     readers(std::move(readers)),
-    sample_clock(this->cfg.rate) {
+    sample_clock(this->cfg.rate),
+    stalled_warning_delay(stalled_warning_delay) {
     for (const auto &reader: this->readers.endpoints)
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
 }
@@ -238,6 +240,9 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                     this->readers.channels.at(f.channel).name + ": " + f.error.data()
                 );
         }
+        if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
+            !stall.empty())
+            warnings.push_back(stall + " (" + ep.path + ")");
     }
     if (skipped > 0)
         warnings.push_back(
