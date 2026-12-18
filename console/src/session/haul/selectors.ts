@@ -9,7 +9,7 @@
 
 import type { Dispatch } from "@reduxjs/toolkit";
 import type { Haul } from "@synnaxlabs/lyra/haul";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 
 import {
   type Action,
@@ -17,11 +17,10 @@ import {
   SLICE_NAME,
   type StoreState,
 } from "@/session/haul/slice";
-import { Select } from "@/session/select";
 
 const selectHauling = (state: StoreState): Haul.State => state[SLICE_NAME].state;
 
-const useSelectHauling = (): Haul.State => Select.useMemo(selectHauling, []);
+const useSelectHauling = (): Haul.State => useSelector(selectHauling);
 
 /** @returns props that keep the Haul provider's drag state in the session. */
 export const useProviderProps = (): Haul.ProviderProps => {

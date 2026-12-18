@@ -243,7 +243,7 @@ func (s *Service) SyncConfigs(ctx context.Context) error {
 				zap.String("type", t.Type),
 			)
 			report := detachedStatus(t, names[t.Name] > 1)
-			if err = w.status.Set(ctx, &report); err != nil {
+			if err := w.status.Set(ctx, &report); err != nil {
 				return err
 			}
 		}

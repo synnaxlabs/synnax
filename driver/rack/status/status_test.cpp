@@ -24,6 +24,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/status/status.h"

@@ -38,6 +38,7 @@
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
+#include "core/pkg/transport/grpc/arc/arc.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
@@ -4970,6 +4971,46 @@ public:
     }
 };
 
+/// @brief a streamer factory that counts the streamers that factory opened.
+class OpenCountingStreamerFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<pipeline::StreamerFactory> factory;
+    mutable std::mutex mu;
+    std::condition_variable cv;
+    std::size_t opens = 0;
+
+public:
+    explicit OpenCountingStreamerFactory(
+        std::shared_ptr<pipeline::StreamerFactory> factory
+    ):
+        factory(std::move(factory)) {}
+
+    /// @returns the number of streamers opened so far.
+    [[nodiscard]] std::size_t opened() const {
+        std::lock_guard lock(this->mu);
+        return this->opens;
+    }
+
+    /// @brief blocks until count streamers opened.
+    void wait_opened(const std::size_t count) {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&] { return this->opens >= count; });
+    }
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto res = this->factory->open_streamer(std::move(config), canceler);
+        if (res.second) return res;
+        {
+            std::lock_guard lock(this->mu);
+            ++this->opens;
+        }
+        this->cv.notify_all();
+        return res;
+    }
+};
+
 /// @brief runs Arc tasks whose Core streamer is always unreachable, so their input
 /// comes only from the bypass bus.
 class OutageTest : public ::testing::Test {
@@ -4977,20 +5018,35 @@ protected:
     std::shared_ptr<synnax::Synnax> client;
     std::shared_ptr<bypass::Bus> bus;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_writer;
-    std::shared_ptr<pipeline::testutil::StreamerFactory> unreachable;
+    /// @brief opens control streamers that read the bus.
+    std::shared_ptr<OpenCountingStreamerFactory> streamers;
     std::shared_ptr<task::MockContext> ctx;
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
         this->bus = std::make_shared<bypass::Bus>();
         this->mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
-        this->unreachable = std::make_shared<pipeline::testutil::StreamerFactory>(
+        auto unreachable = std::make_shared<pipeline::testutil::StreamerFactory>(
             std::vector(10000, freighter::UNREACHABLE),
             std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
                 std::vector<pipeline::testutil::StreamerConfig>{
                     {std::make_shared<std::vector<x::telem::Frame>>(),
                      {},
                      x::errors::NIL}
+                }
+            )
+        );
+        this->streamers = std::make_shared<OpenCountingStreamerFactory>(
+            std::make_shared<bypass::pipeline::StreamerFactory>(
+                std::move(unreachable),
+                this->bus,
+                x::control::Subject{},
+                x::breaker::Config{
+                    .name = "arc_test",
+                    .base_interval = x::telem::MILLISECOND,
+                    .max_retries = 2,
+                    .scale = 1,
+                    .max_interval = x::telem::MILLISECOND,
                 }
             )
         );
@@ -5045,19 +5101,7 @@ protected:
         this->bus->register_channels(
             ASSERT_NIL_P(this->client->channels.retrieve(inputs))
         );
-        if (control_factory == nullptr)
-            control_factory = std::make_shared<bypass::pipeline::StreamerFactory>(
-                this->unreachable,
-                this->bus,
-                x::control::Subject{},
-                x::breaker::Config{
-                    .name = "arc_test",
-                    .base_interval = x::telem::MILLISECOND,
-                    .max_retries = 2,
-                    .scale = 1,
-                    .max_interval = x::telem::MILLISECOND,
-                }
-            );
+        if (control_factory == nullptr) control_factory = this->streamers;
         return ASSERT_NIL_P(
             arc::Task::create(
                 task_meta,
@@ -5137,11 +5181,12 @@ protected:
         });
     }
 
-    /// @brief starts task and waits until its streamer reads the bus.
+    /// @brief starts task and waits until its streamer reads the bus. The wait has no
+    /// deadline, so that a stall of the test process cannot fail it.
     void start(arc::Task &task) const {
-        const auto opens = this->unreachable->streamer_opens.load();
+        const auto opens = this->streamers->opened();
         task.start("test_start");
-        ASSERT_EVENTUALLY_GE(this->unreachable->streamer_opens.load(), opens + 5);
+        this->streamers->wait_opened(opens + 1);
     }
 
     /// @brief publishes a single sample of key to the bus.
@@ -5468,10 +5513,11 @@ TEST_F(OutageTest, RetriesFailedReloadWhenControlReopens) {
         nullptr,
         control
     );
+    // The edit comes before the watch opens, so only the reload of the open fails.
+    this->set_expression(inner, b.name + " * 3");
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    this->set_expression(inner, b.name + " * 3");
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     // The failed reload keeps the old calculations.
     ASSERT_EVENTUALLY_TRUE([&] {

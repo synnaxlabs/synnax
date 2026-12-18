@@ -91,7 +91,7 @@ func (s *Service) Resolve(
 		return grant.Grant{}, nil, err
 	}
 	var values map[Key][]byte
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		values, err = s.RevealTo(ctx, snap, reader, g.Secrets...)
 		return err
 	}); err != nil {

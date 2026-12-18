@@ -336,15 +336,17 @@ func (m *earlyModel) open(ctx context.Context) {
 		cesium.Channel{Key: w.keys[1], Index: m.idx, DataType: telem.StringT},
 	)).To(Succeed())
 	w.w = MustSucceed(m.db.OpenWriter(ctx, cesium.WriterConfig{
-		Clock:    m.idx,
-		Channels: w.keys,
-		Start:    telem.TimeStamp(w.start) * telem.SecondTS,
-		SyncClock: func(ctx context.Context) error {
-			if m.clock == nil {
-				return nil
-			}
-			return m.clock.Sync(ctx)
-		},
+		Groups: []cesium.Group{{
+			Index: m.idx,
+			Keys:  w.keys,
+			SyncClock: func(ctx context.Context) error {
+				if m.clock == nil {
+					return nil
+				}
+				return m.clock.Sync(ctx)
+			},
+		}},
+		Start: telem.TimeStamp(w.start) * telem.SecondTS,
 	}))
 	m.writers = append(m.writers, w)
 	sayf("writer %d opens at %d", w.base/earlyValues, w.start)

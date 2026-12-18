@@ -105,7 +105,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				}
 				*s = next
 			}
-			if err = s.Validate(); err != nil {
+			if err := s.Validate(); err != nil {
 				return nil, err
 			}
 			return s, nil
