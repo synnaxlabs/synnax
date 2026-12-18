@@ -56,12 +56,10 @@ This is not necessary for local development, so you can ignore this error.
 
 ## Data persistence
 
-Console stores a snapshot of the application state on disk in order to re-open the
-application to the same state it was in when it was last closed. This snapshot is stored
-in `~/.synnax/console/data`. In the case that you need to clear this data, you can
-delete the `~/.synnax/console` directory. On bash, you can do this with the following
-command:
-
-```bash
-sudo rm -rf ~/.synnax/console
-```
+Console stores a snapshot of the application state in order to re-open the application
+to the same state it was in when it was last closed. The desktop app stores this
+snapshot in `session.json` in the local app data directory:
+`~/Library/Application Support/com.synnaxlabs.dev` on macOS and
+`%LOCALAPPDATA%/com.synnaxlabs.dev` on Windows. In the browser, it stores the snapshot
+in the IndexedDB database `session`. To clear this data, delete `session.json`, or
+delete the site data of the Console in the browser.
