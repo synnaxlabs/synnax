@@ -447,14 +447,14 @@ def _error(lines: list[str]) -> str:
     start = next(
         (i for i in range(end - 1, -1, -1) if lines[i].startswith(_GROUP_RUN)), -1
     )
-    grouped = start >= 0
+    in_group = start >= 0
     out = []
     for line in lines[start + 1 : end]:
         if line.startswith("##[group]"):
-            grouped = True
+            in_group = True
         elif line.startswith("##[endgroup]"):
-            grouped = False
-        elif not grouped and line.strip() and not line.startswith("##["):
+            in_group = False
+        elif not in_group and line.strip() and not line.startswith("##["):
             out.append(line.strip())
     return out[-1] if out else ""
 
