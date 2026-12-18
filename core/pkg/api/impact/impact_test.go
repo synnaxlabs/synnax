@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	. "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -153,14 +154,8 @@ var _ = Describe("Routes", Ordered, func() {
 		})).To(Succeed())
 		// The bare name keeps the channel through the lists of a compile that read it
 		// at the top.
-		Eventually(ctx, func(gm Gomega) []channel.Key {
-			var stored arc.Arc
-			gm.Expect(layer.Arc.NewRetrieve().
-				Where(arc.MatchKeys(a.Base().Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			return stored.Base().Reads
-		}).Should(Equal([]channel.Key{ch.Key()}))
+		AwaitLists(ctx, layer.Arc, db, a.Base().Key,
+			HaveField("Reads", Equal([]channel.Key{ch.Key()})))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
 		})).To(Succeed())
