@@ -785,7 +785,7 @@ std::set<std::uint32_t> index_channels(const Header &header) {
 /// @brief calls visit with each time series of fr: each time of a time group, and each
 /// series of an index channel.
 template<typename Visit>
-void each_time(const Header &header, const x::telem::Frame &fr, Visit &&visit) {
+void each_time(const Header &header, const x::telem::Frame &fr, const Visit &visit) {
     if (fr.times != nullptr)
         for (const auto &t: *fr.times)
             if (!t.series.empty()) visit(t.series);

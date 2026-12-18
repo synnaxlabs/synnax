@@ -8585,7 +8585,7 @@ TEST(ForwarderTest, CopiesTheTimeOfAFrameIntoASpentFrame) {
     for (int i = 0; i < 6; i++) {
         auto fr = three_groups(
             static_cast<float>(i),
-            base + x::telem::TimeSpan(10 * i)
+            base + x::telem::TimeSpan(10 * static_cast<std::int64_t>(i))
         );
         fr.writer = 7;
         const auto &copied = fr;
@@ -8771,6 +8771,43 @@ TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfAnOutageThroughTheBacklogWrit
             (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, t}, {1, t + 2}})
         );
     }
+}
+
+/// @brief it should send the queued frames that the authority filter cut before its
+/// first open through a writer on the time groups they keep, with each time at the
+/// position of its group in that writer.
+TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfQueuedFramesThroughAWriter) {
+    const auto server = factory();
+    std::promise<void> opened;
+    server->open_gate = opened.get_future().share();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.budget = std::make_shared<Budget>(size_t{64} << 20),
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
+         .filter = [](const x::telem::Frame &fr) {
+             return fr.keep([](const std::uint32_t key) { return key != 2; });
+         }}
+    );
+    std::once_flag once;
+    const auto open = [&] { std::call_once(once, [&] { opened.set_value(); }); };
+    x::defer::defer release(open);
+    ASSERT_NIL(forwarder.write(three_groups(0, x::telem::Timestamp(1000))));
+    open();
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 1);
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1}, {3}})
+    );
+    const auto &sent = server->persisted->at(0);
+    EXPECT_EQ(*sent.channels, (std::vector<synnax::channel::Key>{1, 3}));
+    EXPECT_EQ(
+        times_of(sent),
+        (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, 1000}, {1, 1002}})
+    );
 }
 
 /// @brief it should send the times of the segments that its task left before a

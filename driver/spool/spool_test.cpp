@@ -290,14 +290,15 @@ TEST_F(SpoolTest, ReadsV1Segment) {
     ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{0});
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
     expect_header_eq(reader->header, v1_header());
-    const auto frame = ASSERT_NIL_P(reader->read());
-    expect_v1_frame(frame.value());
+    const auto read = ASSERT_NIL_P(reader->read());
+    const auto &frame = read.value();
+    expect_v1_frame(frame);
     EXPECT_TRUE(reader->dropped().empty());
     // A segment with no time groups takes its time from index channels.
-    EXPECT_EQ(frame->times, nullptr);
-    EXPECT_EQ(frame->groups, nullptr);
-    EXPECT_EQ(first_timestamp(reader->header, *frame), x::telem::Timestamp(10));
-    EXPECT_EQ(end_timestamp(reader->header, *frame), x::telem::Timestamp(21));
+    EXPECT_EQ(frame.times, nullptr);
+    EXPECT_EQ(frame.groups, nullptr);
+    EXPECT_EQ(first_timestamp(reader->header, frame), x::telem::Timestamp(10));
+    EXPECT_EQ(end_timestamp(reader->header, frame), x::telem::Timestamp(21));
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
