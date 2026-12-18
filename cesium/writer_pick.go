@@ -148,6 +148,7 @@ func (db *DB) continuedClocks(
 			keys,
 			db.takenClocks(groups, keys),
 			pick[0].cfg.Start,
+			pick[0].cfg.Idle,
 		)
 		if err != nil {
 			return nil, err

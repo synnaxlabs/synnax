@@ -259,6 +259,36 @@ var _ = Describe("Picked clocks", func() {
 		Expect(values(ctx, telem.TimeRangeMax, d2)).To(HaveLen(200))
 	})
 
+	It("Should keep one clock for short writers with no start of the same keys", func(
+		ctx SpecContext,
+	) {
+		var clock cesium.ChannelKey
+		for i := range telem.TimeStamp(20) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{group(d1, d2)},
+			}))
+			commit(ctx, w, seconds(10+i), d1, d2)
+			Expect(w.Close(ctx)).To(Succeed())
+			if i == 0 {
+				clock = w.Clocks()[0]
+			}
+			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+		}
+		Expect(lease.count()).To(Equal(1))
+	})
+
+	It("Should write a group with no start before the last stamp of the clock that "+
+		"its keys last used", func(ctx SpecContext) {
+		wrote(ctx, seconds(10), d1, d2)
+		wrote(ctx, seconds(30), d2)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{group(d1)},
+		}))
+		commit(ctx, w, seconds(20, 40), d1)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10, 20, 40}))
+	})
+
 	DescribeTable("Should continue the clock",
 		func(
 			ctx SpecContext,

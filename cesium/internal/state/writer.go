@@ -60,7 +60,8 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Clock uint32
-	// Continuing rechecks a clock from PickClocks. Include Clock in Keys.
+	// Continuing rechecks a clock from PickClocks, with the rule of an idle pick when
+	// Idle is set. Include Clock in Keys.
 	//
 	// [OPTIONAL]
 	Continuing bool
@@ -330,7 +331,8 @@ func (s *State) admit(
 	start, end telem.TimeStamp,
 ) (<-chan struct{}, error) {
 	if w.cfg.Continuing && (s.core.dropped[w.cfg.Clock] > w.cfg.Drops ||
-		!s.core.canContinue(w.cfg.Clock, start)) {
+		!s.core.canContinue(w.cfg.Clock, start) ||
+		w.cfg.Idle && !s.core.endsWithKeys(w.cfg.Clock, keys)) {
 		return nil, ErrClockTaken
 	}
 	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
