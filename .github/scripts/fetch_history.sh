@@ -20,7 +20,8 @@ set -euo pipefail
 
 attempts=3
 attempt=1
-until git fetch --no-tags --filter=blob:none --unshallow origin \
+until git fetch --quiet --no-tags --no-recurse-submodules --filter=blob:none \
+    --unshallow origin \
     '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'; do
     if [ "$attempt" -eq "$attempts" ]; then
         echo "::error::git fetch of the history failed $attempts times"
