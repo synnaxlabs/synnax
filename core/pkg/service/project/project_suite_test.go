@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -67,9 +68,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:        imex.NewService(),
 		Enumeration: enumSvc,
 	}))
+	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
+		DB:      db,
+		ImEx:    imex.NewService(),
+		Channel: channeltestutil.OpenService(ctx, node, statusSvc, groupSvc),
 		Color: MustOpen(color.OpenService(ctx, color.ServiceConfig{
 			DB:    db,
 			Group: groupSvc,

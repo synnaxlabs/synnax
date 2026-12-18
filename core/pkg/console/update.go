@@ -37,6 +37,8 @@ type manifest struct {
 // platform is the update for one updater target, such as windows-x86_64-msi.
 type platform struct {
 	Signature string `json:"signature"`
+	// Ed25519Signature is absent in the manifests of releases that predate it.
+	Ed25519Signature string `json:"ed25519_signature,omitempty"`
 	// MLDSASignature is absent in the manifests of releases that predate it.
 	MLDSASignature string `json:"ml_dsa_signature,omitempty"`
 	URL            string `json:"url"`

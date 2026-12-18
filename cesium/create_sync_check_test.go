@@ -57,7 +57,7 @@ var _ = Describe("Create durability", func() {
 		GinkgoHelper()
 		disk := MustSucceed(fault.New(fault.Config{}))
 		m := &createImager{disk: disk}
-		db := openDBOnFS(ctx, createImageFS{FS: disk, m: m})
+		db := openDBOnFS(ctx, stepFS{FS: disk, m: m})
 		stop := GoRun(ctx, db.Run)
 		index, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{index, data}

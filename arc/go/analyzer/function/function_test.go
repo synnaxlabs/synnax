@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -1491,7 +1492,7 @@ var _ = Describe("Input lists", func() {
 			ctx, list := inputList(bCtx, "valve chan f64, limit f64 = 50.0")
 			var inputs types.Params
 			function.CollectInputs(ctx, list, &inputs)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(inputs).To(Equal(types.Params{
 				{Name: "valve", Type: types.Chan(types.F64())},
 				{Name: "limit", Type: types.F64(), Value: 50.0},
@@ -1544,7 +1545,7 @@ var _ = Describe("Input lists", func() {
 				Name: "main", Kind: symbol.KindSequence,
 			}))
 			function.AddInputsToScope(ctx, list, scope)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			valve := MustSucceed(scope.Resolve(bCtx, "valve"))
 			Expect(valve.Kind).To(Equal(symbol.KindInput))
 			Expect(valve.Type).To(Equal(types.Chan(types.F64())))

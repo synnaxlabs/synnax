@@ -2084,16 +2084,9 @@ TEST_F(EngineTest, ReaderOnASharedSlaveWithAPickedSyncModeGetsBothAdvices) {
     shared.settings = x::json::json{
         {"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}
     };
-    Config cfg;
-    cfg.slave_configs = [shared] {
-        return std::pair{
-            std::vector{saved(
-                shared,
-                {.op_mode = dc::Choice{.index = 1, .assign_activate = 0x0300}}
-            )},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving(
+        {saved(shared, {.op_mode = dc::Choice{.index = 1, .assign_activate = 0x0300}})}
+    );
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     this->master->add_slave(shared);
     this->master->refuse(1, DC_SYNC_REFUSAL);

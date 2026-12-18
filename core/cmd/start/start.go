@@ -53,6 +53,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -63,8 +64,13 @@ type CoreConfig struct {
 	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
-	Version              string
-	insecure             *bool
+	Version string
+	// Stderr gets the root password that an in-memory Core generates.
+	//
+	// [OPTIONAL] - Defaults to os.Stderr
+	Stderr   io.Writer
+	insecure *bool
+	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
 	debug                *bool
@@ -103,6 +109,7 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		Version:            version.Get(),
+		Stderr:             os.Stderr,
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
@@ -136,8 +143,8 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 
 func (c CoreConfig) Validate() error {
 	v := validate.New()
+	v.NotNil("stderr", c.Stderr)
 	v.NotNil("insecure", c.insecure)
-	v.NotNil("fips", c.fips)
 	v.Ternaryf(
 		"key_exchange",
 		!c.keyExchange.IsValid(),
@@ -175,7 +182,7 @@ func (c CoreConfig) Validate() error {
 		c.driverEnabled() && !lo.Contains(c.authMethods, auth.MethodAPIKey),
 		"must include api_key while the embedded Driver is on",
 	)
-	v.Exec(c.rootCredentials.Validate)
+	v.NotEmptyString("username", c.rootCredentials.Username)
 	v.NonZero("task_op_timeout", c.taskOpTimeout)
 	v.NonZero("task_poll_interval", c.taskPollInterval)
 	v.NonZero("task_shutdown_timeout", c.taskShutdownTimeout)
@@ -217,6 +224,7 @@ func checkIntegrations(v *validate.Validator, field string, values []string) {
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
 		Version:         override.String(c.Version, other.Version),
+		Stderr:          override.Nil(c.Stderr, other.Stderr),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -294,7 +302,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const secretsKeyFilename = "secrets.key"
+const (
+	secretsKeyFilename   = "secrets.key"
+	rootPasswordFilename = "root-password"
+)
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -440,6 +451,7 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
+	b.warnRefusals(runCtx)
 	router, err := b.openAPI()
 	if err != nil || runCtx.Err() != nil {
 		return err
@@ -469,7 +481,7 @@ type boot struct {
 	branches     []server.Branch
 	cacheDir     string
 	workDir      string
-	advertised   address.Address
+	advertised   net.Address
 	secretsKey   secret.EncryptionKey
 }
 
@@ -560,7 +572,10 @@ func (b *boot) resolveListeners() error {
 		if l.Source != nil {
 			b.presented = append(
 				b.presented,
-				certificate.Listener{Address: l.Address, Source: l.Source},
+				certificate.Listener{
+					Address: address.Address(net.HostPort(l.Address, 0)),
+					Source:  l.Source,
+				},
 			)
 		}
 	}
@@ -603,9 +618,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 }
 
 func (b *boot) openDistribution(ctx context.Context) (err error) {
+	advertiseAddress := net.HostPort(b.cfg.listeners.AdvertiseAddress(), 0)
 	b.distribution, err = distribution.OpenLayer(ctx, distribution.LayerConfig{
 		Instrumentation:  b.cfg.Child("distribution"),
-		AdvertiseAddress: b.cfg.listeners.AdvertiseAddress(),
+		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          b.storage,
 	})
 	return err
@@ -613,15 +629,21 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 
 func (b *boot) openService(ctx context.Context) (err error) {
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
-		Instrumentation:    b.cfg.Child("service"),
-		Distribution:       b.distribution,
-		Security:           b.security,
-		CA:                 b.ca,
-		Listeners:          b.presented,
-		Storage:            b.storage,
-		ErrorHandler:       b.faults.Handle,
-		RootCredentials:    b.cfg.rootCredentials,
-		FIPS:               b.cfg.fips,
+		Instrumentation: b.cfg.Child("service"),
+		Distribution:    b.distribution,
+		Security:        b.security,
+		CA:              b.ca,
+		Listeners:       b.presented,
+		Storage:         b.storage,
+		ErrorHandler:    b.faults.Handle,
+		RootCredentials: b.cfg.rootCredentials,
+		RootPasswordFile: lo.Ternary(
+			*b.cfg.memBacked,
+			"",
+			filepath.Join(b.cfg.dataPath, rootPasswordFilename),
+		),
+		ReportRootPassword: b.reportRootPassword,
+		FIPS:               new(lo.FromPtr(b.cfg.fips)),
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
 		SessionIdleTimeout: b.cfg.sessionIdleTimeout,
 		IdempotencyTTL:     b.cfg.idempotencyTTL,
@@ -638,6 +660,20 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
+	return err
+}
+
+// reportRootPassword prints the root password that an in-memory Core generates. It
+// skips the logger, which also writes the log file.
+func (b *boot) reportRootPassword(password string) error {
+	_, err := fmt.Fprintf(
+		b.cfg.Stderr,
+		"generated root password for %s: %s\n"+
+			"The Core keeps its data in memory, so this password is lost when it "+
+			"stops. Use --password to set a fixed password.\n",
+		b.cfg.rootCredentials.Username,
+		password,
+	)
 	return err
 }
 
@@ -662,6 +698,35 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	case <-b.lifetimes.Failed():
 	}
 	return nil
+}
+
+// warnRefusals logs what the next release refuses. With FIPS mode from --fips or the
+// operating system, that includes what FIPS mode refuses. It logs each error, so the
+// Core starts in every case.
+func (b *boot) warnRefusals(ctx context.Context) {
+	fips := security.ResolveFIPSMode(
+		b.cfg.Instrumentation,
+		b.cfg.fips,
+		security.SystemFIPS,
+	)
+	refusals, err := b.service.Refusals(ctx, b.distribution.DB, fips)
+	for _, r := range refusals {
+		msg := "the next release will refuse this " + r.Kind
+		if fips {
+			msg += " in FIPS mode"
+		}
+		b.cfg.L.Warn(
+			msg,
+			zap.String("name", r.Name),
+			zap.String("reason", r.Reason),
+		)
+	}
+	if err != nil {
+		b.cfg.L.Error(
+			"failed to check what the next release will refuse",
+			zap.Error(err),
+		)
+	}
 }
 
 // commitUpdate commits the update of the data, if this start made one. No client
@@ -796,7 +861,7 @@ func (b *boot) openDriver(ctx context.Context) error {
 func (b *boot) announce() {
 	b.cfg.L.Infof(
 		"\033[32mSynnax is running and available at %v \033[0m",
-		b.advertised,
+		net.HostPort(b.advertised, 0),
 	)
 	info := b.service.License.Retrieve()
 	if info.State == license.StateOk {
@@ -806,7 +871,7 @@ func (b *boot) announce() {
 	if *b.cfg.insecure {
 		scheme = "http"
 	}
-	console := scheme + "://" + string(b.advertised)
+	console := scheme + "://" + net.HostPort(b.advertised, 0)
 	if len(info.Fingerprint) == 0 {
 		b.cfg.L.Warn(fmt.Sprintf(
 			"no active license on this Core, and it reports no network hardware "+

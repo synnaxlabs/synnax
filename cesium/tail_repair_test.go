@@ -547,6 +547,42 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		expectSamples(ctx, db, idx, 0, 8192)
 		expectSamples(ctx, db, data, 0, 8192)
 	})
+	It("Should cut the clock when a writer of data against its stamps takes it",
+		func(ctx SpecContext) {
+			session(ctx, 0, 12000, data)
+			other := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: other, Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			tear(fs, idx, 96004, true)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{other},
+				Start:    stamp(0),
+			}))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
+				nil,
+			))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.MultiFrame(
+					[]cesium.ChannelKey{idx, other},
+					[]telem.Series{
+						telem.NewSeriesV(stamp(20000), stamp(20001)),
+						telem.NewSeriesV[int64](4, 5),
+					},
+				),
+				nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			expectSamples(ctx, db, idx, 0, 8194)
+			expectSamples(ctx, db, data, 0, 8192)
+			expectSamples(ctx, db, other, 0, 5)
+		},
+	)
 	It(
 		"Should remove both sides of a delete before cutting the clock",
 		func(ctx SpecContext) {
