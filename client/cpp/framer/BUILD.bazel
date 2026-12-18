@@ -23,18 +23,20 @@ cc_library(
         "framer.h",
         "types.gen.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:framer_grpc",
+        "//freighter/cpp/grpc",
+        "//x/go/telem:telem_grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
         "//client/cpp/connection:versions",
-        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/binary",
         "//x/cpp/defer",
         "//x/cpp/telem",
-        "//x/go/telem:telem_grpc",
-        "@grpc//:grpc++",
     ],
 )
 
