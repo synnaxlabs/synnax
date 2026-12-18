@@ -136,6 +136,38 @@ var _ = Describe("Candidates", func() {
 		Expect(candidates(s)).To(Equal([]uint64{2}))
 	})
 
+	Describe("A segment that a part holds", func() {
+		// short is sample() with segment 2 above the dead share.
+		short := func(d *draft) {
+			d.five[0].Pointers = state.NewPointers(pointer(1, 0, 10, 10, 0, 8, 1))
+		}
+		// parted hands s the head of generation 5 with tags.
+		parted := func(s *state.State, tags ...state.Tag) {
+			GinkgoHelper()
+			Expect(s.Parted(5, tags, nil, nil, func(uint64) {})).To(Succeed())
+		}
+
+		It("Should name no segment that a part holds at open", func() {
+			s := MustSucceed(state.Open(rewriting(&appended{}), sample(
+				short,
+				func(d *draft) { d.five[0].Part = 1 },
+			)))
+			run(s)
+			Expect(candidates(s)).To(BeEmpty())
+		})
+
+		It("Should take a segment out of the candidates once a part holds it, and "+
+			"name it again once the tag clears", func() {
+			s := MustSucceed(state.Open(rewriting(&appended{}), sample(short)))
+			run(s)
+			Expect(candidates(s)).To(Equal([]uint64{2}))
+			parted(s, state.Tag{Part: 1, Segment: segments(s.Channel(5))[0]})
+			Expect(candidates(s)).To(BeEmpty())
+			parted(s, state.Tag{Part: 2, Segment: state.Segment{ID: 2}})
+			Expect(candidates(s)).To(Equal([]uint64{2}))
+		})
+	})
+
 	DescribeTable(
 		"Should name a segment only when the entry of its Replace fits in the entry "+
 			"limit of the smallest log file",
