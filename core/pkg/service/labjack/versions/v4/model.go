@@ -30,8 +30,9 @@ type Models func(
 type modelsKey struct{}
 
 type modelsValue struct {
-	models Models
-	ins    alamos.Instrumentation
+	models   Models
+	ins      alamos.Instrumentation
+	deferred bool
 }
 
 // WithModels returns a copy of ctx that gives MigrateReadConfig the model of each
@@ -45,6 +46,13 @@ func WithModels(
 	return context.WithValue(ctx, modelsKey{}, modelsValue{models: models, ins: ins})
 }
 
+// WithFitDeferred returns a copy of ctx that makes MigrateReadConfig leave the channels
+// as they are, for a caller that later fits them with ToModel in the transaction that
+// stores them.
+func WithFitDeferred(ctx context.Context) context.Context {
+	return context.WithValue(ctx, modelsKey{}, modelsValue{deferred: true})
+}
+
 // errNoModels is a defect: a caller ran MigrateReadConfig without WithModels.
 var errNoModels = errors.New("labjack v4: migrating a read config needs WithModels")
 
@@ -52,15 +60,18 @@ var errNoModels = errors.New("labjack v4: migrating a read config needs WithMode
 // device that does not exist, migrates as a T7, the only model with a 10 V range.
 func modelOf(ctx context.Context, key *device.Key) (device.Model, modelsValue, error) {
 	v, ok := ctx.Value(modelsKey{}).(modelsValue)
-	if !ok || v.models == nil {
-		return "", v, errNoModels
+	if !ok || (v.models == nil && !v.deferred) {
+		return "", modelsValue{}, errNoModels
 	}
-	if key == nil {
+	if v.deferred || key == nil {
 		return device.ModelT7, v, nil
 	}
 	model, found, err := v.models(ctx, *key)
-	if err != nil || !found {
-		return device.ModelT7, v, err
+	if err != nil {
+		return "", modelsValue{}, err
+	}
+	if !found {
+		return device.ModelT7, v, nil
 	}
 	return model, v, nil
 }

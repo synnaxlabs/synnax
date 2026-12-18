@@ -78,20 +78,22 @@ var _ = Describe("ToModel", func() {
 		Entry("T4, whose ranges are fixed", device.ModelT4, 20.0, 20.0, false),
 	)
 
-	It("Should keep negative channels only on a T7", func() {
-		for _, model := range []device.Model{device.ModelT7, device.ModelT8} {
+	DescribeTable(
+		"Should keep negative channels only on a T7",
+		func(model device.Model, kept bool) {
 			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{
 				analogChannel("ai", 10, new(uint16(1))),
 				thermocoupleChannel("tc", new(uint16(1))),
 			}}
 			Expect(v4.ToModel(&cfg, model)).To(BeEmpty())
-			kept := model == device.ModelT7
 			Expect(cfg.Channels[0].Variant.(v4.AnalogReadChannel).NegChan != nil).
 				To(Equal(kept))
 			Expect(cfg.Channels[1].Variant.(v4.ThermocoupleReadChannel).NegChan != nil).
 				To(Equal(kept))
-		}
-	})
+		},
+		Entry("T7", device.ModelT7, true),
+		Entry("T8", device.ModelT8, false),
+	)
 
 	It("Should drop each thermocouple channel on a T4", func() {
 		cfg := v4.ReadConfig{Channels: []v4.ReadChannel{
@@ -146,6 +148,21 @@ var _ = Describe("MigrateReadConfig", func() {
 	It("Should migrate a config with a missing device as a T7", func(ctx SpecContext) {
 		cfg := MustSucceed(migrate(ctx, noDevices, legacyKey))
 		Expect(rangeOf(cfg.Channels[0])).To(Equal(10.0))
+	})
+
+	It("Should leave the channels to a later fit when deferred", func(
+		ctx SpecContext,
+	) {
+		cfg := MustSucceed(v4.MigrateReadConfig(
+			v4.WithFitDeferred(ctx),
+			v3.ReadConfig{Device: legacyKey, Channels: []v3.ReadChannel{
+				{Variant: v3.ThermocoupleReadChannel{
+					BaseReadChannel: v3.BaseReadChannel{Key: "tc", Port: "AIN0"},
+				}},
+			}},
+		))
+		Expect(cfg.Device).To(HaveValue(Equal(legacy.TypedKey(legacyKey))))
+		Expect(cfg.Channels).To(HaveLen(1))
 	})
 
 	It("Should return the error of the device models", func(ctx SpecContext) {

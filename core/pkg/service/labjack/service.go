@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for opening the LabJack service.
@@ -138,7 +139,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (ReadConfig, error) {
-		ctx = v4.WithModels(ctx, s.models(cfg.DB), cfg.Instrumentation)
+		ctx = v4.WithFitDeferred(ctx)
 		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
 	}
 	if s.Read, err = config.OpenService(
@@ -192,10 +193,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
 				model, ok, err := s.modelOf(ctx, tx, c.Device)
-				if ok {
-					v4.ToModel(c, model)
+				if err != nil || !ok {
+					return err
 				}
-				return err
+				for _, loss := range v4.ToModel(c, model) {
+					cfg.Instrumentation.L.Warn(
+						"changed an imported LabJack read channel to fit the model "+
+							"of its device",
+						zap.Stringer("device", *c.Device),
+						zap.String("channel", loss.Channel),
+						zap.String("change", loss.Message),
+					)
+				}
+				return nil
 			},
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()

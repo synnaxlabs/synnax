@@ -26,7 +26,7 @@ import (
 
 // MigrateReadConfig lifts a v3 read config to v4. It keys the device by the key that
 // the device cutover gives it, and changes the channels to the ones that the model of
-// the device reads (see ToModel). ctx must carry WithModels.
+// the device reads (see ToModel). ctx must carry WithModels or WithFitDeferred.
 func MigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
 	cfg, err := autoMigrateReadConfig(ctx, old)
 	if err != nil {
@@ -35,6 +35,9 @@ func MigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, erro
 	model, v, err := modelOf(ctx, cfg.Device)
 	if err != nil {
 		return ReadConfig{}, err
+	}
+	if v.deferred {
+		return cfg, nil
 	}
 	for _, loss := range ToModel(&cfg, model) {
 		v.ins.L.Warn(
