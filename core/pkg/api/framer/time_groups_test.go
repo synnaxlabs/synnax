@@ -186,10 +186,10 @@ var _ = Describe("Writer time groups", func() {
 	) {
 		client, done := open(ctx, apiframer.WriterConfig{
 			Keys:       channel.Keys{a.Key(), b.Key(), c.Key()},
-			TimeGroups: []channel.Keys{{b.Key()}, {a.Key()}, {c.Key()}},
+			TimeGroups: []channel.Keys{{b.Key()}, {c.Key()}, {a.Key()}},
 		}, []channel.Channel{a, b, c, i1, i2})
 		Expect(opened(client).Clocks).To(Equal(
-			channel.Keys{i2.Key(), i1.Key(), i2.Key()},
+			channel.Keys{i2.Key(), i2.Key(), i1.Key()},
 		))
 		closeWriter(client, done)
 	})
