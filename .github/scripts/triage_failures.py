@@ -987,6 +987,14 @@ def _cause(failure: Failure) -> str:
     return text[: MAX_CAUSE - 1] + "…" if len(text) > MAX_CAUSE else text
 
 
+def _title(runs: list[Run]) -> str:
+    """Returns the name of runs. A workflow in DIGESTED shows each run name, such as
+    the pull request of a Merge - Auto run."""
+    if not _digested(runs[0]):
+        return str(runs[0]["name"])
+    return ", ".join(dict.fromkeys(r["display_title"] for r in runs))
+
+
 def _line(group: list[Failure], repo_url: str) -> str:
     """Returns one line for the failures of one test, of one job, or of the infra
     faults of one run."""
@@ -997,13 +1005,14 @@ def _line(group: list[Failure], repo_url: str) -> str:
         if run["run_attempt"] == 1:
             cause = "has only infrastructure faults and got no rerun"
         jobs = _slack(names([f.job for f in group]))
-        return f"• `{_slack(run['name'])}` {cause}: {jobs}, <{run['html_url']}|run>"
+        title = _title([run])
+        return f"• `{_slack(title)}` {cause}: {jobs}, <{run['html_url']}|run>"
     if first.test:
         name = first.test.key()
     elif first.job["name"] == first.run["name"]:
         name = first.job["name"]
     else:
-        name = f"{first.run['name']} / {first.job['name']}"
+        name = f"{_title([f.run for f in group])} / {first.job['name']}"
     n = first.recent or len(group)
     count = f"{n} failure{'' if n == 1 else 's'}"
     if first.recent:

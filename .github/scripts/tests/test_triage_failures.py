@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 import triage_failures
 from failure_log import FailedTest
@@ -985,7 +986,7 @@ def merge_auto(id: int = 1, **fields: Any) -> dict[str, Any]:
             "event": "workflow_dispatch",
             "conclusion": "failure",
             "head_branch": "main",
-            "display_title": "Merge - Auto",
+            "display_title": f"Merge - Auto #{12540 + id}",
             **fields,
         },
     )
@@ -1103,16 +1104,18 @@ class TestMergeAuto:
         rest = api([], [], "", **{MERGE_AUTO: runs}).routes
         return Api({**routes, **{k: v for k, v in rest.items() if k not in routes}})
 
-    def line(self, id: int, error: str, failures: int = 1) -> str:
-        count = f"{failures} failure{'' if failures == 1 else 's'}"
+    def line(self, id: int, error: str, *prs: int) -> str:
+        """Returns the line of job id, whose runs are of the pull requests prs."""
+        runs = ", ".join(f"Merge - Auto #{pr}" for pr in prs)
+        count = f"{len(prs)} failure{'' if len(prs) == 1 else 's'}"
         return (
-            f"• `Merge - Auto / {self.JOB}`: {count}, "
+            f"• `{runs} / {self.JOB}`: {count}, "
             f"<{URL}/actions/runs/1/job/{id}|job>. Error: `{error}`"
         )
 
     def test_should_post_the_job_and_its_first_error(self) -> None:
         _, result = run_sweep(self.fake(fixture("merge_auto")))
-        assert slack(result) == f"*CI failures*\n{self.line(5, STACKED)}"
+        assert slack(result) == f"*CI failures*\n{self.line(5, STACKED, 12541)}"
 
     def test_should_post_each_error_on_its_own_line(self) -> None:
         _, result = run_sweep(self.fake(fixture("merge_auto"), WORKFLOWS))
@@ -1121,13 +1124,29 @@ class TestMergeAuto:
             " workflow."
         )
         assert slack(result) == (
-            f"*CI failures*\n{self.line(5, STACKED)}\n{self.line(6, workflows)}"
+            f"*CI failures*\n{self.line(5, STACKED, 12541)}\n"
+            f"{self.line(6, workflows, 12542)}"
         )
 
     def test_should_put_one_error_of_two_runs_on_one_line(self) -> None:
         merge = fixture("merge_auto")
         _, result = run_sweep(self.fake(merge, merge))
-        assert slack(result) == f"*CI failures*\n{self.line(5, STACKED, 2)}"
+        assert slack(result) == f"*CI failures*\n{self.line(5, STACKED, 12541, 12542)}"
+
+    def test_should_name_the_pull_request_of_a_run_with_only_infra_faults(
+        self,
+    ) -> None:
+        _, result = run_sweep(self.fake(fixture("disk_full")))
+        assert slack(result) == (
+            "*CI failures*\n• `Merge - Auto #12541` has only infrastructure faults"
+            f" and got no rerun: {self.JOB}, <{URL}/actions/runs/1|run>"
+        )
+
+    def test_should_have_a_run_name_with_the_pull_request_of_the_input(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "merge.auto.yaml").read_text()
+        workflow = yaml.safe_load(text)
+        assert "pr" in workflow[True]["workflow_dispatch"]["inputs"]
+        assert workflow["run-name"] == "Merge - Auto #${{ inputs.pr }}"
 
     def test_should_file_no_issue(self) -> None:
         fake = self.fake(fixture("merge_auto"))
