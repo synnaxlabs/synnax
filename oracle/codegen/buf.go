@@ -57,8 +57,9 @@ type RunBufGenerateResult struct {
 // the output stamp too lets the cache self-heal: any drift forces a re-run.
 //
 // changedProtos contains repo-relative paths to generated `.proto` files that the
-// format step actually wrote. When non-empty the run is scoped via `--path` so protoc
-// only runs over the slice that changed.
+// format step actually wrote. When non-empty, and no other input or output changed
+// since the previous successful run, the run is scoped via `--path` so protoc only
+// runs over the slice that changed.
 func RunBufGenerate(
 	ctx context.Context,
 	repoRoot string,
@@ -75,14 +76,15 @@ func RunBufGenerate(
 	}
 	cachedIn, hitIn := cache.LookupStamp(bufGenerateStampKey)
 	cachedOut, hitOut := cache.LookupStamp(bufOutputStampKey)
-	if hitIn && hitOut &&
-		cachedIn == inStamp && cachedOut == outStamp &&
-		len(changedProtos) == 0 {
+	outFresh := hitOut && cachedOut == outStamp
+	if outFresh && hitIn && cachedIn == inStamp && len(changedProtos) == 0 {
 		return RunBufGenerateResult{Cached: true}, nil
 	}
 	args := []string{"generate"}
-	for _, p := range changedProtos {
-		args = append(args, "--path", p)
+	if outFresh && hitIn && onlyChanged(cachedIn, inStamp, changedProtos) {
+		for _, p := range changedProtos {
+			args = append(args, "--path", p)
+		}
 	}
 	c := exec.CommandContext(ctx, "buf", args...)
 	c.Dir = repoRoot
@@ -129,11 +131,20 @@ func bufOutputStamp(ctx context.Context, repoRoot string) (string, error) {
 // bufInputStamp returns a content-derived stamp covering every input `buf generate`
 // consults: the buf.yaml / buf.gen.yaml configs and every committed `.proto` file under
 // repoRoot. It hashes the contents, not the mtimes, so a `git checkout` of the same
-// bytes does not start a new generation.
+// bytes does not start a new generation. The stamp holds one "path:sha256" line for
+// each input, so onlyChanged can tell which inputs changed.
 func bufInputStamp(ctx context.Context, repoRoot string) (string, error) {
-	configs, err := readIfExists(repoRoot, "buf.yaml", "buf.gen.yaml", "buf.lock")
-	if err != nil {
-		return "", err
+	var lines []string
+	for _, name := range []string{"buf.yaml", "buf.gen.yaml", "buf.lock"} {
+		b, err := paths.ReadFile(name, repoRoot)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", errors.Wrapf(err, "read %s", name)
+		}
+		h := sha256.Sum256(b)
+		lines = append(lines, name+":"+hex.EncodeToString(h[:]))
 	}
 	protos, err := findProtoFiles(repoRoot)
 	if err != nil {
@@ -143,32 +154,35 @@ func bufInputStamp(ctx context.Context, repoRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	rollup := sha256.New()
-	for _, c := range configs {
-		rollup.Write(c)
-		rollup.Write([]byte{0})
-	}
-	for _, h := range hashes {
-		rollup.Write([]byte(h))
-		rollup.Write([]byte{0})
-	}
-	return hex.EncodeToString(rollup.Sum(nil)), nil
+	return strings.Join(append(lines, hashes...), "\n"), nil
 }
 
-func readIfExists(repoRoot string, names ...string) ([][]byte, error) {
-	out := make([][]byte, len(names))
-	for i, p := range names {
-		b, err := paths.ReadFile(p, repoRoot)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
+// onlyChanged reports whether every input that differs between the input stamps prev
+// and next is one of changed.
+func onlyChanged(prev, next string, changed []string) bool {
+	parse := func(stamp string) map[string]string {
+		hashes := make(map[string]string)
+		for line := range strings.SplitSeq(stamp, "\n") {
+			if path, hash, ok := strings.CutLast(line, ":"); ok {
+				hashes[path] = hash
 			}
-			return nil, errors.Wrapf(err, "read %s", p)
 		}
-		out[i] = b
+		return hashes
 	}
-	return out, nil
+	prevHashes, nextHashes := parse(prev), parse(next)
+	allowed := set.New[string]()
+	for _, p := range changed {
+		allowed.Add(filepath.ToSlash(p))
+	}
+	differs := func(a, b map[string]string) bool {
+		for p, h := range a {
+			if b[p] != h && !allowed.Contains(p) {
+				return true
+			}
+		}
+		return false
+	}
+	return !differs(prevHashes, nextHashes) && !differs(nextHashes, prevHashes)
 }
 
 // findProtoFiles walks repoRoot for .proto files, skipping common vendor / build / .git
@@ -307,7 +321,7 @@ func hashFiles(ctx context.Context, repoRoot string, files []string) ([]string, 
 			if err != nil {
 				return err
 			}
-			hashes[i] = rel + ":" + hex.EncodeToString(h[:])
+			hashes[i] = filepath.ToSlash(rel) + ":" + hex.EncodeToString(h[:])
 			return nil
 		})
 	}

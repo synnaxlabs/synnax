@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -142,6 +143,100 @@ var _ = Describe("RunBufGenerate", func() {
 				codegen.RunBufGenerate(ctx, root, []string{"x/a.proto"}, cache),
 			)
 			Expect(result.Cached).To(BeFalse())
+		},
+	)
+})
+
+// pluginFixture returns a fixture with the protos x/a.proto and x/b.proto, whose
+// buf.gen.yaml runs a local plugin that logs each request it gets, and a function that
+// reports whether a logged request names a proto.
+func pluginFixture() (root string, requested func(proto string) bool) {
+	GinkgoHelper()
+	root = fixture()
+	log := filepath.Join(root, "requests.log")
+	plugin := filepath.Join(root, "plugin.sh")
+	Expect(os.WriteFile(
+		plugin, []byte("#!/bin/sh\ncat >> '"+log+"'\n"), 0o755,
+	)).To(Succeed())
+	Expect(os.WriteFile(
+		filepath.Join(root, "buf.gen.yaml"),
+		[]byte("version: v2\nplugins:\n  - local: "+plugin+"\n    out: gen\n"),
+		0o644,
+	)).To(Succeed())
+	Expect(os.WriteFile(
+		filepath.Join(root, "x", "b.proto"),
+		[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"),
+		0o644,
+	)).To(Succeed())
+	return root, func(proto string) bool {
+		GinkgoHelper()
+		dir := MustSucceed(os.OpenRoot(root))
+		defer func() { Expect(dir.Close()).To(Succeed()) }()
+		b, err := dir.ReadFile("requests.log")
+		if os.IsNotExist(err) {
+			return false
+		}
+		Expect(err).ToNot(HaveOccurred())
+		return strings.Contains(string(b), proto)
+	}
+}
+
+var _ = Describe("RunBufGenerate scoping", func() {
+	BeforeEach(func() {
+		if _, err := exec.LookPath("buf"); err != nil {
+			Skip("buf not on PATH")
+		}
+	})
+
+	It(
+		"Should generate a changed proto that changedProtos does not name",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			for _, name := range []string{"a", "b"} {
+				Expect(os.WriteFile(
+					filepath.Join(root, "x", name+".proto"),
+					[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"+
+						`message `+name+` {}`+"\n"),
+					0o644,
+				)).To(Succeed())
+			}
+			MustSucceed(codegen.RunBufGenerate(ctx, root, []string{"x/a.proto"}, cache))
+			Expect(requested("x/b.proto")).To(BeTrue())
+		},
+	)
+
+	It(
+		"Should generate every proto when an output drifted",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(root, "x", "b.pb.go"), []byte("package x\n"), 0o644,
+			)).To(Succeed())
+			MustSucceed(codegen.RunBufGenerate(ctx, root, []string{"x/a.proto"}, cache))
+			Expect(requested("x/b.proto")).To(BeTrue())
+		},
+	)
+
+	It("Should scope a run to changedProtos when nothing else changed",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(root, "x", "a.proto"),
+				[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"+`message A {}`+"\n"),
+				0o644,
+			)).To(Succeed())
+			MustSucceed(codegen.RunBufGenerate(ctx, root, []string{"x/a.proto"}, cache))
+			Expect(requested("x/a.proto")).To(BeTrue())
+			Expect(requested("x/b.proto")).To(BeFalse())
 		},
 	)
 })
