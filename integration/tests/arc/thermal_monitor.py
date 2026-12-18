@@ -59,7 +59,6 @@ temp_sensor -> track_peak_temp() -> peak_temp
 temp_sensor -> calc_temp_error(50.0) -> temp_error
 
 sequence monitor() {
-    a := abort()
     stage heating {
         1 -> heater_cmd
         temp_sensor > 80 => a
@@ -70,6 +69,7 @@ sequence monitor() {
         temp_sensor > 80 => a
         temp_sensor < 50 => heating
     }
+    a := abort()
 }
 
 sequence abort() {

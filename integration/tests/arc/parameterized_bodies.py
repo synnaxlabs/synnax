@@ -30,11 +30,11 @@ sequence send(out chan f32, value f32) {
 }
 
 export sequence relay(out chan f32, value f32, ready chan bool) {
-    s := send(out, value)
     stage wait {
         true -> ready
         pb_mod_go => s
     }
+    s := send(out, value)
 }
 
 export stage hold(out chan f32, value f32) {
@@ -168,18 +168,18 @@ pb_start => shift(100, pb_shift_src, pb_shift_b, pb_shift_ready_b)
 
 // ──── call from an instance ────
 sequence pulse(valve chan bool) {
-    s := safe()
     stage on {
         true -> valve
         pb_stop => s
     }
+    s := safe()
 }
 sequence arm(valve chan bool, ready chan bool) {
-    p := pulse(valve)
     stage wait {
         true -> ready
         pb_go => p
     }
+    p := pulse(valve)
 }
 sequence safe() {
     stage all {
@@ -210,21 +210,21 @@ sequence lift(base f32, src chan f32, out chan f32, ready chan bool) {
 }
 sequence lift_variable() {
     amount f32 := 1
-    l := lift(amount, pb_live_src, pb_live_a, pb_live_ready_a)
     stage wait {
         10 -> amount
         true -> pb_live_armed_a
         pb_live_go => l
     }
+    l := lift(amount, pb_live_src, pb_live_a, pb_live_ready_a)
 }
 sequence lift_expression() {
     amount f32 := 1
-    l := lift(amount * 2, pb_live_src, pb_live_b, pb_live_ready_b)
     stage wait {
         10 -> amount
         true -> pb_live_armed_b
         pb_live_go => l
     }
+    l := lift(amount * 2, pb_live_src, pb_live_b, pb_live_ready_b)
 }
 computed f32 := 2.5 * 2.0
 pb_start => lift_variable()
@@ -307,9 +307,8 @@ stage wait_open(out chan bool) {
     true -> out
 }
 stage wait_stage(d i64 ms, out chan bool, ready chan bool) {
-    o := wait_open(out)
     true -> ready
-    time.wait(duration=d) => o
+    time.wait(duration=d) => wait_open(out)
 }
 pb_start => wait_seq(1s, pb_wait_seq_end, pb_wait_seq_begin)
 pb_start => wait_stage(1s, pb_wait_stage_end, pb_wait_stage_begin)
@@ -466,7 +465,7 @@ pb_tour_one => tour_a.one
 pb_tour_two => tour_a.two
 pb_tour_three => tour_a.three
 
-// ──── a variable that a stage declares ────
+// ──── a call in a stage after a trigger ────
 sequence dose(limit f32, level chan f32, opened chan bool, at chan f32) {
     stage open {
         true -> opened
@@ -479,23 +478,9 @@ sequence dose(limit f32, level chan f32, opened chan bool, at chan f32) {
 }
 stage own_holder() {
     pb_own_level -> pb_own_alive
-    own_dose := dose(10, pb_own_level, pb_own_opened, pb_own_at)
-    pb_own_go => own_dose
+    pb_own_go => dose(10, pb_own_level, pb_own_opened, pb_own_at)
 }
 pb_start => own_holder()
-
-// ──── two stages of twin_main that each declare a variable p ────
-sequence twin_main() {
-    stage one {
-        p := dose(10, pb_twin_level, pb_twin_opened_a, pb_twin_at_a)
-        pb_twin_go => p
-    }
-    stage two {
-        p := dose(10, pb_twin_level, pb_twin_opened_b, pb_twin_at_b)
-        pb_twin_go => p
-    }
-}
-pb_start => twin_main()
 
 // ──── a line that sends back_seq back to hold from a later stage ────
 back_seq := back_outer()
@@ -555,9 +540,6 @@ pb_start => named_stage_var
 
 // ──── variables that declare a sequence and a stage ────
 decl_seq := sequence {
-    decl_stage := stage {
-        3 -> pb_decl_at
-    }
     stage first {
         1 -> pb_decl_at
         pb_decl_go => next
@@ -565,6 +547,9 @@ decl_seq := sequence {
     stage second {
         2 -> pb_decl_at
         pb_decl_back => decl_stage
+    }
+    decl_stage := stage {
+        3 -> pb_decl_at
     }
 }
 pb_decl_start => decl_seq
@@ -636,13 +621,6 @@ stage arg_start(go chan bool, run sequence) {
 arg_named_var := arg_named()
 pb_start => arg_start(pb_arg_named_go, arg_named_var)
 
-// ──── a parameter where it is written ────
-stage arg_place(run sequence) {
-    run
-}
-arg_placed := arg_cycle(pb_arg_place_at, pb_arg_place_level, pb_arg_place_echo)
-pb_arg_place_go => arg_place(arg_placed)
-
 // ──── a parameter as an argument ────
 stage arg_outer(go chan bool, run sequence) {
     arg_start(go, run)
@@ -691,8 +669,6 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_decl_go": BOOL,
     "pb_decl_back": BOOL,
     "pb_part_go": BOOL,
-    "pb_twin_go": BOOL,
-    "pb_twin_level": F32,
     "pb_back_go": BOOL,
     "pb_back_next": BOOL,
     "pb_back_level": F32,
@@ -706,8 +682,6 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_arg_var_level": F32,
     "pb_arg_named_go": BOOL,
     "pb_arg_named_level": F32,
-    "pb_arg_place_go": BOOL,
-    "pb_arg_place_level": F32,
     "pb_arg_pass_go": BOOL,
     "pb_arg_pass_level": F32,
 }
@@ -795,10 +769,6 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_own_alive": F32,
     "pb_own_opened": BOOL,
     "pb_own_at": F32,
-    "pb_twin_opened_a": BOOL,
-    "pb_twin_at_a": F32,
-    "pb_twin_opened_b": BOOL,
-    "pb_twin_at_b": F32,
     "pb_back_at": F32,
     "pb_fold_seq_at": F32,
     "pb_fold_stage_at": F32,
@@ -818,8 +788,6 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_arg_var_at": F32,
     "pb_arg_var_echo": F32,
     "pb_arg_named_at": F32,
-    "pb_arg_place_at": F32,
-    "pb_arg_place_echo": F32,
     "pb_arg_pass_at": F32,
     "pb_arg_pass_echo": F32,
 }
@@ -892,33 +860,29 @@ class ParameterizedBodies(ArcCase):
         its variable.
     21. Three lines name the three stages of one copy of a sequence. The copy of the
         sequence goes ahead over a stage and goes back, and stays in its active stage.
-    22. A stage declares a variable, and a line of the stage names it. The copy of
-        the sequence starts, and the stage runs on.
-    23. Two stages of one sequence each declare a variable of the same name. A line
-        of the first stage starts only the copy of the sequence of its own variable.
-    24. A line names an earlier stage of the copy of a sequence of a variable while
+    22. A stage holds a call of a sequence after a trigger. The copy of the sequence
+        starts on the trigger, and the stage runs on.
+    23. A line names an earlier stage of the copy of a sequence of a variable while
         the copy is at a later stage. The copy of the sequence goes back to that
         stage, and the stage starts with its member.
-    25. A variable of a sequence and a variable of a stage each have the name of a
+    24. A variable of a sequence and a variable of a stage each have the name of a
         folder of channels. A line writes a channel of each folder by its path, and
         a line reads it. Each variable still starts its copy.
-    26. A variable of a sequence and a variable of a stage each name a copy that a
+    25. A variable of a sequence and a variable of a stage each name a copy that a
         call with named arguments declares, in an order that is not the order of
         the parameters. Each copy gets the value of the argument with its name.
-    27. A call passes a stage of its sequence to a stage parameter. A line of the
+    26. A call passes a stage of its sequence to a stage parameter. A line of the
         called stage names the parameter, and the sequence goes to that stage.
-    28. Two calls of one stage each pass a variable of one sequence to a sequence
+    27. Two calls of one stage each pass a variable of one sequence to a sequence
         parameter. A line that names a stage of the parameter starts the copy of
         the sequence of that variable at the stage, and the stage that holds the
-        line runs on. The copy of the other variable does not start.
-    29. A call passes a variable that a line starts to a sequence parameter. A line
+        line ends. The copy of the other variable does not start.
+    28. A call passes a variable that a line starts to a sequence parameter. A line
         that names a stage of the parameter moves the copy of the sequence of the
         variable to that stage.
-    30. A call passes a variable of a sequence with no parameters. A line that names
+    29. A call passes a variable of a sequence with no parameters. A line that names
         the parameter starts the copy of the sequence from its first stage.
-    31. A stage names a sequence parameter alone on a line. The copy of the
-        sequence runs in place.
-    32. A call passes its sequence parameter to a second stage. A line of the second
+    30. A call passes its sequence parameter to a second stage. A line of the second
         stage starts the copy of the sequence that the first call got.
     """
 
@@ -1006,8 +970,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_by_variable()
         self._verify_start_at_a_stage()
         self._verify_go_to_any_stage()
-        self._verify_variable_in_a_stage()
-        self._verify_two_variables_of_one_name()
+        self._verify_call_after_a_trigger()
         self._verify_start_in_an_earlier_stage()
         self._verify_folder_with_the_name_of_a_variable()
         self._verify_named_arguments_of_a_variable()
@@ -1017,7 +980,6 @@ class ParameterizedBodies(ArcCase):
         self._verify_a_variable_for_each_call()
         self._verify_variable_as_an_argument()
         self._verify_name_as_an_argument()
-        self._verify_parameter_in_place()
         self._verify_parameter_as_an_argument()
 
     def _wait_for_ready(self, *channels: str) -> None:
@@ -1307,28 +1269,20 @@ class ParameterizedBodies(ArcCase):
         hold(0.5, reason="nothing may change")
         self._wait_for_count("pb_tour_entries", 4, "the second pb_tour_two")
 
-    def _verify_variable_in_a_stage(self) -> None:
+    def _verify_call_after_a_trigger(self) -> None:
         self.log("Writing pb_own_level=5 while own_holder runs")
         self.writer.write("pb_own_level", 5.0)
         self.wait_for_eq("pb_own_alive", 5)
         if self.read_tlm("pb_own_at") is not None:
-            self.fail("The copy of own_dose ran before pb_own_go")
-        self.log("Writing pb_own_go=1 to start own_dose while own_holder runs on")
+            self.fail("The copy of dose ran before pb_own_go")
+        self.log("Writing pb_own_go=1 to start dose while own_holder runs on")
         self.writer.write("pb_own_go", 1)
         self.wait_for_eq("pb_own_opened", 1)
         self.wait_for_eq("pb_own_at", 1)
-        self.log("Writing pb_own_level=15 for the copy of own_dose to go to close")
+        self.log("Writing pb_own_level=15 for the copy of dose to go to close")
         self.writer.write("pb_own_level", 15.0)
         self.wait_for_eq("pb_own_at", 2)
         self.wait_for_eq("pb_own_alive", 15)
-
-    def _verify_two_variables_of_one_name(self) -> None:
-        self.log("Writing pb_twin_go=1 for stage one to start its own p")
-        self.writer.write("pb_twin_go", 1)
-        self.wait_for_eq("pb_twin_opened_a", 1)
-        self.wait_for_eq("pb_twin_at_a", 1)
-        if self.read_tlm("pb_twin_at_b") is not None:
-            self.fail("The line of stage one started the p of stage two")
 
     def _verify_start_in_an_earlier_stage(self) -> None:
         self.wait_for_eq("pb_back_at", 1)
@@ -1393,10 +1347,11 @@ class ParameterizedBodies(ArcCase):
         self.wait_for_eq("pb_arg_own_at_a", 2)
         if self.read_tlm("pb_arg_own_at_b") is not None:
             self.fail("The trigger of call a started the copy of arg_cycle of call b")
-        self.log("Each copy of arg_skip must run on after the line of call a fired")
+        self.log("The go to must end the copy of arg_skip of call a, not of call b")
         self.writer.write("pb_arg_probe", 2.0)
-        self.wait_for_eq("pb_arg_own_alive_a", 2)
         self.wait_for_eq("pb_arg_own_alive_b", 2)
+        if self.read_tlm("pb_arg_own_alive_a") != 1:
+            self.fail("The copy of arg_skip of call a ran on after its go to")
         self.log("Writing pb_arg_own_go_b=1 to start the copy of call b at high")
         self.writer.write("pb_arg_own_go_b", 1)
         self.wait_for_eq("pb_arg_own_at_b", 2)
@@ -1424,19 +1379,6 @@ class ParameterizedBodies(ArcCase):
         self.log("Driving the level above 10 for the copy of arg_named to go to high")
         self.writer.write("pb_arg_named_level", 15.0)
         self.wait_for_eq("pb_arg_named_at", 2)
-
-    def _verify_parameter_in_place(self) -> None:
-        if self.read_tlm("pb_arg_place_at") is not None:
-            self.fail("pb_arg_place_at has a value before pb_arg_place_go")
-        self.log("Writing pb_arg_place_go=1 for arg_place to run its parameter")
-        self.writer.write("pb_arg_place_go", 1)
-        self.wait_for_eq("pb_arg_place_at", 1)
-        self.log("Writing pb_arg_place_level=5 for the copy of arg_cycle to echo it")
-        self.writer.write("pb_arg_place_level", 5.0)
-        self.wait_for_eq("pb_arg_place_echo", 5)
-        self.log("Driving the level above 10 for the copy of arg_cycle to go to high")
-        self.writer.write("pb_arg_place_level", 15.0)
-        self.wait_for_eq("pb_arg_place_at", 2)
 
     def _verify_parameter_as_an_argument(self) -> None:
         if self.read_tlm("pb_arg_pass_at") is not None:

@@ -334,8 +334,7 @@ sequence mark_sequence(out chan u8) {
 }
 
 stage hold_sequence() {
-    w := mark_sequence(named_in_named_stage_out)
-    1 => w
+    true => mark_sequence(named_in_named_stage_out)
 }
 
 sequence hold_stage() {
@@ -349,8 +348,7 @@ stage wait_for_low() {
 
 // An anonymous body holds a copy of a named body of the other kind.
 trigger_1 => stage {
-    w := mark_sequence(named_in_stage_out)
-    1 => w
+    true => mark_sequence(named_in_stage_out)
 }
 trigger_1 => sequence {
     1 => next

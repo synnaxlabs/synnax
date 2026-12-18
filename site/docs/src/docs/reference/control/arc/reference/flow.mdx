@@ -78,12 +78,11 @@ flow.
   `invalid assignment: cannot reassign top-level variable 'peak'`.
 - A function name without parentheses is not a sink:
   `channel expected: f is not a channel`. Write `f()`.
-- In a stage or sequence, `=> name` finds a member with that name in the enclosing
-  stages and sequences, from the innermost out. A stage of a different sequence is not
-  found: `undefined symbol: name`. A top-level stage or sequence fails with
-  `invalid transition target: 'vent' is not a member of sequence 'main'`.
-- At the top level, `=> name()` starts the top-level stage or sequence `name`.
-- Each top-level flow that names a top-level stage or sequence keeps its own state. See
+- `=> name` moves to the step with that name in the enclosing sequences, from the
+  innermost out. A stage of a different sequence is not found: `undefined symbol: name`.
+- `=> name()` starts the top-level stage or sequence `name`. From inside a stage or
+  sequence, it runs there and stops when its holder stops.
+- Each flow that names a top-level stage or sequence keeps its own state. See
   [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
 - `=> name()` starts a stage or sequence only on a true value. `-> name()` fails with
   `invalid flow operator: '->' cannot start a stage or sequence, use '=>'`.
@@ -165,10 +164,11 @@ calls run at the same time, each with its own channels and limit. The nested sta
 ## Named instances
 
 A `:=` variable names one instance of a stage or sequence, and each flow that names it
-uses that instance. A variable in a stage or sequence is a member of it. Its instance
-stops when the holder stops, and runs where the variable is alone on a line.
+uses that instance. At the top level, the instance runs only after a flow starts it. In
+a sequence, the declaration is a step. The instance runs at that line, and `=> name`
+moves the sequence to it. A stage cannot declare one.
 
-```arc channels="start_cmd, abort_cmd, tank_a_pt, press_a_cmd, vent_a_cmd" bodies="fill, vent, main"
+```arc channels="start_cmd, vent_cmd, tank_a_pt, press_a_cmd, vent_a_cmd" bodies="fill, vent, main"
 sequence fill(pressure chan f32, valve chan bool) {
     true -> valve
     pressure > 300
@@ -180,15 +180,14 @@ stage vent(valve chan bool) {
 }
 
 sequence main() {
-    abort := vent(vent_a_cmd)    // Has no line, so it runs only after a go to.
-    tank_a := fill(tank_a_pt, press_a_cmd)
-    tank_a                       // Runs the instance as the first step of main.
+    tank_a := fill(tank_a_pt, press_a_cmd)    // The first step of main.
+    vent_a := vent(vent_a_cmd)                // The next step.
 }
 
 run := main()
 
 start_cmd => run          // Starts the instance. Does nothing while it runs.
-abort_cmd => run.abort    // Starts the instance at abort, or moves it there.
+vent_cmd => run.vent_a    // Starts the instance at vent_a, or moves it there.
 ```
 
 A variable can also declare its stage or sequence. That stage or sequence has no name

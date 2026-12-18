@@ -70,11 +70,11 @@ same sequence. A flow in a sequence or stage cannot name a top-level sequence or
 sequence fill() {
     stage pressurize {
         1 -> press_vlv_cmd
-        tank_pt > 450 => vent()
+        tank_pt > 450 => vent
         tank_pt > 300 => next
     }
     0 -> press_vlv_cmd
-    stage vent() {
+    stage vent {
         0 -> press_vlv_cmd
         1 -> vent_vlv_cmd
     }

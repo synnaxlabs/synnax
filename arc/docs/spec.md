@@ -828,6 +828,7 @@ sequence main() {
 - `=> name` — Go to a [member](#members-of-a-stage-or-sequence) of the stage or sequence
   that holds the line
 - `=> name.stage_name` — Go to a stage of a member that is a sequence
+- `=> name(...)` — Run a new copy of a top-level stage or sequence inside the holder
 - `=> stage { ... }` — Run a stage or sequence with no name inside the holder
 
 ### Step completion
@@ -880,18 +881,14 @@ again.
 
 A stage or sequence owns its members. A member is a stage or sequence that it declares,
 a `:=` variable that names one copy of a top-level sequence or stage (such as
-`fill_a := fill(10, valve_a)`), or a `stage` or `sequence` parameter. The declaration of
-a variable does not start its copy. A member stops when its owner stops.
+`fill_a := fill(10, valve_a)`), or a `stage` or `sequence` parameter. A stage cannot
+declare such a variable. A member stops when its owner stops.
 
-- A go to (`=>`) names a member of the stage or sequence that holds the line. In a
-  sequence, the sequence moves to that member. In a stage, the member starts and the
-  stage keeps running.
-- A call, a variable, or a parameter alone on a line runs there, as a step of a sequence
-  or for as long as its stage runs. That line is the one place of the variable or the
-  parameter in its stage or sequence. A stage or sequence that has a parameter alone on
-  a line runs its own copy of the argument.
-- A variable with no place runs only after a go to. In a sequence it has no next step,
-  so it cannot complete. It leaves through a go to a member that it gets as an argument.
+- A go to (`=>`) names a member of a sequence that holds the line, or a parameter. The
+  sequence moves to that member, and the stage that holds the line ends, as on `next`.
+- A call alone on a line runs there, as a step of a sequence or for as long as its stage
+  runs. In a sequence, the declaration of a variable is a step, and its copy runs at
+  that line.
 - A variable can be an argument of a member that is declared after it. Both use the one
   copy.
 - A line outside can go to a member by name, such as `abort_cmd => hotfire_a.abort` or
@@ -919,9 +916,9 @@ emergency_stop => abort() // multiple entries allowed, each starts its own copy
 ```
 
 With `=>`, the sequence starts when the source produces a truthy value. A line that
-names or calls a top-level stage or sequence has its own copy of it, and a line that
-names a variable uses the one copy of the variable. A `->` in front of a stage or
-sequence is an error.
+calls a top-level stage or sequence has its own copy of it, and a line that names a
+variable uses the one copy of the variable. A `->` in front of a stage or sequence is an
+error.
 
 ## Naming and scoping
 

@@ -87,8 +87,8 @@ Starting a sequence with an empty body fails with
 | Nested               | When its parent sequence or stage reaches it.           |
 
 A flow that starts a top-level sequence is at the top level, and each flow keeps its own
-state. In a different sequence, the name or a call alone on a line runs the sequence as
-a step. See [named instances](/reference/control/arc/reference/flow#named-instances).
+state. In a different sequence, a call alone on a line runs the sequence as a step. See
+[named instances](/reference/control/arc/reference/flow#named-instances).
 
 Several flows can start the same sequence. Each flow can activate it when its condition
 is true and the sequence is not already running.
@@ -97,9 +97,10 @@ is true and the sequence is not already running.
 
 ## Sequence variables
 
-A variable declared in a sequence is not a step. All the steps of the sequence can read
-it. To learn when it goes back to its first value, see
-[entering a stage](/reference/control/arc/execution-model#entering-a-stage).
+Declare a variable that holds a value or a channel at the top of the sequence. All the
+steps can read it. To learn when it goes back to its first value, see
+[entering a stage](/reference/control/arc/execution-model#entering-a-stage). A variable
+that holds a stage or sequence is a step, and it runs at its line.
 
 ```arc channels="start_cmd, remote_start_cmd, press_vlv_cmd, tank_pt" bodies="press"
 sequence press() {

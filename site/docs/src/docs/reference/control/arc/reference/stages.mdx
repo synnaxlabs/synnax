@@ -70,21 +70,20 @@ true in the same cycle, the first one in the code wins. See
 
 ## Transitions
 
-| Transition | Effect                                                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `=> next`  | Moves to the next step, or completes the sequence from its last step.                                                                   |
-| `=> name`  | Moves to the named step of the same sequence, also an earlier step.                                                                     |
-| `=> a`     | Starts `a`, a [named instance](/reference/control/arc/reference/flow#named-instances) that the stage declares. The stage keeps running. |
+| Transition   | Effect                                                                |
+| ------------ | --------------------------------------------------------------------- |
+| `=> next`    | Moves to the next step, or completes the sequence from its last step. |
+| `=> name`    | Moves to the named step of the same sequence, also an earlier step.   |
+| `=> other()` | Runs the sequence or stage `other` in this stage, which stays active. |
 
 A stage of a different sequence is not a valid target: `undefined symbol: name`. A
 `=> next` in the last stage completes the sequence, in the same way as a last write,
 wait, or gate. Moving a stage to the end of its sequence changes what its `=> next`
 does.
 
-A flow from inside a stage to a top-level sequence or stage fails with
-`invalid transition target: 'other' is not a member of sequence 'main'`. To run it
-inside this stage, write its name or a call alone on a line, or declare a named instance
-and go to it. It then stops when this stage stops.
+`other` stops when this stage stops. To leave the stage for `other`, make it a step of
+the sequence, such as `a := other()`, and write `=> a`. The same declaration in a stage
+fails with `invalid assignment: a variable in a stage cannot hold a sequence`.
 
 <Divider.Divider x />
 
