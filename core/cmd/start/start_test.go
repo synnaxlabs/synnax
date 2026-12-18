@@ -11,6 +11,7 @@ package start_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -112,6 +113,20 @@ var _ = Describe("Core", func() {
 			core.Stop()
 			Expect(core.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 		})
+	})
+})
+
+var _ = Describe("Cmd", func() {
+	AfterEach(viper.Reset)
+
+	It("Should fail when it cannot create the folder of the log file", func() {
+		file := filepath.Join(GinkgoT().TempDir(), "logs")
+		Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+		cmd := start.NewCmd(start.Options{})
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{"--log-file-path", filepath.Join(file, "synnax.log")})
+		Expect(cmd.Execute()).To(MatchError(os.ErrExist))
 	})
 })
 

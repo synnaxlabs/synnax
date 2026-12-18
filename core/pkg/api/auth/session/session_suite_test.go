@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -28,9 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -65,48 +62,13 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := disttestutil.NewNode(ctx)
-	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		Cipher:     secrettestutil.NewCipher(),
-		DB:         db,
-		WeakHashes: new(true),
-	}))
-	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB: db,
-	}))
-	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
-	fixture := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
-		DB:     db,
-		User:   userSvc,
-		Status: statusSvc,
-	}))
-	root, _ = MustSucceed2(user.ProvisionRoot(
-		ctx,
-		userSvc,
-		passwordSvc,
-		creds,
-		fixture.RBAC.Builtin.OwnerKey,
-	))
-	rbacSvc = fixture.RBAC
-	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: auth.Authenticators{
-			Password: passwordSvc,
-			APIKey:   apiKeySvc,
-		},
-	}))
+	services := authtestutil.Open(ctx, creds)
+	db, root = services.DB, services.Root
+	passwordSvc, userSvc = services.Password, services.User
+	apiKeySvc, rbacSvc = services.APIKey, services.RBAC
+	authSvc = services.OpenAuth(ctx, nil)
 	apiSvc = newService(authSvc)
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		IdempotencySecret: []byte("secret"),
-		Holders:           taskconfig.NewHolders(),
-		DB:                db,
-		RBAC:              rbacSvc,
-		Held:              apiauth.HeldTables(),
-	}))
+	binder := services.NewBinder()
 	retrieveSessions = bind.Read(binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,

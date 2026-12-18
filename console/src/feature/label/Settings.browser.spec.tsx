@@ -36,6 +36,7 @@ import {
   commitTextEdit,
   createConsoleWrapper,
   openContextMenu,
+  searchList,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -58,12 +59,8 @@ const renderLabels = async (as: Synnax = client): Promise<void> => {
 
 // The Core holds labels from other tests, so each test searches until only its own
 // labels are listed.
-const search = async (term: string, count = 1): Promise<void> => {
-  fireEvent.change(await screen.findByPlaceholderText("Search labels"), {
-    target: { value: term },
-  });
-  await awaitOptionCount(count);
-};
+const search = async (term: string, count = 1, as: Synnax = client): Promise<void> =>
+  await searchList(as, "Search labels", term, count);
 
 const optionNames = (): Array<string | null> =>
   screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"));
@@ -287,7 +284,7 @@ describe("Label.Settings", () => {
     });
     await awaitGranted(limited, label.TYPE_RESOURCE_ID, "delete");
     await renderLabels(limited);
-    await search(l.name);
+    await search(l.name, 1, limited);
     const line = screen.getByRole("option", { name: l.name });
     await openContextMenu(l.name);
     // Delete proves the menu's grants answered, so the missing Rename is the gate.

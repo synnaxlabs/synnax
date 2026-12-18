@@ -10,28 +10,95 @@
 package state
 
 import (
+	"math"
+
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
+// progressionVersion is the format version of a sealed clock segment that holds its
+// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end past
+// its length, and no rewrite takes it.
+const progressionVersion uint16 = 2
+
+// candidacy is what a rewrite of a segment does. The zero value is no candidate.
+type candidacy struct {
+	// encodable is true for a raw clock segment without a Kept mark that has 2 blocks
+	// or more live, which the rewrite tries to encode as progressions.
+	encodable bool
+	// reclaimable is true when a rewrite of the live bytes, padded to whole blocks,
+	// frees more than the threshold of the length of the segment.
+	reclaimable bool
+}
+
 // testCandidate adds s to the candidates of a rewrite when its durable view is sealed,
-// it has the format version of new segments, its dead share is above the threshold, and
-// the entry of its Replace fits in the entry limit. It takes s out of them when not. It
-// reads only the durable view, so replay and the owner name the same candidates.
+// it has the format version of new segments, the entry of its Replace fits in the entry
+// limit, and it has a candidacy. It takes s out of them when not. It reads only durable
+// records, so replay and the owner name the same candidates.
 func (c *core) testCandidate(s *segEntry) {
-	var live uint64
-	for _, p := range s.dur.pointers.All() {
-		live += uint64(p.Length)
-	}
-	length := uint64(s.dur.length)
-	if c.threshold > 0 && s.dur.sealed && s.vis.Version == c.version &&
-		s.dur.pointers.Len() <= c.pointers &&
-		float64(length-live) > float64(c.threshold)*float64(length) {
-		c.candidates.Add(s.vis.ID)
+	delete(c.candidates, s.vis.ID)
+	if c.threshold <= 0 || !s.dur.sealed || s.vis.Version != c.version ||
+		s.dur.pointers.Len() > c.pointers {
 		return
 	}
-	c.candidates.Remove(s.vis.ID)
+	n, length := live(s), int64(s.dur.length)
+	cand := candidacy{
+		encodable: c.block > 0 && s.key == s.vis.Clock && !s.vis.Kept &&
+			n >= 2*c.block,
+		reclaimable: float64(length-c.padded(n)) > float64(c.threshold)*float64(length),
+	}
+	if cand != (candidacy{}) {
+		c.candidates[s.vis.ID] = cand
+	}
+}
+
+// padded returns n stream bytes padded to whole blocks.
+func (c *core) padded(n int64) int64 {
+	if c.block == 0 {
+		return n
+	}
+	return (n + c.block - 1) / c.block * c.block
+}
+
+// live returns the live stream bytes of s in the durable view.
+func live(s *segEntry) int64 {
+	var n int64
+	for _, p := range s.dur.pointers.All() {
+		n += int64(p.Length)
+	}
+	return n
+}
+
+// keep marks the segment of r, so that no try encodes it again. It applies r whether or
+// not the segment is a candidate of encoding, as replace does.
+func (c *core) keep(r *log.Kept) error {
+	s := c.segments[r.Segment]
+	switch {
+	case s == nil || !s.dur.sealed:
+		return refuse("kept of segment %d, which is not sealed", r.Segment)
+	case s.key != s.vis.Clock || s.vis.Version == progressionVersion || s.vis.Kept:
+		return refuse(
+			"kept of segment %d, which is no raw clock segment without a Kept mark",
+			r.Segment,
+		)
+	}
+	s.vis.Kept = true
+	c.testCandidate(s)
+	ch := c.channels[s.key]
+	ch.split()
+	ch.publish()
+	return nil
+}
+
+// offsetLimit returns the offset at or before which each pointer of a segment of
+// version ends. Only the offset type bounds the pointers of version 2, which keep the
+// offsets of raw stamps.
+func offsetLimit(version uint16, length uint32) uint32 {
+	if version == progressionVersion {
+		return math.MaxUint32
+	}
+	return length
 }
 
 // replace takes the old segment of r out of the state, and seals in its place the new
@@ -56,7 +123,8 @@ func (c *core) replace(r *log.Replace) error {
 		}
 	}
 	sealed := ownedPointers(ptrs).clip()
-	if err := checkOffsets(r.New, sealed, r.Length); err != nil {
+	limit := offsetLimit(s.vis.Version, r.Length)
+	if err := checkOffsets(r.New, sealed, limit); err != nil {
 		return errors.Wrapf(err, "replace of segment %d", r.Old)
 	}
 	sp := spanOf(sealed)
@@ -64,6 +132,7 @@ func (c *core) replace(r *log.Replace) error {
 	s.dur.pointers, s.dur.span = sealed, sp
 	s.vis.Sealed, s.vis.Length, s.vis.TailCRC = true, r.Length, r.TailCRC
 	s.vis.Pointers, s.visSpan = sealed, sp
+	s.vis.Kept = old.vis.Kept
 	c.testCandidate(s)
 	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
 	// Published Channels share the views of the key, so the swap goes in new arrays.
@@ -74,7 +143,8 @@ func (c *core) replace(r *log.Replace) error {
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
 // segment is sealed, its new segment is a new one of the same key, clock, type, and
-// version, and its pointers copy those of the old segment.
+// version, and its pointers copy those of the old segment. A new segment of version 2
+// may replace a raw clock segment with no Kept mark.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -87,10 +157,20 @@ func (c *core) checkReplace(r *log.Replace) error {
 			r.New,
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
-		s.vis.DataType != old.vis.DataType || s.vis.Version != old.vis.Version:
+		s.vis.DataType != old.vis.DataType ||
+		(s.vis.Version != old.vis.Version && s.vis.Version != progressionVersion):
 		return refuse(
 			"replace of segment %d by %d, which differs in key, clock, type, or "+
 				"version",
+			r.Old,
+			r.New,
+		)
+	case s.vis.Version == progressionVersion &&
+		(old.key != old.vis.Clock || old.vis.Version == progressionVersion ||
+			old.vis.Kept):
+		return refuse(
+			"replace of segment %d by the progressions of %d, which need a raw "+
+				"clock segment without a Kept mark",
 			r.Old,
 			r.New,
 		)
