@@ -153,8 +153,9 @@ func (s *Service) indexOutputs(
 }
 
 // migratedOperations returns the record form of the staged operations ops. It drops a
-// none operation and an operation with no type, and clears each reset channel that the
-// Core never issued. It reports whether it dropped an operation with no type.
+// none operation and an operation with no type, clears each reset channel that the Core
+// never issued, and clears each duration of 0 or less. It reports whether it dropped an
+// operation with no type.
 func migratedOperations(
 	ops []channelv1.Operation,
 	issuedAtOpen func(channel.Key) bool,
@@ -164,7 +165,10 @@ func migratedOperations(
 		dropped bool
 	)
 	for _, op := range ops {
-		w := Window{Duration: op.Duration}
+		var w Window
+		if op.Duration > 0 {
+			w.Duration = new(op.Duration)
+		}
 		if op.ResetChannel != 0 && issuedAtOpen(op.ResetChannel) {
 			w.Reset = new(op.ResetChannel)
 		}

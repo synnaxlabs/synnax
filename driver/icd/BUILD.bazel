@@ -29,6 +29,7 @@ cc_library(
         "//driver/errors",
         "//x/cpp/errors",
         "//x/cpp/payload",
+        "//x/cpp/strings",
         "//x/cpp/telem",
     ],
 )

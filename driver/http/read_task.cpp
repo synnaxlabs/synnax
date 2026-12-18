@@ -408,13 +408,15 @@ ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
-    Readers readers
+    Readers readers,
+    const x::telem::TimeSpan stalled_warning_delay
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
     requests(std::move(requests)),
     readers(std::move(readers)),
-    sample_clock(this->cfg.rate) {
+    sample_clock(this->cfg.rate),
+    stalled_warning_delay(stalled_warning_delay) {
     for (const auto &reader: this->readers.endpoints)
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
     for (const auto &response: this->readers.responses) {
@@ -456,6 +458,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     std::size_t failed = 0;
     std::size_t rejected = 0;
     std::size_t unreachable = 0;
+    std::size_t unsupported = 0;
 
     for (std::size_t i = 0; i < this->requests.size(); i++) {
         const auto &[resp, req_err] = results[i];
@@ -478,6 +481,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
 
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
             rejected++;
+            if (status_err.matches(errors::UNSUPPORTED_ERROR)) unsupported++;
             auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
@@ -519,12 +523,24 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                     this->readers.channels.at(f.channel).name + ": " + f.error.data()
                 );
         }
+        if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
+            !stall.empty())
+            warnings.push_back(stall + " (" + ep.path + ")");
     }
     if (skipped > 0)
         warnings.push_back(
             "The device was unreachable, so the Driver did not send " +
             std::to_string(skipped) + " requests"
         );
+    // A 501 or a 505 comes back on every tick, so its endpoint can never work.
+    if (unsupported > 0) {
+        fr.clear();
+        res.error = x::errors::Error(
+            errors::UNSUPPORTED_ERROR,
+            x::strings::join(warnings, "; ")
+        );
+        return res;
+    }
     // An error, not a warning, so the pipeline breaker backs off from a device that
     // rejects every request. Always temporary: a 401 during a token refresh or a 404
     // while a device reboots must not stop the task. The frame keeps the samples of the

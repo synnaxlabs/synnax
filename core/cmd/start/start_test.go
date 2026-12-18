@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
@@ -66,6 +67,20 @@ var _ = Describe("Core", func() {
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 		expectData(ctx, data, "0.64.0")
+	})
+
+	It("Should serve clients in secure mode with an auto certificate", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagInsecure, false)
+		viper.Set(cert.FlagAutoCert, true)
+		viper.Set(cert.FlagCertsDir, GinkgoT().TempDir())
+		core := newCore()
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 	})
 
 	Describe("Stop", func() {
