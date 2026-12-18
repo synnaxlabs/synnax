@@ -345,6 +345,39 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(reports).ToNot(Receive())
 	})
 
+	It("Should fail Commit, Sync, and Close with an error that names the source when "+
+		"the source writes the sample at start on another clock, and keep the committed "+
+		"samples", func(ctx SpecContext) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7)))
+		Expect(s.Close(ctx)).To(Succeed())
+		holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
+			Start:  sec(20),
+		}))
+		picked := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{src}}},
+			Start:  sec(7),
+		}))
+		clock := picked.Clocks()[0]
+		Expect(clock).ToNot(Equal(idx))
+		stamp(ctx, picked, clock, 7, 8)
+		Expect(picked.Sync(ctx)).To(Succeed())
+		Expect(w.Commit(ctx, nil)).Error().To(noSample())
+		Expect(w.Sync(ctx)).To(noSample())
+		Expect(w.Close(ctx)).To(noSample())
+		Expect(picked.Close(ctx)).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
+		Expect(read(ctx, a)).To(BeEmpty())
+		stored := read(ctx, src)
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[0]).To(MatchSeriesDataV(int64(sec(5)), int64(sec(6))))
+		Expect(stored[1]).To(MatchSeriesDataV(int64(sec(7)), int64(sec(8))))
+	})
+
 	DescribeTable("Should refuse an open whose start is not a sample of the source",
 		func(ctx SpecContext, at telem.TimeStamp) {
 			writeSource(ctx, 10, 11, 12)

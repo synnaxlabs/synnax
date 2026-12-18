@@ -368,6 +368,13 @@ func (p *placer) orphaned() (bool, error) {
 	return clock == 0, err
 }
 
+// elsewhere returns true when the source holds its sample at start on another clock
+// than the one that the held samples wait on.
+func (p *placer) elsewhere() (bool, error) {
+	r, _, found, _, err := p.e.sourceSample(p.source, p.start)
+	return found && r.Segment.Clock != p.clock, err
+}
+
 // checkSource stops the samples of a source that the DB deleted.
 func (p *placer) checkSource() {
 	if p.deleted != nil && !p.stopped {
@@ -717,10 +724,11 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 // sets the stamped prefix of each key: the ranges that the clock stamps whole, and the
 // count of the stamped samples of the next range. It holds every sample until the clock
 // stamps start at the anchor of the first sample, and for good when the clock stamps
-// another time there, or when no open writer of the source of the samples can stamp
-// it. An unstored writer skips a range that the clock does not stamp whole, as it
-// stores nothing that needs its stamps. stampBatch returns true when no later commit
-// can store the samples that it finds no stamp for.
+// another time there, when no open writer of the source of the samples can stamp it,
+// or when the source holds its sample at start on another clock. An unstored writer
+// skips a range that the clock does not stamp whole, as it stores nothing that needs
+// its stamps. stampBatch returns true when no later commit can store the samples that
+// it finds no stamp for.
 func (w *logWriter) stampBatch() (final bool, err error) {
 	if w.stamps == nil {
 		return false, nil
@@ -743,7 +751,13 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 		}
 		hold = !anchored
 		if w.stamps.source != 0 {
-			if w.stamps.misplaced || (ended && hold) {
+			elsewhere := false
+			if hold {
+				if elsewhere, err = w.stamps.elsewhere(); err != nil {
+					return false, err
+				}
+			}
+			if elsewhere || w.stamps.misplaced || (ended && hold) {
 				w.stamps.stop(w.stamps.noSample())
 			}
 			w.stamps.checkSource()
