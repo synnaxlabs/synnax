@@ -72,6 +72,12 @@ export const searchList = async (
   } finally {
     if (!installed) send.mockRestore();
   }
+  // The list caches the answer after the send settles, and renders it at the next
+  // animation frame. Until then it shows the list from before the search.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
   await awaitOptionCount(count);
 };
 
