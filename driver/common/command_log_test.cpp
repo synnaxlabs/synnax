@@ -20,6 +20,8 @@
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
@@ -43,6 +45,7 @@ class BlockingSink final : public absl::LogSink {
     std::mutex mu;
     std::condition_variable cv;
     bool released = false;
+    std::vector<absl::Time> times;
 
 public:
     /// @brief the lines that the sink took.
@@ -59,7 +62,14 @@ public:
         if (!entry.text_message().contains("heater (1)")) return;
         ++this->held;
         std::unique_lock lock(this->mu);
+        this->times.push_back(entry.timestamp());
         this->cv.wait(lock, [this] { return this->released; });
+    }
+
+    /// @brief returns the time that each line of the task shows, in order.
+    std::vector<absl::Time> line_times() {
+        std::lock_guard lock(this->mu);
+        return this->times;
     }
 
     /// @brief lets each held line and each later line through.
@@ -204,6 +214,47 @@ TEST(CommandLog, LogDoesNotWaitForTheLogToWrite) {
     ASSERT_EVENTUALLY_EQ(slow.held.load(), 1);
     slow.release();
     ASSERT_EVENTUALLY_EQ(lines.count("heater (1): sent valve=1: ok"), 1);
+}
+
+/// @brief it should show the time of the log call on a line, not the later time that
+/// the log writes it.
+TEST(CommandLog, LineShowsTheTimeOfItsLogCall) {
+    auto now = x::telem::Timestamp(x::telem::SECOND * 100);
+    auto log = create_log(now);
+    BlockingSink slow;
+    log.log("sent valve=1: ok");
+    ASSERT_EVENTUALLY_EQ(slow.held.load(), 1);
+    const auto before = absl::Now();
+    log.log("sent valve=0: ok");
+    const auto after = absl::Now();
+    slow.release();
+    ASSERT_EVENTUALLY_EQ(slow.held.load(), 2);
+    const auto time = slow.line_times().at(1);
+    EXPECT_GE(time, before);
+    EXPECT_LE(time, after);
+}
+
+/// @brief it should skip a line when MAX_PENDING lines wait, and count it on the next
+/// line it logs.
+TEST(CommandLog, FullQueueCountsSkippedLines) {
+    auto now = x::telem::Timestamp(x::telem::SECOND * 100);
+    auto log = create_log(now);
+    InfoSink lines;
+    BlockingSink slow;
+    log.log("sent valve=1: ok", 0);
+    ASSERT_EVENTUALLY_EQ(slow.held.load(), 1);
+    for (std::size_t i = 0; i < CommandLog::MAX_PENDING + 2; i++)
+        log.log("sent valve=0: ok", 0);
+    slow.release();
+    ASSERT_EVENTUALLY_EQ(
+        lines.count("heater (1): sent valve=0: ok"),
+        CommandLog::MAX_PENDING
+    );
+    log.log("dropped a command");
+    ASSERT_EVENTUALLY_EQ(
+        lines.count("heater (1): dropped a command (2 lines skipped)"),
+        1
+    );
 }
 
 /// @brief it should write the lines that wait for the log before it closes.

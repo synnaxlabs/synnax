@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "absl/log/log.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 
 #include "client/cpp/channel/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -48,10 +50,16 @@ class CommandLog {
     std::size_t in_window = 0;
     /// @brief the lines skipped since the last logged line.
     std::size_t skipped = 0;
+    /// @brief a line that waits for the thread of the log, with the time of its log
+    /// call, which the log shows in place of the time of the write.
+    struct Line {
+        absl::Time time;
+        std::string text;
+    };
     std::mutex pending_mu;
     std::condition_variable pending_cv;
     /// @brief the lines that wait for the thread of the log.
-    std::deque<std::string> pending;
+    std::deque<Line> pending;
     bool closing = false;
     /// @brief writes the pending lines. Declared last, so it starts after the members
     /// it reads.
@@ -68,7 +76,7 @@ class CommandLog {
             const auto line = std::move(this->pending.front());
             this->pending.pop_front();
             lock.unlock();
-            LOG(INFO) << line;
+            LOG(INFO).WithTimestamp(line.time) << line.text;
             lock.lock();
         }
     }
@@ -181,14 +189,17 @@ public:
     }
 
     /// @brief logs line as a line of the task, with the number of lines skipped
-    /// before it, as take() returned it. Returns before the log writes the line.
+    /// before it, as take() returned it. Returns before the log writes the line, and
+    /// the line shows the time of this call. A line that still waits when the process
+    /// dies without closing the log is lost.
     void log(const std::string &line, const std::size_t skipped) {
+        const auto time = absl::Now();
         auto text = this->task + ": " + line;
         if (skipped > 0) text += " (" + std::to_string(skipped) + " lines skipped)";
         {
             std::lock_guard lock(this->pending_mu);
             if (this->pending.size() < MAX_PENDING) {
-                this->pending.push_back(std::move(text));
+                this->pending.push_back({.time = time, .text = std::move(text)});
                 this->pending_cv.notify_one();
                 return;
             }
