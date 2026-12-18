@@ -23,14 +23,14 @@ import (
 )
 
 // checkTombstones checks ts, Tombstones of one key in an entry, against the durable
-// view: the key is live, the ranges rise, no live pointer of another key on the key's
+// view: the key is live, the ranges fall, no live pointer of another key on the key's
 // clock keeps a sample at an alignment that ts take out of the clock, and each cut
 // names a live pointer that its range reaches, inside it. A pointer that holds an end
 // of a range by time must be the one that the cut of that end names. A cut stamp lies
-// between the first and the last stamp of its pointer, or above the last one where
-// raises allows it. Each Tombstone meets the pointers that the ones before it leave.
-// before maps each key to its Tombstones ahead of ts in the entry, which the clock
-// check applies first.
+// between the first and the last stamp of its pointer, or above the last one where no
+// piece that the entry raises so reaches another piece of the key. Each Tombstone meets
+// the pointers that the ones before it leave. before maps each key to its Tombstones
+// ahead of ts in the entry, which the clock check applies first.
 func (c *core) checkTombstones(
 	ts []*log.Tombstone,
 	before map[uint32][]*log.Tombstone,
@@ -46,10 +46,11 @@ func (c *core) checkTombstones(
 	if err := c.checkClock(ts, before); err != nil {
 		return err
 	}
-	found, firsts := ch.cutPieces(ts), sync.OnceValue(ch.firsts)
+	found := ch.cutPieces(ts)
+	reaches := sync.OnceValue(func() bool { return ch.raiseReaches(ts) })
 	for i, t := range ts {
 		f := found[i]
-		if err := checkCut(t, "left", t.Left, f.leftEnd, f.left, firsts); err != nil {
+		if err := checkCut(t, "left", t.Left, f.leftEnd, f.left, reaches); err != nil {
 			return err
 		}
 		if err := checkCut(
@@ -58,7 +59,7 @@ func (c *core) checkTombstones(
 			t.Right,
 			f.rightEnd,
 			f.right,
-			firsts,
+			reaches,
 		); err != nil {
 			return err
 		}
@@ -72,34 +73,65 @@ func (c *core) checkTombstones(
 }
 
 // checkRanges checks that no range of ts, Tombstones of one key, is empty, and that the
-// ranges rise.
+// ranges fall: none starts after the one before it, or ends past the first stamp that
+// the one before it keeps on its right side. Ranges that fall can overlap. Both rules
+// hold for the cuts of a clock that fell back only when each range starts at or before
+// the last stamp that the state stores for each pointer it cuts, not the one that the
+// ranges before it leave.
 func checkRanges(ts []*log.Tombstone) error {
 	for i, t := range ts {
-		start := telem.TimeStamp(t.Start)
+		start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 		if t.Start >= t.End {
-			return refuse("tombstone of key %d from %d to %d is empty", t.Key, start,
-				telem.TimeStamp(t.End))
-		}
-		if i > 0 && t.Start < rangeEnd(ts[i-1]) {
 			return refuse(
-				"tombstone of key %d from %d starts before %d, the end of the "+
-					"one before it",
+				"tombstone of key %d from %d to %d is empty",
 				t.Key,
 				start,
-				rangeEnd(ts[i-1]),
+				end,
+			)
+		}
+		if i == 0 {
+			continue
+		}
+		if after := ts[i-1]; !fallsAfter(t, after) {
+			return refuse(
+				"tombstone of key %d from %d to %d comes after one that starts at %d "+
+					"and keeps the samples from %d on",
+				t.Key,
+				start,
+				end,
+				telem.TimeStamp(after.Start),
+				keptFrom(after),
 			)
 		}
 	}
 	return nil
 }
 
-// rangeEnd returns the first stamp after the range of t and the piece that its left cut
-// keeps, where the next Tombstone of the key may start.
-func rangeEnd(t *log.Tombstone) int64 {
-	if t.Left != nil {
-		return max(t.End, t.Left.Stamp+1)
+// Falling returns how many of ts, the Tombstones of one key in the order of an entry,
+// have ranges that fall from the first one: each starts at or before the start of the
+// one before it, and ends at or before the first stamp that the one before it keeps on
+// its right side. The state refuses an entry whose Tombstones of a key do not all fall.
+func Falling(ts []*log.Tombstone) int {
+	for i := 1; i < len(ts); i++ {
+		if !fallsAfter(ts[i], ts[i-1]) {
+			return i
+		}
 	}
-	return t.End
+	return len(ts)
+}
+
+// fallsAfter reports whether the range of t falls after the one of after.
+func fallsAfter(t, after *log.Tombstone) bool {
+	return t.Start <= after.Start && telem.TimeStamp(t.End) <= keptFrom(after)
+}
+
+// keptFrom returns the first stamp that t keeps on its right side: that of its right
+// cut, or else the end of its range.
+func keptFrom(t *log.Tombstone) telem.TimeStamp {
+	if t.Right != nil {
+		return telem.TimeStamp(min(t.End, t.Right.Stamp))
+	}
+	return telem.TimeStamp(t.End)
 }
 
 // ClockError refuses a Tombstone of a clock range in which a segment of another key
@@ -198,14 +230,14 @@ func (c *keyEntry) cutPieces(ts []*log.Tombstone) []cutPieces {
 
 // checkCut checks that cut, the cut of side of t, names at, a piece that the range
 // reaches and that holds the alignment of cut, and lies inside it. end is the piece
-// that holds that end of the range by time, which cut must name. firsts returns the
-// firsts of the key.
+// that holds that end of the range by time, which cut must name. reaches reports
+// whether a piece that the entry raises reaches another piece of the key.
 func checkCut(
 	t *log.Tombstone,
 	side string,
 	cut *log.Cut,
 	end, at piece,
-	firsts func() []telem.TimeStamp,
+	reaches func() bool,
 ) error {
 	key := t.Key
 	switch {
@@ -226,39 +258,95 @@ func checkCut(
 	a := telem.Alignment(cut.Alignment)
 	first, last := p.Alignment.SampleIndex(), p.Alignment.SampleIndex()+p.Samples-1
 	stamp := telem.TimeStamp(cut.Stamp)
+	err := FallError{
+		Key:       key,
+		side:      side,
+		offset:    cut.Offset,
+		alignment: a,
+		first:     p.First,
+		last:      p.Last,
+	}
 	if a.DomainIndex() != p.Alignment.DomainIndex() || a.SampleIndex() <= first ||
 		a.SampleIndex() > last || cut.Offset <= p.Offset ||
-		cut.Offset >= p.Offset+p.Length || stamp < p.First ||
-		(stamp > p.Last && !raises(t, cut, firsts())) {
-		return refuse("tombstone of key %d has a %s cut at offset %d and alignment %d "+
-			"outside its pointer from %d to %d", key, side, cut.Offset, uint64(a),
-			p.First, p.Last)
+		cut.Offset >= p.Offset+p.Length || stamp < p.First {
+		return refuse("%s", err.text())
+	}
+	if stamp > p.Last && reaches() {
+		return err
 	}
 	return nil
 }
 
-// raises reports whether cut, a cut of t, can raise the last stamp of its pointer to
-// its own stamp. The last stamp of a pointer is the one of its last sample, which lies
-// below an earlier one where a converted clock fell back. The new last stamp must lie
-// below each later pointer that t leaves in the key, whose firsts are firsts.
-func raises(t *log.Tombstone, cut *log.Cut, firsts []telem.TimeStamp) bool {
-	if cut != t.Right && t.Right != nil && cut.Stamp >= t.Right.Stamp {
-		return false
-	}
-	i, _ := slices.BinarySearch(firsts, telem.TimeStamp(t.End))
-	return i == len(firsts) || firsts[i] > telem.TimeStamp(cut.Stamp)
+// FallError refuses a cut whose stamp lies above the last stamp of its pointer, where
+// the raise of that stamp makes the pointer reach another one. The stamps of a
+// converted clock with no check can fall below an earlier one there. It wraps
+// ErrRefused.
+type FallError struct {
+	// Key is the key of the Tombstone of the cut.
+	Key         uint32
+	side        string
+	offset      uint32
+	alignment   telem.Alignment
+	first, last telem.TimeStamp
 }
 
-// firsts returns the first stamp of each durable pointer of c, in rising order.
-func (c *keyEntry) firsts() []telem.TimeStamp {
-	var out []telem.TimeStamp
+func (e FallError) text() string {
+	return fmt.Sprintf(
+		"tombstone of key %d has a %s cut at offset %d and alignment %d outside its "+
+			"pointer from %d to %d",
+		e.Key, e.side, e.offset, uint64(e.alignment), e.first, e.last,
+	)
+}
+
+// Error implements error.
+func (e FallError) Error() string { return fmt.Sprintf("%s: %v", e.text(), ErrRefused) }
+
+// Unwrap returns ErrRefused.
+func (FallError) Unwrap() error { return ErrRefused }
+
+// raiseReaches reports whether a raised piece that ts leave of a durable pointer of c
+// reaches another piece. A piece is raised when its last stamp lies above the one of
+// its pointer, or when its last cut raised its last stamp above the one of the piece
+// that it cut. The last stamp of a pointer is the one of its last sample, which lies
+// below an earlier one where a converted clock fell back, so a cut can raise it.
+func (c *keyEntry) raiseReaches(ts []*log.Tombstone) bool {
+	type extent struct {
+		first, last telem.TimeStamp
+		raised      bool
+	}
+	var out []extent
 	for _, s := range c.segs {
 		for _, p := range s.dur.pointers.All() {
-			out = append(out, p.First)
+			// below is the last stamp of the piece that the last left cut names.
+			below := p.Last
+			visit := func(i int, q Pointer, left, right bool) {
+				if left {
+					below = q.Last
+				}
+				if right {
+					r := rightOf(q, ts[i].Right)
+					raised := r.Last > p.Last || r.First > q.Last
+					out = append(out, extent{r.First, r.Last, raised})
+				}
+			}
+			if rest, ok := takeOut(s.vis.ID, p, ts, visit); ok {
+				raised := rest.Last > min(p.Last, below)
+				out = append(out, extent{rest.First, rest.Last, raised})
+			}
 		}
 	}
-	slices.Sort(out)
-	return out
+	slices.SortFunc(out, func(a, b extent) int { return cmp.Compare(a.first, b.first) })
+	// end is the extent that reaches furthest of the ones before e.
+	var end extent
+	for i, e := range out {
+		if i > 0 && e.first <= end.last && (e.raised || end.raised) {
+			return true
+		}
+		if i == 0 || e.last > end.last {
+			end = e
+		}
+	}
+	return false
 }
 
 // names reports whether cut names p, a pointer of segment seg: whether the sample at
@@ -272,10 +360,10 @@ func names(cut *log.Cut, seg uint64, p Pointer) bool {
 		a.SampleIndex() < first+p.Samples
 }
 
-// takeOut takes the ranges of ts, Tombstones of one key whose ranges rise, out of p, a
+// takeOut takes the ranges of ts, Tombstones of one key whose ranges fall, out of p, a
 // pointer of segment seg. It calls visit with the index of each one that reaches p, the
 // piece of p that the ones before it leave, and whether its cuts name that piece. It
-// returns the piece past the last of them, or false when none is left.
+// returns the piece before the last of them, or false when none is left.
 func takeOut(
 	seg uint64,
 	p Pointer,
@@ -283,19 +371,19 @@ func takeOut(
 	visit func(i int, p Pointer, left, right bool),
 ) (Pointer, bool) {
 	i := sort.Search(len(ts), func(i int) bool {
-		return telem.TimeStamp(ts[i].End) > p.First
+		return telem.TimeStamp(ts[i].Start) <= p.Last
 	})
-	for ; i < len(ts) && p.Last >= telem.TimeStamp(ts[i].Start); i++ {
+	for ; i < len(ts) && telem.TimeStamp(ts[i].End) > p.First; i++ {
 		t := ts[i]
-		if p.First >= telem.TimeStamp(t.End) {
+		if telem.TimeStamp(t.Start) > p.Last {
 			continue
 		}
-		right := names(t.Right, seg, p)
-		visit(i, p, names(t.Left, seg, p), right)
-		if !right {
+		left := names(t.Left, seg, p)
+		visit(i, p, left, names(t.Right, seg, p))
+		if !left {
 			return Pointer{}, false
 		}
-		p = rightOf(p, t.Right)
+		p = leftOf(p, t.Left)
 	}
 	return p, true
 }
@@ -419,21 +507,24 @@ func (s *segEntry) growPending(dur Pointers) (Pointers, error) {
 }
 
 // cut returns ptrs, the pointers of segment seg, with the samples of the ranges of ts
-// taken out, in a new array. ts are Tombstones of one key whose ranges rise. A pointer
+// taken out, in a new array. ts are Tombstones of one key whose ranges fall. A pointer
 // that a cut names keeps its samples on the far side of the cut. Where the clock of the
 // pointer fell back, its last stamp can lie below the stamp of a cut, and the piece
 // then ends at the stamp of the cut.
 func cut(seg uint64, ptrs Pointers, ts []*log.Tombstone) Pointers {
 	out := make([]Pointer, 0, ptrs.Len()+1)
-	keepLeft := func(i int, p Pointer, left, _ bool) {
-		if left {
-			out = append(out, leftOf(p, ts[i].Left))
+	keepRight := func(i int, p Pointer, _, right bool) {
+		if right {
+			out = append(out, rightOf(p, ts[i].Right))
 		}
 	}
 	for _, p := range ptrs.All() {
-		if rest, ok := takeOut(seg, p, ts, keepLeft); ok {
+		n := len(out)
+		if rest, ok := takeOut(seg, p, ts, keepRight); ok {
 			out = append(out, rest)
 		}
+		// The pieces of p come last first.
+		slices.Reverse(out[n:])
 	}
 	return ownedPointers(out)
 }
@@ -831,6 +922,11 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 			return refuse("tombstones of key %d lie apart in their entry", key)
 		}
 		if err := s.core.checkTombstones(ts[:n], before); err != nil {
+			if fe, ok := errors.AsType[FallError](err); ok && d.c.cuts {
+				// The check pass bounds each raise below the next pointer that it
+				// read, so the pointer that a raise reaches came after the read.
+				return errors.Wrapf(ErrStale, "%s", fe.text())
+			}
 			return err
 		}
 		before[key], ts = ts[:n], ts[n:]
@@ -887,12 +983,14 @@ func (s *State) endDeletes(records []log.Record, err error) {
 // must pass, each after the ones before it, and logs them in one entry. It ends d: it
 // returns once the state applied the durable entry, or with the error of the log that
 // refused it, and then drops the claims of d. With no Tombstone, it ends d at once. The
-// Tombstones of one key follow each other in ts, and their ranges rise. log.Tombstones
+// Tombstones of one key follow each other in ts, and their ranges fall. log.Tombstones
 // returns how many an entry can hold. Log returns an error that wraps
 // channel.ErrNotFound when the key of a Tombstone went since BeginDelete, a ClockError
-// when a key that ts leaves keeps a sample in the range of a clock that ts deletes, or
-// an error that wraps ErrRefused for another rule that a Tombstone breaks. Then it logs
-// nothing.
+// when a key that ts leaves keeps a sample in the range of a clock that ts deletes, a
+// FallError when a cut raises the last stamp of its pointer into another pointer, or an
+// error that wraps ErrRefused for another rule that a Tombstone breaks. For a delete of
+// BeginCuts, it returns an error that wraps ErrStale in place of a FallError. Then it
+// logs nothing.
 func (d *Delete) Log(ts []*log.Tombstone) error {
 	if err := d.s.enqueue(&logDeleteRequest{d: d, ts: ts}); err != nil {
 		return err

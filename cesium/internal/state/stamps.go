@@ -91,7 +91,10 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 		}
 	}
 	held := func(n stampNeed, durableView bool) bool {
-		return ch != nil && ch.holds(
+		if ch == nil {
+			return false
+		}
+		ok, _ := ch.holds(
 			s.core.segments,
 			n.alignment,
 			n.samples,
@@ -100,6 +103,7 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 			durableView,
 			pl,
 		)
+		return ok
 	}
 	for _, n := range r.needs {
 		if held(n, true) {
@@ -260,7 +264,8 @@ func (s *State) cutToDurable(seg *segEntry) {
 // one, hold a stamp for each of the n samples from alignment a, with first and last as
 // the stamps of the first and last. It reads, in time order, only the pointers from the
 // one that can hold first up to last. segs holds the segments of c. With pre, the
-// records of pre stand for the segments that a part holds.
+// records of pre stand for the segments that a part holds. It also returns the span of
+// the pointers that hold the samples in unchecked segments, or an empty span.
 func (c *keyEntry) holds(
 	segs map[uint64]*segEntry,
 	a telem.Alignment,
@@ -268,9 +273,10 @@ func (c *keyEntry) holds(
 	first, last telem.TimeStamp,
 	durableView bool,
 	pre *Preload,
-) bool {
+) (bool, span) {
 	// need is the sample index of the first sample that no pointer holds yet.
 	need, hi := a.SampleIndex(), a.SampleIndex()+n-1
+	old := noSpan()
 	i, found := slices.BinarySearchFunc(c.order, first, byFirst)
 	if !found && i > 0 {
 		i--
@@ -285,7 +291,7 @@ func (c *keyEntry) holds(
 		// The pointers of a domain rise in time and in sample index, so the first one
 		// in time order that ends at or after need holds need, or none does.
 		var p Pointer
-		ok := false
+		ok, fallible := false, false
 		for ; i < len(c.order) && c.order[i].first <= last; i++ {
 			s := segs[c.order[i].seg]
 			if pre != nil && s.vis.Part != 0 {
@@ -293,30 +299,37 @@ func (c *keyEntry) holds(
 			}
 			q, has := pointerOf(s, c.order[i].ptr, durableView)
 			if has && q.Alignment.DomainIndex() == a.DomainIndex() && q.end() >= need {
-				p, ok = q, true
+				p, ok, fallible = q, true, unchecked(s.vis)
 				break
 			}
 		}
 		for ; j < len(parts.order) && parts.order[j].first <= last; j++ {
-			_, q := parts.pointer(j)
+			seg, q := parts.pointer(j)
 			if q.Alignment.DomainIndex() != a.DomainIndex() || q.end() < need {
 				continue
 			}
 			if !ok || q.Alignment < p.Alignment {
-				p, ok = q, true
+				p, ok, fallible = q, true, unchecked(*seg)
 			}
 			break
 		}
 		if !ok || p.Alignment.SampleIndex() > need ||
 			(need == a.SampleIndex() && !stampAt(p, need, first)) {
-			return false
+			return false, old
+		}
+		if fallible {
+			old = old.cover(p)
 		}
 		if hi <= p.end() {
-			return stampAt(p, hi, last)
+			return stampAt(p, hi, last), old
 		}
 		need = p.end() + 1
 	}
 }
+
+// unchecked reports whether seg is a version 0 segment with no check yet. The stamps of
+// such a clock can fall below the last stamp of their pointer.
+func unchecked(seg Segment) bool { return seg.Version == 0 && !seg.Checked }
 
 // pointerOf returns pointer i of s in the durable view or the visible one, and false
 // when the durable view lacks it. The durable pointers of a segment are its first
@@ -336,7 +349,8 @@ func pointerOf(s *segEntry, i uint32, durableView bool) (Pointer, bool) {
 func (p Pointer) end() uint32 { return p.Alignment.SampleIndex() + p.Samples - 1 }
 
 // stampAt reports whether stamp can be the stamp of sample index i of p: its first or
-// last stamp at an end, and strictly between them inside.
+// last stamp at an end, and from the first to the last inside, since a converted clock
+// can repeat a stamp.
 func stampAt(p Pointer, i uint32, stamp telem.TimeStamp) bool {
 	switch i {
 	case p.Alignment.SampleIndex():
@@ -344,5 +358,5 @@ func stampAt(p Pointer, i uint32, stamp telem.TimeStamp) bool {
 	case p.end():
 		return stamp == p.Last
 	}
-	return p.First < stamp && stamp < p.Last
+	return p.First <= stamp && stamp <= p.Last
 }

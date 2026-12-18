@@ -1007,9 +1007,12 @@ func (s *State) checkStamps(w *Writer, c *log.Commit) error {
 		telem.TimeStamp(c.Last)
 	if ch := s.core.channels[clock]; ch != nil {
 		pl, loaded := w.pre.of(ch, first, last)
-		if !loaded ||
-			ch.holds(s.core.segments, a, c.Samples, first, last, false, pl) {
+		if !loaded {
 			return nil
+		}
+		ok, old := ch.holds(s.core.segments, a, c.Samples, first, last, false, pl)
+		if ok {
+			return s.checkShared(w, c, old)
 		}
 	}
 	return errors.Wrapf(
@@ -1022,6 +1025,40 @@ func (s *State) checkStamps(w *Writer, c *log.Commit) error {
 		last,
 		clock,
 	)
+}
+
+// checkShared refuses c, a commit of w, when a key of c holds a sample at one of the
+// alignments of c in a pointer that reaches old, the span of the pointers of unchecked
+// clock segments that hold the stamps of c. Such a pointer of the key can end below the
+// stamp of one of its samples, so the time test of checkVisible misses it. It skips
+// each key whose part records w.pre lacks, so that one load brings them all.
+func (s *State) checkShared(w *Writer, c *log.Commit, old span) error {
+	if old.first > old.last {
+		return nil
+	}
+	a := telem.Alignment(c.Alignment)
+	for _, slot := range c.Slots {
+		ch := s.core.channels[s.core.segments[slot.Segment].key]
+		pl, loaded := w.pre.of(ch, old.first, old.last)
+		if !loaded {
+			continue
+		}
+		if p, ok := ch.sharing(a, c.Samples, old, pl); ok {
+			return errors.Wrapf(
+				errConflict,
+				"commit of %d samples at alignment %d: key %d holds the sample at "+
+					"alignment %d in its pointer from %d to %d, on clock stamps with no "+
+					"check yet",
+				c.Samples,
+				uint64(a),
+				ch.key,
+				uint64(max(a, p.Alignment)),
+				p.First,
+				p.Last,
+			)
+		}
+	}
+	return nil
 }
 
 // commitVisible makes the records of r visible when each passes its check, and fills
