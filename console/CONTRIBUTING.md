@@ -57,9 +57,11 @@ This is not necessary for local development, so you can ignore this error.
 ## Data persistence
 
 Console stores a snapshot of the application state in order to re-open the application
-to the same state it was in when it was last closed. The desktop app stores this
-snapshot in `session.json` in the local app data directory:
-`~/Library/Application Support/com.synnaxlabs.dev` on macOS and
-`%LOCALAPPDATA%/com.synnaxlabs.dev` on Windows. In the browser, it stores the snapshot
-in the IndexedDB database `session`. To clear this data, delete `session.json`, or
-delete the site data of the Console in the browser.
+to the same state it was in when it was last closed. The Tauri app stores this snapshot
+in `session.json` in the local app data directory:
+`~/Library/Application Support/com.synnaxlabs.dev` on macOS,
+`~/.local/share/com.synnaxlabs.dev` on Linux, and `%LOCALAPPDATA%/com.synnaxlabs.dev` on
+Windows. Synnax Desktop (`pnpm dev:desktop`) uses `com.synnaxlabs.desktop` in place of
+`com.synnaxlabs.dev`. In the browser, it stores the snapshot in the IndexedDB database
+`session`. To clear this data, delete `session.json`, or delete the site data of the
+Console in the browser.
