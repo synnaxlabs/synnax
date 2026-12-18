@@ -236,10 +236,10 @@ func undo(
 		}
 		return err
 	}
+	if undone != nil && !owned {
+		return undone
+	}
 	if undone != nil {
-		if !owned {
-			return undone
-		}
 		// The data is back, but the binary of the update may still be in place.
 		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
 	}

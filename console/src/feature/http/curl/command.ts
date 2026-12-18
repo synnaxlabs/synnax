@@ -384,7 +384,7 @@ export const parseCommand = (command: string): Command => {
     return value;
   };
   for (let i = 0; i < words.length; i++) {
-    const word = words[i];
+    const word = words[i] ?? "";
     if (word.startsWith("--") && word.length > 2) {
       const name = word.slice(2);
       const valueOption = LONG_VALUES[name];
@@ -438,6 +438,7 @@ export const parseCommand = (command: string): Command => {
   if (method == null)
     if (head) method = "HEAD";
     else method = get || data.length === 0 ? "GET" : "POST";
+
   if (!isMethod(method))
     throw new Error(`The command sends the method ${method}, which is not supported`);
   return {
