@@ -251,6 +251,11 @@ func (db *DB) openLogWriters(
 		writers[i].syncClock, writers[i].lock = g.SyncClock, lock
 		picks = picks || g.Index == 0
 	}
+	if !cfg.Unstored {
+		if err := db.restartError(); err != nil {
+			return nil, err
+		}
+	}
 	if picks {
 		if !cfg.Unstored {
 			if err := db.checkGroups(ctx, opens); err != nil {
@@ -263,9 +268,6 @@ func (db *DB) openLogWriters(
 	}
 	if cfg.Unstored {
 		return writers, nil
-	}
-	if err := db.restartError(); err != nil {
-		return nil, err
 	}
 	for i := range opens {
 		err := db.openGroup(ctx, opens, i)
