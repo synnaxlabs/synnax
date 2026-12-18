@@ -71,11 +71,11 @@ send_error(const Request &req, const Response &resp, const x::errors::Error &req
 
 /// @returns true when the sink may send a request again after its temporary failure:
 /// its endpoint is idempotent, it never reached the wire, or the server said that it
-/// did not act on it (408, 429, or 503).
+/// did not act on it (408, 425, 429, or 503).
 bool resendable(const bool idempotent, const Response &resp) {
     if (idempotent || !resp.sent) return true;
     const auto code = resp.status_code;
-    return code == 408 || code == 429 || code == 503;
+    return code == 408 || code == 425 || code == 429 || code == 503;
 }
 
 /// @returns what the device answered to a sent request: the status code and the start

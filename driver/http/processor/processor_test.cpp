@@ -195,6 +195,49 @@ TEST(ProcessorTest, UnreachableError) {
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::UNREACHABLE_ERROR);
 }
 
+/// @brief it should fail a sent request that gets an empty reply as temporary, not as
+/// unreachable.
+TEST(ProcessorTest, EmptyReplyIsTemporary) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE);
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+    EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+    EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should fail a sent request whose connection resets as temporary, not as
+/// unreachable.
+TEST(ProcessorTest, ConnectionResetIsTemporary) {
+    testutil::HangupServer server(testutil::Hangup::RESET);
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+    EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+    EXPECT_TRUE(resp.sent);
+}
+
+/// @brief it should still send the queued requests to a device that reset an earlier
+/// connection, since the device was reached.
+TEST(ProcessorTest, ConnectionResetDoesNotSkipQueue) {
+    testutil::HangupServer server(testutil::Hangup::RESET);
+    ASSERT_NIL(server.start());
+    const std::vector reqs{
+        make_gated_request(server.base_url(), "/a", 1),
+        make_gated_request(server.base_url(), "/b", 1),
+    };
+    Processor proc;
+    const auto results = proc.execute(reqs);
+    ASSERT_EQ(results.size(), 2);
+    for (const auto &[resp, err]: results) {
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::SKIPPED_ERROR));
+    }
+    EXPECT_EQ(server.requests(), 2);
+}
+
 /// @brief it should mark a request that times out after it reached the server as sent.
 TEST(ProcessorTest, TimeoutAfterSendIsSent) {
     const auto server = serve({route("/slow", 2 * x::telem::SECOND)});
