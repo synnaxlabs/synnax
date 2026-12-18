@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/ir"
@@ -33,17 +34,33 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
 
-func compile(ctx context.Context, source string) (compiler.Output, error) {
+// compile compiles source and expects its analysis to raise one diagnostic of each of
+// warnings and no other.
+func compile(
+	ctx context.Context,
+	source string,
+	warnings ...diagnostics.Kind,
+) (compiler.Output, error) {
 	GinkgoHelper()
 	prog := MustSucceed(text.Parse(text.Text{Raw: source}))
 	inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	if len(warnings) == 0 {
+		Expect(diag).To(HaveNoDiagnostics())
+	} else {
+		matchers := make([]any, len(warnings))
+		for i, w := range warnings {
+			matchers[i] = HaveField("Code", w.Code)
+		}
+		Expect(*diag).To(ConsistOf(matchers...))
+	}
 	return compiler.Compile(ctx, inter)
 }
 
@@ -55,7 +72,7 @@ func compileWithHostImports(
 	GinkgoHelper()
 	prog := MustSucceed(text.Parse(text.Text{Raw: source}))
 	inter, diag := text.Analyze(ctx, prog, NewRoot(nil, resolver...))
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	return compiler.Compile(ctx, inter)
 }
 
@@ -237,7 +254,7 @@ var _ = Describe("Compiler", func() {
 	It("Should reject a function that carries no symbol", func(ctx SpecContext) {
 		prog := MustSucceed(text.Parse(text.Text{Raw: "func f() i64 { return 1 }"}))
 		inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		inter.Functions[0].Symbol = nil
 		Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(
 			ContainSubstring(`function "f" has no symbol`),
@@ -548,7 +565,7 @@ var _ = Describe("Compiler", func() {
 			    inline main()
 			}`}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, resolver...))
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			var disp ir.Function
 			for _, f := range inter.Functions {
 				if strings.HasPrefix(f.Key, ir.DispatcherSyntheticPrefix) {
@@ -1052,7 +1069,7 @@ var _ = Describe("Compiler", func() {
 				Raw: "func f() (out series i64) {\n\tout = [1, 2]\n}",
 			}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(ContainSubstring(
 				`function f has output "out" of type series i64, which a named output ` +
 					"cannot hold",
@@ -1866,9 +1883,14 @@ var _ = Describe("Compiler", func() {
 		DescribeTable(
 			"should be true when the value is not 0",
 			func(ctx SpecContext, typ, stmt string) {
+				// The analyzer does not warn on the condition of a for loop.
+				var warnings []diagnostics.Kind
+				if stmt != "for" {
+					warnings = append(warnings, codes.TruthyCondition)
+				}
 				output := MustSucceed(compile(ctx, fmt.Sprintf(
 					"func f() {x %s} i32 {\n%s\n}", typ, bodies[stmt],
-				)))
+				), warnings...))
 				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
 				f := mod.ExportedFunction("f")
 				// The bits above an i32 result are undefined.
@@ -3702,13 +3724,13 @@ var _ = Describe("Compiler", func() {
 				a series f64 := [5.0, 1.0]
 				b series f64 := [3.0, 3.0]
 				r := false or a > b or false
-				return f64(len(r)) + f64(r[1])
+				return f64(len(r)) + f64(u8(r[1]))
 			}`, 2.0),
 			Entry("scalars and series", `{
 				a series f64 := [5.0, 1.0]
 				b series f64 := [3.0, 3.0]
 				r := true and true and a > b
-				return f64(len(r)) + f64(r[0])
+				return f64(len(r)) + f64(u8(r[0]))
 			}`, 3.0),
 			Entry("negate series", `{
 				x series f64 := [1.0, 2.0, 3.0]
@@ -4885,7 +4907,11 @@ var _ = Describe("Compiler", func() {
 				declarations + "\nstage s1 {\n" + writes.String() +
 				"}\n}\ninline stage {\ninline main()\n}"}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, sinks...))
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			// A conversion to a larger integer unit warns that it truncates.
+			Expect(*diag).To(Or(
+				BeEmpty(),
+				HaveEach(HaveField("Code", codes.UnitPrecisionLoss.Code)),
+			))
 			for i, f := range inter.Functions {
 				if strings.HasPrefix(f.Key, compiler.ScaleSyntheticPrefix) {
 					return inter, i
@@ -6082,11 +6108,11 @@ var _ = Describe("Compiler", func() {
 		// Deprecated: bare now() is retained for backwards compatibility.
 		// Prefer time.now(). See "Should execute time.now() via qualified name" above.
 		It("Should execute bare now() (deprecated)", func(ctx SpecContext) {
-			output := MustSucceed(compileWithHostImports(ctx, `
+			output := MustSucceed(compile(ctx, `
 			func compute() i64 ns {
 				return now()
 			}
-			`, nil))
+			`, codes.DeprecatedSymbol))
 
 			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
 			compute := mod.ExportedFunction("compute")

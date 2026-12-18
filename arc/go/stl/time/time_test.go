@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -652,7 +653,7 @@ var _ = Describe("Time", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for interval type", func() {
@@ -1106,7 +1107,7 @@ var _ = Describe("Time", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 		})
 		createWait := func() (node.Node, *node.State) {
@@ -1717,7 +1718,7 @@ var _ = Describe("Time", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			return MustSucceed(node.New(analyzed))
 		}
 		newNode := func(
@@ -1913,7 +1914,7 @@ var _ = Describe("Time", func() {
 					}},
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(analyzed))
 				n = MustSucceed(factory.Create(node.Config{
 					Node: ir.Node{
@@ -2038,7 +2039,7 @@ var _ = Describe("Time", func() {
 					}},
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				return MustSucceed(node.New(analyzed))
 			}
 			BeforeEach(func(ctx SpecContext) {
@@ -2228,7 +2229,7 @@ var _ = Describe("Time", func() {
 				},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for now type", func() {
