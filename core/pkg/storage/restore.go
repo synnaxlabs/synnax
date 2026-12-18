@@ -53,9 +53,11 @@ type Restored struct {
 }
 
 // Restore puts the named backup back in the data directory and records the backup's
-// version, which is the version of the Core to run on the data. It moves the Cesium
-// directory of each channel that the backup has no metadata for to
-// Restored.OrphanedDir, and keeps the telemetry of every other channel. It also ends an
+// version, which is the version of the Core to run on the data. On the old storage
+// layout, it moves the Cesium directory of each channel that the backup has no metadata
+// for to Restored.OrphanedDir, and keeps the telemetry of every other channel. A backup
+// of the pointer log holds no Cesium files, so its restore keeps every file. It also
+// ends an
 // update that did not commit, and removes the time-series files that it converted.
 //
 // Restore holds the lock on the data directory, so it fails while a Core runs on it. It

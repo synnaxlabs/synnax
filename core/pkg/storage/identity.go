@@ -48,11 +48,10 @@ var (
 // identityRefusal is the text of a refused open, whose time-series files belong to a
 // database other than the one the metadata store records.
 const identityRefusal = "the telemetry files belong to a database other than the one " +
-	"that the metadata store records. Stop the Core, then run " +
-	"'synnax repair --convert' after an undo of an update, which moves the files of " +
-	"the new storage layout aside and converts the old files again, or 'synnax " +
-	"repair --adopt' after a lost or restored metadata store, or after a start on " +
-	"another telemetry directory, which keeps the files"
+	"that the metadata store records. This occurs after a lost or restored metadata " +
+	"store, a start on another telemetry directory, or an undo of an update by an " +
+	"older Core. Stop the Core, and start it on the metadata store and the telemetry " +
+	"directory of the same Core"
 
 // identityKey is the key of the Cesium database identity in the key-value store, 8
 // bytes little endian. It is a raw key, not a Gorp record, since it names the Cesium
@@ -92,6 +91,12 @@ func storedIdentity(
 	dir string,
 	ins alamos.Instrumentation,
 ) (uint64, error) {
+	// Pebble v2 does not open a store in an older format, and no Core that stores the
+	// identity wrote one.
+	old, err := pebblekv.RequiresMigration(dir, fs)
+	if err != nil || old {
+		return 0, err
+	}
 	logger := pebblekv.NewLogger(ins)
 	db, err := pebble.Open(dir, &pebble.Options{
 		FS:               unlockedFS{FS: fs},

@@ -730,8 +730,11 @@ back. Without a name, when an earlier undo stopped before it finished, the comma
 finishes that undo instead, so it can put back an older backup and print an older Core
 version. Without a name, when the last update is already undone, the command only puts
 back the `.old` binary, and refuses when that binary is not the version before the
-update. For the Linux service, run it with `sudo`. The command restores the data as the
-owner of the data folder, so that user owns the restored files.
+update. An undo to before the update that converted the telemetry files to the pointer
+log loses the telemetry written after that update, so the command asks first. `--yes`
+skips the question. With no terminal, the command stops unless you pass `--yes`. For the
+Linux service, run it with `sudo`. The command restores the data as the owner of the
+data folder, so that user owns the restored files.
 
 ### update history
 
