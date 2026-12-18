@@ -524,11 +524,13 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:  []cesium.ChannelKey{key},
-					Clock:     idx,
-					Start:     10 * telem.SecondTS,
-					Bounded:   true,
-					SyncClock: syncClock,
+					Groups: []cesium.Group{{
+						Index:     idx,
+						Keys:      []cesium.ChannelKey{key},
+						SyncClock: syncClock,
+					}},
+					Start:   10 * telem.SecondTS,
+					Bounded: true,
 				}))
 			}
 			calls := 0
@@ -574,6 +576,60 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("in Sync, after it took the clock", true, syncWriter),
 		Entry("in Close, after it took the clock", true, closeWriter),
 	)
+
+	It("Should sync the groups after one whose sync fails", func(ctx SpecContext) {
+		idx2, data2 := GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, idx2, data2, telem.Int64T)
+		open := func(groups ...cesium.Group) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: groups,
+				Start:  10 * telem.SecondTS,
+			}))
+		}
+		stamp := func(key cesium.ChannelKey) *cesium.Writer {
+			GinkgoHelper()
+			clock := open(cesium.Group{Index: key, Keys: []cesium.ChannelKey{key}})
+			mustWrite(ctx, clock, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10)))
+			MustSucceed2(clock.Commit(ctx, nil))
+			return clock
+		}
+		clock, clock2 := stamp(idx), stamp(idx2)
+		synced := 0
+		w := open(
+			cesium.Group{
+				Index:     idx,
+				Keys:      []cesium.ChannelKey{data},
+				SyncClock: func(context.Context) error { return nil },
+			},
+			cesium.Group{
+				Index: idx2,
+				Keys:  []cesium.ChannelKey{data2},
+				SyncClock: func(ctx context.Context) error {
+					synced++
+					return clock2.Sync(ctx)
+				},
+			},
+		)
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{data, data2},
+			[]telem.Series{telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)},
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		faults.segmentSyncs.Store(true)
+		Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
+		faults.segmentSyncs.Store(false)
+		tookBack := MatchError(
+			ContainSubstring("clock %d took back the stamps", idx),
+		)
+		Expect(w.Sync(ctx)).To(tookBack)
+		Expect(synced).To(Equal(1))
+		Expect(w.Close(ctx)).To(tookBack)
+		Expect(clock2.Close(ctx)).To(Succeed())
+		Expect(stored(ctx)).To(BeEmpty())
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).Get(data2).Data()).
+			To(Equal(telem.NewSeriesV[int64](2).Data))
+	})
 
 	It("Should report to history the data of another writer that a failed sync of "+
 		"its clock takes out of view, once", func(ctx SpecContext) {

@@ -220,12 +220,13 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 			Holder:           cfg.ControlSubject,
 		}
 		if *s.cfg.PointerLogEnabled {
-			wCfg.Groups = []cesium.Group{{Index: c.clock, Keys: c.member.keys}}
+			group := cesium.Group{Index: c.clock, Keys: c.member.keys}
+			if !slices.Contains(c.member.keys, c.clock) {
+				group.SyncClock = c.syncClock
+			}
+			wCfg.Groups = []cesium.Group{group}
 		} else {
 			wCfg.Clock, wCfg.Channels = c.clock, c.member.keys
-		}
-		if c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
-			wCfg.SyncClock = c.syncClock
 		}
 		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)
 		if err != nil {
