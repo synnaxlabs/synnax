@@ -124,8 +124,7 @@ var _ = Describe("Access", func() {
 		) {
 			c := calculate(ctx, virtual(ctx, "denied_calc"))
 			id := calculation.ResourceID(c.Key)
-			denied, ok := svc.Denied(c, except(id))
-			Expect(ok).To(BeTrue())
+			denied := MustBeOK(svc.Denied(c, except(id)))
 			Expect(denied).To(Equal(id))
 		})
 
@@ -135,8 +134,7 @@ var _ = Describe("Access", func() {
 			input := virtual(ctx, "denied_input")
 			c := calculate(ctx, input)
 			id := channel.ResourceID(input.Key())
-			denied, ok := svc.Denied(c, except(id))
-			Expect(ok).To(BeTrue())
+			denied := MustBeOK(svc.Denied(c, except(id)))
 			Expect(denied).To(Equal(id))
 		})
 

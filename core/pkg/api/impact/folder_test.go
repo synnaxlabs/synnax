@@ -212,8 +212,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Token:  planned.Token,
 		})
 		Expect(applied).To(BeZero())
-		changed, ok := errors.AsType[impact.PlanChangedError](err)
-		Expect(ok).To(BeTrue())
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 		Expect(changed.Plan.Entries).To(ContainElement(impact.Entry{
 			Record: channel.ResourceID(later.Key()),
 			Effect: impact.EffectDelete,

@@ -2020,8 +2020,7 @@ var _ = Describe("Graph", func() {
 				}
 				storedTime := func() telem.TimeStamp {
 					GinkgoHelper()
-					s, ok := fetchStatus(ctx, calc.Key())
-					Expect(ok).To(BeTrue())
+					s := MustBeOK(fetchStatus(ctx, calc.Key()))
 					return s.Time
 				}
 
@@ -2120,8 +2119,7 @@ var _ = Describe("Graph", func() {
 					),
 				).To(Succeed())
 
-				s, ok := fetchStatus(ctx, calc.Key())
-				Expect(ok).To(BeTrue())
+				s := MustBeOK(fetchStatus(ctx, calc.Key()))
 				Expect(s.Message).To(Equal("Failed to compile calculation"))
 			},
 		)

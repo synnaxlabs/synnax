@@ -150,8 +150,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			Expect(err).To(MatchError(ContainSubstring(
 				fmt.Sprintf("duplicate channel name '%s' in request", name),
 			)))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		},
 		Entry("at the top level", false),
@@ -252,8 +251,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				"a channel named '%s' already exists at the top level",
 				first.Name,
 			))))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"50", "name"}))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
@@ -324,8 +322,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				"a channel named '%s' already exists at the top level",
 				holder.Name,
 			))))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		},
 		Entry("with the lower key first", false),
@@ -342,8 +339,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			return svc.NewWriter(tx).CreateMany(ctx, &chs)
 		})
 		Expect(err).To(MatchError(validate.ErrValidation))
-		pathErr, ok := errors.AsType[validate.PathError](err)
-		Expect(ok).To(BeTrue())
+		pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})
 

@@ -81,8 +81,7 @@ var _ = Describe("Backlog writer", func() {
 	// storageCause returns the refusal of a channel with its secondary causes.
 	storageCause := func(err error) string {
 		GinkgoHelper()
-		chErr, ok := errors.AsType[channel.Error](err)
-		Expect(ok).To(BeTrue())
+		chErr := MustBeOK(errors.AsType[channel.Error](err))
 		return fmt.Sprintf("%+v", chErr.Err)
 	}
 

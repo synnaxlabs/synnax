@@ -528,8 +528,7 @@ var _ = Describe("Delete", Ordered, func() {
 			)
 			Expect(applied).To(BeZero())
 			Expect(err).To(MatchError("the records that the change touches changed"))
-			changed, ok := errors.AsType[impact.PlanChangedError](err)
-			Expect(ok).To(BeTrue())
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
 				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
 			}))
