@@ -23,10 +23,12 @@
 #include "driver/transport/errors.h"
 
 namespace driver::bus {
-Sink::Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands):
-    common::Sink(std::move(commands)),
-    acquire(std::move(acquire)),
-    sender(std::move(sender)) {}
+Sink::Sink(
+    Acquire acquire,
+    Sender sender,
+    const std::vector<synnax::channel::Channel> &commands
+):
+    common::Sink(commands), acquire(std::move(acquire)), sender(std::move(sender)) {}
 
 x::errors::Error Sink::start(const std::string &, x::breaker::Breaker &) {
     auto [conn, err] = this->acquire();
@@ -140,7 +142,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
                 std::make_unique<Sink>(
                     std::move(acquire),
                     std::move(sender),
-                    std::vector(commands.begin(), commands.end())
+                    resources.channels_of(commands)
                 )
             ),
             .auto_start = cfg.auto_start,

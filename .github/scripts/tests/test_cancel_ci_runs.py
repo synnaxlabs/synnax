@@ -20,7 +20,11 @@ RUNS = "api */actions/workflows/ci.yaml/runs*"
 CANCEL = "api -X"
 NOT_IN_PROGRESS = "gh: Cannot cancel a workflow run that is not in progress. (HTTP 409)"
 COMPLETED = "gh: Cannot cancel a workflow run that is completed. (HTTP 409)"
-NOT_QUEUED = "gh: Cannot cancel a workflow re-run that has not yet queued. (HTTP 409)"
+NOT_QUEUED = "gh: Cannot cancel a workflow run that has not been queued yet. (HTTP 409)"
+RERUN_NOT_QUEUED = (
+    "gh: Cannot cancel a workflow re-run that has not yet queued. (HTTP 409)"
+)
+OTHER = "gh: Resource not accessible by integration (HTTP 403)"
 
 
 @pytest.fixture
@@ -38,7 +42,7 @@ def gh(tmp_path: Path) -> FakeGH:
     return gh
 
 
-def run(gh: FakeGH) -> subprocess.CompletedProcess[str]:
+def run(gh: FakeGH, wait: int = 60) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
         "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
@@ -46,6 +50,7 @@ def run(gh: FakeGH) -> subprocess.CompletedProcess[str]:
         "HEAD_SHA": "abc",
         "GH_API_RETRY_DELAY": "0",
         "CANCEL_RETRY_DELAY": "0",
+        "CANCEL_WAIT_SECONDS": str(wait),
     }
     return subprocess.run([str(SCRIPT)], env=env, capture_output=True, text=True)
 
@@ -74,26 +79,56 @@ class TestCancelCIRuns:
         assert result.stdout == "Run 7 finished before the cancel.\n"
         assert len(cancels(gh)) == 1
 
-    def test_retries_a_rerun_that_is_not_queued(self, gh: FakeGH) -> None:
-        """Should cancel a rerun again until GitHub has queued it."""
-        gh.serve_each(CANCEL, FakeGH.failure(NOT_QUEUED), {})
+    @pytest.mark.parametrize("message", [NOT_QUEUED, RERUN_NOT_QUEUED])
+    def test_retries_a_run_that_is_not_queued(self, gh: FakeGH, message: str) -> None:
+        """Should cancel a run again until GitHub has queued it."""
+        gh.serve_each(CANCEL, FakeGH.failure(message), {})
         result = run(gh)
         assert result.returncode == 0, result.stderr
         assert result.stdout.endswith("Cancelled run 7.\n")
         assert len(cancels(gh)) == 2
 
-    def test_fails_when_a_rerun_never_queues(self, gh: FakeGH) -> None:
-        """Should fail with GitHub's error after the last try."""
+    def test_fails_when_a_run_never_queues(self, gh: FakeGH) -> None:
+        """Should fail when the run is not queued before the time runs out."""
         gh.serve_each(CANCEL, FakeGH.failure(NOT_QUEUED))
+        result = run(gh, wait=0)
+        assert result.returncode == 1
+        assert "Runs 7 did not queue in time" in result.stderr
+        assert len(cancels(gh)) == 1
+
+    def test_cancels_the_other_runs_after_a_failure(self, gh: FakeGH) -> None:
+        """Should cancel each other run when one cancel fails, then fail."""
+        gh.serve(
+            RUNS,
+            {
+                "workflow_runs": [
+                    {"id": 7, "status": "in_progress"},
+                    {"id": 8, "status": "pending"},
+                    {"id": 9, "status": "requested"},
+                ]
+            },
+        )
+        gh.serve_each(CANCEL, FakeGH.failure(OTHER), FakeGH.failure(NOT_QUEUED), {})
         result = run(gh)
         assert result.returncode == 1
-        assert NOT_QUEUED in result.stderr
-        assert len(cancels(gh)) == 6
+        assert OTHER in result.stderr
+        assert "Cancelled run 9.\n" in result.stdout
+        assert "Cancelled run 8.\n" in result.stdout
+        assert [call[-1] for call in cancels(gh)] == [
+            f"repos/synnaxlabs/synnax/actions/runs/{run}/cancel" for run in (7, 8, 9, 8)
+        ]
+
+    def test_passes_with_no_run_to_cancel(self, gh: FakeGH) -> None:
+        """Should pass without a cancel when every run is complete."""
+        gh.serve(RUNS, {"workflow_runs": [{"id": 8, "status": "completed"}]})
+        result = run(gh)
+        assert result.returncode == 0, result.stderr
+        assert cancels(gh) == []
 
     @pytest.mark.parametrize(
         "message",
         [
-            "gh: Resource not accessible by integration (HTTP 403)",
+            OTHER,
             "gh: Cannot cancel a workflow run that is locked. (HTTP 409)",
         ],
     )

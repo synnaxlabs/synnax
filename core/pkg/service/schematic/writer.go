@@ -181,22 +181,22 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
-			if err = validateKeys(next); err != nil {
+			if err := validateKeys(next); err != nil {
 				return nil, err
 			}
-			if err = validateNozzles(next); err != nil {
+			if err := validateNozzles(next); err != nil {
 				return nil, err
 			}
-			if err = validateParents(next); err != nil {
+			if err := validateParents(next); err != nil {
 				return nil, err
 			}
-			if err = w.checkBindings(ctx, next, only); err != nil {
+			if err := w.checkBindings(ctx, next, only); err != nil {
 				return nil, err
 			}
-			if err = w.checkOutlines(next, only); err != nil {
+			if err := w.checkOutlines(next, only); err != nil {
 				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)

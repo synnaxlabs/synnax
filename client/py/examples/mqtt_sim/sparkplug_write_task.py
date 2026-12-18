@@ -53,7 +53,7 @@ tsk = mqtt.WriteTask(
             edge_node="Line1",
             device="Pump1",
             tag="setpoint",
-            channel=cmd.key,
+            command=mqtt.ChannelWriteCommand(channel=cmd.key),
             # The data type that the edge node declares for the tag.
             tag_type="double",
         ),

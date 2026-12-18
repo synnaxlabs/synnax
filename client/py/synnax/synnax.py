@@ -703,10 +703,8 @@ def _configure_transport(
     keep_alive_timeout: CrudeTimeSpan | None,
     max_retries: int,
     registry: Registry,
-    instrumentation: Instrumentation = NOOP,
-    replayable: Callable[[str, dict[str, str] | None], bool] = (
-        lambda _target, _params: False
-    ),
+    instrumentation: Instrumentation,
+    replayable: Callable[[str, dict[str, str] | None], bool],
 ) -> Transport:
     return Transport(
         instrumentation=instrumentation,
