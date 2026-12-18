@@ -37,8 +37,8 @@ export const keyOf = (token: string): Key => {
       alphabet: "base64url",
     });
     if (raw.length === TOKEN_LENGTH) return uuid.fromBytes(raw);
-  } catch {
-    // the base64 or the UUID in it is malformed
+  } catch (e) {
+    throw new InvalidTokenError("malformed API key", { cause: e });
   }
   throw new InvalidTokenError("malformed API key");
 };

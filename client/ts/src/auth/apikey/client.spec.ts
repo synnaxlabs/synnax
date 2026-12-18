@@ -97,6 +97,13 @@ describe("apiKey", () => {
     expect(() => apiKey.keyOf(token)).toThrow(
       new InvalidTokenError("malformed API key"),
     );
+    let err: unknown;
+    try {
+      apiKey.keyOf(token);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as Error).cause).toBeInstanceOf(TypeError);
   });
 
   it("should fail the next request of a client whose key was deleted", async () => {
