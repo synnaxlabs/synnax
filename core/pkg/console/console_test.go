@@ -116,8 +116,11 @@ var _ = Describe("Console", func() {
 	Describe("New", func() {
 		It("Should use the embedded files when no file system is provided", func() {
 			cons := MustSucceed(console.New(console.Config{Insecure: new(false)}))
-			_, err := os.Stat("dist/index.html")
-			Expect(cons.Report()["console"] == "enabled").To(Equal(err == nil))
+			want := "disabled"
+			if _, err := os.Stat("dist/index.html"); err == nil {
+				want = "enabled"
+			}
+			Expect(cons.Report()).To(HaveKeyWithValue("console", want))
 		})
 		It("Should serve the Console when its FS refuses to open files", func() {
 			cons := MustSucceed(console.New(console.Config{
