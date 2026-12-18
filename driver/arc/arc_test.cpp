@@ -38,6 +38,7 @@
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
+#include "core/pkg/transport/grpc/arc/arc.pb.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
 #include "driver/bypass/bypass.h"
@@ -5502,13 +5503,14 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
         nullptr,
         control
     );
-    task->start("test_start");
-    x::defer::defer stop([&] { task->stop("test_stop", true); });
-    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    // The Arc names the deleted channel, so it no longer compiles.
+    // The Arc names the deleted channel, so it no longer compiles. The delete comes
+    // before the watch opens, so only the reload of the open fails.
     ASSERT_NIL_P(
         post_api("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}})
     );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
     ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
     control->fail = true;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(

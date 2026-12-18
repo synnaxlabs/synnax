@@ -1919,15 +1919,14 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the display fields of schematics and tables, the lists and read inputs of Arcs, and
-// the reads, primary, and reset of calculations move onto the channel that takes the
-// path, while schematic command fields, the Arc inputs that can write, the records that
-// holders names, typed devices, Kafka clusters, the index, statuses, and calculation
-// outputs keep the deleted key. A command field and an Arc input that can write keep it
-// because a heal with no dialog, such as a create, must never send commands or Arc
-// output to a channel that no person picked. The lists of an Arc only cache the
-// channels that its text or functions name at each compile. Line plots and logs keep
-// their links, since a delete detaches them before any heal.
+// the channels of line plots and logs, the display fields of schematics and tables, the
+// lists and read inputs of Arcs, and the reads, primary, and reset of calculations move
+// onto the channel that takes the path, while schematic command fields, the Arc inputs
+// that can write, the records that holders names, typed devices, Kafka clusters, the
+// index, statuses, and calculation outputs keep the deleted key. A command field and an
+// Arc input that can write keep it because a heal with no dialog, such as a create,
+// must never send commands or Arc output to a channel that no person picked. The lists
+// of an Arc only cache the channels that its text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1941,8 +1940,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
-			{Table: "lineplot", Name: "channels"}:                            keep,
-			{Table: "log", Name: "channels.channel"}:                         keep,
+			{Table: "lineplot", Name: "channels"}:                            retarget,
+			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,

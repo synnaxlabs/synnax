@@ -109,6 +109,12 @@ const RESTRICTED_SYNTAX = [
       "BinaryExpression[operator=/^<=?$/] > :matches(TSAsExpression, TSSatisfiesExpression).left",
     message: "Assign the cast value to a variable, then compare the variable.",
   },
+  {
+    selector:
+      "UnaryExpression[operator='void'] > CallExpression > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].callee",
+    message:
+      "Do not void an async function that you call at once, because it hides its rejection. Use Status.useErrorHandler, or give the function a name and add .catch to its call.",
+  },
 ];
 
 const MEMO_MESSAGE =

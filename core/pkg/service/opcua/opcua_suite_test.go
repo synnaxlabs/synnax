@@ -131,9 +131,10 @@ func (e *env) write(
 		Name:       "Pump PLC",
 		Properties: msgpack.EncodedJSON{"connection": conn},
 	}
-	return dev, e.db.WithTx(ctx, func(tx gorp.Tx) error {
+	err := e.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 	})
+	return dev, err
 }
 
 func (e *env) create(ctx SpecContext, mk string, conn map[string]any) device.Device {

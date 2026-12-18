@@ -110,8 +110,8 @@ func (s *Service) loadRootUsers(ctx context.Context, tx gorp.Tx) ([]User, error)
 	return roots, nil
 }
 
-// resolveRoot returns the user whose password holds username, creating a root user with
-// rootRole when no password holds it.
+// resolveRoot returns the user whose password holds username in any letter case,
+// creating a root user with rootRole when no password holds it.
 func (s *Service) resolveRoot(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -120,11 +120,7 @@ func (s *Service) resolveRoot(
 	username string,
 	rootRole role.Key,
 ) (User, error) {
-	var p password.Password
-	err := passwords.NewRetrieve().
-		Where(password.MatchUsernames(username)).
-		Entry(&p).
-		Exec(ctx, tx)
+	p, err := passwords.Find(ctx, tx, username)
 	if errors.Is(err, query.ErrNotFound) {
 		created, err := s.NewWriter(tx).create(ctx, User{
 			Name:     username,

@@ -168,7 +168,7 @@ func (s *Service) Export(
 	w.grouped = grouped
 	manifestFilename := imex.ManifestBaseName + w.ext
 	claims := imex.NewClaims(manifestFilename)
-	if err = w.directory(ctx, project.ResourceID(key), "", claims); err != nil {
+	if err := w.directory(ctx, project.ResourceID(key), "", claims); err != nil {
 		return nil, nil, err
 	}
 	files := make(zip.Files, len(w.refs)+len(w.panels)+1)
@@ -182,7 +182,7 @@ func (s *Service) Export(
 			return nil, nil, err
 		}
 	}
-	if err = w.encodePanels(files, encoder); err != nil {
+	if err := w.encodePanels(files, encoder); err != nil {
 		return nil, nil, err
 	}
 	manifest, err := encoder.Encode(imex.Manifest{
@@ -263,11 +263,11 @@ func (w *bundleWalk) directory(
 		}
 		switch {
 		case child.ID.Type == resource.TypeGroup:
-			if err = w.group(ctx, child, prefix, claims); err != nil {
+			if err := w.group(ctx, child, prefix, claims); err != nil {
 				return err
 			}
 		case child.ID.Type == resource.TypePanel:
-			if err = w.panel(ctx, child, prefix, claims); err != nil {
+			if err := w.panel(ctx, child, prefix, claims); err != nil {
 				return err
 			}
 		case w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
@@ -522,7 +522,7 @@ func (s *Service) Decode(
 	if err != nil {
 		return Bundle{}, err
 	}
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {
 		return Bundle{}, err

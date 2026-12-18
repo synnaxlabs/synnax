@@ -777,7 +777,8 @@ func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
 		if err != nil || b.err == nil {
 			return b, err
 		}
-		return b, s.buildFailed(ctx, snap, &b)
+		err = s.buildFailed(ctx, snap, &b)
+		return b, err
 	})
 }
 

@@ -53,6 +53,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -471,7 +472,7 @@ type boot struct {
 	branches     []server.Branch
 	cacheDir     string
 	workDir      string
-	advertised   address.Address
+	advertised   net.Address
 	secretsKey   secret.EncryptionKey
 }
 
@@ -562,7 +563,10 @@ func (b *boot) resolveListeners() error {
 		if l.Source != nil {
 			b.presented = append(
 				b.presented,
-				certificate.Listener{Address: l.Address, Source: l.Source},
+				certificate.Listener{
+					Address: address.Address(net.HostPort(l.Address, 0)),
+					Source:  l.Source,
+				},
 			)
 		}
 	}
@@ -605,9 +609,10 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 }
 
 func (b *boot) openDistribution(ctx context.Context) (err error) {
+	advertiseAddress := net.HostPort(b.cfg.listeners.AdvertiseAddress(), 0)
 	b.distribution, err = distribution.OpenLayer(ctx, distribution.LayerConfig{
 		Instrumentation:  b.cfg.Child("distribution"),
-		AdvertiseAddress: b.cfg.listeners.AdvertiseAddress(),
+		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          b.storage,
 	})
 	return err
@@ -806,7 +811,7 @@ func (b *boot) openDriver(ctx context.Context) error {
 func (b *boot) announce() {
 	b.cfg.L.Infof(
 		"\033[32mSynnax is running and available at %v \033[0m",
-		b.advertised,
+		net.HostPort(b.advertised, 0),
 	)
 	info := b.service.License.Retrieve()
 	if info.State == license.StateOk {
@@ -816,7 +821,7 @@ func (b *boot) announce() {
 	if *b.cfg.insecure {
 		scheme = "http"
 	}
-	console := scheme + "://" + string(b.advertised)
+	console := scheme + "://" + net.HostPort(b.advertised, 0)
 	if len(info.Fingerprint) == 0 {
 		b.cfg.L.Warn(fmt.Sprintf(
 			"no active license on this Core, and it reports no network hardware "+

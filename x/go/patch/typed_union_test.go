@@ -652,7 +652,8 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 				return false, err
 			}
 			var filled bool
-			return filled, doc.Patch(c.Partial(&filled))
+			err = doc.Patch(c.Partial(&filled))
+			return filled, err
 		}
 
 		It("Should leave a zero value for a removal of a required field", func() {

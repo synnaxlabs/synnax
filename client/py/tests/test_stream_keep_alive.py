@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import re
 import time
 
 import pytest
@@ -18,23 +19,17 @@ from tests.proxy import Proxy
 
 # The keep-alive timeout of the proxied clients, in seconds.
 TIMEOUT = 3
-# The longest a stalled read may take to fail: the timeout, the grace period, and slack.
-FAIL_WITHIN = TIMEOUT + 1.5
+# The error of a read that the client's own keep-alive timeout failed. The Freighter
+# specs check when it fires against a fake clock.
+NO_KEEP_ALIVE = re.escape(f"no keep-alive for {float(TIMEOUT)}s")
 
 
-def _stall(proxy: Proxy) -> float:
+def _stall(proxy: Proxy) -> None:
     assert proxy.blackhole() > 0
-    return time.monotonic()
-
-
-def _assert_failed_in_time(start: float) -> None:
-    assert time.monotonic() - start < FAIL_WITHIN
 
 
 def _await_client_close(proxy: Proxy) -> None:
-    deadline = time.monotonic() + FAIL_WITHIN
     while proxy.blackholed_closed_by_client != 1:
-        assert time.monotonic() < deadline, "the client kept its socket open"
         time.sleep(0.01)
 
 
@@ -49,11 +44,10 @@ class TestStall:
         """Should raise Unreachable from a writer whose link stalls."""
         idx, data = indexed_pair
         w = keep_alive_client.open_writer(sy.Timestamp.now(), [idx.key, data.key])
-        start = _stall(proxy)
-        with pytest.raises(Unreachable, match="no keep-alive"):
+        _stall(proxy)
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             w.write({idx.key: [sy.Timestamp.now()], data.key: [1.0]})
             w.commit()
-        _assert_failed_in_time(start)
 
     def test_iterator(
         self,
@@ -64,20 +58,18 @@ class TestStall:
         """Should raise Unreachable from an iterator whose link stalls."""
         idx, data = indexed_pair
         i = keep_alive_client.open_iterator(sy.TimeRange.MAX, [idx.key, data.key])
-        start = _stall(proxy)
-        with pytest.raises(Unreachable, match="no keep-alive"):
+        _stall(proxy)
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             i.seek_first()
-        _assert_failed_in_time(start)
 
     def test_streamer(
         self, virtual_channel: sy.Channel, proxy: Proxy, keep_alive_client: sy.Synnax
     ) -> None:
         """Should raise Unreachable from a streamer whose link stalls."""
         s = keep_alive_client.open_streamer(virtual_channel.key)
-        start = _stall(proxy)
-        with pytest.raises(Unreachable, match="no keep-alive"):
+        _stall(proxy)
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             s.read()
-        _assert_failed_in_time(start)
 
     @pytest.mark.asyncio
     async def test_async_streamer(
@@ -85,10 +77,9 @@ class TestStall:
     ) -> None:
         """Should raise Unreachable from an async streamer whose link stalls."""
         s = await keep_alive_client.open_async_streamer(virtual_channel.key)
-        start = _stall(proxy)
-        with pytest.raises(Unreachable, match="no keep-alive"):
+        _stall(proxy)
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             await s.read()
-        _assert_failed_in_time(start)
 
     def test_stall_while_paused(
         self,
@@ -97,18 +88,16 @@ class TestStall:
         proxy: Proxy,
         keep_alive_client: sy.Synnax,
     ) -> None:
-        """Should fail soon after a paused reader resumes on a link that stalled
-        during the pause, though the keep-alives queued before the stall arrive late."""
+        """Should fail the first read after a paused reader resumes on a link that
+        stalled during the pause, though the keep-alives queued before the stall
+        arrive late. Ageing them by their receipt would return the queued frames."""
         s = keep_alive_client.open_streamer(virtual_channel.key)
         _write(client, virtual_channel, 50)
         time.sleep(TIMEOUT / 2)
         _stall(proxy)
         time.sleep(TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                s.read()
-        assert time.monotonic() - start < TIMEOUT / 2
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
+            s.read()
 
 
 @pytest.mark.framer
@@ -121,10 +110,8 @@ class TestStallBeforeOpenAck:
     ) -> None:
         """Should raise Unreachable and close the socket when the link stalls between
         the Core's first keep-alive and its open ack."""
-        start = time.monotonic()
-        with pytest.raises(Unreachable, match="no keep-alive"):
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             stalled_keep_alive_client.open_streamer(virtual_channel.key)
-        _assert_failed_in_time(start)
         _await_client_close(stalled_proxy)
 
     @pytest.mark.asyncio
@@ -136,10 +123,8 @@ class TestStallBeforeOpenAck:
     ) -> None:
         """Should raise Unreachable and close the socket when the link stalls between
         the Core's first keep-alive and its open ack."""
-        start = time.monotonic()
-        with pytest.raises(Unreachable, match="no keep-alive"):
+        with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             await stalled_keep_alive_client.open_async_streamer(virtual_channel.key)
-        _assert_failed_in_time(start)
         _await_client_close(stalled_proxy)
 
 
