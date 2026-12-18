@@ -147,7 +147,7 @@ func newCore(cfgs ...start.CoreConfig) *start.Core {
 		alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.NewNop()}),
 	)
 	ins := alamos.New("start", alamos.WithLogger(logger))
-	cfg := MustSucceed(start.GetCoreConfigFromViper(ins))
+	cfg := MustSucceed(start.GetCoreConfigFromViper(ins, ""))
 	return MustSucceed(start.New(append([]start.CoreConfig{cfg}, cfgs...)...))
 }
 

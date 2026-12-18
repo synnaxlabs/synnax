@@ -1,0 +1,26 @@
+diff --git a/BUILD b/BUILD
+--- a/BUILD
++++ b/BUILD
+@@ -4543,6 +4543,7 @@ grpc_cc_library(
+     external_deps = [
+         "absl/log",
+         "absl/memory",
++        "libcrypto",
+         "libssl",
+     ],
+     visibility = ["//visibility:public"],
+diff --git a/src/core/BUILD b/src/core/BUILD
+--- a/src/core/BUILD
++++ b/src/core/BUILD
+@@ -5411,7 +5411,10 @@ grpc_cc_library(
+     hdrs = [
+         "tsi/ssl_types.h",
+     ],
+-    external_deps = ["libssl"],
++    external_deps = [
++        "libcrypto",
++        "libssl",
++    ],
+     deps = ["//:gpr_platform"],
+ )
+ 

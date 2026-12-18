@@ -123,8 +123,9 @@ CNSA 2.0 (golang/go#79406).
 ### 2.4 Passwords
 
 Both modes store PBKDF2 with HMAC-SHA-512, 220,000 iterations, a 16-byte salt, and a
-64-byte output. That count is OWASP's minimum now; the code has the earlier 210,000. A
-password converts at the user's next login, as today.
+64-byte output. That count is OWASP's minimum now; the code uses 220,000, and a hash
+with the earlier 210,000 converts too. A password converts at the user's next login, as
+today.
 
 Argon2id resists graphics cards better, so each stored hash is also encrypted with
 AES-256-GCM, as NIST SP 800-63B-4 recommends. Argon2id inside PBKDF2 would run an
@@ -177,7 +178,7 @@ OpenSSL. Linux and Windows are not proven yet.
 
 OpenSSL refuses a certificate whose name holds invalid UTF-8, so the Driver reports that
 cause. FIPS mode needs its own group list, because OpenSSL rejects a whole list that
-holds X25519 (`freighter/cpp/grpc/grpc.h:45`).
+holds X25519 (`freighter/cpp/grpc/grpc.h:49`).
 
 | Computer                           | Module in FIPS mode                      |
 | ---------------------------------- | ---------------------------------------- |
