@@ -140,12 +140,13 @@ describe("lineplot/toolbar/Toolbar", () => {
       return { data, start };
     };
 
-    // Opens the download of a plot of the channels over the windows. Returns its
-    // Download button once it is enabled.
+    // Opens the download of a plot of the channels over the windows, after it
+    // deletes the removed channel. Returns its Download button once it is enabled.
     const openDownload = async (
       channels: channel.Key[],
       windows: Window[] = [dynamicWindow(TimeSpan.seconds(30))],
       plotState: Partial<Session.LinePlot.State> = {},
+      removed?: channel.Key,
     ): Promise<HTMLElement> => {
       const key = uuid.create();
       const lines = channels.map((yChannel) => {
@@ -163,6 +164,10 @@ describe("lineplot/toolbar/Toolbar", () => {
         preloadedState: (key) => createPreloadedState(key, plotState),
       });
       await screen.findByText("Data");
+      if (removed != null) {
+        await client.channels.delete(removed);
+        await screen.findByText("Deleted channel");
+      }
       fireEvent.click(getIconButton(result.container, "download-data"));
       return await waitFor(() => {
         const button = findButton("Download");
@@ -180,6 +185,33 @@ describe("lineplot/toolbar/Toolbar", () => {
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
       const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it.each([
+      ["a live window", (_: TimeStamp) => dynamicWindow(TimeSpan.seconds(30))],
+      [
+        "a fixed range",
+        (start: TimeStamp) =>
+          staticWindow(new TimeRange(start, start.add(TimeSpan.minutes(1)))),
+      ],
+    ])("should leave a deleted channel out of %s", async (_, windowAt) => {
+      const downloads = captureBrowserDownloads();
+      const { data, start } = await createStopped(id.create().replace(/-/g, "_"), 200n);
+      const removed = await createStopped(id.create().replace(/-/g, "_"));
+      const download = await openDownload(
+        [data.key, removed.data.key],
+        [windowAt(start)],
+        {},
+        removed.data.key,
+      );
+      await act(async () => {
+        fireEvent.click(download);
+      });
+      await waitFor(() => expect(downloads.blobs).toHaveLength(1));
+      const [header, ...rows] = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      expect(header).toContain(data.name);
+      expect(header).not.toContain(removed.data.name);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 

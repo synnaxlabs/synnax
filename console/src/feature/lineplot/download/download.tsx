@@ -15,7 +15,7 @@ import {
 } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
-import { LinePlot, Synnax } from "@synnaxlabs/pluto";
+import { Channel, LinePlot, Synnax } from "@synnaxlabs/pluto";
 import { resolveWindow, TimeRange, TimeStamp, unique } from "@synnaxlabs/x";
 
 import { Framer } from "@/platform/framer";
@@ -70,6 +70,17 @@ const readEdge = async (
     : ends.reduce((a, b) => TimeStamp.max(a, b));
 };
 
+/**
+ * @returns a line to export for each of yChannels, drawn over xChannel. A deleted
+ * channel is left out, since the Core fails a read of one.
+ */
+export const useLines = (xChannel: channel.Key, yChannels: channel.Key[]): Line[] => {
+  const deleted = Channel.useDeletedKeys([xChannel, ...yChannels]);
+  const live = (key: channel.Key) => (deleted.has(key) ? 0 : key);
+  const x = live(xChannel);
+  return yChannels.map((y) => ({ channels: { x, y: live(y) } }));
+};
+
 export const use = (): ((params: Params) => void) => {
   const openModal = Framer.useDownloadModal();
   return ({ timeRanges, lines, name }) =>
@@ -87,6 +98,10 @@ export const usePlot = (key: string): (() => void) => {
   const download = use();
   const derived = LinePlot.useLines({ key });
   const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
+  const lines = useLines(
+    xChannel ?? 0,
+    derived.map((d) => d.yChannel),
+  );
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);
@@ -95,9 +110,6 @@ export const usePlot = (key: string): (() => void) => {
   return () =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      const lines: Line[] = derived.map((d) => ({
-        channels: { x: xChannel ?? 0, y: d.yChannel },
-      }));
       const live = windows.some((w) => w.variant === "dynamic");
       const end = live ? await readEdge(client, channelsOf(lines)) : TimeStamp.now();
       const timeRanges = breaksHidden
