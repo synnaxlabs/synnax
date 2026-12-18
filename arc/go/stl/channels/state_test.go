@@ -25,6 +25,7 @@ import (
 	stltest "github.com/synnaxlabs/arc/stl/testutil"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -165,7 +166,7 @@ func readSeries(
 		}},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	state := MustSucceed(rnode.New(analyzed)).Node("source")
 	source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil)).Create(
 		rnode.Config{
