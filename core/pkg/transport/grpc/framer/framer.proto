@@ -89,7 +89,9 @@ message WriterResponse {
   // without this field sends no value, which reads as authorized.
   bool unauthorized = 6;
   // clocks holds, in the reply to the open command only, each distinct index of the
-  // writer's stored channels that the writer may write, in no set order.
+  // writer's stored channels that the writer may write, in no set order. For a writer
+  // with time_groups, clocks holds the clock of each group instead, in the order of the
+  // groups. Groups that share an index share a clock.
   repeated uint32 clocks = 7;
 }
 
