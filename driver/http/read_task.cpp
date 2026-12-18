@@ -390,7 +390,7 @@ void write_response(
             );
             continue;
         }
-        add(ch, std::move(*value));
+        add(ch, *value);
     }
     for (auto &[ch, s]: values)
         if (ch->index == 0 || !skipped.contains(ch->index))
