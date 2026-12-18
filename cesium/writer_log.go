@@ -116,6 +116,9 @@ type logWriter struct {
 	samples    uint32
 	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
+	// start is the start of the writer, or its first stamp for a writer with no start.
+	// The commits of w lie from start to lastCommit.
+	start telem.TimeStamp
 	// since is the end of the last commit of the stretch, or zero before its first.
 	since    telem.TimeStamp
 	frames   int
@@ -289,6 +292,7 @@ func (db *DB) newLogGroup(cfg WriterConfig, i int) (logGroup, error) {
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
 		lastCommit: cfg.Start,
+		start:      cfg.Start,
 		fresh:      true,
 	}
 	w.skipHeldKeys = w.heldOrSkipped
@@ -398,7 +402,9 @@ func (w *logWriter) openState(ctx context.Context, cfg state.WriterConfig) error
 	return nil
 }
 
-// takeOver appends to each open segment of the keys of w that the state hands over. It
+// takeOver appends to each open segment of keys that the state hands over. It cuts the
+// proved loss of each short segment from every key of its clock, and returns the error
+// of a refused cut with no segment sealed, so the next takeover checks them again. It
 // seals a segment that is at a bound at start, and one that it cannot resume, which it
 // reports: a file that it cannot open, or a tail that fails its check or its read. The
 // key then starts a new segment.
@@ -431,7 +437,11 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		seals = append(seals, pending)
 	}
 	if len(checks.damaged) > 0 {
-		if err := w.e.repairHeld(&checks); err != nil {
+		if err := w.e.repairHeld(
+			w.st,
+			telem.TimeRange{Start: w.start, End: w.lastCommit},
+			&checks,
+		); err != nil {
 			return err
 		}
 	}
@@ -586,7 +596,7 @@ func (w *logWriter) claim(ctx context.Context) error {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
 		}
-		w.idle = false
+		w.idle, w.start = false, w.in.first
 	}
 	return nil
 }

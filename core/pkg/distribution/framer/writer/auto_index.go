@@ -63,6 +63,9 @@ type indexStamper struct {
 	// position of the key in the indexes of the group, or -1 for a data channel.
 	groupOf map[cesium.ChannelKey]stampKey
 	kind    stampKind
+	// frame counts the frames that stamp scans, so each channel of a group counts once
+	// per frame.
+	frame uint64
 }
 
 // stampKind is how a writer times its frames.
@@ -82,6 +85,8 @@ const (
 type stampKey struct {
 	g        *stampGroup
 	position int
+	// ordinal is the position of a data channel in the time groups of g, or -1.
+	ordinal int
 }
 
 // stampGroup is a set of time groups or, with no time groups, a written index, and the
@@ -95,11 +100,14 @@ type stampGroup struct {
 	indexOf map[cesium.ChannelKey]cesium.ChannelKey
 	// size is the number of channels of declared.
 	size int
+	// seenIn holds, for each channel of declared, the last frame that held it with
+	// samples.
+	seenIn []uint64
 	// last is the last stamp of the group.
 	last telem.TimeStamp
 	// clockAt, otherAt, dataLen, and present hold the scan of the current frame: the
 	// raw position of the series of the clock and of another index of the group, or
-	// -1, the length of its first data series that is not empty, and how many of its
+	// -1, the length of its first data series that is not empty, and how many distinct
 	// data channels it holds with samples.
 	clockAt int
 	otherAt int
@@ -137,14 +145,19 @@ func newIndexStamper(
 				last:     cfg.Start,
 			}
 			for i, index := range g.indexes {
-				st.groupOf[index] = stampKey{g: g, position: i}
+				st.groupOf[index] = stampKey{g: g, position: i, ordinal: -1}
 			}
 			for _, group := range ts.groups {
-				g.size += len(group)
 				for _, k := range group {
-					st.groupOf[uint32(k)] = stampKey{g: g, position: -1}
+					st.groupOf[uint32(k)] = stampKey{
+						g:        g,
+						position: -1,
+						ordinal:  g.size,
+					}
+					g.size++
 				}
 			}
+			g.seenIn = make([]uint64, g.size)
 			st.groups = append(st.groups, g)
 		}
 		return st
@@ -161,11 +174,11 @@ func newIndexStamper(
 			ref = stampKey{g: &stampGroup{
 				indexes: []cesium.ChannelKey{idx},
 				last:    cfg.Start,
-			}}
+			}, ordinal: -1}
 			st.groups = append(st.groups, ref.g)
 			st.groupOf[idx] = ref
 		}
-		st.groupOf[k] = stampKey{g: ref.g, position: -1}
+		st.groupOf[k] = stampKey{g: ref.g, position: -1, ordinal: -1}
 	}
 	return st
 }
@@ -190,6 +203,7 @@ func (st *indexStamper) sets(keys channel.Keys) channel.Keys {
 // stamp returns fr with the series of each index it lacks, or the error of a frame
 // whose time does not fit the groups.
 func (st *indexStamper) stamp(fr cesium.Frame) (cesium.Frame, error) {
+	st.frame++
 	for _, g := range st.groups {
 		g.clockAt, g.otherAt, g.dataLen, g.present = -1, -1, 0, 0
 	}
@@ -209,7 +223,12 @@ func (st *indexStamper) stamp(fr cesium.Frame) (cesium.Frame, error) {
 			g.otherAt = i
 		default:
 			if n := fr.RawSeriesAt(i).Len(); n > 0 {
-				g.present++
+				if ref.ordinal < 0 {
+					g.present++
+				} else if g.seenIn[ref.ordinal] != st.frame {
+					g.seenIn[ref.ordinal] = st.frame
+					g.present++
+				}
 				if g.dataLen == 0 {
 					g.dataLen = n
 				}

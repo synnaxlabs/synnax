@@ -142,7 +142,7 @@ func (s *Service) checkTime(
 	}
 	if !*s.cfg.PointerLogEnabled {
 		return validate.PathedError(
-			invalid("the Core's storage layout does not take time groups"),
+			invalid("the Core's storage layout does not take declared time"),
 			cfg.timeField(),
 		)
 	}
@@ -236,14 +236,32 @@ func (s *Service) checkUnwrittenClocks(
 				return err
 			}
 			if sampled {
+				key, at := ts.groupChannelOf(index, byKey)
 				return validate.PathedError(channelInvalid(
-					ts.groups[0][0],
+					key,
 					"already has samples at or after the start",
-				), "time_groups", strconv.Itoa(ts.positions[0]))
+				), "time_groups", strconv.Itoa(at))
 			}
 		}
 	}
 	return nil
+}
+
+// groupChannelOf returns the first channel of the groups of ts whose index is index,
+// and the position of its group in the writer. byKey holds the Cesium channel of each
+// key of the groups.
+func (ts timeSet) groupChannelOf(
+	index channel.Key,
+	byKey map[channel.Key]cesium.Channel,
+) (channel.Key, int) {
+	for i, group := range ts.groups {
+		for _, key := range group {
+			if channel.Key(byKey[key].Index) == index {
+				return key, ts.positions[i]
+			}
+		}
+	}
+	panic(errors.Newf("writer: no channel of a time set has index %d", index))
 }
 
 // sampledFrom reports whether index holds a sample at or after start.
