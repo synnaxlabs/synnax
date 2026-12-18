@@ -107,9 +107,9 @@ func generationOf(name, suffix string) (uint64, bool) {
 
 // pickHead takes the newest head that passes, loads its parts, and removes each newer
 // head that is not complete. It returns nil when the root holds no head that passes and
-// may start as a new database: at most an incomplete head 1, and a log 1 that is
-// missing or holds only zeros. For any other root whose heads are all incomplete or
-// corrupt, it returns an error that wraps place.ErrCorrupt.
+// may start as a new database: at most an incomplete head 1, a log 1 that is missing or
+// holds only zeros, and no part, segment, or check file. For any other root whose heads
+// are all incomplete or corrupt, it returns an error that wraps place.ErrCorrupt.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
