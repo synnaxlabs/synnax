@@ -724,8 +724,7 @@ func (i *Iterator) alignStart(
 			return stamp, next, nil
 		}
 		// On a clock in order, the samples at stamp start at or before start. On a
-		// clock
-		// that falls they may not, and the loop would never end.
+		// clock that falls they may not, and the loop would never end.
 		if next > start {
 			return 0, 0, i.unordered()
 		}
