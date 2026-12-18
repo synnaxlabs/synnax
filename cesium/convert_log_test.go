@@ -430,18 +430,20 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
 	})
 
-	It("Should keep a channel directory that the conversion skipped as skipped, and "+
-		"report it, at each open", func(ctx SpecContext) {
+	DescribeTable("Should keep a channel directory that the conversion skipped as "+
+		"skipped, and report it, at each open", func(ctx SpecContext, write func(
+		disk xfs.FS,
+	),
+	) {
 		root := oldRootOf("two-writers")
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
-		// A crash can leave an empty meta.json beside the old data files.
+		write(disk)
 		sub := MustSucceed(disk.Sub("7"))
-		f := MustSucceed(sub.Open("meta.json", os.O_CREATE|os.O_RDWR))
-		Expect(f.Close()).To(Succeed())
-		f = MustSucceed(sub.Open("1.domain", os.O_CREATE|os.O_RDWR))
+		f := MustSucceed(sub.Open("1.domain", os.O_CREATE|os.O_RDWR))
 		MustSucceed(f.Write([]byte{1, 2, 3, 4}))
 		Expect(f.Close()).To(Succeed())
+		files := filesOf(sub)
 		expectSkippedDir := func() {
 			GinkgoHelper()
 			errs := make(chan error, 4)
@@ -468,9 +470,23 @@ var _ = Describe("Conversion on the pointer log", func() {
 		}
 		expectSkippedDir()
 		expectSkippedDir()
-		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
-		Expect(xfs.ReadFile(disk, "7/meta.json")).To(BeEmpty())
-	})
+		Expect(filesOf(sub)).To(Equal(files))
+	},
+		// A crash can leave an empty meta.json beside the old data files.
+		Entry("with an empty meta.json", func(disk xfs.FS) {
+			sub := MustSucceed(disk.Sub("7"))
+			f := MustSucceed(sub.Open("meta.json", os.O_CREATE|os.O_RDWR))
+			Expect(f.Close()).To(Succeed())
+		}),
+		Entry("of a data channel whose index has no meta.json", func(disk xfs.FS) {
+			Expect(oldlayout.Write(disk, oldlayout.Key{Channel: oldlayout.Channel{
+				Key:      7,
+				DataType: telem.Float64T,
+				Index:    9,
+				Version:  3,
+			}})).To(Succeed())
+		}),
+	)
 
 	It("Should open a root whose old layout held a virtual channel with no error and "+
 		"no stored size at each open", func(ctx SpecContext) {
