@@ -13,8 +13,9 @@
 # must not reach the AWS role or the build bots. Other workflows run pull request code
 # on the build bots, some of it from approved forks, and the bots keep their disks, so
 # only jobs on GitHub runners hold the AWS role. Nothing runs until the PREVIEW_*
-# variables exist. PREVIEW_DEVICES set to true adds the embedded Driver and the
-# simulated devices, which need the host script and settings of this checkout.
+# variables exist. PREVIEW_DEVICES set to true, or the preview/devices label on the pull
+# request, adds the embedded Driver and the simulated devices, which need the host
+# script and settings of this checkout.
 
 name: Preview
 
@@ -24,14 +25,16 @@ on:
     # deploy in the same group and cancel one of them.
     types: [synchronize, reopened, labeled, unlabeled, closed]
 
-# A new push or the close cancels the run it replaces. A removed label, or an added one
-# other than preview, gets a group of its own, so it never cancels a deploy or a
-# teardown.
+# A new push or the close cancels the run it replaces. A change to the preview/devices
+# label on an open pull request redeploys. Any other label change, except an added
+# preview label, gets a group of its own, so it never cancels a deploy or a teardown.
 concurrency:
   group:
     preview-${{ github.event.pull_request.number }}${{ (github.event.action ==
-    'unlabeled' || (github.event.action == 'labeled' && github.event.label.name !=
-    'preview')) && format('-{0}', github.run_id) || '' }}
+    'unlabeled' || github.event.action == 'labeled') && !(github.event.action ==
+    'labeled' && github.event.label.name == 'preview') &&
+    !(github.event.pull_request.state == 'open' && github.event.label.name ==
+    'preview/devices') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions: {}
@@ -45,10 +48,11 @@ jobs:
   build:
     if:
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.PREVIEW_INSTANCE_ID != '' && github.event.action != 'closed' &&
-      github.event.action != 'unlabeled' &&
+      vars.PREVIEW_INSTANCE_ID != '' && github.event.pull_request.state == 'open' &&
       contains(github.event.pull_request.labels.*.name, 'preview') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'preview')
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'preview' || github.event.label.name ==
+      'preview/devices')
     # A build bot has 8 cores and keeps the Go build and module caches on its disk
     # between jobs.
     runs-on: ubuntu-build-bot
@@ -60,7 +64,9 @@ jobs:
       pull-requests: read
     timeout-minutes: 30
     env:
-      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+      DEVICES:
+        ${{ vars.PREVIEW_DEVICES == 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'preview/devices') }}
     outputs:
       commit: ${{ steps.copy.outputs.commit }}
       driver_found: ${{ steps.driver.outputs.found }}
@@ -150,7 +156,7 @@ jobs:
         continue-on-error: true
         if:
           steps.core.outputs.image != '' && vars.PREVIEW_SKIP_CORE_BUILD == 'true' &&
-          vars.PREVIEW_DEVICES != 'true'
+          env.DEVICES != 'true'
         env:
           SOURCE: ${{ steps.core.outputs.image }}
           COMMIT: ${{ steps.core.outputs.commit }}
@@ -264,7 +270,9 @@ jobs:
       pull-requests: write
     timeout-minutes: 15
     env:
-      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+      DEVICES:
+        ${{ vars.PREVIEW_DEVICES == 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'preview/devices') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -341,11 +349,13 @@ jobs:
           DRIVER_NOTE: ${{ steps.push.outputs.driver_note }}
         run: |
           if [ "$DRIVER_FOUND" = true ]; then
-            text="It runs the embedded Driver, connected to simulated OPC UA, Modbus
-          TCP, HTTP, and MQTT devices. Each has a stopped read task, with data
-          saving off. Start a task from the Console to stream live data. The NI devices (a cDAQ-9178 with three modules, and a
-          USB-6289) and the LabJack T4, T7, and T8 are records only: their device and
-          task forms open, but no hardware backs them, so their tasks do not run.
+            text="It runs the embedded Driver, connected to five devices each of
+          simulated OPC UA, Modbus TCP, HTTP, and MQTT. Each has a stopped read task,
+          with data saving off. Start a task from the Console to stream live data. The
+          NI devices (a cDAQ-9178 with three modules, and a USB-6289) and the LabJack
+          T4, T7, and T8 are records only, and most have a stopped read task. Their
+          device and task forms open, but no hardware backs them, so their tasks do not
+          run.
           $DRIVER_NOTE"
           elif [ "$DEVICES" = true ]; then
             text="It has no Driver, so it has no hardware tasks. $DRIVER_NOTE"
