@@ -10,6 +10,8 @@
 #pragma once
 
 #include <functional>
+#include <optional>
+#include <string>
 
 #include "x/cpp/errors/errors.h"
 
@@ -44,4 +46,13 @@ inline const auto CLOSED = BASE.sub("closed");
 inline const auto WARNING = BASE.sub("warning");
 /// @brief Multiple frames arrived for same channel in one cycle, older data discarded.
 inline const auto DATA_DROPPED = WARNING.sub("data_dropped");
+/// @brief A filter cutoff is near the Nyquist frequency of its samples.
+inline const auto NEAR_NYQUIST = WARNING.sub("near_nyquist");
+
+/// @brief returns the status message of a warning that has its own, or nothing. The
+/// data of the warning is the status description.
+inline std::optional<std::string> warning_message(const x::errors::Error &err) {
+    if (err.matches(NEAR_NYQUIST)) return "Cutoff is near the Nyquist limit";
+    return std::nullopt;
+}
 }

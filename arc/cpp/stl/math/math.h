@@ -851,7 +851,7 @@ private:
             fc,
             1 / dt
         );
-        ctx.report_error(x::errors::Error(runtime::errors::WARNING, msg.data()));
+        ctx.report_error(x::errors::Error(runtime::errors::NEAR_NYQUIST, msg.data()));
     }
 };
 

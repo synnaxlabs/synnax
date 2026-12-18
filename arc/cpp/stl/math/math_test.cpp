@@ -2655,7 +2655,11 @@ TEST(MathFilterTest, WarnsOnceWhenTheCutoffIsNearTheNyquistFrequency) {
     write_source_f64(source, {3, 4}, {19 * ms, 29 * ms});
     ASSERT_NIL(node->next(ctx));
     ASSERT_EQ(errors.size(), 1);
-    ASSERT_MATCHES(errors[0], runtime::errors::WARNING);
+    ASSERT_MATCHES(errors[0], runtime::errors::NEAR_NYQUIST);
+    EXPECT_EQ(
+        runtime::errors::warning_message(errors[0]),
+        "Cutoff is near the Nyquist limit"
+    );
     EXPECT_EQ(
         errors[0].data(),
         "The low_pass cutoff of 50 Hz is 0.49 or more times the 100 Hz sample rate, "
