@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, impact, resource } from "@synnaxlabs/client";
+import { group, impact, resource, type Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Flux, Group } from "@synnaxlabs/pluto";
@@ -82,15 +82,47 @@ const retrieve: Tree.Retrieve = async (c, key) => await c.groups.retrieve({ key 
 export const createTreeItems = (
   members: PlatformGroup.Member[],
 ): { group: Tree.Item } => {
-  const membersOf = ({ type }: resource.ID): PlatformGroup.Member[] => {
-    if (!PlatformGroup.isScope(type)) throw new Error(`no tree holds ${type} groups`);
-    return members.filter((m) => group.MEMBER_RULES[m.type].scope === type);
+  const membersOf = (scope: resource.Type): PlatformGroup.Member[] => {
+    if (!PlatformGroup.isScope(scope)) throw new Error(`no tree holds ${scope} groups`);
+    return members.filter((m) => group.MEMBER_RULES[m.type].scope === scope);
   };
 
-  const children: Tree.Children = ({ client, id, root }) => [
-    Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-    ...membersOf(root).map((m) => m.children(client, id.key)),
+  const sourcesOf = (
+    client: Synnax,
+    key: group.Key,
+    scope: resource.Type,
+  ): Tree.Source[] => [
+    Tree.createSource(
+      client.groups,
+      { parents: [group.resourceID(key)] },
+      Tree.toResource("group"),
+    ),
+    ...membersOf(scope).map((m) => m.children(client, key)),
   ];
+
+  const children: Tree.Children = ({ client, id, root }) =>
+    sourcesOf(client, id.key, root.type);
+
+  const contents: Tree.Contents = async ({ client, keys }) => {
+    const groups = await client.groups.retrieve({ key: keys });
+    const found = await Promise.all(
+      groups.map(async ({ key, scope }) => {
+        const ids = (
+          await Promise.all(
+            sourcesOf(client, key, scope).map(
+              async (source) => await source.retrieveAll(),
+            ),
+          )
+        )
+          .flat()
+          .map(({ id }) => id);
+        const nested = ids.filter(({ type }) => type === "group").map((id) => id.key);
+        if (nested.length === 0) return ids;
+        return [...ids, ...(await contents({ client, keys: nested }))];
+      }),
+    );
+    return found.flat();
+  };
 
   const retrieveChildren = async (
     props: Tree.ChildrenProps,
@@ -149,6 +181,10 @@ export const createTreeItems = (
     const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasDeletePermission = Access.useDeleteGranted(ids);
     const { update: ungroupInBatch } = ungroup.useUpdate();
+    const handleDelete = Tree.useDeleteSelection(props);
+    // A channel group's name is part of each channel path in it, so its delete plans
+    // through the Core.
+    const inChannels = rootID.type === "channel";
     const openPlan = Impact.useDialog();
     const createEmptyGroup = PlatformGroup.useCreateEmpty({
       parent: ids[0],
@@ -168,7 +204,7 @@ export const createTreeItems = (
     );
     const ungroupIcon = isDelete ? <Icon.Delete /> : <Icon.Group />;
     const handleUngroup = () => {
-      if (rootID.type !== "channel") {
+      if (!inChannels) {
         ungroupInBatch(props);
         return;
       }
@@ -177,7 +213,7 @@ export const createTreeItems = (
         names: resources.map(({ name }) => name),
       });
     };
-    const creators = isSingle ? membersOf(rootID) : [];
+    const creators = isSingle ? membersOf(rootID.type) : [];
     return (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && (
@@ -209,7 +245,7 @@ export const createTreeItems = (
             <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
           </>
         )}
-        {rootID.type === "channel" && (
+        {inChannels && (
           <>
             <Framer.DownloadDataMenuItem
               folders={keys}
@@ -221,11 +257,14 @@ export const createTreeItems = (
           </>
         )}
         <Menu.Divider />
-        {hasDeletePermission && (parentID != null || rootID.type === "channel") && (
+        {hasDeletePermission && (inChannels || (parentID != null && !isDelete)) && (
           <Menu.Item itemKey="ungroup" onClick={handleUngroup}>
             {ungroupIcon}
             {isDelete ? "Delete" : `Delete ${isSingle ? "folder" : "folders"} only`}
           </Menu.Item>
+        )}
+        {!inChannels && handleDelete != null && (
+          <ContextMenu.DeleteItem onClick={handleDelete} />
         )}
         <Menu.Divider />
         <ContextMenu.ReloadConsoleItem />
@@ -242,7 +281,7 @@ export const createTreeItems = (
     canDrop: (props) => {
       const types = new Set<resource.Type>([
         "group",
-        ...membersOf(props.root).map(({ type }) => type),
+        ...membersOf(props.root.type).map(({ type }) => type),
       ]);
       return (
         props.moved.every(({ id }) => types.has(id.type)) &&
@@ -252,6 +291,8 @@ export const createTreeItems = (
     useDrop,
     haulItems: ({ id }) => [id],
     ContextMenu: TreeContextMenu,
+    delete: async ({ client, keys }) => await client.groups.delete(keys),
+    contents,
   });
 
   return { group: TreeItem };
