@@ -119,7 +119,7 @@ export const translate: Translate = (
     return translateY(a, v);
   }
   if (typeof b === "object" && "x" in b && typeof b.x === "string") {
-    const amnt = construct(v);
+    const amnt = construct(v as Crude);
     const root = construct(a);
     if (b.x === "left") amnt.x = -amnt.x;
     else if (b.x === "center") amnt.x = 0;

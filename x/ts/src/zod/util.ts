@@ -160,10 +160,10 @@ const walk = (
       }
       const discriminator = def.discriminator as string;
       const value = narrow.isObject(values) ? values[discriminator] : undefined;
-      const option: z.core.SomeType | undefined = getDiscriminatedOption(
+      const option = getDiscriminatedOption(
         schema as z.ZodDiscriminatedUnion,
         value as never,
-      );
+      ) as $ZodType | undefined;
       if (option == null) return NOT_FOUND;
       found.push({ path: [...parts.slice(0, index), discriminator], value });
       return walk(option, parts, index, values, found);

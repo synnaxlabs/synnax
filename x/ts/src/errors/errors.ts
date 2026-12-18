@@ -170,8 +170,9 @@ export const fromUnknown = (value: unknown): Error => {
   if (value instanceof Error) return value;
   let message: string;
   try {
-    const json: string | undefined = JSON.stringify(value);
-    message = json ?? String(value);
+    // JSON.stringify returns undefined for a function or a symbol.
+    const json: unknown = JSON.stringify(value);
+    message = typeof json === "string" ? json : String(value);
   } catch {
     message = String(value);
   }
