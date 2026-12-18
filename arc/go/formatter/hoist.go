@@ -46,7 +46,8 @@ func DeclarationHoists(content string, cfgs ...parser.Config) []LineMove {
 	return moves
 }
 
-// HoistDeclarations applies DeclarationHoists to content.
+// HoistDeclarations applies DeclarationHoists to content. It drops the blank lines
+// directly above each declaration that it moves.
 func HoistDeclarations(content string, cfgs ...parser.Config) string {
 	moves := DeclarationHoists(content, cfgs...)
 	if len(moves) == 0 {
@@ -56,6 +57,9 @@ func HoistDeclarations(content string, cfgs ...parser.Config) string {
 	moved := make(set.Set[int])
 	byAnchor := make(map[int][]string)
 	for _, m := range moves {
+		for i := m.Start - 1; i > m.Anchor && strings.TrimSpace(lines[i]) == ""; i-- {
+			moved.Add(i)
+		}
 		for i := m.Start; i < m.End; i++ {
 			moved.Add(i)
 			byAnchor[m.Anchor] = append(byAnchor[m.Anchor], lines[i])

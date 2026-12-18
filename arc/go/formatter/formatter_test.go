@@ -113,7 +113,12 @@ var _ = Describe("Formatter", func() {
 		Entry(
 			"leaves a comment above a blank line in place",
 			"sequence main() {\n    stage s {\n        true => next\n    }\n    // section\n\n    a := 1\n}",
-			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n    // section\n\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n    // section\n}",
+		),
+		Entry(
+			"drops the blank line above a moved declaration",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
 		),
 		Entry(
 			"leaves the previous step's trailing comment in place",
@@ -696,6 +701,10 @@ var _ = Describe("Formatter", func() {
 			"func a() {}\n\nfunc b() {}\n\nsequence s() {\n    stage init {}\n}"),
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}"),
+		Entry(
+			"declaration after a blank line below a stage",
+			"sequence main() {\n    stage s {\n        wait(1s)\n    }\n\n    a := 1\n}",
+		),
 		Entry("multi sequential comments",
 			"x := 1 // first\n// second\n// third\ny := 2"),
 		Entry(
