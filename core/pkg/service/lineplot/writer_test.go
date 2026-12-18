@@ -91,6 +91,30 @@ func fixed(hex string) *color.Ref {
 	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
 }
 
+// xValue is the x1 kind of a plot against a value channel. Every suite channel is
+// float64.
+var xValue = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
+
+// timeKind returns the x1 kind of a plot against time in mode.
+func timeKind(mode lineplot.TimeMode) lineplot.XAxisKind {
+	return lineplot.XAxisKind{Variant: lineplot.TimeXAxisKind{Mode: mode}}
+}
+
+// setTimeMode returns the action that plots against time in mode with no x1 channel.
+func setTimeMode(mode lineplot.TimeMode) lineplot.Action {
+	return lineplot.NewSetXChannelAction(
+		lineplot.SetXChannelPayload{Kind: timeKind(mode)},
+	)
+}
+
+// valued returns plot with the x1 kind of a value channel when it has an x1 channel.
+func valued(plot lineplot.LinePlot) lineplot.LinePlot {
+	if plot.Channels.X1 != nil {
+		plot.Axes.X1.Kind = xValue
+	}
+	return plot
+}
+
 // createPlot creates a line plot named "test" in the suite project.
 func createPlot(ctx SpecContext) lineplot.LinePlot {
 	GinkgoHelper()
@@ -165,12 +189,12 @@ var _ = Describe("Writer", func() {
 			"Should populate lines from channel and range bindings supplied at creation",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
-				plot := defaults.Fill(lineplot.LinePlot{
+				plot := valued(defaults.Fill(lineplot.LinePlot{
 					Project:  &proj.Key,
 					Name:     "test",
-					Channels: lineplot.Channels{X1: ch10, Y1: []channel.Key{ch5, ch6}},
+					Channels: lineplot.Channels{X1: &ch10, Y1: []channel.Key{ch5, ch6}},
 					Ranges:   refs(rk1),
-				})
+				}))
 				Expect(svc.NewWriter(tx).Create(ctx, &plot)).To(Succeed())
 				var res lineplot.LinePlot
 				Expect(
@@ -249,12 +273,12 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should materialize one line per channel across every range",
 			func(ctx SpecContext) {
-				plot := defaults.Fill(lineplot.LinePlot{
+				plot := valued(defaults.Fill(lineplot.LinePlot{
 					Project:  &proj.Key,
 					Name:     "test",
-					Channels: lineplot.Channels{X1: ch10},
+					Channels: lineplot.Channels{X1: &ch10},
 					Ranges:   refs(rk1, rk2),
-				})
+				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &plot)
 				})).To(Succeed())
@@ -281,12 +305,12 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should give materialized lines the schema default styling",
 			func(ctx SpecContext) {
-				plot := defaults.Fill(lineplot.LinePlot{
+				plot := valued(defaults.Fill(lineplot.LinePlot{
 					Project:  &proj.Key,
 					Name:     "test",
-					Channels: lineplot.Channels{X1: ch10},
+					Channels: lineplot.Channels{X1: &ch10},
 					Ranges:   refs(rk1),
-				})
+				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &plot)
 				})).To(Succeed())
@@ -315,12 +339,12 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should remove a channel's lines when the channel is removed",
 			func(ctx SpecContext) {
-				plot := defaults.Fill(lineplot.LinePlot{
+				plot := valued(defaults.Fill(lineplot.LinePlot{
 					Project:  &proj.Key,
 					Name:     "test",
-					Channels: lineplot.Channels{X1: ch10, Y1: []channel.Key{ch5, ch6}},
+					Channels: lineplot.Channels{X1: &ch10, Y1: []channel.Key{ch5, ch6}},
 					Ranges:   refs(rk1),
-				})
+				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &plot)
 				})).To(Succeed())
@@ -346,19 +370,19 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should rekey a y-axis's lines when the x-channel changes",
 			func(ctx SpecContext) {
-				plot := defaults.Fill(lineplot.LinePlot{
+				plot := valued(defaults.Fill(lineplot.LinePlot{
 					Project:  &proj.Key,
 					Name:     "test",
-					Channels: lineplot.Channels{X1: ch10, Y1: []channel.Key{ch5}},
+					Channels: lineplot.Channels{X1: &ch10, Y1: []channel.Key{ch5}},
 					Ranges:   refs(rk1),
-				})
+				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &plot)
 				})).To(Succeed())
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewSetXChannelAction(lineplot.SetXChannelPayload{
-							AxisKey: lineplot.XAxisKeyX1, Channel: ch20,
+							Channel: &ch20, Kind: xValue,
 						}),
 					}),
 				).To(Succeed())
@@ -754,12 +778,12 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reconcile lines when SetChannels replaces the channel set",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(lineplot.LinePlot{
+					plot := valued(defaults.Fill(lineplot.LinePlot{
 						Project:  &proj.Key,
 						Name:     "test",
-						Channels: lineplot.Channels{X1: ch10, Y1: []channel.Key{ch5}},
+						Channels: lineplot.Channels{X1: &ch10, Y1: []channel.Key{ch5}},
 						Ranges:   refs(rk1),
-					})
+					}))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &plot)
 					})).To(Succeed())
@@ -788,15 +812,15 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should preserve styling of surviving channels under SetChannels",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(lineplot.LinePlot{
+					plot := valued(defaults.Fill(lineplot.LinePlot{
 						Project: &proj.Key,
 						Name:    "test",
 						Channels: lineplot.Channels{
-							X1: ch10,
+							X1: &ch10,
 							Y1: []channel.Key{ch5, ch6},
 						},
 						Ranges: refs(rk1),
-					})
+					}))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &plot)
 					})).To(Succeed())
@@ -859,7 +883,7 @@ var _ = Describe("Writer", func() {
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetXChannelAction(
 								lineplot.SetXChannelPayload{
-									AxisKey: lineplot.XAxisKeyX1, Channel: ch99,
+									Channel: &ch99, Kind: xValue,
 								},
 							),
 						}),
@@ -872,24 +896,48 @@ var _ = Describe("Writer", func() {
 							Exec(ctx, db),
 					).
 						To(Succeed())
-					Expect(res.Channels.X1).To(Equal(ch99))
+					Expect(res.Channels.X1).To(HaveValue(Equal(ch99)))
 				},
 			)
 
-			It(
-				"Should reject SetXChannel targeting a y-axis with validate.ErrValidation",
-				func(ctx SpecContext) {
+			DescribeTable(
+				"Should refuse an x1 kind that does not match the x1 channel",
+				func(ctx SpecContext, ch *channel.Key, kind lineplot.XAxisKind) {
 					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetXChannelAction(
-								lineplot.SetXChannelPayload{
-									AxisKey: lineplot.XAxisKey("y1"), Channel: ch1,
-								},
+								lineplot.SetXChannelPayload{Channel: ch, Kind: kind},
 							),
 						}),
-					).Error().
-						To(MatchError(validate.ErrValidation))
+					).To(MatchError(ContainSubstring("does not match the data type")))
+					var res lineplot.LinePlot
+					Expect(svc.NewRetrieve().
+						Where(lineplot.MatchKeys(plot.Key)).
+						Entry(&res).
+						Exec(ctx, db)).To(Succeed())
+					Expect(res.Channels.X1).To(BeNil())
+				},
+				Entry(
+					"time for a float channel",
+					&ch1,
+					timeKind(lineplot.TimeModeAbsolute),
+				),
+				Entry("value for no channel", nil, xValue),
+			)
+
+			It(
+				"Should refuse an x1 channel that does not exist",
+				func(ctx SpecContext) {
+					plot := createPlot(ctx)
+					missing := channel.Key(1 << 30)
+					Expect(
+						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
+							lineplot.NewSetXChannelAction(lineplot.SetXChannelPayload{
+								Channel: &missing, Kind: xValue,
+							}),
+						}),
+					).To(MatchError(ContainSubstring("does not exist")))
 				},
 			)
 
@@ -957,12 +1005,12 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should keep a channel's line when SetRanges replaces the range set",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(lineplot.LinePlot{
+					plot := valued(defaults.Fill(lineplot.LinePlot{
 						Project:  &proj.Key,
 						Name:     "test",
-						Channels: lineplot.Channels{X1: ch10, Y1: []channel.Key{ch5}},
+						Channels: lineplot.Channels{X1: &ch10, Y1: []channel.Key{ch5}},
 						Ranges:   refs(rk1),
-					})
+					}))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &plot)
 					})).To(Succeed())
@@ -995,12 +1043,12 @@ var _ = Describe("Writer", func() {
 							},
 						}}
 					}
-					plot := defaults.Fill(lineplot.LinePlot{
+					plot := valued(defaults.Fill(lineplot.LinePlot{
 						Project:  &proj.Key,
 						Name:     "test",
-						Channels: lineplot.Channels{X1: ch10, Y1: []channel.Key{ch5}},
+						Channels: lineplot.Channels{X1: &ch10, Y1: []channel.Key{ch5}},
 						Ranges:   []ranger.Ref{window(telem.Minute)},
-					})
+					}))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &plot)
 					})).To(Succeed())
@@ -1237,7 +1285,6 @@ var _ = Describe("Writer", func() {
 									Key:         key,
 									YAxis:       stored.YAxis,
 									YChannel:    stored.YChannel,
-									XChannel:    stored.XChannel,
 									StrokeWidth: 4,
 									Aggregation: lineplot.AggregationAverage,
 									Detail:      lineplot.DetailHigh,
@@ -1373,7 +1420,7 @@ var _ = Describe("Writer", func() {
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewSetXChannelAction(lineplot.SetXChannelPayload{
-							AxisKey: lineplot.XAxisKeyX1, Channel: ch1,
+							Channel: &ch1, Kind: xValue,
 						}),
 						lineplot.NewAddRangeAction(
 							lineplot.AddRangePayload{Range: keyRef(r)},
@@ -1391,7 +1438,7 @@ var _ = Describe("Writer", func() {
 						Exec(ctx, db),
 				).
 					To(Succeed())
-				Expect(res.Channels.X1).To(Equal(ch1))
+				Expect(res.Channels.X1).To(HaveValue(Equal(ch1)))
 				Expect(uncolored(res.Ranges)).To(Equal(refs(r)))
 				Expect(res.Channels.Y1).To(ConsistOf(ch10))
 			})
@@ -1415,7 +1462,7 @@ var _ = Describe("Writer", func() {
 							},
 						),
 						lineplot.NewSetXChannelAction(lineplot.SetXChannelPayload{
-							AxisKey: lineplot.XAxisKeyX1, Channel: ch5,
+							Channel: &ch5, Kind: xValue,
 						}),
 					}
 					Expect(
@@ -2047,25 +2094,19 @@ var _ = Describe("Range compare", func() {
 	})
 
 	Describe("Time mode", func() {
-		It("Should set the time mode of an x axis", func(ctx SpecContext) {
+		It("Should set the time mode of x1", func(ctx SpecContext) {
 			p := create(ctx, lineplot.LinePlot{})
-			mode := lineplot.TimeModeRelative
 			Expect(dispatch(ctx, p.Key, "d1", []lineplot.Action{
-				lineplot.NewSetAxisTimeModeAction(lineplot.SetAxisTimeModePayload{
-					Key: lineplot.XAxisKeyX1, TimeMode: &mode,
-				}),
+				setTimeMode(lineplot.TimeModeRelative),
 			})).To(Succeed())
-			res := retrieve(ctx, p.Key)
-			Expect(res.Axes.X1.TimeMode).To(HaveValue(Equal(mode)))
-			Expect(res.Axes.X2.TimeMode).To(BeNil())
+			Expect(retrieve(ctx, p.Key).Axes.X1.Kind).
+				To(Equal(timeKind(lineplot.TimeModeRelative)))
 		})
 
 		It(
 			"Should return the bounds to auto on a change of mode",
 			func(ctx SpecContext) {
 				p := create(ctx, lineplot.LinePlot{})
-				relative := lineplot.TimeModeRelative
-				absolute := lineplot.TimeModeAbsolute
 				manual := lineplot.ManualBounds{Lower: true, Upper: true}
 				setBounds := lineplot.NewSetAxisBoundsAction(
 					lineplot.SetAxisBoundsPayload{
@@ -2074,20 +2115,13 @@ var _ = Describe("Range compare", func() {
 						ManualBounds: manual,
 					},
 				)
-				setMode := func(m *lineplot.TimeMode) lineplot.Action {
-					return lineplot.NewSetAxisTimeModeAction(
-						lineplot.SetAxisTimeModePayload{
-							Key: lineplot.XAxisKeyX1, TimeMode: m,
-						},
-					)
-				}
 				Expect(dispatch(ctx, p.Key, "d1", []lineplot.Action{
 					setBounds,
-					setMode(&absolute),
+					setTimeMode(lineplot.TimeModeAbsolute),
 				})).To(Succeed())
 				Expect(retrieve(ctx, p.Key).Axes.X1.ManualBounds).To(Equal(manual))
 				Expect(dispatch(ctx, p.Key, "d1", []lineplot.Action{
-					setMode(&relative),
+					setTimeMode(lineplot.TimeModeRelative),
 				})).To(Succeed())
 				x1 := retrieve(ctx, p.Key).Axes.X1
 				Expect(x1.Bounds).To(BeNil())
@@ -2111,9 +2145,7 @@ var _ = Describe("Range compare", func() {
 				GinkgoHelper()
 				p := create(ctx, lineplot.LinePlot{Ranges: refs})
 				Expect(dispatch(ctx, p.Key, "d1", []lineplot.Action{
-					lineplot.NewSetAxisTimeModeAction(lineplot.SetAxisTimeModePayload{
-						Key: lineplot.XAxisKeyX1, TimeMode: &relative,
-					}),
+					setTimeMode(relative),
 					lineplot.NewSetAxisBoundsAction(lineplot.SetAxisBoundsPayload{
 						Key:          lineplot.AxisKeyX1,
 						Bounds:       &spatial.ClosedBounds{Upper: 60},
@@ -2125,13 +2157,13 @@ var _ = Describe("Range compare", func() {
 			expectAbsolute := func(ctx SpecContext, key lineplot.Key) {
 				GinkgoHelper()
 				x1 := retrieve(ctx, key).Axes.X1
-				Expect(x1.TimeMode).To(BeNil())
+				Expect(x1.Kind).To(Equal(timeKind(lineplot.TimeModeAbsolute)))
 				Expect(x1.ManualBounds).To(Equal(lineplot.ManualBounds{}))
 			}
 			expectRelative := func(ctx SpecContext, key lineplot.Key) {
 				GinkgoHelper()
 				x1 := retrieve(ctx, key).Axes.X1
-				Expect(x1.TimeMode).To(HaveValue(Equal(relative)))
+				Expect(x1.Kind).To(Equal(timeKind(relative)))
 				Expect(x1.ManualBounds).To(Equal(
 					lineplot.ManualBounds{Lower: true, Upper: true},
 				))
@@ -2208,15 +2240,6 @@ var _ = Describe("Range compare", func() {
 					ManualBounds: lineplot.ManualBounds{Lower: true, Upper: true},
 				}),
 			})).To(MatchError(ContainSubstring("must be less than upper")))
-		})
-
-		It("Should reject a time mode for an unknown x axis", func(ctx SpecContext) {
-			p := create(ctx, lineplot.LinePlot{})
-			Expect(dispatch(ctx, p.Key, "d1", []lineplot.Action{
-				lineplot.NewSetAxisTimeModeAction(lineplot.SetAxisTimeModePayload{
-					Key: lineplot.XAxisKey("y1"),
-				}),
-			})).Error().To(MatchError(ContainSubstring(`unknown x-axis "y1"`)))
 		})
 	})
 })
