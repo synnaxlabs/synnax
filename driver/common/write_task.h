@@ -131,7 +131,7 @@ protected:
         std::vector<std::string> refused;
         for (const auto &[key, s]: frame) {
             const auto it = this->commands.channels.find(key);
-            if (it == this->commands.channels.end()) continue;
+            if (it == this->commands.channels.end() || s.empty()) continue;
             for (auto &c: it->second.converted) {
                 if (s.data_type() == c.data_type) {
                     c.value = s.at(-1);
