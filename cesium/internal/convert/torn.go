@@ -737,8 +737,9 @@ func (s *splitter) writeOrder(
 // index, is one that no record holds and that took the first stamp of d: the first
 // sample of d that an old delete took when it stored the start one stamp early. By the
 // order of the writes, samples that a delete took from the record before d take the
-// stamps before that one. With no such order to read, any unused sample right before d
-// counts.
+// stamps before that one. With a record before d whose order is out of reach, nothing
+// tells them apart, so d keeps its start. With no record before d in its file, any
+// unused sample right before d counts.
 func (s *splitter) tookFirst(d pointer, from spot) (bool, error) {
 	prev, off, ok := s.previous(d)
 	if off == d.offset {
@@ -746,12 +747,10 @@ func (s *splitter) tookFirst(d pointer, from spot) (bool, error) {
 	}
 	if ok {
 		o, known, err := s.writeOrder(d, prev, off, from)
-		if err != nil {
+		if err != nil || !known {
 			return false, err
 		}
-		if known {
-			return o.last+o.between == o.own, nil
-		}
+		return o.last+o.between == o.own, nil
 	}
 	unused, _, err := s.span(d.file, off, d.offset, 1)
 	if err != nil {

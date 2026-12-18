@@ -1565,7 +1565,7 @@ var _ = Describe("Torn records", func() {
 	DescribeTable(
 		"Should start a fixed-type data record that an old delete stored one stamp "+
 			"early one stamp later, when a sector edge cuts it between its times and "+
-			"its size and the order of the writes is out of reach",
+			"its size, as the first record of its data file",
 		func(r tornRoot) {
 			for _, tear := range between {
 				moved, n := r.torn(2, 1, tear)
@@ -1576,21 +1576,47 @@ var _ = Describe("Torn records", func() {
 				)
 			}
 		},
-		Entry("as the first record of its data file", tornRoot{
+		Entry("after a data roll", tornRoot{
 			index:     whole,
 			data:      []record{{10, 11, 0, 1}, {20, 51, 2, 3}},
 			stamps:    every(10, 80),
 			values:    every(10, 80),
 			dataRolls: []int{1},
 		}),
-		Entry("right after an index roll", tornRoot{
+	)
+
+	It("Should drop a data record that a sector edge cuts between its times and its "+
+		"size, with one stamp more than samples, right after an index roll", func() {
+		// The order of the writes is out of reach, so the unused sample before it can
+		// be the tail of the record before it, and a later start can be one stamp late.
+		r := tornRoot{
 			index:      []record{{10, 11, 0, 1}, {20, 81, 1, 7}},
 			data:       []record{{10, 11, 0, 1}, {20, 51, 2, 3}},
 			stamps:     every(10, 80),
 			values:     every(10, 80),
 			indexRolls: []int{1},
-		}),
-	)
+		}
+		for _, tear := range between {
+			moved, n := r.torn(2, 1, tear)
+			Expect(moved.convert()).To(Equal(upTo(0, n+1)), "tear %d", tear)
+		}
+	})
+
+	It("Should count a growing last data record from its start after the samples "+
+		"that a delete took from the record before it, right after an index roll",
+		func() {
+			r := tornRoot{
+				index:      []record{{10, 31, 0, 3}, {31, 81, 3, 5}},
+				data:       []record{{10, 21, 0, 2}, {31, 81, 3, 4}},
+				stamps:     every(10, 80),
+				values:     every(10, 80),
+				indexRolls: []int{3},
+			}
+			for _, tear := range between {
+				moved, n := r.torn(2, 1, tear)
+				Expect(moved.convert()).To(Equal(upTo(0, n+2)), "tear %d", tear)
+			}
+		})
 
 	DescribeTable(
 		"Should end a fixed-type data record that an old delete stored with one "+
