@@ -40,6 +40,9 @@ const (
 	// nyquistRatio is the product of a cutoff and a sample period at and above which
 	// the cutoff is near the Nyquist frequency.
 	nyquistRatio = 0.49
+	// nyquistRun is the number of time steps in a row with the cutoff near the Nyquist
+	// frequency at which the filter warns, so one long gap in the data does not warn.
+	nyquistRun = 3
 	// nyquistMessage and nyquistDescription are the text of the warning for a cutoff
 	// near the Nyquist frequency.
 	nyquistMessage     = "Cutoff is near the Nyquist limit"
@@ -325,8 +328,13 @@ type filterNode struct {
 	// first is the low-pass stage of every kind. second is the low-pass stage at the
 	// high cutoff of band_pass.
 	first, second lowPass
-	// last is the stamp of the last finite sample.
+	// last is the latest stamp of a finite sample.
 	last telem.TimeStamp
+	// out is the last output for a finite sample.
+	out float64
+	// nyquistSteps is the number of time steps in a row with the top cutoff near the
+	// Nyquist frequency.
+	nyquistSteps int
 	// invalidReported is true once Next reported invalid live cutoffs, so it reports
 	// once until they are valid again.
 	invalidReported bool
@@ -340,7 +348,7 @@ var _ node.Node = (*filterNode)(nil)
 func (f *filterNode) Reset(ctx node.Context) {
 	f.State.Reset(ctx)
 	f.first, f.second = lowPass{}, lowPass{}
-	f.last = 0
+	f.last, f.out, f.nyquistSteps = 0, 0, 0
 	f.invalidReported, f.nyquistReported = false, false
 }
 
@@ -400,25 +408,35 @@ func (f *filterNode) step(
 	}
 	dt := 0.0
 	if f.first.primed {
-		dt = max(float64(stamp-f.last)/float64(telem.Second), 0)
+		if stamp <= f.last {
+			return f.out
+		}
+		dt = float64(stamp-f.last) / float64(telem.Second)
 		f.warnNearNyquist(ctx, c, dt)
 	}
 	f.last = stamp
 	switch f.kind {
 	case lowPassKind:
-		return f.first.next(x, c.Cutoff, dt)
+		f.out = f.first.next(x, c.Cutoff, dt)
 	case highPassKind:
-		return x - f.first.next(x, c.Cutoff, dt)
+		f.out = x - f.first.next(x, c.Cutoff, dt)
 	default:
-		return f.second.next(x-f.first.next(x, c.Low, dt), c.High, dt)
+		f.out = f.second.next(x-f.first.next(x, c.Low, dt), c.High, dt)
 	}
+	return f.out
 }
 
 // warnNearNyquist reports, once until a reset, a top cutoff that is at or above
-// nyquistRatio of the sample rate of samples dt seconds apart.
+// nyquistRatio of the sample rate for nyquistRun time steps in a row. dt is the
+// current time step in seconds.
 func (f *filterNode) warnNearNyquist(ctx node.Context, c cutoffs, dt float64) {
 	fc := c.top(f.kind)
-	if f.nyquistReported || dt <= 0 || fc*dt < nyquistRatio {
+	if fc*dt < nyquistRatio {
+		f.nyquistSteps = 0
+		return
+	}
+	f.nyquistSteps++
+	if f.nyquistReported || f.nyquistSteps < nyquistRun {
 		return
 	}
 	f.nyquistReported = true
