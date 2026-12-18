@@ -173,7 +173,22 @@ func (t *Table) TopologicalSort(types []Type) []Type {
 		return types
 	}
 
-	dependencies := t.dependenciesWithin(types)
+	inSet := make(set.Set[string], len(types))
+	for _, typ := range types {
+		inSet.Add(typ.QualifiedName)
+	}
+
+	dependencies := make(map[string][]string, len(types))
+	for _, typ := range types {
+		deps := t.collectDependencies(typ)
+		var filteredDeps []string
+		for _, dep := range deps {
+			if inSet.Contains(dep) && dep != typ.QualifiedName {
+				filteredDeps = append(filteredDeps, dep)
+			}
+		}
+		dependencies[typ.QualifiedName] = filteredDeps
+	}
 
 	// Kahn's algorithm: inDegree[A] = count of types A depends on
 	inDegree := make(map[string]int, len(types))
@@ -232,26 +247,6 @@ func (t *Table) TopologicalSort(types []Type) []Type {
 	return result
 }
 
-// dependenciesWithin returns the dependencies of each of types on the others, by
-// qualified name.
-func (t *Table) dependenciesWithin(types []Type) map[string][]string {
-	inSet := make(set.Set[string], len(types))
-	for _, typ := range types {
-		inSet.Add(typ.QualifiedName)
-	}
-	dependencies := make(map[string][]string, len(types))
-	for _, typ := range types {
-		var filtered []string
-		for _, dep := range t.collectDependencies(typ) {
-			if inSet.Contains(dep) && dep != typ.QualifiedName {
-				filtered = append(filtered, dep)
-			}
-		}
-		dependencies[typ.QualifiedName] = filtered
-	}
-	return dependencies
-}
-
 func (t *Table) collectDependencies(typ Type) []string {
 	var deps []string
 	seen := make(set.Set[string])
@@ -282,34 +277,27 @@ func (t *Table) collectDependencies(typ Type) []string {
 		}
 	}
 
-	for _, ref := range t.directRefs(typ) {
-		addDep(ref)
-	}
-	return deps
-}
-
-// directRefs returns the type references in the declaration of typ, with the
-// references of the payload of each inline variant.
-func (t *Table) directRefs(typ Type) []TypeRef {
-	var refs []TypeRef
-	add := func(r ...TypeRef) { refs = append(refs, r...) }
 	switch form := typ.Form.(type) {
 	case StructForm:
-		add(form.Extends...)
+		for _, extendsRef := range form.Extends {
+			addDep(extendsRef)
+		}
 		for _, field := range UnifiedFields(typ, t) {
-			add(field.Type)
+			addDep(field.Type)
 		}
 	case AliasForm:
-		add(form.Target)
+		addDep(form.Target)
 	case DistinctForm:
-		add(form.Base)
+		addDep(form.Base)
 	case UnionForm:
-		add(form.Extends...)
+		for _, extendsRef := range form.Extends {
+			addDep(extendsRef)
+		}
 		if form.BorrowsEnum() {
-			add(form.Enum)
+			addDep(form.Enum)
 		}
 		for _, variant := range form.Variants {
-			add(variant.Type)
+			addDep(variant.Type)
 			if !variant.Inline {
 				continue
 			}
@@ -317,34 +305,30 @@ func (t *Table) directRefs(typ Type) []TypeRef {
 			// union member rather than emitted as a standalone type, so the union
 			// must inherit the payload's own dependencies (the mixins it extends and
 			// its field types) to be ordered after them.
-			add(t.payloadRefs(typ.Namespace, variant.Type.Name)...)
+			payload, ok := t.Get(variant.Type.Name)
+			if !ok {
+				payload, ok = t.Lookup(typ.Namespace, variant.Type.Name)
+			}
+			if !ok {
+				continue
+			}
+			if sf, ok := payload.Form.(StructForm); ok {
+				for _, extendsRef := range sf.Extends {
+					addDep(extendsRef)
+				}
+				for _, field := range sf.Fields {
+					addDep(field.Type)
+				}
+			}
 		}
 	case EnumForm:
-		add(form.Extends...)
+		for _, extendsRef := range form.Extends {
+			addDep(extendsRef)
+		}
 		if form.Narrows() {
-			add(form.Superset)
+			addDep(form.Superset)
 		}
 	}
-	return refs
-}
 
-// payloadRefs returns the references that the struct name, the payload of an inline
-// variant, extends or holds in its fields.
-func (t *Table) payloadRefs(namespace, name string) []TypeRef {
-	payload, ok := t.Get(name)
-	if !ok {
-		payload, ok = t.Lookup(namespace, name)
-	}
-	if !ok {
-		return nil
-	}
-	sf, ok := payload.Form.(StructForm)
-	if !ok {
-		return nil
-	}
-	refs := slices.Clone(sf.Extends)
-	for _, field := range sf.Fields {
-		refs = append(refs, field.Type)
-	}
-	return refs
+	return deps
 }

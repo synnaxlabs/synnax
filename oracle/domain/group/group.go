@@ -182,9 +182,18 @@ func newMember(
 	for _, expr := range domain.Expressions {
 		switch expr.Name {
 		case "scope":
-			scope, err := scopeOf(expr, data.Enum)
-			if err != nil {
-				return Member{}, err
+			if len(expr.Values) != 1 {
+				return Member{}, errors.Newf(
+					"@group needs one value for scope, not %d", len(expr.Values),
+				)
+			}
+			scope, ok := enumMember(data.Enum, valueOf(expr.Values[0]))
+			if !ok {
+				return Member{}, errors.Newf(
+					"@group has scope %s, which %s does not hold",
+					valueOf(expr.Values[0]),
+					data.Enum.QualifiedName,
+				)
 			}
 			m.Scope = scope
 		case "pinned":
@@ -210,34 +219,23 @@ func newMember(
 	if m.Scope.Name == "" {
 		return Member{}, errors.New("@group needs a scope")
 	}
-	var err error
-	if m.Type, err = resourceTypeOf(typ, data.Enum); err != nil {
-		return Member{}, err
-	}
-	return m, nil
-}
-
-// resourceTypeOf returns the member of enum that the @resource type of typ names.
-func resourceTypeOf(typ, enum resolution.Type) (resolution.EnumValue, error) {
 	var name string
 	if expr, ok := typ.Domains["resource"].Expressions.Find("type"); ok &&
 		len(expr.Values) > 0 {
 		name = valueOf(expr.Values[0])
 	}
 	if name == "" {
-		return resolution.EnumValue{}, errors.New(
-			"@group needs a type with a @resource type",
-		)
+		return Member{}, errors.New("@group needs a type with a @resource type")
 	}
-	member, ok := enumMember(enum, name)
-	if !ok {
-		return resolution.EnumValue{}, errors.Newf(
+	var ok bool
+	if m.Type, ok = enumMember(data.Enum, name); !ok {
+		return Member{}, errors.Newf(
 			"@group has resource type %s, which %s does not hold",
 			name,
-			enum.QualifiedName,
+			data.Enum.QualifiedName,
 		)
 	}
-	return member, nil
+	return m, nil
 }
 
 // hasNameField reports whether typ has a string field named name.
@@ -259,27 +257,6 @@ func keyName(typ resolution.Type, table *resolution.Table) string {
 		}
 	}
 	return ""
-}
-
-// scopeOf returns the member of enum that the scope expression expr names.
-func scopeOf(
-	expr resolution.Expression,
-	enum resolution.Type,
-) (resolution.EnumValue, error) {
-	if len(expr.Values) != 1 {
-		return resolution.EnumValue{}, errors.Newf(
-			"@group needs one value for scope, not %d", len(expr.Values),
-		)
-	}
-	scope, ok := enumMember(enum, valueOf(expr.Values[0]))
-	if !ok {
-		return resolution.EnumValue{}, errors.Newf(
-			"@group has scope %s, which %s does not hold",
-			valueOf(expr.Values[0]),
-			enum.QualifiedName,
-		)
-	}
-	return scope, nil
 }
 
 // enumMember returns the member of enum whose value is value.

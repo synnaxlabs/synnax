@@ -190,9 +190,22 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 		)
 	}
 
-	b, err := r.seededBuilder(livePath, chain, n)
-	if err != nil {
-		return nil, err
+	b := &tableBuilder{
+		r:       r,
+		table:   resolution.NewTable(),
+		done:    set.New[string](),
+		claimed: set.New[string](),
+	}
+
+	// Sibling versions seed the table with their defined declarations. A name a sibling
+	// aliases redirects to its definer.
+	for _, k := range chain.Numbers {
+		if k >= n {
+			break
+		}
+		if err := b.seedSibling(livePath, k); err != nil {
+			return nil, err
+		}
 	}
 	imports, err := b.addImports(ast)
 	if err != nil {
@@ -228,31 +241,6 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 		return nil, err
 	}
 	return f, nil
-}
-
-// seededBuilder returns a table builder for version n of livePath's chain. The versions
-// before n seed its table with their defined declarations. A name that such a version
-// aliases redirects to its definer.
-func (r *Resolver) seededBuilder(
-	livePath string,
-	chain Chain,
-	n int,
-) (*tableBuilder, error) {
-	b := &tableBuilder{
-		r:       r,
-		table:   resolution.NewTable(),
-		done:    set.New[string](),
-		claimed: set.New[string](),
-	}
-	for _, k := range chain.Numbers {
-		if k >= n {
-			break
-		}
-		if err := b.seedSibling(livePath, k); err != nil {
-			return nil, err
-		}
-	}
-	return b, nil
 }
 
 // checkTombstone fails when f is a tombstone that is not the last of several versions
