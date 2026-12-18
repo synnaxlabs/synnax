@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -109,6 +110,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				Clock:    metaIndexCh.Key,
 				Start:    u.start * telem.SecondTS,
 			}))
+			nextLog := awaitNextLog(fs, 1)
 			for i := 0; i == 0 || !MustSucceed(fs.Exists(u.head)); i++ {
 				Expect(i).To(BeNumerically("<", 1_000_000))
 				at := u.start + telem.TimeStamp(i*3)
@@ -117,6 +119,9 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				if switchedTo(fs, nextLog) {
+					nextLog = awaitNextLog(fs, nextLog)
+				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
@@ -268,6 +273,33 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		})
 	}
 })
+
+// awaitNextLog waits until fs holds the whole file of the log after live, which the
+// database makes in the background, and returns its generation. Without that file the
+// live log cannot switch, and refuses a commit once it is full.
+func awaitNextLog(fs xfs.FS, live uint64) uint64 {
+	GinkgoHelper()
+	size := MustSucceed(fs.Stat(log.Name(live))).Size()
+	Eventually(func() (int64, error) {
+		info, err := fs.Stat(log.Name(live + 1))
+		if err != nil {
+			return 0, err
+		}
+		return info.Size(), nil
+	}).Should(Equal(size))
+	return live + 1
+}
+
+// switchedTo reports whether the log of generation is live: its file is all zeros until
+// the switch writes its header.
+func switchedTo(fs xfs.FS, generation uint64) bool {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(log.Name(generation), os.O_RDONLY))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	header := make([]byte, log.HeaderSize)
+	MustSucceed(f.ReadAt(header, 0))
+	return MustBeOk(log.HeaderDB(header)) != 0
+}
 
 var errHigherCrash = errors.New("crash")
 
