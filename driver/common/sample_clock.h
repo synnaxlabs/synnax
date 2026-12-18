@@ -25,7 +25,9 @@ namespace driver::common {
 struct SampleClock {
     virtual ~SampleClock() = default;
 
-    /// @brief resets the sample clock, making it ready for task startup.
+    /// @brief resets the sample clock, making it ready for task startup. Call it just
+    /// after the hardware starts to sample: a hardware-timed clock times the first
+    /// sample at the call, not at the first wait.
     virtual void reset() {}
 
     /// @brief waits for the next acquisition loop to begin, returning the timestamp
@@ -108,6 +110,10 @@ struct HardwareTimedSampleClockConfig {
     /// Expressed as a fraction of the stream period i.e.
     /// (stream_rate.period() * max_back_correction_factor);
     double max_back_correction_factor = 0.5;
+    /// @brief the age of the oldest sample that the hardware keeps unread. Hardware
+    /// that overwrites unread samples gives a late first read the samples of the last
+    /// buffer span, so the clock times that read from then on. Zero sets no bound.
+    x::telem::TimeSpan buffer = x::telem::TimeSpan(0);
 
     [[nodiscard]] x::telem::TimeSpan max_back_correction() const {
         return this->stream_rate.period() * this->max_back_correction_factor;
@@ -157,6 +163,8 @@ class HardwareTimedSampleClock final : public SampleClock {
     /// @brief the number of samples per channel acquired during each acquisition
     /// loop.
     size_t samples_per_chan = 0;
+    /// @brief true from a reset until the first wait.
+    bool started = false;
 
 public:
     explicit HardwareTimedSampleClock(HardwareTimedSampleClockConfig cfg):
@@ -166,13 +174,25 @@ public:
     }
 
     void reset() override {
-        this->prev_system_end = x::telem::Timestamp(0);
-        this->curr_start_sample_time = x::telem::Timestamp(0);
+        // The hardware samples from now on, even when the first read comes later, such
+        // as after a slow writer open. The first wait would time the samples late.
+        const auto now = this->cfg.now();
+        this->prev_system_end = now;
+        this->curr_start_sample_time = now;
         this->integral = 0.0;
         this->prev_error = 0.0;
+        this->started = true;
     }
 
     x::telem::Timestamp wait(x::breaker::Breaker &_) override {
+        if (std::exchange(this->started, false) &&
+            this->cfg.buffer > x::telem::TimeSpan(0)) {
+            const auto oldest = this->cfg.now() - this->cfg.buffer;
+            if (this->curr_start_sample_time < oldest) {
+                this->curr_start_sample_time = oldest;
+                this->prev_system_end = oldest;
+            }
+        }
         if (this->curr_start_sample_time == 0) {
             const auto now = this->cfg.now();
             this->curr_start_sample_time = now;
