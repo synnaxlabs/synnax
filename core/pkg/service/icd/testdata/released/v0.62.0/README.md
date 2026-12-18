@@ -14,6 +14,7 @@ value under `gorp.ICD`.
 | `plant_b.hex`, `plant_b.json` | The same float enum values as `plant_a` in a second ICD         |
 | `enum_kinds.hex`              | The messages of `../../decode/enum_kinds.json`                  |
 | `scaled_enum.hex`             | The messages of `../../decode/scaled_enum.json`                 |
+| `can.hex`, `can.json`         | A classic, a masked extended, and a bitrate switched CAN FD ID  |
 
 The `status` message of `plant_a` holds these fields:
 
