@@ -261,6 +261,7 @@ func benchRetrieveKeys[K gorp.Key, T any, E interface {
 	*T
 	gorp.Entry[K]
 }](b *testing.B, db *gorp.DB, newRetrieve func() gorp.Retrieve[K, E], keys []K) {
+	b.Helper()
 	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
