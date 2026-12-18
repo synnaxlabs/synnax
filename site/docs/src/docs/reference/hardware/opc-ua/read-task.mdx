@@ -242,6 +242,11 @@ request. To use the time from the server instead:
 The Driver then uses the value of that node as the timestamp of every channel in the
 task. Only one channel can be the index.
 
+Timestamps in an index channel must increase. When the timestamp from the server is not
+after the last one in the index channel, the task skips the sample for every channel on
+that index. When the timestamps do not increase for 5 seconds, the task shows the
+warning "Index timestamps not increasing".
+
 <Divider.Divider x />
 
 ## Bad values
@@ -388,6 +393,23 @@ The task records the value.
 <Problem.Fix>
 
 Check the device that the server reads the node from.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Index timestamps not increasing"}>
+<Problem.Cause>
+
+The timestamp from the server has not changed, or is before the last one in the index
+channel. The task skips each sample until the timestamp is after the last one. See
+[server timestamps](#use-server-timestamps).
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the clock of the device runs and shows the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and start the task
+again.
 
 </Problem.Fix>
 </Problem.Item>
