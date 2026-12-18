@@ -574,10 +574,10 @@ var _ = Describe("Service", func() {
 				}
 				defaultAnalog := analog
 				defaultAnalog.Variant = v2.AnalogReadChannel{
-					BaseReadChannel: v2.BaseReadChannel{Key: "ai", Port: "AIN0"},
-					Range:           10,
-					NegChan:         1,
-					Scale:           task.Scale{Variant: task.NoneScale{}},
+					Key: "ai", Port: "AIN0",
+					Range:   10,
+					NegChan: 1,
+					Scale:   task.Scale{Variant: task.NoneScale{}},
 				}
 				onT8 := v2.ReadConfig{
 					Key:      uuid.New(),
