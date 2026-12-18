@@ -24,7 +24,6 @@ import { Channel, Synnax } from "@synnaxlabs/pluto";
 import {
   type CrudeTimeRange,
   deep,
-  runtime,
   type StringTimeRange,
   stringTimeRangeZ,
   TimeRange,
@@ -197,7 +196,7 @@ const Download = ({
                 padHelpText={false}
               />
             </Flex.Box>
-            {runtime.getOS() !== "Windows" && (
+            {!Runtime.canStreamDownload() && (
               <Text.Text status="warning" weight={450}>
                 Large downloads are faster when the Console runs in Google Chrome or
                 Microsoft Edge.

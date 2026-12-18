@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { onTestFinished } from "vitest";
+
 // jsdom does not implement the File System Access API, so window carries no save
 // picker. Declare it as an optional member so specs can install and remove fakes
 // without re-casting window.
@@ -38,4 +40,21 @@ export const installSaveFilePicker = (
 /** removeSaveFilePicker removes the File System Access save picker from window. */
 export const removeSaveFilePicker = (): void => {
   delete window.showSaveFilePicker;
+};
+
+/**
+ * hideSaveFilePicker hides the save picker until the test ends, also in a browser that
+ * has a native one.
+ */
+export const hideSaveFilePicker = (): void => {
+  const picker = Object.getOwnPropertyDescriptor(window, "showSaveFilePicker");
+  Object.defineProperty(window, "showSaveFilePicker", {
+    configurable: true,
+    writable: true,
+    value: undefined,
+  });
+  onTestFinished(() => {
+    if (picker == null) Reflect.deleteProperty(window, "showSaveFilePicker");
+    else Object.defineProperty(window, "showSaveFilePicker", picker);
+  });
 };

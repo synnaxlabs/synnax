@@ -14,9 +14,27 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
+
 import { Framer } from "@/platform/framer";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
-import { captureBrowserDownloads, type CapturedDownloads, readBlob } from "@/testutil";
+import {
+  captureBrowserDownloads,
+  type CapturedDownloads,
+  fakeSaveFileHandle,
+  hideSaveFilePicker,
+  installSaveFilePicker,
+  readBlob,
+  removeSaveFilePicker,
+} from "@/testutil";
+
+const SLOW_DOWNLOAD_WARNING =
+  "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(10));
 const MARCH_RANGE = new TimeRange(
@@ -129,6 +147,43 @@ describe("useDownloadModal", () => {
         fireEvent.click(button);
       });
       expect(findButton("Download")).toBeTruthy();
+    });
+
+    describe("slow download warning", () => {
+      const openModal = async () => {
+        await openDownloadModal({
+          timeRanges: [TIME_RANGE],
+          channels: [1],
+          name: "My Plot",
+        });
+        await screen.findByText("Download data for My Plot");
+      };
+      afterEach(() => {
+        mocks.engine = "web";
+      });
+
+      it("is hidden when the browser has a save picker", async () => {
+        installSaveFilePicker(async () => fakeSaveFileHandle("My Plot.csv"));
+        try {
+          await openModal();
+          expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+        } finally {
+          removeSaveFilePicker();
+        }
+      });
+
+      it("is hidden in Tauri", async () => {
+        hideSaveFilePicker();
+        mocks.engine = "tauri";
+        await openModal();
+        expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+      });
+
+      it("is shown when the download loads the file into memory", async () => {
+        hideSaveFilePicker();
+        await openModal();
+        expect(screen.getByText(SLOW_DOWNLOAD_WARNING)).toBeTruthy();
+      });
     });
   });
 
