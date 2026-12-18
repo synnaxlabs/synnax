@@ -18,7 +18,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func TestKVV0(t *testing.T) {
+func TestMetadataV0(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Range Metadata v0 Suite", SuiteConfig())

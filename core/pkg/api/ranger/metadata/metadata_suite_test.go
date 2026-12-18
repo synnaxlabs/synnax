@@ -30,7 +30,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func TestAPIKV(t *testing.T) {
+func TestAPIMetadata(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
 	RunSpecs(t, "API Range Metadata Suite", SuiteConfig())
