@@ -114,8 +114,7 @@ var _ = Describe("Version", func() {
 			Describe("Version", func() {
 				It("Should give the stamps of the index as it was at the snapshot, "+
 					"after a delete and a write", func(ctx SpecContext) {
-					deletes, ok := idx.Snapshot(0, false)
-					Expect(ok).To(BeTrue())
+					deletes := MustBeOK(idx.Snapshot(0, false))
 					Expect(deletes).To(BeZero())
 					DeferCleanup(func() { idx.ReleaseSnapshot(deletes) })
 					rewrite(ctx)
@@ -136,8 +135,7 @@ var _ = Describe("Version", func() {
 
 				It("Should keep the version through a garbage collection, and drop "+
 					"it once the reader releases its count", func(ctx SpecContext) {
-					deletes, ok := idx.Snapshot(0, false)
-					Expect(ok).To(BeTrue())
+					deletes := MustBeOK(idx.Snapshot(0, false))
 					rewrite(ctx)
 					Expect(db.GarbageCollect(ctx)).To(Succeed())
 					MustSucceed(idx.Version(deletes))
