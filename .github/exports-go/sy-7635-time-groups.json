@@ -1,0 +1,14 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium",
+    "name": "ErrSourceDeleted",
+    "caller": "sy-7635-time-groups"
+  },
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium",
+    "name": "ErrTimeOfHandoff",
+    "caller": "sy-7635-time-groups"
+  }
+]

@@ -285,8 +285,7 @@ func (s *Service) sampledFrom(
 }
 
 // checkTimeOf checks the time_of source of cfg and the channels that take its time.
-// Cesium cannot write a channel against the stamps of another channel yet, so it fails
-// once the checks pass.
+// Storage checks at the open that the start is a sample of the source.
 func (s *Service) checkTimeOf(
 	ctx context.Context,
 	cfg Config,
@@ -340,8 +339,28 @@ func (s *Service) checkTimeOf(
 			)}
 		}
 	}
-	return invalid("the Core cannot write channels that take the time of another " +
-		"channel yet")
+	return nil
+}
+
+// withTimeOf returns g with the stamps of source in place of its index, or g when
+// source is zero.
+func withTimeOf(g cesium.Group, source channel.Key) cesium.Group {
+	if source != 0 {
+		g.Index, g.TimeOf = 0, uint32(source)
+	}
+	return g
+}
+
+// timeOfError returns err, an error of the open of the storage of c, with a start that
+// is not a sample of the time_of source as an error of time_of that names the source.
+func (c Config) timeOfError(err error) error {
+	if c.TimeOf == 0 || !errors.Is(err, cesium.ErrNoSampleAtStart) {
+		return err
+	}
+	return validate.PathedError(
+		channel.Error{Key: c.TimeOf, Err: cesium.ErrNoSampleAtStart},
+		"time_of",
+	)
 }
 
 // timeSet is a connected set of the time groups of a writer over shared indexes. Its

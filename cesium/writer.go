@@ -76,14 +76,16 @@ var ErrWriterClosed = resource.NewClosedError("cesium.writer")
 
 // Clocks returns the clock of each group of the writer, in the order of its config, or
 // the one clock of a writer with no groups. A clock that the open picked has no
-// channel.
+// channel. The clock of a group with TimeOf is that of the source at the start, also
+// after the source moves to another clock. Handoff, SyncClock, and EndDomain name each
+// group by the clock that Clocks returns for it.
 func (w *Writer) Clocks() []ChannelKey {
 	if len(w.groups) == 0 {
 		return []ChannelKey{w.idx.idx.ch.Key}
 	}
 	clocks := make([]ChannelKey, len(w.groups))
 	for i, g := range w.groups {
-		clocks[i] = g.clock
+		clocks[i] = g.named()
 	}
 	return clocks
 }
@@ -166,7 +168,7 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 // group returns the group of clock, or nil.
 func (w *Writer) group(clock ChannelKey) *logWriter {
 	for _, g := range w.groups {
-		if g.clock == clock {
+		if g.named() == clock {
 			return g
 		}
 	}
@@ -314,11 +316,15 @@ func (w *Writer) writeGroups(
 	fr Frame,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	// A settle that waits for stamps releases the lock, and a handoff can then take a
-	// key of the frame, so the checks start again. The next settle has no commit left.
+	// A settle or a plan that waits for stamps releases the lock, and a handoff can
+	// then take a key of the frame, so the checks start again. The next settle has no
+	// commit left, and the next plan does not wait again.
 	for waits := -1; waits != w.lock.waits; {
 		waits = w.lock.waits
 		if err := w.prepareGroups(ctx, fr, skip); err != nil {
+			for _, g := range w.groups {
+				g.dropPlan()
+			}
 			return Frame{}, false, err
 		}
 	}
@@ -345,7 +351,8 @@ func (w *Writer) writeGroups(
 	return fr, partial || skipped, err
 }
 
-// prepareGroups claims the free keys of fr, checks fr, and settles each group.
+// prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
+// the moves of each group with a source.
 func (w *Writer) prepareGroups(
 	ctx context.Context,
 	fr Frame,
@@ -365,6 +372,13 @@ func (w *Writer) prepareGroups(
 	}
 	for _, g := range w.groups {
 		if err := g.settle(ctx); waitEnded(err) {
+			return err
+		} else if err != nil {
+			return w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.planMoves(ctx); waitEnded(err) {
 			return err
 		} else if err != nil {
 			return w.fail(err)
@@ -494,7 +508,7 @@ func (w *Writer) EndDomain(
 	if len(w.groups) > 0 {
 		var partial bool
 		if err := w.eachGroup(func(g *logWriter) error {
-			if len(clocks) > 0 && !slices.Contains(clocks, g.clock) {
+			if len(clocks) > 0 && !slices.Contains(clocks, g.named()) {
 				return nil
 			}
 			kept, err := g.endStretch(ctx, skip)

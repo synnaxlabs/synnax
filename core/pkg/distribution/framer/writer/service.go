@@ -133,8 +133,9 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
-	// TimeOf is the stored data channel whose stamps the channels of Keys take from
-	// Start. Writers cannot take it yet: an open with TimeOf fails.
+	// TimeOf is the stored data channel whose stamps the channels of Keys take, from
+	// its sample at Start. Samples written ahead of the source wait until the source
+	// commits their stamps. Needs Start and the pointer log layout.
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key
@@ -503,7 +504,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			if releaseLeased != nil {
 				releaseLeased()
 			}
-			return nil, err
+			return nil, storedCfg.timeOfError(err)
 		}
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)

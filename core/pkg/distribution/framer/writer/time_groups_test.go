@@ -21,8 +21,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -607,6 +610,156 @@ var _ = Describe("Time groups", func() {
 		})
 	})
 
+	Describe("Time of", func() {
+		var idx, src, a channel.Key
+		BeforeEach(func(ctx SpecContext) {
+			idx = index(ctx)
+			src, a = data(ctx, idx), data(ctx, idx)
+		})
+		sec := func(s telem.TimeStamp) telem.TimeStamp { return s * telem.SecondTS }
+		timeOfSubject := control.Subject{Key: "time-of", Name: "time-of"}
+		// stamp writes src at the seconds s through w, a writer of idx and src, and
+		// commits them.
+		stamp := func(w *writer.Writer, s ...telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(frameOf(
+				channel.Keys{idx, src},
+				telem.NewSeriesSecondsTSV(s...),
+				values(len(s)),
+			))).To(BeTrue())
+			commit(w)
+		}
+		// writeOn writes ch at the seconds s under idx in one writer.
+		writeOn := func(ctx SpecContext, ch channel.Key, s ...telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{idx, ch},
+				Start: sec(s[0]),
+			}))
+			Expect(w.Write(frameOf(
+				channel.Keys{idx, ch},
+				telem.NewSeriesSecondsTSV(s...),
+				values(len(s)),
+			))).To(BeTrue())
+			commit(w)
+			Expect(w.Close()).To(Succeed())
+		}
+		writeSource := func(ctx SpecContext, s ...telem.TimeStamp) {
+			GinkgoHelper()
+			writeOn(ctx, src, s...)
+		}
+		openTimeOf := func(
+			ctx SpecContext,
+			at telem.TimeStamp,
+			mode ...writer.Mode,
+		) (*writer.Writer, error) {
+			cfg := writer.Config{
+				ControlSubject: timeOfSubject,
+				Keys:           channel.Keys{a},
+				TimeOf:         src,
+				Start:          sec(at),
+			}
+			if len(mode) > 0 {
+				cfg.Mode = mode[0]
+			}
+			return open(ctx, cfg)
+		}
+		// read returns the series of a.
+		read := func(ctx SpecContext) []telem.Series {
+			GinkgoHelper()
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(a)))
+			return fr.Get(uint32(a)).Series
+		}
+
+		DescribeTable("Should store the samples at the stamps of the source, from "+
+			"its sample at the start, and skip the stamps of the index that the "+
+			"source has no sample at", func(ctx SpecContext, mode writer.Mode) {
+			other := data(ctx, idx)
+			writeOn(ctx, other, 10, 11)
+			writeSource(ctx, 12, 13)
+			writeOn(ctx, other, 14, 15)
+			writeSource(ctx, 16, 17)
+			w := MustSucceed(openTimeOf(ctx, 12, mode))
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2, 3, 4)))).
+				To(BeTrue())
+			end, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(end).To(Equal(sec(17) + 1))
+			Expect(w.Close()).To(Succeed())
+			stored := read(ctx)
+			Expect(stored).To(HaveLen(2))
+			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+			Expect(stored[0].TimeRange).To(Equal(sec(12).Range(sec(13) + 1)))
+			Expect(stored[1]).To(MatchSeriesDataV[int64](3, 4))
+			Expect(stored[1].TimeRange).To(Equal(sec(16).Range(sec(17) + 1)))
+		},
+			Entry("persisting and streaming", writer.ModePersistStream),
+			Entry("persisting only", writer.ModePersistOnly),
+		)
+
+		It("Should fail an open whose start is not a sample of the source with an "+
+			"error of time_of that names the source", func(ctx SpecContext) {
+			writeSource(ctx, 10, 11)
+			Expect(openTimeOf(ctx, 20)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(cesium.ErrNoSampleAtStart),
+				WithTransform(func(err error) []string {
+					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"time_of"})),
+				MatchError(ContainSubstring(text(
+					"time_of: channel <%d>: start is not a sample of the source",
+					src,
+				))),
+			))
+		})
+
+		It("Should store samples written ahead of the source once the source "+
+			"commits their stamps", func(ctx SpecContext) {
+			s := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{idx, src},
+				Start: sec(5),
+			}))
+			DeferCleanup(func() { Expect(s.Close()).To(Succeed()) })
+			stamp(s, 5, 6)
+			w := MustSucceed(openTimeOf(ctx, 7))
+			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2, 3)))).
+				To(BeTrue())
+			commit(w)
+			Expect(read(ctx)).To(BeEmpty())
+			stamp(s, 7, 8, 9)
+			end, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(end).To(Equal(sec(9) + 1))
+			stored := read(ctx)
+			Expect(stored).To(HaveLen(1))
+			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+			Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
+		})
+
+		It("Should fail the next commit after a delete of the source with a not "+
+			"found error that names the source", func(ctx SpecContext) {
+			writeSource(ctx, 10, 11, 12)
+			w := MustSucceed(openTimeOf(ctx, 10))
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1)))).
+				To(BeTrue())
+			commit(w)
+			Expect(db.Delete([]cesium.ChannelKey{uint32(src)})).To(Succeed())
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](2)))).
+				To(BeTrue())
+			deleted := SatisfyAll(
+				MatchError(cesium.ErrSourceDeleted),
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring(text("channel <%d>", src))),
+			)
+			Expect(w.Commit()).Error().To(deleted)
+			Expect(w.Close()).To(deleted)
+			stored := read(ctx)
+			Expect(stored).To(HaveLen(1))
+			Expect(stored[0]).To(MatchSeriesDataV[int64](1))
+		})
+	})
+
 	Describe("Open", func() {
 		var i1, i2, a, b, v channel.Key
 		BeforeEach(func(ctx SpecContext) {
@@ -752,20 +905,6 @@ var _ = Describe("Time groups", func() {
 				}
 			}, "time_of", "cannot only stream"),
 		)
-
-		It("Should fail a time_of open that passes each check, since writers "+
-			"cannot take it yet", func(ctx SpecContext) {
-			c := data(ctx, i1)
-			Expect(open(ctx, writer.Config{
-				Keys:   channel.Keys{a},
-				TimeOf: c,
-				Start:  10 * telem.SecondTS,
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("time_of: the Core cannot write channels "+
-					"that take the time of another channel yet")),
-			))
-		})
 
 		It("Should fail an open of a group whose index outside keys has samples at "+
 			"or after the start", func(ctx SpecContext) {
