@@ -24,6 +24,7 @@ from synnax.framer.frame import (
     Frame,
     FramePayload,
     K,
+    check_no_missing,
     columns_of,
     is_dataframe,
 )
@@ -459,6 +460,9 @@ class WriteFrameAdapter:
                             f"channels when the writer was opened."
                         )
                     continue
+                # Series checks a JSON column, where None is a value.
+                if not self._is_json(col_key):
+                    check_no_missing(column)
                 adapted_channels.append(col_key)
                 adapted_series.append(self._series(col_key, column))
             return Frame(channels=adapted_channels, series=adapted_series)

@@ -117,17 +117,17 @@ func (r *reader) upload(ctx context.Context, tr telem.TimeRange) error {
 // stream catches up from storage until a pass is short, then reads live samples until
 // ctx ends.
 func (r *reader) stream(ctx context.Context, l *live) (err error) {
-	if err = l.ready(ctx); err != nil {
+	if err := l.ready(ctx); err != nil {
 		return err
 	}
 	var frames <-chan framer.Frame
 	defer func() { r.mark(l.drop(frames)) }()
-	if err = r.catchUpUntilShort(ctx, l); err != nil {
+	if err := r.catchUpUntilShort(ctx, l); err != nil {
 		return err
 	}
 	frames, dropped := l.forward()
 	r.mark(dropped)
-	if err = r.catchUp(ctx, l); err != nil {
+	if err := r.catchUp(ctx, l); err != nil {
 		return err
 	}
 	r.live = true
@@ -141,14 +141,14 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 			if len(frames) == 0 {
 				r.idle = telem.Now()
 			}
-			if err = r.checkpoint(ctx, false); err != nil {
+			if err := r.checkpoint(ctx, false); err != nil {
 				return err
 			}
 		case fr, ok := <-frames:
 			if !ok {
 				return r.fallBehind(ctx, l.err())
 			}
-			if err = r.sendFrame(ctx, fr); err != nil {
+			if err := r.sendFrame(ctx, fr); err != nil {
 				return err
 			}
 		}

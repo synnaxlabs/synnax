@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { build } from "@/server/license/claims";
-import { CLAIMS, HASH_A, LICENSE, NOW } from "@/server/license/testutil";
+import { CLAIMS, HASH_A, HASH_B, LICENSE, NOW } from "@/server/license/testutil";
 
 describe("claims.build", () => {
   it("should map a subscription license to the claim set", () => {
@@ -29,6 +29,16 @@ describe("claims.build", () => {
     expect(claims.exp).toBeUndefined();
     expect(claims.maxVersion).toBe("0.62");
     expect(claims.fingerprints).toEqual([]);
+  });
+
+  it("should bind a scheme 2 key when the Core sends scheme 2 hashes", () => {
+    const claims = build({
+      license: LICENSE,
+      fingerprint: [HASH_A, `2:${HASH_B}`],
+      now: NOW,
+    });
+    expect(claims.fingerprints).toEqual([HASH_B]);
+    expect(claims.fingerprintScheme).toBe(2);
   });
 
   it("should code the desktop edition as d", () => {

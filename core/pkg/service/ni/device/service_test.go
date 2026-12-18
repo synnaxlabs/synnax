@@ -466,27 +466,26 @@ var _ = Describe("Service", func() {
 			Entry("twelve characters", new("Dev_12345678")),
 		)
 
-		const aliasMessage = "Alias must not contain a comma, a colon, or a slash"
+		It(
+			"Should store the alias NI-MAX gives a terminal block",
+			func(ctx SpecContext) {
+				d := newDevice()
+				d.Alias = "TB-4302/PXI1Slot2/0"
+				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+				Expect(retrieve(ctx, d.Key).Alias).To(Equal("TB-4302/PXI1Slot2/0"))
+			},
+		)
 
-		DescribeTable("Should reject an alias that names more than one channel",
+		DescribeTable("Should store the alias the scanner reports",
 			func(ctx SpecContext, alias string) {
 				d := create(ctx)
 				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("alias", alias))).
-					To(MatchError(ContainSubstring(aliasMessage)))
-				Expect(retrieve(ctx, d.Key).Alias).To(Equal(d.Alias))
+					To(Succeed())
+				Expect(retrieve(ctx, d.Key).Alias).To(Equal(alias))
 			},
-			Entry("a comma", "Dev1,Dev2"),
-			Entry("a colon", "Dev1:3"),
-			Entry("a slash", "Dev1/ao0"),
-			Entry("a channel list", "Dev1/ao1:3,Dev1"),
+			Entry("a plain alias", "cDAQ1Mod1"),
+			Entry("a terminal block", "TB-4302/PXI1Slot2/0"),
 		)
-
-		It("Should accept a plain alias", func(ctx SpecContext) {
-			d := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("alias", "cDAQ1Mod1"))).
-				To(Succeed())
-			Expect(retrieve(ctx, d.Key).Alias).To(Equal("cDAQ1Mod1"))
-		})
 
 		DescribeTable("Should reject an empty required field",
 			func(ctx SpecContext, field string) {

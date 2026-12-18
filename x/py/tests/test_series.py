@@ -411,6 +411,15 @@ class TestSeries:
         multi = telem.MultiSeries([s1])
         assert telem.Series(multi, alignment_multiple=2).alignment_multiple == 2
 
+    def test_crude_time_range(self) -> None:
+        """Should take the time range as a tuple or a mapping"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8, time_range=(1, 5))
+        assert s.time_range == telem.TimeRange(1, 5)
+        s = telem.Series(
+            [1, 2], data_type=telem.DataType.INT8, time_range={"start": 1, "end": 5}
+        )
+        assert s.time_range == telem.TimeRange(1, 5)
+
     def test_astype_keeps_alignment_multiple(self) -> None:
         """Should keep the alignment multiple when converting the data type"""
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, alignment_multiple=4)

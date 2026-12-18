@@ -241,6 +241,7 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	ch.split()
 	ch.respan()
 	for _, s := range slices.Clone(ch.segs) {
+		c.testCandidate(s)
 		c.bury(s)
 	}
 	if gone {
@@ -457,7 +458,9 @@ type Delete struct {
 }
 
 type beginDeleteRequest struct {
-	d          *Delete
+	d *Delete
+	// own is the writer that runs the delete, whose claims do not refuse it, or nil.
+	own        *Writer
 	keys       []uint32
 	drops      uint64
 	start, end telem.TimeStamp
@@ -482,6 +485,9 @@ func (r *beginDeleteRequest) run(s *State) {
 			continue
 		}
 		for _, cl := range ch.claims {
+			if cl.w != nil && cl.w == r.own {
+				continue
+			}
 			if cl.reaches(r.start, last) {
 				r.d.done <- errors.Wrapf(
 					cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
@@ -520,6 +526,11 @@ func (r *beginDeleteRequest) run(s *State) {
 		r.d.done <- nil
 		return
 	}
+	if s.rep != nil && slices.ContainsFunc(r.keys, s.rep.touches) {
+		r.released = s.rep.released
+		r.d.done <- nil
+		return
+	}
 	if r.d.pre.missing {
 		r.d.done <- errMissing
 		return
@@ -546,11 +557,32 @@ func (r *beginDeleteRequest) run(s *State) {
 // one of keys, or when the range of one of keys holds visible samples of a writer that
 // are not durable. Otherwise, while another delete of one of keys is in flight, it
 // claims nothing and waits for that delete to end, then checks again on the durable
-// view that the delete leaves. A key that the state does not hold gets no claim. drops
-// is the value of Drops when the caller read the channels of keys: BeginDelete returns
-// an error that wraps channel.ErrNotFound, and claims nothing, when a later Drop took
-// one of keys before the claim, on the first check or on a check after a wait.
+// view that the delete leaves. It waits the same way for a Replace in flight of a
+// segment whose key or clock is one of keys. A key that the state does not hold gets no
+// claim. drops is the value of Drops when the caller read the channels of keys:
+// BeginDelete returns an error that wraps channel.ErrNotFound, and claims nothing, when
+// a later Drop took one of keys before the claim, on the first check or on a check
+// after a wait.
 func (s *State) BeginDelete(
+	keys []uint32,
+	drops uint64,
+	start, end telem.TimeStamp,
+) (*Delete, error) {
+	return s.beginDelete(nil, keys, drops, start, end)
+}
+
+// BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
+// torn tail at a takeover: a claim of w does not refuse it.
+func (w *Writer) BeginDelete(
+	keys []uint32,
+	drops uint64,
+	start, end telem.TimeStamp,
+) (*Delete, error) {
+	return w.s.beginDelete(w, keys, drops, start, end)
+}
+
+func (s *State) beginDelete(
+	own *Writer,
 	keys []uint32,
 	drops uint64,
 	start, end telem.TimeStamp,
@@ -566,7 +598,9 @@ func (s *State) BeginDelete(
 		},
 	}
 	for {
-		r := &beginDeleteRequest{d: d, keys: keys, drops: drops, start: start, end: end}
+		r := &beginDeleteRequest{
+			d: d, own: own, keys: keys, drops: drops, start: start, end: end,
+		}
 		if err := s.preloaded(&d.pre, func() error {
 			if err := s.enqueue(r); err != nil {
 				return err

@@ -28,7 +28,7 @@ from x.telem.series import (
     to_int,
 )
 from x.telem.size import CrudeSize, Size
-from x.telem.time_range import TimeRange
+from x.telem.time_range import CrudeTimeRange, TimeRange
 from x.telem.time_span import (
     CrudeTimeSpan,
     TimeSpan,
@@ -73,6 +73,7 @@ __all__ = [
     "CrudeSample",
     "CrudeSeries",
     "CrudeSize",
+    "CrudeTimeRange",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
     "CrudeTimestamp",

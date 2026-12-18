@@ -30,13 +30,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import {
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import type { ComponentType, PropsWithChildren, ReactElement } from "react";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -47,7 +41,11 @@ import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  renderEnsured,
+} from "@/testutil";
 
 export const client = createTestClient();
 
@@ -175,29 +173,6 @@ export const createPreloadedState = (
   },
 });
 
-// loadSchematic primes key's Flux cache through the production retrieve path. The
-// single-hook bootstrap keeps the suspending useEnsure from being followed by
-// other hooks, a shape that trips a React 19 concurrent-replay error.
-const loadSchematic = async (
-  Wrapper: FC<PropsWithChildren>,
-  key: string,
-): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    PSchematic.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Suspense fallback={null}>
-        <Bootstrap />
-      </Suspense>,
-      { wrapper: Wrapper },
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
-};
-
 // Canvas.useRegion measures against the lower2d canvas and bails without it, so the
 // diagram never reads as sized.
 const mountCanvas = (): void => {
@@ -256,7 +231,7 @@ export const renderSchematic = async (
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
-  await loadSchematic(Wrapper, created.key);
+  await renderEnsured(Wrapper, PSchematic.useEnsure, { key: created.key });
   const { panelKey, tabKey } = await createResourceTab(
     client,
     schematic.resourceID(created.key),

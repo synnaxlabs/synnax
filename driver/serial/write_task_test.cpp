@@ -34,6 +34,7 @@
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
+#include "driver/common/testutil.h"
 #include "driver/common/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/serial/ports.h"
@@ -60,6 +61,7 @@ struct Command {
         this->target.period = period;
         synnax::channel::Channel ch;
         ch.key = 2;
+        ch.name = "valve_setpoint";
         ch.data_type = x::telem::FLOAT64_T;
         ch.is_virtual = true;
         this->channels = {{2, ch}};
@@ -91,7 +93,7 @@ protected:
             "serial write",
             this->acquire(props),
             std::move(sender),
-            2,
+            cmd.channels.at(2),
             std::move(commands)
         );
     }
@@ -129,6 +131,17 @@ TEST_F(SerialWriteTask, SendsCommandedMessage) {
     this->create(this->props(), Command(), std::move(commands));
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(4), "4.5\n");
+}
+
+/// @brief it should log each command that it sends, after the name of its channel.
+TEST_F(SerialWriteTask, LogsCommandWithChannelName) {
+    common::InfoSink log;
+    std::vector<x::telem::Frame> commands;
+    commands.emplace_back(2, x::telem::Series(4.5));
+    this->create(this->props(), Command(), std::move(commands));
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(4), "4.5\n");
+    ASSERT_EVENTUALLY_EQ(log.count("sent valve_setpoint=4.5: ok"), 1);
 }
 
 /// @brief it should skip a command that its field refuses with a warning, and send the
@@ -260,7 +273,7 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
         ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
-        {2}
+        {cmd.channels.at(2)}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::defer::defer stop([&sink] { ASSERT_NIL(sink.stop()); });
@@ -279,7 +292,7 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
         ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
-        {2}
+        {cmd.channels.at(2)}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::telem::Frame fr(2, x::telem::Series(4.5));

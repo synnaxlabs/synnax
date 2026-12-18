@@ -34,6 +34,7 @@ cc_test(
     srcs = ["id_test.cpp"],
     deps = [
         ":resource",
+        "//core/pkg/service/resource:resource_grpc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

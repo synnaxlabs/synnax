@@ -50,7 +50,7 @@ Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software time
   swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
   (coils/discrete inputs). Channel types: `holding_register`, `input_register`, `coil`,
   `discrete_input`. **Excluded on NI Linux Real-Time.**
-- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls. `connection::Pool`
+- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR OpenSSL. `connection::Pool`
   shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
   security policy support. Windows/Linux/macOS.
 - **EtherCAT** (`/driver/ethercat/`): SOEM and IgH masters. Read `ethercat/DEWESOFT.md`

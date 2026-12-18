@@ -1518,7 +1518,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expression: "return " + base[0].Name,
 			Operations: []calculation.Operation{{
 				Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: 6 * telem.Second},
+					Window: calculation.Window{Duration: new(6 * telem.Second)},
 				},
 			}},
 		})
@@ -1561,6 +1561,49 @@ var _ = Describe("Calculator", Ordered, func() {
 			stamps,
 		).To(Equal([]telem.TimeStamp{5 * telem.SecondTS, 6 * telem.SecondTS}))
 		Expect(values).To(Equal([]int64{30, 60}))
+	})
+
+	It("Should never reset a window with no duration on time", func(ctx SpecContext) {
+		idx := []channel.Channel{{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}}
+		base := []channel.Channel{{
+			Name:     UniqueChannelName(),
+			DataType: telem.Int64T,
+		}}
+		c, calc := open(ctx, &idx, &base, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Int64T,
+			Expression: "return " + base[0].Name,
+			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{}}},
+		})
+		next := func(start uint32, stamps, data telem.Series) []int64 {
+			data.Alignment = telem.NewAlignment(1, start)
+			stamps.Alignment = data.Alignment
+			fr := frame.NewMulti(
+				[]channel.Key{idx[0].Key(), base[0].Key()},
+				[]telem.Series{stamps, data},
+			)
+			o, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			Expect(changed).To(BeTrue())
+			values := make([]int64, 0, o.Get(calc.Key()).Len())
+			for _, s := range o.Get(calc.Key()).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			return values
+		}
+		Expect(next(
+			0,
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[int64](10, 20, 30),
+		)).To(Equal([]int64{20}))
+		Expect(next(
+			3,
+			telem.NewSeriesSecondsTSV(100, 200, 300),
+			telem.NewSeriesV[int64](40, 50, 60),
+		)).To(Equal([]int64{35}))
 	})
 
 	Describe("Reset channel", func() {
@@ -1675,10 +1718,10 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expression: "return " + base[0].Name,
 			Operations: []calculation.Operation{
 				{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: 3 * telem.Second},
+					Window: calculation.Window{Duration: new(3 * telem.Second)},
 				}},
 				{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: 6 * telem.Second},
+					Window: calculation.Window{Duration: new(6 * telem.Second)},
 				}},
 			},
 		})

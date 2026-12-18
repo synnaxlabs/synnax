@@ -80,12 +80,14 @@ func index(p part, channels []channel) indexed {
 	return ip
 }
 
-// merge adds the segments of the parts of x that are not dead to s.
+// merge adds the segments of the parts of x that are not dead to s, each with the
+// identity of its part.
 func (x *Index) merge(s *state.Snapshot) {
 	added := make(map[uint32][]state.Segment)
 	for _, p := range x.parts {
 		for i, seg := range p.segs {
 			if !p.dead(i) {
+				seg.Part = p.ID
 				added[p.keys[i]] = append(added[p.keys[i]], seg)
 			}
 		}
