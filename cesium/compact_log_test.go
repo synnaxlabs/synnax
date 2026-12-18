@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
@@ -328,6 +329,72 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Consistently(reported).Should(HaveLen(1))
 		Expect(files(data)).To(HaveKey(old))
 		Expect(files(data)).To(HaveLen(2))
+	})
+
+	Context("With a file that fails a read", func() {
+		var faulty *FaultyFS
+		BeforeEach(func() {
+			faulty = WrapFaultyFS(xfs.NewMem())
+			fs = faulty
+		})
+
+		It("Should keep the segment, report it once, and rewrite the later "+
+			"candidates", func(ctx SpecContext) {
+			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+			strs := []string{
+				strings.Repeat("a", 200<<10),
+				strings.Repeat("b", 200<<10),
+				"c",
+			}
+			write(ctx, text, telem.NewSeries(strs), 2<<22)
+			write(ctx, text, telem.NewSeries([]string{"z"}), 3<<22)
+			oldText := slices.Sorted(maps.Keys(files(text)))[0]
+			dir := strconv.FormatUint(uint64(data), 10)
+			faulty.SetOptions(WithFailReadAt(dir + "/" + old))
+			done := replaced(text, oldText)
+			deleteRange(ctx, data, 0, 2<<13)
+			deleteRange(ctx, text, 2<<22, 2<<22+2)
+			Eventually(done).Should(BeTrue())
+			Eventually(reported).Should(ConsistOf(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring(
+					"failed a read, so it is not rewritten until the next open",
+				)),
+			)))
+			deleteRange(ctx, data, 2<<13, 2<<13+10)
+			Consistently(reported).Should(HaveLen(1))
+			Expect(files(data)).To(HaveKey(old))
+			faulty.SetOptions()
+			Expect(samples(ctx, text)).To(Equal([][]byte{[]byte("c"), []byte("z")}))
+		})
+	})
+
+	Context("With a file that fails to open", func() {
+		var faulty *FaultyFS
+		BeforeEach(func() {
+			faulty = WrapFaultyFS(xfs.NewMem())
+			fs = faulty
+		})
+
+		It("Should end the pass and rewrite the segment once the open succeeds",
+			func(ctx SpecContext) {
+				old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+				closeDB(ctx)
+				dir := strconv.FormatUint(uint64(data), 10)
+				faulty.SetOptions(WithFailOpen(dir + "/" + old))
+				open(ctx)
+				deleteRange(ctx, data, 0, 2<<13)
+				Eventually(reported).Should(ContainElement(MatchError(ErrFault)))
+				Expect(reported()).ToNot(ContainElement(MatchError(ContainSubstring(
+					"so it is not rewritten until the next open",
+				))))
+				Expect(files(data)).To(HaveKey(old))
+				faulty.SetOptions()
+				done := replaced(data, old)
+				deleteRange(ctx, data, 2<<13, 2<<13+10)
+				Eventually(done).Should(BeTrue())
+				Expect(values(ctx)).To(Equal(append(count(blocks)[2<<13+10:], -1)))
+			})
 	})
 
 	Describe("Rate", func() {
