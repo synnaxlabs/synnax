@@ -335,7 +335,7 @@ var _ = Describe("A stage or sequence as a parameter in the LSP", func() {
 }
 stage monitor(hf sequence) {
     skip_cmd => hf.s1
-    hf
+    relay(hf)
 }
 sequence hotfire() {
     stage s1 {
@@ -347,6 +347,9 @@ sequence hotfire() {
 }
 x := hotfire()
 start_cmd => monitor(x)
+stage relay(r sequence) {
+    tank_pt > 60 => r
+}
 `
 	var (
 		server *lsp.Server
@@ -397,7 +400,7 @@ start_cmd => monitor(x)
 		Entry("after an arrow", uint32(1), uint32(21), "target", "stage"),
 		Entry("before a member", uint32(4), uint32(16), "hf", "sequence"),
 		Entry("on a member", uint32(4), uint32(19), "hf", "sequence"),
-		Entry("alone on a line", uint32(5), uint32(4), "hf", "sequence"),
+		Entry("as an argument", uint32(5), uint32(10), "hf", "sequence"),
 	)
 
 	DescribeTable("Should color a member of the parameter as a stage",
@@ -430,7 +433,7 @@ start_cmd => monitor(x)
 			Expect(starts).To(Equal([]protocol.Position{
 				{Line: 3, Character: 14},
 				{Line: 4, Character: 16},
-				{Line: 5, Character: 4},
+				{Line: 5, Character: 10},
 			}))
 		},
 		Entry("from the declaration", uint32(3), uint32(14)),

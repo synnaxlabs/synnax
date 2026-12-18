@@ -74,18 +74,21 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
-	if !declareBodyCopy(ctx) {
+	switch {
+	case !declareBodyCopy(ctx):
 		analyzeVariableDeclaration(ctx)
 		inferVarKind(ctx)
+	case parser.InStage(ctx.AST) && DeclaresCopy(ctx):
+		ctx.Diagnostics.Add(stageCopy(ctx))
 	}
 	reportShadowers(ctx)
 }
 
-// DeclaresStep reports whether ctx declares a variable with a call or a body in braces
-// in a sequence. The copy that the declaration makes is a step of that sequence.
-func DeclaresStep(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+// DeclaresCopy reports whether ctx declares a variable with a call of a stage or
+// sequence or with a body in braces. The declaration makes a copy of that body.
+func DeclaresCopy(ctx context.Context[parser.IVariableDeclarationContext]) bool {
 	local := ctx.AST.LocalVariable()
-	if local == nil || local.Type_() != nil || !parser.InSequence(ctx.AST) {
+	if local == nil || local.Type_() != nil {
 		return false
 	}
 	if local.VariableBody() != nil {
@@ -93,6 +96,37 @@ func DeclaresStep(ctx context.Context[parser.IVariableDeclarationContext]) bool 
 	}
 	body, _, call := flow.CopiedBody(ctx, local.Expression())
 	return body != nil && call != nil
+}
+
+// DeclaresStep reports whether ctx declares a variable with a call or a body in braces
+// in a sequence. The copy that the declaration makes is a step of that sequence.
+func DeclaresStep(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+	return parser.InSequence(ctx.AST) && DeclaresCopy(ctx)
+}
+
+// stageCopy returns the diagnostic for ctx, a variable of a copy that a stage declares.
+func stageCopy(
+	ctx context.Context[parser.IVariableDeclarationContext],
+) diagnostics.Diagnostic {
+	var (
+		local = ctx.AST.LocalVariable()
+		name  = local.IDENTIFIER().GetText()
+		noun  = "sequence"
+	)
+	if _, ok := parser.VariableBody(ctx.AST).(parser.IStageDeclarationContext); ok {
+		noun = "stage"
+	}
+	use := "the " + noun + " with no variable"
+	if expr := local.Expression(); expr != nil {
+		body, _, _ := flow.CopiedBody(ctx, expr)
+		noun = flow.BodyNoun(body)
+		call := parser.GetExpressionText(expr)
+		use = "'" + call + "' or 'cond => " + call + "'"
+	}
+	return codes.AssignmentTarget.Atf(
+		local, "a variable in a stage cannot hold a %s", noun,
+	).WithNote("to run it in this stage, write " + use + ". To go to it by name, " +
+		"declare '" + name + "' at the top level")
 }
 
 // DeclareStep declares the variable of ctx if ctx declares a step. A sequence calls it

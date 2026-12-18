@@ -219,7 +219,7 @@ hidden := fill(out8)
 				Expect(diag.Errors()).To(HaveLen(1), diag.String())
 			},
 			Entry("the variable", "m.a",
-				"top-level variable 'm.a' is not a member of stage 'holder'"),
+				"a line of stage 'holder' cannot go to the top-level variable 'm.a'"),
 			Entry("a stage of the variable", "m.a.close",
 				"'m.a.close' already runs in 'm.a'"),
 		)
@@ -634,7 +634,7 @@ trig > 0 => m.s()
 			BeforeEach(func() {
 				sources["m"] = `
 export sequence set(target chan u8) { stage a { trig -> target } }
-export sequence own() { stage a { s := set(out8), trig > 0 => s } }`
+export sequence own() { stage a { trig > 0 => set(out8) } }`
 			})
 
 			It("Should lower a call from the importer in the importer", func(
@@ -655,7 +655,7 @@ export sequence own() { stage a { s := set(out8), trig > 0 => s } }`
 					own := findMember(i.Root, "$m.own_0").Scope
 					Expect(own.Transitions).To(BeEmpty())
 					a := findMember(*own, "a").Scope
-					Expect(findMember(*a, "$s_0").Scope.Steps).To(HaveLen(1))
+					Expect(findMember(*a, "$m.set_0").Scope.Steps).To(HaveLen(1))
 				},
 			)
 
@@ -672,8 +672,8 @@ trig > 0 => m.set(out8)
 `)
 					Expect(diag.Ok()).To(BeTrue(), diag.String())
 					a := findMember(*findMember(i.Root, "$m.own_0").Scope, "a").Scope
-					findMember(*a, "$s_0")
-					findMember(i.Root, "$m.set_0")
+					findMember(*a, "$m.set_0")
+					findMember(i.Root, "$m.set_1")
 				},
 			)
 
@@ -900,14 +900,14 @@ export stage t() { trig -> out8 }
 
 		It("Should key a copy by the module path", func(ctx SpecContext) {
 			sources["lib.m"] = `
-export sequence s() { stage a { x := t(), trig > 0 => x } }
+export sequence s() { stage a { trig > 0 => t() } }
 sequence t() { stage b { trig -> out8 } }
 `
 			i, diag := analyzeIR(ctx, "import lib.m\n\ntrig > 0 => m.s()")
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			s := findMember(i.Root, "$lib.m.s_0").Scope
 			Expect(s.Transitions).To(BeEmpty())
-			findMember(*findMember(*s, "a").Scope, "$x_0")
+			findMember(*findMember(*s, "a").Scope, "$lib.m.t_0")
 		})
 	})
 
@@ -1017,25 +1017,6 @@ export c := trig + 1
 				}
 			}
 			Expect(keys).To(ConsistOf("on_trig_1", "write_out8_0"))
-		})
-
-		It("Should lower a copy of a module sequence in the stage that uses it", func(
-			ctx SpecContext,
-		) {
-			sources["m"] = `export sequence s() { stage a { trig -> out8 } }`
-			i, diag := analyzeIR(ctx, `
-import m
-
-sequence main() {
-    stage b { x := m.s(), trig > 0 => x }
-}
-
-trig > 0 => main()
-`)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
-			main := findTopLevelScope(i, "main")
-			Expect(main.Transitions).To(BeEmpty())
-			findMember(*findMember(main, "b").Scope, "$x_0")
 		})
 
 		It("Should keep an importer's anonymous activation beside a module's", func(

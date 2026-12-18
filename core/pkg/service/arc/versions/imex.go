@@ -64,6 +64,8 @@ func DecodeImExEnvelope(
 	a = v5.TouchArc(a, cfg)
 	// A file written before a variable declared a body has a named top-level body.
 	a = v5.BodyVariableArc(a, cfg)
+	// A file written before the rule can declare a variable below another line.
+	a = v5.HoistArc(a, cfg)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.

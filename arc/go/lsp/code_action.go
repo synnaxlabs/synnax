@@ -68,7 +68,7 @@ func (s *Server) CodeAction(
 			code = c
 		}
 		if string(code) == string(codes.DeclarationAfterStep.Code) {
-			// One hoist covers the document, so every such warning shares it.
+			// One hoist covers the document, so every such diagnostic shares it.
 			if hoist == nil {
 				hoist = hoistDeclarationsQuickFix(ctx, snap)
 			}

@@ -3584,16 +3584,21 @@ var _ = Describe("Unit checks", func() {
 var _ = Describe("A variable that is a step", func() {
 	const declarations = "stage vent() {\n}\nsequence fill() {\nstage open {\n}\n}\n" +
 		"func one() f64 {\nreturn 1.0\n}\n"
-	// analyze returns the context of the last declaration of the last body of source.
+	// analyze returns the context of the last declaration of the last body of source,
+	// for a source that reports each of messages.
 	analyze := func(
 		bCtx SpecContext,
 		source string,
+		messages ...string,
 	) context.Context[parser.IVariableDeclarationContext] {
 		GinkgoHelper()
 		ast := MustSucceed(parser.Parse(declarations + source))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(*ctx.Diagnostics).To(HaveLen(len(messages)), ctx.Diagnostics.String())
+		for i, d := range *ctx.Diagnostics {
+			Expect(d.Message).To(Equal(messages[i]))
+		}
 		items := ast.AllTopLevelItem()
 		last := items[len(items)-1]
 		body := last.VariableDeclaration()
@@ -3620,18 +3625,47 @@ var _ = Describe("A variable that is a step", func() {
 			"sequence main() {\nv := stage {\n}\n}", true),
 		Entry("a sequence in braces in a sequence",
 			"sequence main() {\nf := sequence {\nstage open {\n}\n}\n}", true),
-		Entry("a call of a stage in a stage",
-			"stage main() {\nv := vent()\n}", false),
-		Entry("a stage in braces in a stage",
-			"stage main() {\nv := stage {\n}\n}", false),
 		Entry("a call of a stage at the top level", "v := vent()", false),
-		Entry("a second name of a variable in a sequence",
-			"sequence main() {\nv := vent()\nw := v\n}", false),
+		Entry("a second name of a parameter in a sequence",
+			"sequence main(p sequence) {\nw := p\n}", false),
 		Entry("a value in a sequence", "sequence main() {\nx := 1.0\n}", false),
 		Entry("a call of a function in a sequence",
 			"sequence main() {\nx := one()\n}", false),
 		Entry("a value with a type in a sequence",
 			"sequence main() {\nx f64 := 1.0\n}", false),
+	)
+
+	DescribeTable("DeclaresCopy",
+		func(bCtx SpecContext, source string, expected bool) {
+			Expect(statement.DeclaresCopy(analyze(bCtx, source))).To(Equal(expected))
+		},
+		Entry("a call of a stage in a sequence",
+			"sequence main() {\nv := vent()\n}", true),
+		Entry("a sequence in braces in a sequence",
+			"sequence main() {\nf := sequence {\nstage open {\n}\n}\n}", true),
+		Entry("a call of a sequence at the top level", "f := fill()", true),
+		Entry("a stage in braces at the top level", "v := stage {\n}", true),
+		Entry("a second name of a parameter in a sequence",
+			"sequence main(p sequence) {\nw := p\n}", false),
+		Entry("a second name of a variable at the top level",
+			"v := vent()\nw := v", false),
+		Entry("a value in a sequence", "sequence main() {\nx := 1.0\n}", false),
+		Entry("a call of a function in a stage",
+			"stage main() {\nx := one()\n}", false),
+		Entry("a value with a type in a stage",
+			"stage main() {\nx f64 := 1.0\n}", false),
+	)
+
+	DescribeTable("Should find a copy and no step for a variable in a stage",
+		func(bCtx SpecContext, source, noun string) {
+			ctx := analyze(bCtx, source, "invalid assignment: a variable in a stage "+
+				"cannot hold a "+noun)
+			Expect(statement.DeclaresCopy(ctx)).To(BeTrue())
+			Expect(statement.DeclaresStep(ctx)).To(BeFalse())
+		},
+		Entry("a call of a stage", "stage main() {\nv := vent()\n}", "stage"),
+		Entry("a call of a sequence", "stage main() {\nv := fill()\n}", "sequence"),
+		Entry("a stage in braces", "stage main() {\nv := stage {\n}\n}", "stage"),
 	)
 
 	Describe("DeclareStep", func() {
@@ -3668,7 +3702,8 @@ var _ = Describe("A variable that is a step", func() {
 				Expect(ctx.Scope.Resolve(bCtx, "v")).Error().
 					To(MatchError("undefined symbol: v"))
 			},
-			Entry("a variable of a stage", "stage main() {\nv := vent()\n}"),
+			Entry("a second name of a parameter",
+				"sequence main(p sequence) {\nv := p\n}"),
 			Entry("a value in a sequence", "sequence main() {\nv := 1.0\n}"),
 		)
 	})
@@ -3703,17 +3738,51 @@ var _ = Describe("A variable that declares its stage or sequence", func() {
 		Entry("a sequence", "a := sequence {\n stage open {\n }\n}\nstart => a"),
 	)
 
-	DescribeTable("Should declare a variable in a stage or sequence",
+	DescribeTable("Should declare a variable in a sequence",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
-		Entry("a stage in a stage",
-			"stage holder() {\n w := stage {\n }\n start => w\n}"),
-		Entry("a sequence in a sequence",
+		Entry("a stage",
+			"sequence holder() {\n stage run {\n start => w\n }\n w := stage {\n }\n}"),
+		Entry("a sequence",
 			"sequence holder() {\n w := sequence {\n stage open {\n }\n }\n"+
 				" stage run {\n start => w\n }\n}"),
 	)
+
+	DescribeTable("Should report a variable of a stage or sequence in a stage",
+		func(bCtx SpecContext, source, noun, use string) {
+			ctx := analyze(bCtx, "stage vent() {\n}\nsequence fill() {\nstage open {\n"+
+				"}\n}\nstage holder() {\n"+source+"\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.AssignmentTarget.Code))
+			Expect(d.Message).To(Equal(
+				"invalid assignment: a variable in a stage cannot hold a " + noun,
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(7))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"to run it in this stage, write " + use + ". To go to it by name, " +
+					"declare 'v' at the top level",
+			))
+		},
+		Entry("a call of a stage", "v := vent()", "stage",
+			"'vent()' or 'cond => vent()'"),
+		Entry("a call of a sequence", "v := fill()", "sequence",
+			"'fill()' or 'cond => fill()'"),
+		Entry("a stage in braces", "v := stage {\n}", "stage",
+			"the stage with no variable"),
+		Entry("a sequence in braces", "v := sequence {\nstage open {\n}\n}", "sequence",
+			"the sequence with no variable"),
+	)
+
+	It("Should allow a second name for a parameter in a stage", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyze(bCtx, "stage holder(run sequence) {\n r := run\n start => r\n}")
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	})
 
 	DescribeTable("Should report one error for a wrong declaration",
 		func(bCtx SpecContext, source string, code any, message string) {

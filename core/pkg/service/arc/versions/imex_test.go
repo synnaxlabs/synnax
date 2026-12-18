@@ -193,6 +193,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			To(Equal("hold := stage {\n    1 -> out\n}\ntrig => hold"))
 	})
 
+	It("Should move a late variable of a v4 export to the top of its stage", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v4_late_declaration.json").Base()
+		Expect(textOf(a).Raw).
+			To(Equal("hold := stage {\n    limit := 5\n    1 -> out\n}\ntrig => hold"))
+	})
+
 	It("Should leave a stage of an imported module in a v4 export", func(
 		ctx SpecContext,
 	) {

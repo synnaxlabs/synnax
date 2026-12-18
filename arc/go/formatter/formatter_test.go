@@ -23,7 +23,7 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"Declaration hoisting",
 		func(input, expected string) {
-			Expect(formatter.HoistDeclarations(input)).To(Equal(expected))
+			Expect(formatter.HoistDeclarations(input, nil)).To(Equal(expected))
 		},
 		Entry(
 			"keeps leading declarations where they are",
@@ -180,7 +180,7 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"Declaration hoisting in a sequence with a variable that is a step",
 		func(input, expected string) {
-			Expect(formatter.HoistDeclarations(input)).To(Equal(expected))
+			Expect(formatter.HoistDeclarations(input, nil)).To(Equal(expected))
 		},
 		Entry(
 			"keeps a variable that calls a sequence of the document at its line",
@@ -301,8 +301,8 @@ var _ = Describe("Formatter", func() {
 
 	It("hoists once and then holds", func() {
 		input := "sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n    stage t {\n        true => next\n    }\n    b := 2\n    stage u {\n        wait(1s)\n    }\n}"
-		once := formatter.HoistDeclarations(input)
-		Expect(formatter.HoistDeclarations(once)).To(Equal(once))
+		once := formatter.HoistDeclarations(input, nil)
+		Expect(formatter.HoistDeclarations(once, nil)).To(Equal(once))
 	})
 
 	It("hoists as part of Format", func() {

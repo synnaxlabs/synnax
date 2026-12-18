@@ -285,7 +285,7 @@ b == 1 => x.first`,
 				{{"main", "second"}},
 			},
 		),
-		Entry("a variable that a stage declares, under the stage", `sequence main() {
+		Entry("a call in a stage with the stage only", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -294,18 +294,13 @@ b == 1 => x.first`,
     }
 }
 stage arm() {
-    x := main()
-    b == 1 => x
+    b == 1 => main()
 }
 a == 1 => arm()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"arm"}},
-				{{"arm", "main", "first"}},
-				{{"arm", "main", "second"}},
-			},
+			[][][]string{{{"arm"}}},
 		),
-		Entry("two variables of one body in a stage with the name of each",
+		Entry("the copy of a call that a stage takes, after the stage",
 			`sequence main() {
     stage first {
         go == 1 => next
@@ -314,18 +309,15 @@ a == 1 => arm()`,
         go == 2 => next
     }
 }
-stage arm() {
-    x := main()
-    y := main()
-    b == 1 => x
-    b == 2 => y
+stage arm(run sequence) {
+    b == 1 => run
 }
-a == 1 => arm()`,
-			[]write{{a, 1}, {b, 1}, {b, 2}},
+a == 1 => arm(main())`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"arm"}},
-				{{"arm", "main[x]", "first"}},
-				{{"arm", "main[x]", "first"}, {"arm", "main[y]", "first"}},
+				{{"arm", "main", "first"}},
+				{{"arm", "main", "second"}},
 			},
 		),
 		Entry("a variable of a sequence that a line goes to", `sequence main() {
@@ -350,130 +342,8 @@ a == 1 => holder()`,
 				{{"holder", "main", "second"}},
 			},
 		),
-		Entry("a variable that a stage declares, next to a top-level variable",
+		Entry("a variable that a call passes, after the stage that goes to it",
 			`sequence main() {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-y := main()
-stage arm() {
-    x := main()
-    b == 1 => x
-}
-a == 1 => arm()
-a == 1 => y`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"main", "first"}, {"arm"}},
-				{{"main", "first"}, {"arm", "main", "first"}},
-				{{"main", "second"}, {"arm", "main", "second"}},
-			},
-		),
-		Entry("a variable in each of two copies of a stage with the line of each",
-			`sequence main() {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-stage arm(t chan u8) {
-    x := main()
-    t == 1 => x
-}
-a == 1 => arm(b)
-a == 1 => arm(go)`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"arm[13]"}, {"arm[14]"}},
-				{{"arm[13]", "main", "first"}, {"arm[14]"}},
-				{{"arm[13]", "main", "second"}, {"arm[14]", "main", "first"}},
-			},
-		),
-		Entry("a variable in each of two copies of a stage with the variable of each",
-			`sequence main() {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-stage arm(t chan u8) {
-    x := main()
-    t == 1 => x
-}
-y := arm(b)
-z := arm(go)
-a == 1 => y
-a == 1 => z`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"arm[y]"}, {"arm[z]"}},
-				{{"arm[y]", "main", "first"}, {"arm[z]"}},
-				{{"arm[y]", "main", "second"}, {"arm[z]", "main", "first"}},
-			},
-		),
-		Entry("a variable of one name in each of two stages, under its stage",
-			`sequence main() {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-stage arm() {
-    x := main()
-    b == 1 => x
-}
-stage disarm() {
-    x := main()
-    b == 1 => x
-}
-a == 1 => arm()
-a == 1 => disarm()`,
-			[]write{{a, 1}, {b, 1}},
-			[][][]string{
-				{{"arm"}, {"disarm"}},
-				{{"arm", "main", "first"}, {"disarm", "main", "first"}},
-			},
-		),
-		Entry(
-			"a variable of one name in each of two stages of a sequence, under its stage",
-			`sequence main() {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-sequence holder() {
-    stage one {
-        x := main()
-        b == 1 => x
-        b == 2 => next
-    }
-    stage two {
-        x := main()
-        b == 3 => x
-    }
-}
-a == 1 => holder()`,
-			[]write{{a, 1}, {b, 2}, {b, 3}},
-			[][][]string{
-				{{"holder", "one"}},
-				{{"holder", "two"}},
-				{{"holder", "two", "main", "first"}},
-			},
-		),
-		Entry("a variable that a call passes", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -489,8 +359,8 @@ a == 1 => monitor(y)`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"monitor"}},
-				{{"monitor"}, {"main", "first"}},
-				{{"monitor"}, {"main", "second"}},
+				{{"main", "first"}},
+				{{"main", "second"}},
 			},
 		),
 		Entry("a copy as a step", `stage watch() {
@@ -564,19 +434,6 @@ a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "fill[x]", "open"}}, {{"main", "fill[y]", "open"}}},
 		),
-		Entry("a name alone on a line as a step", `stage watch() {
-    go == 1 => next
-}
-sequence main() {
-    watch()
-    stage last {
-        go == 2 => next
-    }
-}
-a == 1 => main()`,
-			[]write{{a, 1}, {g, 1}},
-			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
-		),
 		Entry("a variable of a sequence as the next step", `sequence main() {
     stage first {
         go == 1 => next
@@ -599,7 +456,7 @@ a == 1 => holder()`,
 				{{"holder", "main", "second"}},
 			},
 		),
-		Entry("what a parameter names at its place as a step", `sequence main() {
+		Entry("the copy of a call that a sequence takes as a step", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -609,12 +466,10 @@ a == 1 => holder()`,
 }
 sequence holder(last sequence) {
     stage idle {
-        b == 1 => next
+        b == 1 => last
     }
-    last
 }
-x := main()
-a == 1 => holder(x)`,
+a == 1 => holder(main())`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"holder", "idle"}},

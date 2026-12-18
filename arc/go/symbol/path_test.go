@@ -238,18 +238,11 @@ var _ = Describe("Paths", func() {
 				AST:  item.SequenceDeclaration(),
 			}
 		}
-		// holder returns a sequence with the variable v of fill and two parameters.
+		// holder returns a sequence with the variable v of fill and a parameter.
 		holder := func(ctx SpecContext) *symbol.Symbol {
-			return body(
-				"holder", "sequence holder(kept stage, loose stage) {\nkept\n}",
-			).AddChild(
+			return body("holder", "sequence holder(target stage) {\n}").AddChild(
 				&symbol.Symbol{
-					Name: "kept",
-					Kind: symbol.KindInput,
-					Type: types.Stage(),
-				},
-				&symbol.Symbol{
-					Name: "loose",
+					Name: "target",
 					Kind: symbol.KindInput,
 					Type: types.Stage(),
 				},
@@ -356,10 +349,10 @@ var _ = Describe("Paths", func() {
 				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
 			})
 
-			It("Should return a variable of a body and a parameter with its place, "+
-				"and no parameter with no place", func(ctx SpecContext) {
+			It("Should return a variable of a stage or sequence and no parameter", func(
+				ctx SpecContext,
+			) {
 				Expect(holder(ctx).BodyMembers()).To(HaveExactElements(
-					HaveField("Name", "kept"),
 					HaveField("Name", "v"),
 				))
 			})
@@ -391,32 +384,14 @@ var _ = Describe("Paths", func() {
 					Expect(holder(ctx).BodyMember(path)).To(HaveField("Name", name))
 				},
 				Entry("a variable that names a copy", "v", "v"),
-				Entry("a parameter with its place", "kept", "kept"),
 				Entry("a member of the body of a variable", "v.open.inner", "inner"),
 			)
-
-			It("Should return a parameter with its place at a second name", func() {
-				kept := &symbol.Symbol{
-					Name: "kept",
-					Kind: symbol.KindInput,
-					Type: types.Stage(),
-				}
-				held := body(
-					"held", "sequence held(kept stage) {\nk := kept\nk\n}",
-				).AddChild(kept, &symbol.Symbol{
-					Name:   "k",
-					Kind:   symbol.KindVariable,
-					Type:   types.Stage(),
-					Origin: kept,
-				})
-				Expect(held.BodyMember("kept")).To(BeIdenticalTo(kept))
-			})
 
 			DescribeTable("Should return nil for a path with no member",
 				func(ctx SpecContext, path string) {
 					Expect(holder(ctx).BodyMember(path)).To(BeNil())
 				},
-				Entry("a parameter with no place", "loose"),
+				Entry("a parameter", "target"),
 				Entry("a missing member of the body of a variable", "v.nope"),
 			)
 		})

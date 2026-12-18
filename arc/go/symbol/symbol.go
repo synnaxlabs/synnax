@@ -31,7 +31,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -1092,21 +1091,9 @@ func (s *Symbol) BodyMembers() []*Symbol {
 	)
 }
 
-// isBodyMember reports whether s is a named stage or sequence, a variable that names a
-// copy of one, or a parameter with its place in its stage or sequence.
-func (s *Symbol) isBodyMember() bool {
-	if s.isNamedBody() || s.NamesBodyCopy() {
-		return true
-	}
-	holder, ok := s.Parent.AST.(interface{ Body() parser.IBodyContext })
-	return ok && s.IsBodyInput() && slices.ContainsFunc(
-		parser.BodyItems(holder.Body()),
-		func(item parser.IBodyItemContext) bool {
-			n := parser.PlacedName(item)
-			return n.Head != "" && n.Tail == "" && s.Parent.BodyInput(n.Head) == s
-		},
-	)
-}
+// isBodyMember reports whether s is a named stage or sequence or a variable that names
+// a copy of one.
+func (s *Symbol) isBodyMember() bool { return s.isNamedBody() || s.NamesBodyCopy() }
 
 // bodyMember returns the member called name of the body that s is or names, or nil.
 func (s *Symbol) bodyMember(name string) *Symbol {

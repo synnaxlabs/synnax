@@ -438,24 +438,27 @@ func BodyItems(body IBodyContext) []IBodyItemContext {
 // InSequence reports whether the nearest stage or sequence that holds node is a
 // sequence, so that node is a step or a part of one.
 func InSequence(node antlr.Tree) bool {
-	for n := node.GetParent(); n != nil; n = n.GetParent() {
-		switch n.(type) {
-		case IStageDeclarationContext:
-			return false
-		case ISequenceDeclarationContext:
-			return true
-		}
-	}
-	return false
+	_, ok := holder(node).(ISequenceDeclarationContext)
+	return ok
 }
 
-// PlacedName returns the name that item holds alone on its line, or the zero Name.
-func PlacedName(item IBodyItemContext) Name {
-	single := item.SingleInvocation()
-	if single == nil || single.Expression() == nil {
-		return Name{}
+// InStage reports whether the nearest stage or sequence that holds node is a stage.
+func InStage(node antlr.Tree) bool {
+	_, ok := holder(node).(IStageDeclarationContext)
+	return ok
+}
+
+// holder returns the nearest stage or sequence that holds node, or nil.
+func holder(node antlr.Tree) Declaration {
+	for n := node.GetParent(); n != nil; n = n.GetParent() {
+		switch decl := n.(type) {
+		case IStageDeclarationContext:
+			return decl
+		case ISequenceDeclarationContext:
+			return decl
+		}
 	}
-	return ExpressionName(single.Expression())
+	return nil
 }
 
 // QualifiedNameParts returns the first segment of a qualified identifier and the rest,

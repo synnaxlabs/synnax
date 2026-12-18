@@ -11128,13 +11128,12 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		)
 	}
 
-	It("Should hold the copy of a body of a variable of a stage in the stage", func(
+	It("Should hold the copy of a call after a trigger in the stage", func(
 		ctx SpecContext,
 	) {
 		inter := analyze(ctx, declaration+`
 			stage holder() {
-				a := main(50.0, valve)
-				pressure > 80.0 => a
+				pressure > 80.0 => main(50.0, valve)
 			}
 			start => holder()
 		`)
@@ -11146,7 +11145,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			func(m ir.Member, _ int) bool { return m.Scope != nil },
 		)
 		Expect(copies).To(HaveLen(1))
-		Expect(copies[0].Scope.Key).To(Equal("$a_0"))
+		Expect(copies[0].Scope.Key).To(Equal("$main_0"))
 		Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessGated))
 		Expect(copies[0].Scope.Activations).To(HaveLen(1))
 	})
@@ -11193,42 +11192,93 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		},
 	)
 
-	It("Should start a member of a stage at the member that a flow names", func(
-		ctx SpecContext,
-	) {
-		inter := analyze(ctx, declaration+`
-			stage holder() {
-				a := main(50.0, valve)
-				start => a.vent
-			}
-			pressure > 80.0 => holder()
-		`)
-		started := findTopLevelScope(inter, "a")
-		Expect(started.Activations).To(HaveLen(1))
-		Expect(started.Activations[0].Path).To(Equal([]string{"vent"}))
-		Expect(findTopLevelScope(inter, "holder").Transitions).To(BeEmpty())
-	})
-
-	It("Should hold the copy of a call that is an argument in the stage that takes it",
-		func(ctx SpecContext) {
-			inter := analyze(ctx, declaration+`
-				stage watch(run sequence) {
-					start => run
-				}
+	DescribeTable("Should make a stage that takes a call and the copy of the call "+
+		"the steps of one sequence",
+		func(ctx SpecContext, source string) {
+			inter := analyze(ctx, declaration+source+`
 				pressure > 80.0 => watch(main(50.0, valve))
 			`)
 			Expect(topLabels(inter)).To(ConsistOf("watch"))
-			copies := lo.Filter(
-				slices.Concat(findTopLevelScope(inter, "watch").Strata...),
-				func(m ir.Member, _ int) bool { return m.Scope != nil },
+			holder := findTopLevelScope(inter, "watch")
+			Expect(holder.Mode).To(Equal(ir.ScopeModeSequential))
+			Expect(holder.Liveness).To(Equal(ir.LivenessGated))
+			Expect(holder.Activations).To(HaveLen(1))
+			Expect(holder.Steps).To(HaveLen(2))
+			stage, call := holder.Steps[0].Scope, holder.Steps[1].Scope
+			Expect(stage.Mode).To(Equal(ir.ScopeModeParallel))
+			Expect(stage.Label).To(BeEmpty())
+			Expect(stage.Transitions).To(BeEmpty())
+			Expect(call.Key).To(Equal("$run_0"))
+			Expect(call.Label).To(Equal("main"))
+			Expect(call.Activations).To(BeEmpty())
+			Expect(holder.Transitions).To(HaveLen(1))
+			Expect(holder.Transitions[0].Target.Variant).To(
+				Equal(ir.StepTarget{Key: "$run_0"}),
 			)
-			Expect(copies).To(HaveLen(1))
-			Expect(copies[0].Scope.Key).To(Equal("$run_0"))
-			Expect(copies[0].Scope.Label).To(Equal("main"))
-			Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessGated))
-			Expect(copies[0].Scope.Activations).To(HaveLen(1))
+			Expect(keysOf(inter, *stage)).To(
+				ContainElement(holder.Transitions[0].On.Node),
+			)
+		},
+		Entry("with a go to in the stage", `
+			stage watch(run sequence) {
+				start => run
+			}
+		`),
+		Entry("with a go to in a call that the stage passes the parameter to", `
+			stage inner(body sequence) {
+				start => body
+			}
+			stage watch(run sequence) {
+				inner(run)
+			}
+		`),
+	)
+
+	It("Should start the sequence of a stage that takes a call at a step of the call",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				stage watch(run sequence) {
+					start => run.vent
+				}
+				pressure > 80.0 => watch(main(50.0, valve))
+			`)
+			holder := findTopLevelScope(inter, "watch")
+			Expect(holder.Transitions).To(BeEmpty())
+			Expect(holder.Activations).To(ConsistOf(
+				HaveField("Path", BeEmpty()),
+				HaveField("Path", Equal([]string{"$run_0", "vent"})),
+			))
 		},
 	)
+
+	It("Should hold the sequence of a stage that takes a call in the stage that "+
+		"makes the call", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			stage watch(run sequence) {
+				start => run
+			}
+			sequence outer() {
+				stage first {
+					watch(main(50.0, valve))
+				}
+			}
+			pressure > 80.0 => outer()
+		`)
+		outer := findTopLevelScope(inter, "outer")
+		Expect(outer.Transitions).To(BeEmpty())
+		holders := lo.Filter(
+			slices.Concat(findMember(outer, "first").Scope.Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(holders).To(HaveLen(1))
+		Expect(holders[0].Scope.Mode).To(Equal(ir.ScopeModeSequential))
+		Expect(holders[0].Scope.Liveness).To(Equal(ir.LivenessAlways))
+		Expect(holders[0].Scope.Steps).To(HaveLen(2))
+		Expect(holders[0].Scope.Transitions).To(HaveLen(1))
+		Expect(holders[0].Scope.Transitions[0].Target.Variant).To(
+			Equal(ir.StepTarget{Key: "$run_0"}),
+		)
+	})
 
 	It("Should make the copy of a call that is an argument a step of the sequence "+
 		"that takes it", func(ctx SpecContext) {
@@ -11248,67 +11298,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(holder.Transitions[0].Target.Variant).To(
 			Equal(ir.StepTarget{Key: "$run_0"}),
 		)
-	})
-
-	It("Should lower one copy of a call that is an argument at the place of its "+
-		"parameter", func(ctx SpecContext) {
-		inter := analyze(ctx, declaration+`
-			stage watch(run sequence) {
-				run
-			}
-			pressure > 80.0 => watch(main(50.0, valve))
-		`)
-		copies := lo.Filter(
-			slices.Concat(findTopLevelScope(inter, "watch").Strata...),
-			func(m ir.Member, _ int) bool { return m.Scope != nil },
-		)
-		Expect(copies).To(HaveLen(1))
-		Expect(copies[0].Scope.Label).To(Equal("main"))
-		Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessAlways))
-	})
-
-	It("Should keep the copy of a call with the stage that takes it when a "+
-		"parameter passes it on", func(ctx SpecContext) {
-		inter := analyze(ctx, declaration+`
-			stage inner(body sequence) {
-				start => body
-			}
-			stage watch(run sequence) {
-				inner(run)
-			}
-			pressure > 80.0 => watch(main(50.0, valve))
-		`)
-		copies := lo.Filter(
-			slices.Concat(findTopLevelScope(inter, "watch").Strata...),
-			func(m ir.Member, _ int) bool {
-				return m.Scope != nil && m.Scope.Label == "main"
-			},
-		)
-		Expect(copies).To(HaveLen(1))
-		Expect(copies[0].Scope.Activations).To(HaveLen(1))
-	})
-
-	It("Should report the copy of a call with no place that can end", func(
-		ctx SpecContext,
-	) {
-		parsed := MustSucceed(text.Parse(text.Text{Raw: `sequence fill() {
-    stage open {
-        start => next
-    }
-}
-sequence holder(last sequence) {
-    stage idle {
-        start => last
-    }
-}
-start => holder(fill())`}))
-		_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-		errs := diagnostics.Errors()
-		Expect(errs).To(HaveLen(1), diagnostics.String())
-		Expect(errs[0].Message).To(Equal(
-			"invalid transition target: 'last' unused in sequence 'holder'",
-		))
-		Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(11))
 	})
 
 	It("Should lower a second name for a parameter as the parameter", func(
@@ -11332,19 +11321,18 @@ start => holder(fill())`}))
 	})
 
 	It(
-		"Should give each variable of one name that two stages declare its own scope",
+		"Should give each variable of one name that two sequences declare its own "+
+			"scope",
 		func(
 			ctx SpecContext,
 		) {
 			inter := analyze(ctx, declaration+`
 			sequence holder() {
-				stage one {
+				sequence one {
 					a := main(50.0, valve)
-					pressure > 80.0 => a
 				}
-				stage two {
+				sequence two {
 					a := main(60.0, valve)
-					pressure > 90.0 => a
 				}
 			}
 			start => holder()
@@ -11352,18 +11340,12 @@ start => holder(fill())`}))
 			Expect(topLabels(inter)).To(ConsistOf("holder"))
 			var copies ir.Members
 			for _, step := range findTopLevelScope(inter, "holder").Steps {
-				for _, m := range slices.Concat(step.Scope.Strata...) {
-					if m.Scope != nil {
-						copies = append(copies, m)
-					}
-				}
+				copies = append(copies, step.Scope.Steps...)
 			}
 			Expect(copies).To(HaveLen(2))
 			Expect(copies[0].Scope.Label).To(Equal("main"))
 			Expect(copies[1].Scope.Label).To(Equal("main"))
 			Expect(copies[0].Scope.Key).ToNot(Equal(copies[1].Scope.Key))
-			Expect(copies[0].Scope.Activations).To(HaveLen(1))
-			Expect(copies[1].Scope.Activations).To(HaveLen(1))
 		},
 	)
 
@@ -12218,11 +12200,10 @@ start => holder(fill())`}))
 				}
 				start => main()
 			`),
-			Entry("a step that the call of a variable takes", "a", `
+			Entry("a step that a call after a trigger takes", "watch", `
 				sequence main() {
 					stage press {
-						a := watch(vent)
-						abort_cmd => a
+						abort_cmd => watch(vent)
 					}
 					stage vent {
 						0.0 -> valve
@@ -12230,10 +12211,9 @@ start => holder(fill())`}))
 				}
 				start => main()
 			`),
-			Entry("a step that the call of a variable takes through a parameter", "a", `
+			Entry("a step that a parameter passes to a call after a trigger", "watch", `
 				stage outer(t stage) {
-					a := watch(t)
-					abort_cmd => a
+					abort_cmd => watch(t)
 				}
 				sequence main() {
 					stage press {
@@ -12292,10 +12272,52 @@ start => holder(fill())`}))
 			started := findTopLevelScope(inter, "x")
 			Expect(started.Activations).To(HaveLen(2))
 			Expect(started.Activations[0].Path).To(Equal([]string{"s1"}))
-			Expect(
-				findTopLevelScope(inter, "high_level_monitor").Transitions,
-			).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should end the top-level stage or sequence that goes to a variable "+
+				"through a parameter",
+			func(ctx SpecContext, source, holder, variable, path string) {
+				inter := analyze(ctx, watch+hotfire+declaration+source)
+				ended := findTopLevelScope(inter, holder)
+				Expect(ended.Transitions).To(HaveLen(1))
+				Expect(ended.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
+				started := findTopLevelScope(inter, variable)
+				Expect(started.Transitions).ToNot(
+					ContainElement(HaveField("Target.Variant", ir.ExitTarget{})),
+				)
+				Expect(started.Activations).To(HaveLen(1))
+				Expect(started.Activations[0].On).To(Equal(ended.Transitions[0].On))
+				Expect(strings.Join(started.Activations[0].Path, ".")).To(Equal(path))
+			},
+			Entry("with no step after the parameter", `
+				m := main(50.0, valve)
+				start => monitor(m)
+			`, "monitor", "m", ""),
+			Entry("with a step after the parameter", `
+				stage skip(hf sequence) {
+					tank_pt > 500 => hf.s2
+				}
+				x := hotfire()
+				start => skip(x)
+			`, "skip", "x", "s2"),
+			Entry("from a call in a stage of a sequence", `
+				sequence outer(run sequence) {
+					stage idle {
+						monitor(run)
+					}
+					stage done {
+					}
+				}
+				m := main(50.0, valve)
+				start => outer(m)
+			`, "outer", "m", ""),
+			Entry("from the copy of a variable", `
+				m := main(50.0, valve)
+				w := monitor(m)
+				start => w
+			`, "w", "m", ""),
+		)
 
 		It("Should start a member of a variable that a call passes", func(
 			ctx SpecContext,
@@ -12340,59 +12362,24 @@ start => holder(fill())`}))
 			`)
 			Expect(copiesOf(inter, "$hotfire_")).To(BeEmpty())
 			Expect(findTopLevelScope(inter, "x").Activations).To(HaveLen(2))
-			Expect(findTopLevelScope(inter, "outer").Transitions).To(BeEmpty())
+			Expect(findTopLevelScope(inter, "outer").Transitions).To(HaveExactElements(
+				HaveField("Target.Variant", ir.ExitTarget{}),
+				HaveField("Target.Variant", ir.ExitTarget{}),
+			))
+			passed := copiesOf(inter, "$high_level_monitor_")
+			Expect(passed).To(HaveLen(1))
+			Expect(passed[0].Transitions).To(BeEmpty())
 		})
 
-		It("Should make one copy for a parameter that a call passes on", func(
-			ctx SpecContext,
-		) {
-			inter := analyze(ctx, hotfire+`
-				stage again(run sequence) {
-					run
-				}
-				stage outer(seq sequence) {
-					again(seq)
-				}
-				x := hotfire()
-				start => outer(x)
-			`)
-			holder := ir.IR{Root: findTopLevelScope(inter, "outer")}
-			Expect(copiesOf(holder, "$x_")).To(HaveLen(1))
-		})
-
-		It("Should allow a stage that runs its parameter in place at two depths", func(
+		It("Should allow a call that takes a parameter in a stage at two depths", func(
 			ctx SpecContext,
 		) {
 			inter := analyze(ctx, `
 				stage wrap(p stage) {
-					p
-				}
-				stage leaf() {
-					1.0 -> valve
-				}
-				l := leaf()
-				stage mid() {
-					wrap(l)
-				}
-				m := mid()
-				start => wrap(m)
-			`)
-			// The copy of mid that m names holds a third wrap, with its own leaf.
-			Expect(copiesOf(inter, "$m_")).To(HaveLen(2))
-			Expect(copiesOf(inter, "$wrap_")).To(HaveLen(3))
-			Expect(copiesOf(inter, "$l_")).To(HaveLen(3))
-		})
-
-		It("Should allow a variable of a parameter in a stage at two depths", func(
-			ctx SpecContext,
-		) {
-			inter := analyze(ctx, `
-				stage wrap(p stage) {
-					y := hold(p)
-					abort_cmd => y
+					abort_cmd => hold(p)
 				}
 				stage hold(q stage) {
-					q
+					start => q
 				}
 				stage leaf() {
 					1.0 -> valve
@@ -12404,17 +12391,19 @@ start => holder(fill())`}))
 				m := mid()
 				start => wrap(m)
 			`)
-			// The copy of mid that m names holds a third wrap, with its own y.
-			Expect(copiesOf(inter, "$y_")).To(HaveLen(3))
+			// The copy of mid that m names holds a second wrap, with its own hold.
+			Expect(copiesOf(inter, "$wrap_")).To(HaveLen(2))
+			Expect(copiesOf(inter, "$hold_")).To(HaveLen(2))
+			Expect(copiesOf(inter, "$m_")).To(HaveLen(1))
+			Expect(copiesOf(inter, "$l_")).To(HaveLen(1))
 		})
 
 		DescribeTable(
-			"Should report a line that a stage or sequence cannot run at",
+			"Should report a label alone on a line",
 			func(ctx SpecContext, source, message string, line int) {
-				// The three declarations take the first eleven lines of each program.
+				// The declaration takes the first five lines of each program.
 				source = "sequence fill() {\n    stage open {\n        1.0 -> valve\n" +
-					"    }\n}\nsequence run(last sequence) {\n    last\n}\n" +
-					"stage hold(body stage) {\n    body\n}\n" + source
+					"    }\n}\n" + source
 				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
 				errs := diagnostics.Errors()
@@ -12427,41 +12416,31 @@ start => holder(fill())`}))
 				).To(Equal("invalid transition target: " + message))
 				Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(line))
 			},
-			Entry("a variable alone on a line", `sequence outer() {
+			Entry("a variable of a sequence", `sequence outer() {
 				a := fill()
 				stage wait {
 					start => next
 				}
 				a
 			}
-			start => outer()`, "'a' already runs at line 13", 17),
-			Entry("a second name of a variable alone on a line", `sequence outer() {
+			start => outer()`, "'a' already runs at line 7", 11),
+			Entry("a second name of a variable", `sequence outer() {
 				b := a
 				a := fill()
 				b
 			}
-			start => outer()`, "'b' already runs at line 14", 15),
-			Entry("a second line of a parameter", `sequence outer(last sequence) {
-				last
-				last
-			}`, "'last' already runs at line 13", 14),
-			Entry("a step that a call runs at a line", `sequence outer() {
-				stage first {
-					start => next
-				}
-				r := hold(first)
-			}
-			start => outer()`, "'first' is a step, which already runs at its line", 16),
-			Entry(
-				"a member of a variable that a call runs at a line",
-				`sequence outer() {
+			start => outer()`, "'b' already runs at line 8", 9),
+			Entry("a step of a variable", `sequence outer() {
 				a := fill()
-				r := hold(a.open)
+				a.open
 			}
-			start => outer()`,
-				"'a.open' already runs in 'a'",
-				14,
-			),
+			start => outer()`, "'a.open' already runs in 'a'", 8),
+			Entry("a parameter of a sequence", `sequence outer(last sequence) {
+				last
+			}`, "'last' is a label and runs nothing alone on a line", 7),
+			Entry("a parameter of a stage", `stage outer(body stage) {
+				body
+			}`, "'body' is a label and runs nothing alone on a line", 7),
 		)
 
 		DescribeTable(
@@ -12528,51 +12507,17 @@ start => holder(fill())`}))
 				}
 				abort_cmd => main()
 			`, "E4011", "vent.m does not exist", "vent)"),
-			Entry("a step, for a parameter alone on a line", `
-				stage bad(t stage) {
-					t
-				}
-				sequence main() {
-					stage press {
-						bad(vent)
-					}
-					stage vent {
-						0.0 -> valve
-					}
-				}
-				abort_cmd => main()
-			`, "E5005", "invalid transition target: 'vent' is a step, which already "+
-				"runs at its line", "vent)"),
-			Entry("a stage that runs in place the variable that names it", `
+			Entry("a stage that goes to the variable that names it", `
 				x := c()
 				stage wrap(p stage) {
-					p
+					start => p
 				}
 				stage c() {
 					wrap(x)
 				}
 				start => x
-			`, "E3011", "circular function call: variable 'x' cannot name stage 'c', "+
-				"which goes back to this declaration", "x)"),
-			Entry("two variables whose stages run each other through a parameter", `
-				xc := c()
-				xd := d()
-				stage wrap(p stage) {
-					y := hold(p)
-					abort_cmd => y
-				}
-				stage hold(q stage) {
-					q
-				}
-				stage c() {
-					wrap(xd)
-				}
-				stage d() {
-					wrap(xc)
-				}
-				start => wrap(xc)
-			`, "E3011", "circular function call: variable 'y' cannot name stage 'hold', "+
-				"which goes back to this declaration", "y := hold(p)"),
+			`, "E5005", "invalid transition target: a line inside the copy of 'x' "+
+				"cannot go to 'x'", "x)"),
 		)
 	})
 })

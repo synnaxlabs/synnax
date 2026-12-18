@@ -765,13 +765,16 @@ sensor -> split() -> {
 m := main()
 sensor > 10 => m.hold.watch`,
 	}
-	// DeclarationAfterStep is a variable declared after a step of its scope.
+	// DeclarationAfterStep is a variable with a value that is declared below another
+	// line.
 	DeclarationAfterStep = diagnostics.Kind{
-		Code:     "W5000",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "declare variables at the top of a stage or sequence",
-		Problem: "A stage or a sequence declares a variable after one of its " +
-			"steps. Declare each variable before the first step.",
+		Code:     "E5020",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "variable declared after other lines",
+		Problem: "A variable gets its value when its stage or sequence starts, not " +
+			"when the lines above it end. Declare it at the top, so the program " +
+			"reads in the order that it runs. In a sequence, `hf := hotfire()` is " +
+			"different. It is a step with a name, so write it where it runs.",
 		Example: `import time
 
 sequence main() {
@@ -800,6 +803,32 @@ true => main()`,
 stage drain() {
     sensor_avg -> sensor
 }`,
+	}
+	// StageHandler is a stage that goes to a parameter and to a step of that parameter.
+	StageHandler = diagnostics.Kind{
+		Code:     "W5002",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "stage ends at its first go to",
+		Problem: "A stage ends when a line such as `=> f` goes to a label, as it " +
+			"does at `next`. A line such as `=> f.pump` cannot run after that. To " +
+			"start a sequence and then go to one of its steps, write both lines at " +
+			"the top level, where lines stay active.",
+		Example: `sequence fill() {
+    stage open {
+        1 -> valve_cmd
+    }
+    stage pump {
+        0 -> valve_cmd
+    }
+}
+
+stage run(f sequence) {
+    sensor > 10 => f
+    sensor > 20 => f.pump
+}
+
+fill_a := fill()
+sensor > 5 => run(fill_a)`,
 	}
 )
 
@@ -875,4 +904,5 @@ var All = []diagnostics.Kind{
 	PartialStart,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
+	StageHandler,
 }

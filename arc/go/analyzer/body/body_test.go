@@ -1758,3 +1758,69 @@ var _ = Describe("Parameters", func() {
 		}))
 	})
 })
+
+var _ = Describe("A stage that goes to a parameter and to a step of it", func() {
+	const fill = `
+		sequence fill() {
+			stage open {
+				1.0 -> valve_cmd
+			}
+			stage pump {
+				0.0 -> valve_cmd
+			}
+		}
+		fill_a := fill()
+		start_cmd => run(fill_a)`
+	analyze := func(bCtx SpecContext, stage string) diagnostics.Diagnostics {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(stage + fill))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		return *ctx.Diagnostics
+	}
+
+	It("Should warn at each line that goes to a step of the parameter", func(
+		bCtx SpecContext,
+	) {
+		reported := analyze(bCtx, `stage run(f sequence) {
+			pressure > 10.0 => f
+			pressure > 20.0 => f.pump
+			pressure > 30.0 => f.open
+		}`)
+		Expect(reported).To(HaveLen(2))
+		for i, part := range []string{"f.pump", "f.open"} {
+			d := reported[i]
+			Expect(d.Code).To(Equal(codes.StageHandler.Code))
+			Expect(d.Message).To(Equal(
+				"stage ends at its first go to: '" + part +
+					"' cannot run after the stage goes to 'f'",
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(2 + i))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"to start a sequence and then go to one of its steps, write both " +
+					"lines at the top level, where lines stay active",
+			))
+		}
+	})
+
+	DescribeTable("Should not warn",
+		func(bCtx SpecContext, stage string) {
+			Expect(analyze(bCtx, stage)).To(BeEmpty())
+		},
+		Entry("two lines that go to the parameter", `stage run(f sequence) {
+			pressure > 10.0 => f
+			pressure > 20.0 => f
+		}`),
+		Entry("two lines that go to steps of the parameter", `stage run(f sequence) {
+			pressure > 10.0 => f.open
+			pressure > 20.0 => f.pump
+		}`),
+		Entry("a line that goes to the parameter and a line with next",
+			`stage run(f sequence) {
+			pressure > 10.0 => f
+			pressure > 20.0 => next
+		}`),
+	)
+})

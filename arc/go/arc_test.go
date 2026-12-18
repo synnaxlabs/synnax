@@ -878,9 +878,8 @@ start_cmd => main()
 
 sequence main() {
     stage fire {
-        a := abort()
         1 -> engine_cmd
-        abort_btn => a
+        abort_btn => abort()
     }
 }
 
@@ -917,7 +916,7 @@ stage abort() {
 
 				main := findTopLevelScope(mod, "main")
 				Expect(main.Transitions).To(BeEmpty())
-				abort := findMember(*findMember(main, "fire").Scope, "$a_0").Scope
+				abort := findMember(*findMember(main, "fire").Scope, "$abort_0").Scope
 				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
 				Expect(abort.Activations).To(HaveLen(1))
 			},

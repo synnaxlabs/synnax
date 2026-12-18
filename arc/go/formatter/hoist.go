@@ -61,9 +61,13 @@ func DeclarationHoists(
 	return moves
 }
 
-// HoistDeclarations applies DeclarationHoists with a nil imported to content.
-func HoistDeclarations(content string, cfgs ...parser.Config) string {
-	moves := DeclarationHoists(content, nil, cfgs...)
+// HoistDeclarations applies DeclarationHoists to content.
+func HoistDeclarations(
+	content string,
+	imported func(parser.Name) bool,
+	cfgs ...parser.Config,
+) string {
+	moves := DeclarationHoists(content, imported, cfgs...)
 	if len(moves) == 0 {
 		return content
 	}

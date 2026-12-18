@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
 
@@ -591,7 +592,7 @@ func collectStageDecl(
 	return stageScope
 }
 
-// analyzeBody analyzes the items of a stage or sequence body in ctx.Scope, and flags
+// analyzeBody analyzes the items of a stage or sequence body in ctx.Scope, and reports
 // each declaration of a value that follows a step.
 func analyzeBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -610,10 +611,10 @@ func analyzeBody[T antlr.ParserRuleContext](
 			AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		}
 		switch {
-		case varDecl == nil || statement.DeclaresStep(ctx.Child(varDecl)):
+		case varDecl == nil || statement.DeclaresCopy(ctx.Child(varDecl)):
 			sawStep = true
 		case sawStep:
-			ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
+			ctx.Diagnostics.Add(lateDeclaration(varDecl))
 		}
 		decl := parser.DeclarationOf(item)
 		switch decl := decl.(type) {
@@ -631,6 +632,69 @@ func analyzeBody[T antlr.ParserRuleContext](
 		if single := item.SingleInvocation(); single != nil {
 			analyzeSingleInvocation(ctx.Child(single))
 		}
+	}
+	if _, ok := body.GetParent().(parser.IStageDeclarationContext); ok {
+		reportHandler(ctx, body)
+	}
+}
+
+// lateDeclaration returns the diagnostic for decl, a variable below another line.
+func lateDeclaration(decl parser.IVariableDeclarationContext) diagnostics.Diagnostic {
+	var name string
+	if local := decl.LocalVariable(); local != nil {
+		name = local.IDENTIFIER().GetText()
+	} else {
+		name = decl.StatefulVariable().IDENTIFIER().GetText()
+	}
+	noun := "sequence"
+	if parser.InStage(decl) {
+		noun = "stage"
+	}
+	return codes.DeclarationAfterStep.Atf(
+		decl, "declare '%s' at the top of the %s", name, noun,
+	).WithNote(
+		"'" + name + "' gets its value when the " + noun + " starts, not at this line",
+	)
+}
+
+// reportHandler warns for each line of the stage body that goes to a step of a
+// parameter, if a line of the stage also goes to that parameter.
+func reportHandler[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	body parser.IBodyContext,
+) {
+	var (
+		whole = set.Set[string]{}
+		parts []parser.IIdentifierContext
+	)
+	for _, item := range parser.BodyItems(body) {
+		stmt := item.FlowStatement()
+		if stmt == nil {
+			continue
+		}
+		nodes := stmt.AllFlowNode()
+		id := nodes[len(nodes)-1].Identifier()
+		if id == nil {
+			continue
+		}
+		n := parser.IdentifierName(id)
+		switch {
+		case ctx.Scope.BodyInput(n.Head) == nil:
+		case n.Tail == "":
+			whole.Add(n.Head)
+		default:
+			parts = append(parts, id)
+		}
+	}
+	for _, id := range parts {
+		n := parser.IdentifierName(id)
+		if !whole.Contains(n.Head) {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.StageHandler.Atf(
+			id, "'%s' cannot run after the stage goes to '%s'", n.String(), n.Head,
+		).WithNote("to start a sequence and then go to one of its steps, write " +
+			"both lines at the top level, where lines stay active"))
 	}
 }
 

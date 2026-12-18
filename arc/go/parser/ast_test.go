@@ -673,6 +673,25 @@ var _ = Describe("AST Utilities", func() {
 			prog := MustSucceed(parser.Parse("1 -> a"))
 			Expect(parser.InSequence(prog.TopLevelItem(0))).To(BeFalse())
 		})
+
+		Describe("InStage", func() {
+			DescribeTable("Should report if the nearest stage or sequence is a stage",
+				func(source string, depth int, expected bool) {
+					Expect(parser.InStage(first(source, depth))).To(Equal(expected))
+				},
+				Entry("a line of a stage", "stage main() {\n1 -> a\n}", 0, true),
+				Entry("a line of a sequence", "sequence main() {\n1 -> a\n}", 0, false),
+				Entry("a line of a stage in a sequence",
+					"sequence main() {\nstage one {\n1 -> a\n}\n}", 1, true),
+				Entry("a line of a sequence in a stage",
+					"stage main() {\nsequence one {\n1 -> a\n}\n}", 1, false),
+			)
+
+			It("Should report false for a line at the top level", func() {
+				prog := MustSucceed(parser.Parse("1 -> a"))
+				Expect(parser.InStage(prog.TopLevelItem(0))).To(BeFalse())
+			})
+		})
 	})
 
 	Describe("Stages and sequences in a body", func() {
@@ -707,29 +726,6 @@ var _ = Describe("AST Utilities", func() {
 				},
 				Entry("for a flow", "1 -> a"),
 				Entry("for a name alone on a line", "abort"),
-			)
-		})
-
-		Describe("PlacedName", func() {
-			DescribeTable(
-				"Should return the name alone on a line",
-				func(source, head, tail string) {
-					Expect(parser.PlacedName(items(source)[0])).To(And(
-						HaveField("Head", head),
-						HaveField("Tail", tail),
-					))
-				},
-				Entry("a name", "abort", "abort", ""),
-				Entry("a dotted name", "tank.vent", "tank", "vent"),
-			)
-
-			DescribeTable("Should return the zero name",
-				func(source string) {
-					Expect(parser.PlacedName(items(source)[0])).To(Equal(parser.Name{}))
-				},
-				Entry("for a flow", "1 -> a"),
-				Entry("for a declaration", "stage vent {}"),
-				Entry("for a call", "fill(10)"),
 			)
 		})
 	})

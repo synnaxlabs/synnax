@@ -154,23 +154,21 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 			return false
 		}
 		switch {
+		case variable.IsBodyInput():
+			ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		case path != "":
-			ctx.Diagnostics.Add(PlacedMember(ctx.AST, name))
+			ctx.Diagnostics.Add(placedPart(ctx.AST, name))
 		case !checkGoTo(ctx, ctx.AST, n, sym):
 		case parser.InSequence(variable.AST):
 			// The declaration of the variable is the step that runs its copy.
 			ctx.Diagnostics.Add(runsAt(ctx.AST, name, variable.AST))
 		default:
-			checkPlace(ctx, variable, name)
+			ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		}
 		return true
 	}
-	if param := ctx.Scope.BodyInput(n.Head); param != nil {
-		if n.Tail != "" {
-			ctx.Diagnostics.Add(PlacedMember(ctx.AST, name))
-		} else {
-			checkPlace(ctx, param, name)
-		}
+	if ctx.Scope.BodyInput(n.Head) != nil {
+		ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		return true
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -187,11 +185,18 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	return true
 }
 
-// PlacedMember returns the diagnostic for name, a part of a variable, alone on a line.
-func PlacedMember(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
+// placedPart returns the diagnostic for name, a part of a variable, alone on a line.
+func placedPart(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
 	return codes.TransitionTarget.Atf(
 		node, "'%s' already runs in '%s'",
 		name, name[:strings.LastIndex(name, ".")],
+	).WithNote("did you mean 'cond => " + name + "'?")
+}
+
+// labelAlone returns the diagnostic for name, a label with no go to, alone on a line.
+func labelAlone(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
+	return codes.TransitionTarget.Atf(
+		node, "'%s' is a label and runs nothing alone on a line", name,
 	).WithNote("did you mean 'cond => " + name + "'?")
 }
 
@@ -204,43 +209,6 @@ func runsAt(
 	return codes.TransitionTarget.Atf(
 		node, "'%s' already runs at line %d", name, first.GetStart().GetLine(),
 	).WithNote("did you mean 'cond => " + name + "'?")
-}
-
-// checkPlace reports a name alone on a line that cannot be the place of sym.
-func checkPlace(
-	ctx context.Context[parser.IExpressionContext],
-	sym *symbol.Symbol,
-	name string,
-) {
-	if sym.Parent != ctx.Scope {
-		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-			ctx.AST, "'%s' can have its place only in the %s that declares it",
-			name, BodyNoun(sym.Parent),
-		))
-		return
-	}
-	var body parser.IBodyContext
-	for n := ctx.AST.GetParent(); n != nil && body == nil; n = n.GetParent() {
-		body, _ = n.(parser.IBodyContext)
-	}
-	for _, item := range parser.BodyItems(body) {
-		if item.GetStart().GetTokenIndex() >= ctx.AST.GetStart().GetTokenIndex() {
-			return
-		}
-		n := parser.PlacedName(item)
-		variable, path, err := ctx.Scope.CopyVariable(
-			ctx,
-			n,
-			symbol.WithoutUsageTracking,
-		)
-		if err != nil || path != "" {
-			continue
-		}
-		if variable == sym || (variable == nil && ctx.Scope.BodyInput(n.Head) == sym) {
-			ctx.Diagnostics.Add(runsAt(ctx.AST, sym.Name, item))
-			return
-		}
-	}
 }
 
 // partialStart returns the diagnostic for name if it names a member inside a stage.
@@ -413,10 +381,13 @@ func checkGoTo[T antlr.ParserRuleContext](
 		return true
 	}
 	written := strings.TrimSuffix(name.String(), "."+tail)
+	note := "pass it to a stage or sequence parameter"
+	if noun == "sequence" {
+		note = "declare the variable in the sequence, or " + note
+	}
 	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-		node, "top-level variable '%s' is not a member of %s", written, where,
-	).WithNote("declare the variable in the " + noun +
-		", or pass it to a stage or sequence parameter"))
+		node, "a line of %s cannot go to the top-level variable '%s'", where, written,
+	).WithNote(note))
 	return false
 }
 
