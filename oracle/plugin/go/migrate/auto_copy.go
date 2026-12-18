@@ -811,6 +811,13 @@ func (c *collector) unionMismatch(oldRef, newRef resolution.TypeRef) bool {
 // declarations at any position: a raw record becoming a named struct, a rename, or a
 // type moving to another resource.
 func (c *collector) declarationMismatch(oldRef, newRef resolution.TypeRef) bool {
+	// A Go alias is its target's type, so an alias of a primitive copies to the
+	// primitive and back.
+	if oldLeaf, ok := aliasedPrimitive(oldRef, c.oldTable); ok {
+		if newLeaf, ok := aliasedPrimitive(newRef, c.newTable); ok {
+			return oldLeaf != newLeaf
+		}
+	}
 	oldResolved, oldOk := oldRef.Resolve(c.oldTable)
 	newResolved, newOk := newRef.Resolve(c.newTable)
 	if !oldOk || !newOk {
@@ -829,6 +836,20 @@ func (c *collector) declarationMismatch(oldRef, newRef resolution.TypeRef) bool 
 		}
 	}
 	return false
+}
+
+// aliasedPrimitive returns the primitive that ref names directly or through aliases
+// only. A distinct type on the way reports no primitive.
+func aliasedPrimitive(ref resolution.TypeRef, table *resolution.Table) (string, bool) {
+	if resolution.IsPrimitive(ref.Name) {
+		return ref.Name, true
+	}
+	resolved, _, ok := resolution.Dealias(ref, table)
+	if !ok {
+		return "", false
+	}
+	form, ok := resolved.Form.(resolution.PrimitiveForm)
+	return form.Name, ok
 }
 
 // movedNamespace reports whether two versioned declarations belong to different
