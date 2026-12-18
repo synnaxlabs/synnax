@@ -16,9 +16,6 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "apple_support", version = "2.12.0")
 bazel_dep(name = "asio", version = "1.34.2.bcr.1")
 
-# gRPC and curl still declare BoringSSL, but no target links it: .bazelrc points them
-# at OpenSSL.
-bazel_dep(name = "boringssl", version = "0.20260929.0")
 bazel_dep(name = "cpp-httplib", version = "0.63.0")
 bazel_dep(name = "curl", version = "8.23.0")
 bazel_dep(name = "google_benchmark", version = "1.10.0")
@@ -152,17 +149,6 @@ single_version_override(
         # OpenSSL gives ML-KEM groups no NID, so gRPC leaves out the name of the group
         # it agreed on. Take the name from OpenSSL.
         "//patches:grpc-openssl-group-name.patch",
-    ],
-)
-
-single_version_override(
-    module_name = "boringssl",
-    patch_strip = 1,
-    patches = [
-        # BoringSSL can verify ML-DSA certificates and handshake signatures, but its
-        # clients do not offer ML-DSA by default, and gRPC gives no way to set the
-        # list. Offer it, so a Driver connects to a Core that serves ML-DSA.
-        "//patches:boringssl-verify-ml-dsa.patch",
     ],
 )
 
