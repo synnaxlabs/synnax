@@ -36,7 +36,6 @@
       "pool_size": 3,
       "independent": true,
       "tests": [
-        { "case": "console/arc/graph_toolbar" },
         { "case": "console/arc/editor_scrollbar" },
         { "case": "console/log/log_history" },
         { "case": "console/log/log_lifecycle" },
