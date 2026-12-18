@@ -9,6 +9,7 @@
 
 import socket
 import threading
+from collections.abc import Callable
 
 
 def _shutdown(s: socket.socket) -> None:
@@ -46,7 +47,21 @@ class SeverableProxy:
         self._severed = False
         self._stalled = False
         self._replaced: tuple[bytes, bytes] | None = None
+        self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
+
+    def _spawn(self, target: Callable[..., None], *args: object) -> None:
+        thread = threading.Thread(
+            target=target, args=args, name=target.__name__, daemon=True
+        )
+        with self._lock:
+            # Drop dead threads, so a long-lived proxy does not keep them. Only close
+            # drops a thread it has not seen exit, after it joins it.
+            self._threads = {t for t in self._threads if t.is_alive()}
+            # Start under the lock, so the set never holds a thread that did not
+            # start.
+            thread.start()
+            self._threads.add(thread)
 
     def _listen(self, port: int) -> int:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -56,9 +71,7 @@ class SeverableProxy:
         with self._lock:
             self._severed = False
         self._listener = listener
-        threading.Thread(
-            target=self._accept_loop, args=(listener,), daemon=True
-        ).start()
+        self._spawn(self._accept_loop, listener)
         return int(listener.getsockname()[1])
 
     def _accept_loop(self, listener: socket.socket) -> None:
@@ -76,9 +89,7 @@ class SeverableProxy:
             if not live:
                 self._drop(downstream)
                 continue
-            threading.Thread(
-                target=self._bridge, args=(downstream,), daemon=True
-            ).start()
+            self._spawn(self._bridge, downstream)
 
     def _bridge(self, downstream: socket.socket) -> None:
         # A stalled network carries no connect to the Core either.
@@ -100,12 +111,8 @@ class SeverableProxy:
         if not live:
             self._drop(downstream, upstream)
             return
-        threading.Thread(
-            target=self._pump, args=(downstream, upstream), daemon=True
-        ).start()
-        threading.Thread(
-            target=self._pump, args=(upstream, downstream, True), daemon=True
-        ).start()
+        self._spawn(self._pump, downstream, upstream)
+        self._spawn(self._pump, upstream, downstream, True)
 
     def _pump(
         self, src: socket.socket, dst: socket.socket, replies: bool = False
@@ -190,5 +197,17 @@ class SeverableProxy:
         self._listen(self.port)
 
     def close(self) -> None:
-        """Shut the proxy down for good."""
+        """Shut the proxy down for good. Returns once every thread of the proxy has
+        exited."""
         self.sever()
+        # A thread spawns its children before it exits, so the set is empty only
+        # when no thread is left to spawn another.
+        while True:
+            with self._lock:
+                threads = list(self._threads)
+            if not threads:
+                return
+            for t in threads:
+                t.join()
+            with self._lock:
+                self._threads.difference_update(threads)
