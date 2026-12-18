@@ -136,6 +136,11 @@ var _ = Describe("Formatter", func() {
 			"sequence main() {\n    a := 1\n    b := 2\n    stage s {\n        true => next\n    }\n\n    stage t {\n        wait(1s)\n    }\n}",
 		),
 		Entry(
+			"keeps the blank line between two stages when it is inside the declarations",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n\n    b := 2\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := 1\n    b := 2\n    stage s {\n        true => next\n    }\n\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
 			"keeps a section comment apart from the next stage",
 			"sequence main() {\n    stage s {\n        true => next\n    }\n    // section\n\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
 			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n    // section\n\n    stage t {\n        wait(1s)\n    }\n}",
@@ -245,6 +250,15 @@ var _ = Describe("Formatter", func() {
 			"the blank line above a declaration stays when a step follows it",
 			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
 			[]formatter.LineMove{{Start: 5, End: 6, Anchor: 1}},
+		),
+		Entry(
+			"the first blank line inside the declarations stays when a step follows them",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n\n    b := 2\n\n    c := 3\n    stage t {\n        wait(1s)\n    }\n}",
+			[]formatter.LineMove{
+				{Start: 4, End: 5, Anchor: 1},
+				{Start: 6, End: 7, Anchor: 1},
+				{Blank: 1, Start: 8, End: 9, Anchor: 1},
+			},
 		),
 		Entry(
 			"no late declaration",

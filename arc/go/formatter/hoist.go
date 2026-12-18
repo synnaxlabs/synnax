@@ -76,8 +76,9 @@ func HoistDeclarations(content string, cfgs ...parser.Config) string {
 }
 
 // bodyHoists returns one move per declaration that follows the body's first step. Each
-// move deletes the blank lines above its declaration, except above the first of a run
-// that a step follows directly: those blank lines separate that step from the last.
+// move deletes the blank lines above its declaration. When a step follows a run of
+// declarations directly, the first blank gap in the run stays: it separates that step
+// from the one before the run.
 func bodyHoists(
 	body parser.IBodyContext,
 	lines []string,
@@ -89,6 +90,7 @@ func bodyHoists(
 	}
 	closing := body.GetStop().GetLine() - 1
 	anchor := -1
+	keepGap := false
 	var moves []LineMove
 	for k, item := range items {
 		start := comments.leadingLine(item.GetStart().GetLine() - 1)
@@ -107,9 +109,11 @@ func bodyHoists(
 		}
 		if items[k-1].VariableDeclaration() == nil {
 			after := runEnd(items[k:], comments)
-			if after < closing && !isBlank(lines[after]) {
-				blank = 0
-			}
+			keepGap = after < closing && !isBlank(lines[after])
+		}
+		if keepGap && blank > 0 {
+			blank = 0
+			keepGap = false
 		}
 		moves = append(moves, LineMove{
 			Blank:  blank,
