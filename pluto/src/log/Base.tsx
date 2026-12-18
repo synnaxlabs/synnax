@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, strings, type xy } from "@synnaxlabs/x";
+import { box, strings, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
@@ -32,12 +32,20 @@ export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
 export const HOLD_COMMAND = "log_toggle_hold";
 
-// Holds the count of lines that streamed in since the enclosing log paused.
-const [NewLinesContext, useNewLines] = context.create({
-  defaultValue: 0,
-  displayName: "Log.NewLines",
+// Holds whether lines streamed in since the enclosing log paused.
+const [UnreadContext, useUnread] = context.create({
+  defaultValue: false,
+  displayName: "Log.Unread",
 });
-export { useNewLines };
+export { useUnread };
+
+// Holds the oldest time a filtered log has read back to, in the log's time zone. Empty
+// when no filter runs or the reads hold every stored sample.
+const [SearchedToContext, useSearchedTo] = context.create({
+  defaultValue: "",
+  displayName: "Log.SearchedTo",
+});
+export { useSearchedTo };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -84,6 +92,7 @@ export const Base = ({
   timestampPrecision,
   timeZone,
   channels,
+  search,
   emptyContent = EMPTY_CONTENT,
   color,
   telem,
@@ -105,6 +114,7 @@ export const Base = ({
     timestampPrecision,
     timeZone,
     channels,
+    search,
     color,
     telem,
     hold,
@@ -113,8 +123,16 @@ export const Base = ({
     onLeave,
   });
 
-  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, newLines } =
-    state;
+  const {
+    scrolling,
+    empty,
+    loading,
+    blank,
+    selectionStart,
+    selectionEnd,
+    unread,
+    searchedTo,
+  } = state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -281,9 +299,18 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        <NewLinesContext value={newLines}>
-          {empty ? emptyContent : children}
-        </NewLinesContext>
+        <UnreadContext value={unread}>
+          <SearchedToContext
+            value={
+              searchedTo === ""
+                ? ""
+                : new TimeStamp(BigInt(searchedTo)).toString("dateTime", timeZone)
+            }
+          >
+            {empty && emptyContent}
+            {children}
+          </SearchedToContext>
+        </UnreadContext>
       </div>
     </Menu.ContextMenu>
   );

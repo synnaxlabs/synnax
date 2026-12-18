@@ -11,7 +11,7 @@ import { log } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardUnavailable, stubCopyCommand } from "@synnaxlabs/lyra/testutil";
-import { box, color } from "@synnaxlabs/x";
+import { box, color, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -89,6 +89,21 @@ describe("log/Base", () => {
       expect(screen.getByText("No log entries")).toBeDefined();
     });
 
+    it("should give its children how far back a filtered log has searched", () => {
+      const SearchedTo = (): ReactElement => <span>to {Log.useSearchedTo()}.</span>;
+      setupAether({ empty: false, searchedTo: "86400000000000" });
+      const { rerender } = renderLog({ timeZone: "UTC", children: <SearchedTo /> });
+      const time = new TimeStamp(86400000000000n).toString("dateTime", "UTC");
+      expect(screen.getByText(/^to /).textContent).toBe(`to ${time}.`);
+      setupAether({ empty: false, searchedTo: "" });
+      rerender(
+        <Log.Base timeZone="UTC">
+          <SearchedTo />
+        </Log.Base>,
+      );
+      expect(screen.getByText(/^to /).textContent).toBe("to .");
+    });
+
     it("should expose the log role", () => {
       renderLog();
       expect(screen.getByRole("log")).toBeDefined();
@@ -120,17 +135,21 @@ describe("log/Base", () => {
       expect(screen.getByTestId("overlay")).toBeDefined();
     });
 
-    it("should give children the count of new lines", () => {
-      setupAether({ empty: false, newLines: 4 });
-      const Count = (): ReactElement => <span>{Log.useNewLines()} new</span>;
-      renderLog({ children: <Count /> });
-      expect(screen.getByText("4 new")).toBeDefined();
+    it("should tell children whether the log has unread lines", () => {
+      setupAether({ empty: false, unread: true });
+      const Mark = (): ReactElement => (
+        <span>{Log.useUnread() ? "unread" : "read"}</span>
+      );
+      renderLog({ children: <Mark /> });
+      expect(screen.getByText("unread")).toBeDefined();
     });
 
-    it("should not render children when empty", () => {
+    // A filter that matches nothing empties the log, and its controls must stay.
+    it("should render children beside the empty content", () => {
       setupAether({ empty: true });
       renderLog({ children: <div data-testid="overlay" /> });
-      expect(screen.queryByTestId("overlay")).toBeNull();
+      expect(screen.getByTestId("overlay")).toBeDefined();
+      expect(screen.getByText("No log entries")).toBeDefined();
     });
 
     it("should render custom empty content when provided", () => {

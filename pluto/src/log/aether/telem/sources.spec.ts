@@ -13,6 +13,7 @@ import {
   channel,
   DataType,
   framer,
+  log as clientLog,
   type status as cstatus,
   type Synnax,
   UnsupportedError,
@@ -26,13 +27,24 @@ import {
   type SyntheticCoreProps,
 } from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
-import { id, Rate, Series, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  id,
+  notation,
+  Rate,
+  Series,
+  sleep,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
+  type Filter,
   type LogEntry,
   StreamMultiChannelLog,
   type StreamMultiChannelLogProps,
+  ZERO_FILTER,
 } from "@/log/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -553,6 +565,188 @@ describe("StreamMultiChannelLog", () => {
     });
   });
 
+  describe("setFilter", () => {
+    const searchable = (): SyntheticCore => {
+      const core = createCore({
+        text: (i) => (i % 10 === 0 ? `ERROR ${i}` : `ok ${i}`),
+      });
+      core.retype(core.data[0].key, DataType.STRING);
+      return core;
+    };
+
+    it("should hold only the lines that contain the text, in any case", async () => {
+      const core = searchable();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "error", mode: "text" } });
+      const errors = textOf(core, a, HISTORY).filter((v) => v.startsWith("ERROR"));
+      await settle(log, errors.length);
+      expect(valuesOf(entriesOf(log), a)).toEqual(errors);
+      core.advance(TimeSpan.seconds(1));
+      await settle(log, errors.length + 1);
+      expect(entriesOf(log).at(-1)?.value).toMatch(/^ERROR/);
+    });
+
+    it("should count only the streamed lines that the filter keeps", async () => {
+      const core = searchable();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "error", mode: "text" } });
+      const errors = textOf(core, a, HISTORY).filter((v) => v.startsWith("ERROR"));
+      await settle(log, errors.length);
+      const before = log.streamedLines;
+      core.advance(TimeSpan.seconds(1));
+      await settle(log, errors.length + 1);
+      expect(log.streamedLines - before).toBe(1);
+    });
+
+    // One task turns at most this many held samples into entries.
+    const FILL = 1_000;
+
+    // Opens a log over 2,500 held samples of each of two channels, one in ten of
+    // which is an error.
+    const held = async () => {
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(250)),
+        text: (i) => (i % 10 === 0 ? `ERROR ${i}` : `ok ${i}`),
+      });
+      const [a, b] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      core.retype(b, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a, b] });
+      await settle(log, 5_000);
+      return { core, a, b, log };
+    };
+
+    it("should turn the newest held samples into entries first", async () => {
+      const { core, a, log } = await held();
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ok", mode: "text" } });
+      const first = entriesOf(log);
+      expect(first.length).toBeGreaterThan(0);
+      expect(first.length).toBeLessThanOrEqual(FILL);
+      expect(first.at(-1)?.value).toBe(textOf(core, a, 2_500).at(-1));
+      expect(sorted(first)).toBe(true);
+      expect(log.value().status.variant).toBe("loading");
+      await settle(log, 4_500);
+      expect(sorted(entriesOf(log))).toBe(true);
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
+    });
+
+    it("should not be exhausted while samples are held", async () => {
+      const { log } = await held();
+      log.setFilter({ ...ZERO_FILTER, search: { text: "error", mode: "text" } });
+      expect(log.exhausted).toBe(false);
+    });
+
+    it("should test each streamed line against the search once", async () => {
+      const core = searchable();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "error", mode: "text" } });
+      const errors = textOf(core, a, HISTORY).filter((v) => v.startsWith("ERROR"));
+      await settle(log, errors.length);
+      const test = vi.spyOn(RegExp.prototype, "test");
+      const tests = (): number =>
+        test.mock.contexts.filter((re) => (re as RegExp).source === "error").length;
+      core.advance(TimeSpan.seconds(1));
+      await settle(log, errors.length + 1);
+      await expect.poll(() => log.streamedLines, POLL).toBe(1);
+      expect(tests()).toBe(10);
+    });
+
+    it("should hold only the lines that match a regex", async () => {
+      const core = searchable();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "^ok \\d*5$", mode: "regex" } });
+      const matches = textOf(core, a, HISTORY).filter((v) => /^ok \d*5$/.test(v));
+      await settle(log, matches.length);
+      expect(valuesOf(entriesOf(log), a)).toEqual(matches);
+    });
+
+    it("should hold the lines that a lookahead regex matches with no text", async () => {
+      const core = searchable();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "^(?!ERROR)", mode: "regex" } });
+      const kept = textOf(core, a, HISTORY).filter((v) => !v.startsWith("ERROR"));
+      await settle(log, kept.length);
+      expect(valuesOf(entriesOf(log), a)).toEqual(kept);
+    });
+
+    it("should match the number as the log draws it at its precision", async () => {
+      const core = createCore();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      const { notation: valueNotation, timestampConfig } =
+        clientLog.channelEntryZ.parse({ channel: a });
+      const drawn = {
+        notation: valueNotation,
+        precision: 2,
+        timestampConfig,
+        dataType: "float32",
+      };
+      log.setFilter({
+        ...ZERO_FILTER,
+        search: { text: "\\.91$", mode: "regex" },
+        formats: { [a]: drawn },
+      });
+      const raw = textOf(core, a, HISTORY);
+      const matches = raw.filter((v) =>
+        /\.91$/.test(notation.stringifyNumber(Number(v), 2, "standard")),
+      );
+      expect(matches.length).toBeGreaterThan(0);
+      expect(raw.some((v) => /\.91$/.test(v))).toBe(false);
+      await settle(log, matches.length);
+      expect(valuesOf(entriesOf(log), a)).toEqual(matches);
+    });
+
+    it("should hold a matched line of a sample as its first line", async () => {
+      const core = createCore({ text: (i) => `head ${i}\nmatch ${i}` });
+      const [a] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, 2 * HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "match", mode: "text" } });
+      await settle(log, HISTORY);
+      expect(entriesOf(log).every((e) => e.continuation !== true)).toBe(true);
+    });
+
+    it("should hold the lines whose channel name matches", async () => {
+      const core = createCore();
+      const [a, b] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a, b] });
+      await settle(log, 2 * HISTORY);
+      log.setFilter({
+        ...ZERO_FILTER,
+        search: { text: "tank pressure", mode: "text" },
+        names: { [a]: "Tank pressure", [b]: "Press valve  " },
+      });
+      await settle(log, HISTORY);
+      expect(entriesOf(log).every((e) => e.channelKey === a)).toBe(true);
+    });
+
+    it("should do nothing for an equal filter", async () => {
+      const core = createCore();
+      const [a, b] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a, b] });
+      await settle(log, 2 * HISTORY);
+      const filter: Filter = { ...ZERO_FILTER, search: { text: "1", mode: "text" } };
+      log.setFilter(filter);
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      const handler = vi.fn();
+      log.onChange(handler);
+      log.setFilter({ ...filter });
+      expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
   describe("newline handling", () => {
     const cases: Array<[string, string, string[]]> = [
       ["\\n", "a\nb", ["a", "b"]],
@@ -742,6 +936,58 @@ describe("StreamMultiChannelLog", () => {
       expect(stampsOf(entriesOf(log))).toEqual(timesOf(core, STORED));
     });
 
+    it("should stall after an older page the filter keeps no lines of", async () => {
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(STORED / 10)),
+        text: (i) => (i >= STORED - 10 ? `ERROR ${i}` : `ok ${i}`),
+      });
+      const [a] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a] });
+      // The fill ends on a change, however long its shares take.
+      const filled = new Promise<void>((resolve) =>
+        closers.push(
+          log.onChange(() => {
+            if (log.value().status.variant === "success") resolve();
+          }),
+        ),
+      );
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
+      await filled;
+      expect(log.stalled).toBe(false);
+      const held = entriesOf(log).length;
+      expect(held).toBe(10);
+      await until(
+        () => log.loadOlder(),
+        () => log.stalled,
+      );
+      expect(entriesOf(log)).toHaveLength(held);
+    });
+
+    it("should page back past the lines that do not match", async () => {
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(STORED / 10)),
+        text: (i) => (i % 100 === 0 ? `ERROR ${i}` : `ok ${i}`),
+      });
+      const [a] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a] });
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
+      const errors = textOf(core, a, STORED).filter((v) => v.startsWith("ERROR"));
+      await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      const reached = log.reached?.valueOf();
+      assert(reached != null);
+      log.loadOlder();
+      await expect.poll(() => log.reached?.valueOf() ?? 0n, POLL).toBeLessThan(reached);
+      await until(
+        () => log.loadOlder(),
+        () => log.exhausted,
+      );
+      expect(valuesOf(entriesOf(log), a)).toEqual(errors);
+      // A channel whose reads hold its oldest sample leaves nothing to search back to.
+      expect(log.reached).toBeNull();
+    });
+
     it("should page every channel back together", async () => {
       const core = deep();
       const [a, b] = core.data.map((c) => c.key);
@@ -910,6 +1156,21 @@ describe("StreamMultiChannelLog", () => {
       // The page holds half of what the log keeps after an eviction.
       expect(valuesOf(entriesOf(log), a)[0]).toBe(textOf(core, a, held + 900)[0]);
       expectRun(core, a, log);
+    });
+
+    it("should read a held channel again after a fill evicts past it", async () => {
+      const core = createCore();
+      const [a, b] = core.data.map((c) => c.key);
+      // Only a writes the newest 2,000 samples, so the fill evicts past the oldest of
+      // them before it takes any sample of b.
+      core.pause([b], TimeSpan.seconds(200));
+      const log = open(core, connect(core), { channels: [a, b] }, undefined, 800);
+      await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      const [newest] = textOf(core, b, 1);
+      await until(
+        () => log.loadOlder(),
+        () => valuesOf(entriesOf(log), b).includes(newest),
+      );
     });
 
     it("should read back to the newest samples, then go live", async () => {
@@ -1412,6 +1673,7 @@ describe("StreamMultiChannelLog", () => {
       core.retype(a, DataType.STRING);
       const log = open(core, connect(core), { channels: [a] }, undefined, 2_000);
       await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
       const [oldest] = valuesOf(entriesOf(log), a);
       log.loadOlder();
       await expect.poll(() => log.live, POLL).toBe(false);
