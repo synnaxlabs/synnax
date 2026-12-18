@@ -2478,7 +2478,7 @@ TEST(HTTPReadTask, ReadTaskWritesStatusOfFailedPoll) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
     read_task.stop("stop", true);
-    const auto fr = factory->writes->at(0);
+    const auto &fr = factory->writes->at(0);
     EXPECT_EQ(fr.size(), 2);
     EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 500);
     EXPECT_GT(fr.at<std::int64_t>(idx.key, 0), 0);
