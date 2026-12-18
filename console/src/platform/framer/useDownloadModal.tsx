@@ -43,6 +43,12 @@ type Format = z.infer<typeof formatZ>;
 
 const FORMAT_NAMES: Record<Format, string> = { csv: "CSV", tdms: "TDMS" };
 
+const BROWSER_WARNING =
+  "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
+// Browsers offer the streaming save picker only in a secure context.
+const HTTPS_WARNING =
+  "Large downloads are faster when the Console is served over HTTPS.";
+
 export interface DownloadModalParams {
   /**
    * The time ranges to read, in any order. The modal can edit one range, and lists
@@ -198,8 +204,7 @@ const Download = ({
             </Flex.Box>
             {!Runtime.canStreamDownload() && (
               <Text.Text status="warning" weight={450}>
-                Large downloads are faster when the Console runs in Google Chrome or
-                Microsoft Edge.
+                {window.isSecureContext ? BROWSER_WARNING : HTTPS_WARNING}
               </Text.Text>
             )}
           </Flex.Box>

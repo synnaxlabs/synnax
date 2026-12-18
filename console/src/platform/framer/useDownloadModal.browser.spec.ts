@@ -35,6 +35,8 @@ import {
 
 const SLOW_DOWNLOAD_WARNING =
   "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
+const INSECURE_DOWNLOAD_WARNING =
+  "Large downloads are faster when the Console is served over HTTPS.";
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(10));
 const MARCH_RANGE = new TimeRange(
@@ -183,6 +185,21 @@ describe("useDownloadModal", () => {
         hideSaveFilePicker();
         await openModal();
         expect(screen.getByText(SLOW_DOWNLOAD_WARNING)).toBeTruthy();
+      });
+
+      it("asks for HTTPS when the page is not a secure context", async () => {
+        hideSaveFilePicker();
+        Object.defineProperty(window, "isSecureContext", {
+          value: false,
+          configurable: true,
+        });
+        try {
+          await openModal();
+          expect(screen.getByText(INSECURE_DOWNLOAD_WARNING)).toBeTruthy();
+          expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+        } finally {
+          Reflect.deleteProperty(window, "isSecureContext");
+        }
       });
     });
   });
