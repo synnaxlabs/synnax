@@ -219,6 +219,13 @@ var _ = Describe("Filters", func() {
 			hz("high", 2),
 		),
 		Entry(
+			"a zero high cutoff",
+			"band_pass",
+			"band_pass high must be positive and finite",
+			hz("low", 1),
+			hz("high", 0),
+		),
+		Entry(
 			"a low cutoff above the high cutoff",
 			"band_pass",
 			"band_pass high must be above low",
