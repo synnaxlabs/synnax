@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/query"
@@ -75,6 +76,75 @@ var _ = Describe("Source", func() {
 		samples := commit(3, n, 0, 100, 120, slot(id, 24))
 		Expect(data.Commit(nil, samples)).Error().To(Succeed())
 		durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
+	})
+
+	Describe("WaitStampsOn", func() {
+		var (
+			other  *state.Writer
+			seg    uint64
+			stamps *log.Commit
+			need   *log.Commit
+		)
+
+		// BeforeEach commits three stamps of clock 7 from 200 to 220 that are not
+		// durable, and keeps their writer open. need is a commit of one sample on the
+		// stamp at 210, which data has not made.
+		BeforeEach(func() {
+			other = open(clockWriter(200, false, 7))
+			seg = MustSucceed(other.NewSegment(7))
+			m := MustSucceed(other.NewAlignment())
+			stamps = commit(3, m, 0, 200, 220, slot(seg, 24))
+			Expect(other.Commit(nil, stamps)).Error().To(Succeed())
+			need = commit(1, m, 1, 210, 210)
+		})
+
+		It("Should wait on another clock than that of the writer until its stamps "+
+			"are durable", func() {
+			waited := make(chan error, 1)
+			go func() {
+				waited <- data.WaitStampsOn(context.Background(), 7, need)
+			}()
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			durable(create(seg, 7, 7), stamps)
+			Eventually(waited).Should(Receive(BeNil()))
+			Expect(data.WaitStamps(context.Background(), need)).To(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(ContainSubstring("clock 5 took back the stamps")),
+			))
+		})
+
+		It("Should fail the wait when the other clock takes its stamps back", func() {
+			waited := make(chan error, 1)
+			go func() {
+				waited <- data.WaitStampsOn(context.Background(), 7, need)
+			}()
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			MustSucceed2(other.TakeBack())
+			Eventually(waited).Should(Receive(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				Not(MatchError(state.ErrStampsNotDurable)),
+				MatchError(
+					ContainSubstring("clock 7 took back the stamps from 210 to 210"),
+				),
+			)))
+		})
+
+		It("Should end the wait at its context, and leave the writer open", func() {
+			ctx, cancel := context.WithTimeout(
+				context.Background(),
+				50*time.Millisecond,
+			)
+			defer cancel()
+			Expect(data.WaitStampsOn(ctx, 7, need)).To(SatisfyAll(
+				MatchError(context.DeadlineExceeded),
+				MatchError(ContainSubstring(
+					"clock 7 has not made the stamps from 210 to 210 durable",
+				)),
+			))
+			durable(create(seg, 7, 7), stamps)
+			Expect(data.WaitStampsOn(context.Background(), 7, need)).To(Succeed())
+			Expect(data.Close()).To(Succeed())
+		})
 	})
 
 	Describe("HolderClock", func() {

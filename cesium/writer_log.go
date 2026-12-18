@@ -61,6 +61,8 @@ type logWriter struct {
 	// stopped with an error, which every later Commit and Close return.
 	stamps *placer
 	failed error
+	// plan is the placement of the checked frame of a writer with a source.
+	plan timeOfPlan
 	// clockKey is the key of the clock while w does not write it. It joins keys at the
 	// first write that holds a series of the clock.
 	clockKey *logKey
@@ -260,6 +262,9 @@ func (db *DB) openLogWriters(
 		writers[i] = opens[i].w
 		writers[i].syncClock, writers[i].lock = g.SyncClock, lock
 		picks = picks || cfg.Clock == 0
+	}
+	if err := sharedClock(groups, writers); err != nil {
+		return nil, err
 	}
 	if picks {
 		if !cfg.Unstored {
@@ -1489,13 +1494,15 @@ func (w *logWriter) holdsClock() bool {
 }
 
 // movable returns the keys of w that a handoff of keys to to moves, and whether that is
-// the whole clock: every key that w claims when w holds the clock and to writes it.
-// Otherwise it is each of keys that w claims and that to writes and does not claim.
-// With no keys, it is each such key of to.
+// the whole clock: every key that w claims when w holds the clock and keys hold it, or
+// when there are no keys and to writes the clock. Otherwise it is each of keys that w
+// claims and that to writes and does not claim. With no keys, it is each such key of
+// to.
 func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) {
 	var moved []*logKey
 	_, writes := to.byKey[w.clock]
-	if w.holdsClock() && (writes || slices.Contains(keys, w.clock)) {
+	asked := slices.Contains(keys, w.clock) || (len(keys) == 0 && writes)
+	if w.holdsClock() && asked {
 		for lk := range w.claimed() {
 			if lk.unclaimed == nil {
 				moved = append(moved, lk)
@@ -1792,7 +1799,9 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 				syncErr = hook(ctx)
 			}
 			if wait {
-				err = w.parkForStamps(ctx, commits)
+				err = w.parkForStamps(ctx, func(ctx context.Context) error {
+					return w.st.WaitStamps(ctx, commits...)
+				})
 			}
 		})
 		if err != nil {
@@ -1801,12 +1810,15 @@ func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 	}
 }
 
-// parkForStamps waits until the stamps of commits are durable, or until the engine
-// starts to close.
-func (w *logWriter) parkForStamps(ctx context.Context, commits []*log.Commit) error {
+// parkForStamps waits with wait until the stamps that it waits for are durable, or
+// until the engine starts to close.
+func (w *logWriter) parkForStamps(
+	ctx context.Context,
+	wait func(context.Context) error,
+) error {
 	waitCtx, release := w.e.appends.bind(ctx)
 	defer release()
-	err := w.st.WaitStamps(waitCtx, commits...)
+	err := wait(waitCtx)
 	if err != nil && w.e.appends.closingStarted() {
 		return errors.Join(err, ErrDBClosed)
 	}
