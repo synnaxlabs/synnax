@@ -10,7 +10,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import * as z from "zod";
 
-import { task } from "@/task";
+import type { task } from "@/task";
 
 const schemas = {
   type: z.literal("typed"),
