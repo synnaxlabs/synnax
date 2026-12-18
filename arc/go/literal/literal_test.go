@@ -374,7 +374,7 @@ var _ = Describe("Literal Parser", func() {
 				"Should drop the remainder of a large value in a 32-bit integer",
 				func() {
 					target := types.I32()
-					target.Unit = MustBeOk(units.Resolve("s"))
+					target.Unit = MustBeOK(units.Resolve("s"))
 					parsed := MustSucceed(
 						literal.Parse(getLiteral("5999999999ns"), target),
 					)
