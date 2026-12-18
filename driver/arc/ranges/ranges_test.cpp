@@ -75,6 +75,7 @@ class RangesTest : public ::testing::Test {
 protected:
     std::shared_ptr<synnax::Synnax> client;
     std::filesystem::path dir;
+    std::unique_ptr<CorePipe> refusing;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
 
     void SetUp() override {
@@ -108,8 +109,13 @@ protected:
         const std::uint64_t max_bytes = ::driver::outbox::Config{}.max_bytes
     ) {
         this->outbox.reset();
+        // A closed port is not enough: Windows tries a refused connect again for
+        // about 2 s.
+        this->refusing = std::make_unique<CorePipe>(test_client_config().port);
+        this->refusing->pause();
         auto cfg = test_client_config();
-        cfg.port = 1;
+        cfg.host = "127.0.0.1";
+        cfg.port = this->refusing->port;
         this->outbox = this->open_outbox(
             std::make_shared<synnax::Synnax>(cfg),
             max_bytes
