@@ -645,7 +645,56 @@ var _ = Describe("AST Utilities", func() {
 		})
 	})
 
-	Describe("Inline stages and sequences", func() {
+	Describe("InSequence", func() {
+		// first returns the first item of the first body that the item at path holds.
+		first := func(source string, depth int) parser.IBodyItemContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse(source))
+			body := parser.DeclarationOf(prog.TopLevelItem(0)).Body()
+			for range depth {
+				body = parser.DeclarationOf(parser.BodyItems(body)[0]).Body()
+			}
+			return parser.BodyItems(body)[0]
+		}
+
+		DescribeTable("Should report if the nearest stage or sequence is a sequence",
+			func(source string, depth int, expected bool) {
+				Expect(parser.InSequence(first(source, depth))).To(Equal(expected))
+			},
+			Entry("a line of a sequence", "sequence main() {\n1 -> a\n}", 0, true),
+			Entry("a line of a stage", "stage main() {\n1 -> a\n}", 0, false),
+			Entry("a line of a stage in a sequence",
+				"sequence main() {\nstage one {\n1 -> a\n}\n}", 1, false),
+			Entry("a line of a sequence in a stage",
+				"stage main() {\nsequence one {\n1 -> a\n}\n}", 1, true),
+		)
+
+		It("Should report false for a line at the top level", func() {
+			prog := MustSucceed(parser.Parse("1 -> a"))
+			Expect(parser.InSequence(prog.TopLevelItem(0))).To(BeFalse())
+		})
+
+		Describe("InStage", func() {
+			DescribeTable("Should report if the nearest stage or sequence is a stage",
+				func(source string, depth int, expected bool) {
+					Expect(parser.InStage(first(source, depth))).To(Equal(expected))
+				},
+				Entry("a line of a stage", "stage main() {\n1 -> a\n}", 0, true),
+				Entry("a line of a sequence", "sequence main() {\n1 -> a\n}", 0, false),
+				Entry("a line of a stage in a sequence",
+					"sequence main() {\nstage one {\n1 -> a\n}\n}", 1, true),
+				Entry("a line of a sequence in a stage",
+					"stage main() {\nsequence one {\n1 -> a\n}\n}", 1, false),
+			)
+
+			It("Should report false for a line at the top level", func() {
+				prog := MustSucceed(parser.Parse("1 -> a"))
+				Expect(parser.InStage(prog.TopLevelItem(0))).To(BeFalse())
+			})
+		})
+	})
+
+	Describe("Stages and sequences in a body", func() {
 		// items returns the items of the stage that source declares.
 		items := func(source string) []parser.IBodyItemContext {
 			GinkgoHelper()
@@ -656,61 +705,27 @@ var _ = Describe("AST Utilities", func() {
 		Describe("DeclarationOf", func() {
 			DescribeTable(
 				"Should return the stage or sequence that an item declares",
-				func(source, text string, inline bool) {
-					decl, isInline := parser.DeclarationOf(items(source)[0])
-					Expect(decl.GetText()).To(Equal(text))
-					Expect(isInline).To(Equal(inline))
+				func(source, text string) {
+					Expect(
+						parser.DeclarationOf(items(source)[0]).GetText(),
+					).To(Equal(text))
 				},
-				Entry("a sequence", "sequence fill {}", "sequencefill{}", false),
-				Entry("an anonymous sequence", "sequence {}", "sequence{}", false),
-				Entry(
-					"a sequence after inline",
-					"inline sequence {}",
-					"sequence{}",
-					true,
-				),
-				Entry("a stage after inline", "inline stage {}", "stage{}", true),
+				Entry("a sequence", "sequence fill {}", "sequencefill{}"),
+				Entry("an anonymous sequence", "sequence {}", "sequence{}"),
+				Entry("an anonymous stage", "stage {}", "stage{}"),
 			)
 
 			It("Should return the stage that a flow node declares", func() {
-				node := items("a => inline stage {}")[0].FlowStatement().FlowNode(1)
-				decl, inline := parser.DeclarationOf(node)
-				Expect(decl.GetText()).To(Equal("stage{}"))
-				Expect(inline).To(BeTrue())
+				node := items("a => stage {}")[0].FlowStatement().FlowNode(1)
+				Expect(parser.DeclarationOf(node).GetText()).To(Equal("stage{}"))
 			})
 
 			DescribeTable("Should return no declaration",
-				func(source string, inline bool) {
-					decl, isInline := parser.DeclarationOf(items(source)[0])
-					Expect(decl).To(BeNil())
-					Expect(isInline).To(Equal(inline))
-				},
-				Entry("for a flow", "1 -> a", false),
-				Entry("for a name after inline", "inline abort", true),
-			)
-		})
-
-		Describe("InlineUse", func() {
-			DescribeTable("Should return the name or the call after inline",
-				func(source, text string) {
-					Expect(parser.InlineUse(items(source)[0]).GetText()).To(Equal(text))
-				},
-				Entry("a name", "inline abort", "abort"),
-				Entry("a name in a module", "inline safety.abort", "safety.abort"),
-				Entry("a call", "inline watch(500)", "watch(500)"),
-			)
-
-			It("Should return the call after inline in a flow node", func() {
-				node := items("a => inline watch(500)")[0].FlowStatement().FlowNode(1)
-				Expect(parser.InlineUse(node).GetText()).To(Equal("watch(500)"))
-			})
-
-			DescribeTable("Should return nil",
 				func(source string) {
-					Expect(parser.InlineUse(items(source)[0])).To(BeNil())
+					Expect(parser.DeclarationOf(items(source)[0])).To(BeNil())
 				},
-				Entry("for an item with no inline", "abort"),
-				Entry("for a stage after inline", "inline stage {}"),
+				Entry("for a flow", "1 -> a"),
+				Entry("for a name alone on a line", "abort"),
 			)
 		})
 	})
@@ -763,13 +778,12 @@ var _ = Describe("AST Utilities", func() {
 
 			DescribeTable("Should return nil for a body with no variable",
 				func(source string) {
-					decl, _ := parser.DeclarationOf(firstItem(source))
+					decl := parser.DeclarationOf(firstItem(source))
 					Expect(decl).ToNot(BeNil())
 					Expect(parser.BodyVariable(decl)).To(BeNil())
 				},
 				Entry("a stage with a name", "stage watch {}"),
 				Entry("an anonymous sequence", "sequence {}"),
-				Entry("a stage after inline", "inline stage {}"),
 			)
 
 			It("Should return nil for a top-level stage", func() {
@@ -779,8 +793,8 @@ var _ = Describe("AST Utilities", func() {
 			})
 
 			It("Should return nil for a stage in a flow", func() {
-				node := firstItem("a => inline stage {}").FlowStatement().FlowNode(1)
-				decl, _ := parser.DeclarationOf(node)
+				node := firstItem("a => stage {}").FlowStatement().FlowNode(1)
+				decl := parser.DeclarationOf(node)
 				Expect(decl).ToNot(BeNil())
 				Expect(parser.BodyVariable(decl)).To(BeNil())
 			})

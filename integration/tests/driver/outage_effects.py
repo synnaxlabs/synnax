@@ -36,7 +36,7 @@ ARC_SOURCE = f"""
 import ranges
 import status
 
-inline sequence {{
+sequence {{
     key str := ""
 
     stage armed {{

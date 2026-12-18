@@ -23,7 +23,7 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"Declaration hoisting",
 		func(input, expected string) {
-			Expect(formatter.HoistDeclarations(input)).To(Equal(expected))
+			Expect(formatter.HoistDeclarations(input, nil)).To(Equal(expected))
 		},
 		Entry(
 			"keeps leading declarations where they are",
@@ -172,6 +172,56 @@ var _ = Describe("Formatter", func() {
 		),
 	)
 
+	const (
+		fill = "sequence fill() {\n    stage open {\n        wait(1s)\n    }\n}\n"
+		head = "sequence main() {\n    stage s {\n        true => next\n    }\n"
+	)
+
+	DescribeTable(
+		"Declaration hoisting in a sequence with a variable that is a step",
+		func(input, expected string) {
+			Expect(formatter.HoistDeclarations(input, nil)).To(Equal(expected))
+		},
+		Entry(
+			"keeps a variable that calls a sequence of the document at its line",
+			fill+head+"    f := fill()\n    stage t {\n        wait(1s)\n    }\n}",
+			fill+head+"    f := fill()\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps a variable that declares its stage at its line",
+			head+"    v := stage {\n        wait(1s)\n    }\n}",
+			head+"    v := stage {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"moves a declaration above a variable that is the first step",
+			fill+"sequence main() {\n    f := fill()\n    a := 1\n}",
+			fill+"sequence main() {\n    a := 1\n    f := fill()\n}",
+		),
+		Entry(
+			"moves a declaration that calls a function of the document",
+			"func one() f64 {\n    return 1.0\n}\n"+head+"    a := one()\n}",
+			"func one() f64 {\n    return 1.0\n}\nsequence main() {\n    a := one()\n"+
+				"    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"moves a declaration with a type that calls a qualified name",
+			head+"    t i64 := time.now()\n}",
+			"sequence main() {\n    t i64 := time.now()\n    stage s {\n"+
+				"        true => next\n    }\n}",
+		),
+		Entry(
+			"stops at a variable of a sequence that calls a qualified name",
+			head+"    a := 1\n    t := time.now()\n    b := 2\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n"+
+				"    }\n    t := time.now()\n    b := 2\n}",
+		),
+		Entry(
+			"moves a variable of a stage that calls a qualified name",
+			"stage main() {\n    wait(1s) -> done\n    t := time.now()\n}",
+			"stage main() {\n    t := time.now()\n    wait(1s) -> done\n}",
+		),
+	)
+
 	It("hoists a body written on one line after expanding it", func() {
 		Expect(
 			formatter.Format("sequence main() { 1 -> out, x := 1, y := 2 }"),
@@ -183,7 +233,7 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"DeclarationHoists",
 		func(input string, expected []formatter.LineMove) {
-			Expect(formatter.DeclarationHoists(input)).To(Equal(expected))
+			Expect(formatter.DeclarationHoists(input, nil)).To(Equal(expected))
 		},
 		Entry(
 			"one move per late declaration, anchored at the first step",
@@ -221,10 +271,76 @@ var _ = Describe("Formatter", func() {
 		Entry("unparsable content", "sequence main() {\n    a := 1", nil),
 	)
 
+	DescribeTable(
+		"DeclarationHoists with the names of a module",
+		func(input string, expected []formatter.LineMove) {
+			imported := func(n parser.Name) bool { return n.String() == "m.fill" }
+			Expect(formatter.DeclarationHoists(input, imported)).To(Equal(expected))
+		},
+		Entry(
+			"a variable that calls a sequence of the module stays",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n"+
+				"    f := m.fill()\n}",
+			nil,
+		),
+		Entry(
+			"a variable that calls a function of a module moves",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n"+
+				"    t := time.now()\n    f := m.fill()\n    b := 2\n}",
+			[]formatter.LineMove{
+				{Start: 4, End: 5, Anchor: 1},
+				{Start: 6, End: 7, Anchor: 1},
+			},
+		),
+		Entry(
+			"a variable that calls a sequence of the module is the first step",
+			"sequence main() {\n    f := m.fill()\n    a := 1\n}",
+			[]formatter.LineMove{{Start: 2, End: 3, Anchor: 1}},
+		),
+	)
+
+	DescribeTable(
+		"SplitBodyLines",
+		func(input, split, hoisted string) {
+			Expect(formatter.SplitBodyLines(input, nil)).To(Equal(split))
+			Expect(formatter.HoistDeclarations(split, nil)).To(Equal(hoisted))
+		},
+		Entry(
+			"splits an item from the opening brace of a body with a late declaration",
+			"stage hold() { 1 -> out\n    limit := 5\n}",
+			"stage hold() {\n1 -> out\n    limit := 5\n}",
+			"stage hold() {\n    limit := 5\n1 -> out\n}",
+		),
+		Entry(
+			"splits the closing brace from a late declaration",
+			"stage hold() {\n    1 -> out\n    limit := 5 }",
+			"stage hold() {\n    1 -> out\n    limit := 5\n    }",
+			"stage hold() {\n    limit := 5\n    1 -> out\n    }",
+		),
+		Entry(
+			"splits a body on one line and drops the commas between its items",
+			"sequence main() { 1 -> out, x := 1, y := 2 }",
+			"sequence main() {\n1 -> out\nx := 1\ny := 2\n}",
+			"sequence main() {\nx := 1\ny := 2\n1 -> out\n}",
+		),
+		Entry(
+			"leaves a body with no late declaration alone",
+			"stage hold() { limit := 5\n    1 -> out }",
+			"stage hold() { limit := 5\n    1 -> out }",
+			"stage hold() { limit := 5\n    1 -> out }",
+		),
+		Entry(
+			"leaves content that does not parse alone",
+			"stage hold() { 1 -> out\n    limit := 5",
+			"stage hold() { 1 -> out\n    limit := 5",
+			"stage hold() { 1 -> out\n    limit := 5",
+		),
+	)
+
 	It("hoists once and then holds", func() {
 		input := "sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n    stage t {\n        true => next\n    }\n    b := 2\n    stage u {\n        wait(1s)\n    }\n}"
-		once := formatter.HoistDeclarations(input)
-		Expect(formatter.HoistDeclarations(once)).To(Equal(once))
+		once := formatter.HoistDeclarations(input, nil)
+		Expect(formatter.HoistDeclarations(once, nil)).To(Equal(once))
 	})
 
 	It("hoists as part of Format", func() {
@@ -327,37 +443,37 @@ var _ = Describe("Formatter", func() {
 	)
 
 	DescribeTable(
-		"Inline stages and sequences",
+		"Stages and sequences in place",
 		func(input, expected string) {
 			Expect(formatter.Format(input)).To(Equal(expected))
 		},
 		Entry("a name as an item of a stage",
-			"stage main(){inline watch(500)}",
-			"stage main() {\n    inline watch(500)\n}\n"),
+			"stage main(){watch(500)}",
+			"stage main() {\n    watch(500)\n}\n"),
 		Entry("a name as a step of a sequence",
-			"sequence main(){inline purge\ninline fill(1)}",
-			"sequence main() {\n    inline purge\n    inline fill(1)\n}\n"),
+			"sequence main(){purge\nfill(1)}",
+			"sequence main() {\n    purge\n    fill(1)\n}\n"),
 		Entry("a name after an arrow",
-			"stage main(){trig=>inline abort}",
-			"stage main() {\n    trig => inline abort\n}\n"),
+			"stage main(){trig=>abort}",
+			"stage main() {\n    trig => abort\n}\n"),
 		Entry("a stage after an arrow",
-			"stage main(){trig=>inline stage{1->a}}",
-			"stage main() {\n    trig => inline stage {\n        1 -> a\n    }\n}\n"),
+			"stage main(){trig=>stage{1->a}}",
+			"stage main() {\n    trig => stage {\n        1 -> a\n    }\n}\n"),
 		Entry(
 			"a sequence after an arrow",
-			"stage main(){trig=>inline sequence{1->a}}",
-			"stage main() {\n    trig => inline sequence {\n        1 -> a\n    }\n}\n",
+			"stage main(){trig=>sequence{1->a}}",
+			"stage main() {\n    trig => sequence {\n        1 -> a\n    }\n}\n",
 		),
 		Entry("a stage as a step of a sequence",
-			"sequence main(){inline stage{1->a}}",
-			"sequence main() {\n    inline stage {\n        1 -> a\n    }\n}\n"),
+			"sequence main(){stage{1->a}}",
+			"sequence main() {\n    stage {\n        1 -> a\n    }\n}\n"),
 		Entry("a stage at the top level",
-			"inline stage{1->a}",
-			"inline stage {\n    1 -> a\n}\n"),
+			"stage{1->a}",
+			"stage {\n    1 -> a\n}\n"),
 		Entry(
 			"a stage in a routing table entry",
-			"flag->select()->{true:inline stage{1->a}}",
-			"flag -> select() -> {\n    true: inline stage {\n        1 -> a\n    }\n}\n",
+			"flag->select()->{true:stage{1->a}}",
+			"flag -> select() -> {\n    true: stage {\n        1 -> a\n    }\n}\n",
 		),
 	)
 

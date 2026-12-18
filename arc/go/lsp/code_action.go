@@ -40,7 +40,9 @@ type codeActionSnapshot struct {
 	Diagnostics diagnostics.Diagnostics
 	Tokens      []antlr.Token
 	IsBlock     bool
-	Config      parser.Config
+	// Analyzed is true when Symbols comes from the analysis of Content.
+	Analyzed bool
+	Config   parser.Config
 }
 
 // CodeAction returns quick-fix actions for the diagnostics that intersect the requested
@@ -66,9 +68,9 @@ func (s *Server) CodeAction(
 			code = c
 		}
 		if string(code) == string(codes.DeclarationAfterStep.Code) {
-			// One hoist covers the document, so every such warning shares it.
+			// One hoist covers the document, so every such diagnostic shares it.
 			if hoist == nil {
-				hoist = hoistDeclarationsQuickFix(snap)
+				hoist = hoistDeclarationsQuickFix(ctx, snap)
 			}
 			if hoist != nil {
 				hoist.Diagnostics = append(hoist.Diagnostics, diag)
@@ -96,10 +98,11 @@ func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
 	s.mu.RLock()
 	content := doc.Content
 	symbols := doc.IR.Symbols
-	var analyzed diagnostics.Diagnostics
+	var diags diagnostics.Diagnostics
 	// A fix from the analysis of older content has the wrong ranges.
-	if doc.analyzed == content {
-		analyzed = doc.Diagnostics
+	analyzed := doc.analyzed == content
+	if analyzed {
+		diags = doc.Diagnostics
 	}
 	isBlock := doc.isBlock()
 	s.mu.RUnlock()
@@ -108,10 +111,11 @@ func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
 		URI:         doc.URI,
 		Content:     content,
 		Symbols:     symbols,
-		Diagnostics: analyzed,
+		Diagnostics: diags,
 		Tokens:      tokenizeContent(content, cfg),
 		Config:      cfg,
 		IsBlock:     isBlock,
+		Analyzed:    analyzed,
 	}
 }
 
@@ -169,8 +173,19 @@ func analyzedQuickFixes(
 }
 
 // hoistDeclarationsQuickFix builds the action that applies the formatter's hoists.
-func hoistDeclarationsQuickFix(snap codeActionSnapshot) *protocol.CodeAction {
-	moves := formatter.DeclarationHoists(snap.Content, snap.Config)
+func hoistDeclarationsQuickFix(
+	ctx context.Context,
+	snap codeActionSnapshot,
+) *protocol.CodeAction {
+	var imported func(parser.Name) bool
+	// The symbols of older content can miss an import, so a step looks like a value.
+	if snap.Analyzed && snap.Symbols != nil {
+		imported = func(n parser.Name) bool {
+			body, err := snap.Symbols.ResolveMember(ctx, n.Head, n.Tail)
+			return err == nil && body.IsTemplate()
+		}
+	}
+	moves := formatter.DeclarationHoists(snap.Content, imported, snap.Config)
 	if len(moves) == 0 {
 		return nil
 	}

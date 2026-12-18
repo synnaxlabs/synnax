@@ -149,17 +149,6 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`),
-			Entry("cross-sequence transitions", `
-				sequence main() {
-					stage step1 {
-						1 => abort()
-					}
-				}
-				sequence abort() {
-					stage safed {
-					}
-				}
-			`),
 		)
 
 		DescribeTable("Invalid Transitions",
@@ -657,15 +646,15 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("anonymous top-level stage", `
-				inline stage {
+				stage {
 					true -> start_cmd
 				}
 			`),
 			Entry("top-level stage with anonymous routing case body", `
 				stage main() {
 					start_cmd -> select() -> {
-						true: inline stage { 1 -> abort_btn },
-						false: inline stage { 1 -> abort_btn }
+						true: stage { 1 -> abort_btn },
+						false: stage { 1 -> abort_btn }
 					}
 				}
 			`),
@@ -675,7 +664,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				stage main() {
 					sequence inner {
 						start_cmd -> select() -> {
-							true: inline stage { 1 -> abort_btn }
+							true: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -683,7 +672,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			),
 			Entry("top-level stage with anonymous flow target", `
 				stage main() {
-					start_cmd => inline stage { 1 -> abort_btn }
+					start_cmd => stage { 1 -> abort_btn }
 				}
 			`),
 			Entry(
@@ -691,7 +680,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				`
 				stage main() {
 					sequence inner {
-						start_cmd => inline stage { 1 -> abort_btn }
+						start_cmd => stage { 1 -> abort_btn }
 					}
 				}
 			`,
@@ -706,7 +695,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline stage { 1 -> abort_btn }
+							true: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -715,7 +704,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline sequence {
+							true: sequence {
 								1 -> abort_btn
 							}
 						}
@@ -725,7 +714,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("anonymous routing directly in sequence body", `
 				sequence main() {
 					start_cmd -> select() -> {
-						true: inline stage { 1 -> abort_btn }
+						true: stage { 1 -> abort_btn }
 					}
 				}
 			`),
@@ -734,7 +723,7 @@ var _ = Describe("Sequence Analyzer", func() {
 					stage hold {
 						sequence inner {
 							start_cmd -> select() -> {
-								true: inline stage { 1 -> abort_btn }
+								true: stage { 1 -> abort_btn }
 							}
 						}
 					}
@@ -744,8 +733,8 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline stage { },
-							false: inline stage { 1 -> abort_btn }
+							true: stage { },
+							false: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -754,8 +743,8 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main() {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline sequence { },
-							false: inline stage { 1 -> abort_btn }
+							true: sequence { },
+							false: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -850,14 +839,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("anonymous stage as flow target (stage context)", `
 				sequence main() {
 					stage hold {
-						start_cmd => inline stage { 1 -> abort_btn }
+						start_cmd => stage { 1 -> abort_btn }
 					}
 				}
 			`),
 			Entry("anonymous sequence as flow target (stage context)", `
 				sequence main() {
 					stage hold {
-						start_cmd => inline sequence {
+						start_cmd => sequence {
 							1 -> abort_btn
 						}
 					}
@@ -865,25 +854,25 @@ var _ = Describe("Sequence Analyzer", func() {
 			`),
 			Entry("anonymous flow target directly in sequence body", `
 				sequence main() {
-					start_cmd => inline stage { 1 -> abort_btn }
+					start_cmd => stage { 1 -> abort_btn }
 				}
 			`),
 			Entry("anonymous stage flow target at module scope", `
-				start_cmd => inline stage { 1 -> abort_btn }
+				start_cmd => stage { 1 -> abort_btn }
 			`),
 			Entry("anonymous sequence flow target at module scope", `
-				start_cmd => inline sequence {
+				start_cmd => sequence {
 					1 -> abort_btn
 				}
 			`),
 			Entry("module-scope anonymous stage with multiple parallel writes", `
-				start_cmd => inline stage {
+				start_cmd => stage {
 					1 -> abort_btn
 					true -> start_cmd
 				}
 			`),
 			Entry("module-scope anonymous sequence with multiple steps", `
-				start_cmd => inline sequence {
+				start_cmd => sequence {
 					1 -> abort_btn
 					true -> start_cmd
 				}
@@ -892,7 +881,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main() {
 					stage hold {
 						sequence inner {
-							start_cmd => inline stage { 1 -> abort_btn }
+							start_cmd => stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -900,14 +889,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("empty anonymous stage flow target", `
 				sequence main() {
 					stage hold {
-						start_cmd => inline stage { }
+						start_cmd => stage { }
 					}
 				}
 			`),
 			Entry("empty anonymous sequence flow target", `
 				sequence main() {
 					stage hold {
-						start_cmd => inline sequence { }
+						start_cmd => sequence { }
 					}
 				}
 			`),
@@ -932,52 +921,46 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, `a stage or sequence cannot have a name here`),
-			Entry("named stage after inline", `
-				sequence main() {
-					stage hold {
-						inline stage my_stage { 1 -> abort_btn }
-					}
-				}
-			`, `a stage or sequence cannot have a name here`),
 			Entry("named stage that a variable declares", `
 				hold := stage my_stage {
 				}
 			`, `a stage or sequence cannot have a name here`),
 		)
 
-		DescribeTable("Should report an item that needs inline",
-			func(bCtx SpecContext, source, expectedError string) {
-				msg := analyzeAndExpectError(bCtx, source)
-				Expect(msg).To(ContainSubstring(expectedError))
-			},
+		DescribeTable("Should accept an item with no name",
+			analyzeAndExpectSuccess,
 			Entry("an anonymous stage", `
 				sequence main() {
 					stage hold {
 						stage { 1 -> abort_btn }
 					}
 				}
-			`, `an anonymous stage needs inline`),
+			`),
 			Entry("an anonymous sequence", `
 				stage hold() {
 					sequence { 1 -> abort_btn }
 				}
-			`, `an anonymous sequence needs inline`),
-			Entry("the name of an external stage", `
+			`),
+		)
+
+		DescribeTable("Should accept an external stage alone on a line",
+			analyzeAndExpectSuccess,
+			Entry("a call with no arguments", `
 				stage safe() {
 					0.0 -> valve_cmd
 				}
 				stage hold() {
-					safe
+					safe()
 				}
-			`, `'safe' needs a trigger or inline`),
-			Entry("a call of an external stage", `
+			`),
+			Entry("a call with an argument", `
 				stage vent(target f64) {
 					target -> valve_cmd
 				}
 				stage hold() {
 					vent(1.0)
 				}
-			`, `'vent' needs a trigger or inline`),
+			`),
 		)
 	})
 
@@ -1385,6 +1368,16 @@ var _ = Describe("Parameters", func() {
 				0.0 -> valve
 			}
 		`),
+		Entry("a second name for a stage parameter", `
+			stage watch(target stage) {
+				a := target
+			}
+		`),
+		Entry("a second name for a sequence parameter", `
+			stage monitor(run sequence) {
+				a := run
+			}
+		`),
 		Entry("a parameter with a default", `
 			sequence main(valve chan f64, limit f64 = 50.0) {
 				stage press {
@@ -1679,16 +1672,6 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: a channel parameter cannot have an alias, use 'valve' directly"),
-		Entry("an alias of a stage parameter", `
-			stage watch(target stage) {
-				a := target
-			}
-		`, "invalid assignment: a stage parameter cannot have an alias, use 'target' directly"),
-		Entry("an alias of a sequence parameter", `
-			stage monitor(run sequence) {
-				a := run
-			}
-		`, "invalid assignment: a sequence parameter cannot have an alias, use 'run' directly"),
 		Entry("two parameters with one name", `
 			sequence main(limit f64, limit f64) {
 				stage press {
@@ -1774,4 +1757,70 @@ var _ = Describe("Parameters", func() {
 			{Name: "limit", Type: types.F64(), Value: 50.0},
 		}))
 	})
+})
+
+var _ = Describe("A stage that goes to a parameter and to a step of it", func() {
+	const fill = `
+		sequence fill() {
+			stage open {
+				1.0 -> valve_cmd
+			}
+			stage pump {
+				0.0 -> valve_cmd
+			}
+		}
+		fill_a := fill()
+		start_cmd => run(fill_a)`
+	analyze := func(bCtx SpecContext, stage string) diagnostics.Diagnostics {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(stage + fill))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		return *ctx.Diagnostics
+	}
+
+	It("Should warn at each line that goes to a step of the parameter", func(
+		bCtx SpecContext,
+	) {
+		reported := analyze(bCtx, `stage run(f sequence) {
+			pressure > 10.0 => f
+			pressure > 20.0 => f.pump
+			pressure > 30.0 => f.open
+		}`)
+		Expect(reported).To(HaveLen(2))
+		for i, part := range []string{"f.pump", "f.open"} {
+			d := reported[i]
+			Expect(d.Code).To(Equal(codes.StageHandler.Code))
+			Expect(d.Message).To(Equal(
+				"stage ends at its first go to: '" + part +
+					"' cannot run after the stage goes to 'f'",
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(2 + i))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"to start a sequence and then go to one of its steps, write both " +
+					"lines at the top level, where lines stay active",
+			))
+		}
+	})
+
+	DescribeTable("Should not warn",
+		func(bCtx SpecContext, stage string) {
+			Expect(analyze(bCtx, stage)).To(BeEmpty())
+		},
+		Entry("two lines that go to the parameter", `stage run(f sequence) {
+			pressure > 10.0 => f
+			pressure > 20.0 => f
+		}`),
+		Entry("two lines that go to steps of the parameter", `stage run(f sequence) {
+			pressure > 10.0 => f.open
+			pressure > 20.0 => f.pump
+		}`),
+		Entry("a line that goes to the parameter and a line with next",
+			`stage run(f sequence) {
+			pressure > 10.0 => f
+			pressure > 20.0 => next
+		}`),
+	)
 })
