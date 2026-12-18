@@ -274,10 +274,12 @@ var _ = Describe("Filters", func() {
 				19*telem.MillisecondTS, 29*telem.MillisecondTS,
 			))
 			Expect(reported).To(HaveLen(1))
-			Expect(reported[0]).To(MatchError(
-				"low_pass cutoff of 50 Hz is near the Nyquist frequency of the 100 Hz " +
-					"sample rate",
-			))
+			Expect(reported[0]).To(Equal(node.Warning{
+				Message: "Cutoff is near the Nyquist limit",
+				Description: "The low_pass cutoff of 50 Hz is 0.49 or more times the " +
+					"100 Hz sample rate, so the filter has almost no effect. Lower " +
+					"the cutoff or sample faster.",
+			}))
 			s.n.Reset(node.Context{})
 			next(telem.NewSeriesV(1.0, 2.0), telem.NewSeriesV(
 				40*telem.MillisecondTS, 50*telem.MillisecondTS,
