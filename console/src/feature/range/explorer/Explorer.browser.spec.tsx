@@ -32,7 +32,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
+import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Range } from "@/feature/range";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
@@ -48,6 +50,8 @@ import {
   commitTextEdit,
   createTestClientWithGrants,
   createTestStore,
+  getBySelector,
+  HaulProvider,
   isPlutoDisabled,
   openContextMenu,
   openSubmenu,
@@ -1223,5 +1227,48 @@ describe("range/explorer/Explorer", () => {
         item.querySelector(".console-range-item__labels > .console-range-item__tags"),
       ).not.toBeNull();
     });
+  });
+});
+
+describe("range/explorer/Explorer drag", () => {
+  /** Renders the explorer above the layout and returns the item of the range. */
+  const renderWithLayout = async (rng: ranger.Range): Promise<HTMLElement> => {
+    const { wrapper } = await createTabWrapper({
+      client,
+      tab: { variant: "view", type: Range.Explorer.TAB_TYPE },
+    });
+    await renderLazy(
+      <HaulProvider>
+        <div style={{ display: "flex", flexDirection: "column", height: "50vh" }}>
+          <Explorer />
+        </div>
+        <ProbeMosaic types={["range", Range.Explorer.TAB_TYPE]} />
+      </HaulProvider>,
+      { wrapper },
+    );
+    await screen.findByText(probeText(Range.Explorer.TAB_TYPE));
+    await search(rng.name);
+    return await findSearchedItem(rng.name, rng.name);
+  };
+
+  it("should open a range dropped on the layout as its tab", async () => {
+    const rng = await createRange(uniqueName("drag"));
+    await renderWithLayout(rng);
+    // The row's middle can hold a control, so the drag starts on its name.
+    await userEvent.dragAndDrop(
+      getBySelector(document, `[id="${List.itemNameID(rng.key)}"]`),
+      getBySelector(document, ".pluto-mosaic__leaf"),
+    );
+    expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
+  });
+
+  // The swatch's color picker covers it from a pointer, so the spec fires the event.
+  it("should leave a drag from the color swatch of a row to the swatch", async () => {
+    const rng = await createRange(uniqueName("drag"));
+    const item = await renderWithLayout(rng);
+    fireEvent.dragStart(within(item).getByLabelText("Color"), {
+      dataTransfer: new DataTransfer(),
+    });
+    expect(document.querySelector(".lyra-haul__layer .lyra-icon--range")).toBeNull();
   });
 });

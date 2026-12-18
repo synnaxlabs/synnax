@@ -32,7 +32,14 @@ import {
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -42,6 +49,7 @@ import {
   it,
   onTestFinished,
 } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
@@ -51,6 +59,7 @@ import {
 } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
 import { createNIDevice } from "@/feature/ni/task/testutil";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -72,7 +81,9 @@ import {
   type CaptureStatusesProps,
   commitTextEdit,
   createConsoleWrapper,
+  getBySelector,
   getIconButton,
+  HaulProvider,
   openContextMenu,
   queryIconButton,
   resolveFocusedTab,
@@ -188,6 +199,8 @@ interface RenderToolbarOptions {
   as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
+  /** Renders the layout beside the toolbar, as a drop target. */
+  layout?: boolean;
 }
 
 // A client keeps its list answer after the list unmounts and serves it without a fetch,
@@ -196,6 +209,7 @@ const renderToolbar = async ({
   as,
   analytics = Analytics.NOOP,
   onStatuses,
+  layout = false,
 }: RenderToolbarOptions = {}) => {
   if (typeof as !== "object") as = await createTestTasksClient(as ?? "Owner");
   onTestFinished(async () => await as.close());
@@ -206,18 +220,23 @@ const renderToolbar = async ({
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
   // The Arc menu copies through the tree items, which the app provides at its root.
-  render(
+  const ui = (
     <Analytics.Provider sink={analytics}>
       <Tree.Provider items={{}}>
         <Task.RegistryProvider registry={Task.REGISTRY}>
-          {Task.TOOLBAR.content}
+          <HaulProvider>
+            {Task.TOOLBAR.content}
+            {layout && <ProbeMosaic types={["task", "arc"]} />}
+          </HaulProvider>
           <Modals.Stack />
           {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
         </Task.RegistryProvider>
       </Tree.Provider>
-    </Analytics.Provider>,
-    { wrapper },
+    </Analytics.Provider>
   );
+  // The layout suspends while it loads the selected panel.
+  if (layout) await act(async () => void render(ui, { wrapper }));
+  else render(ui, { wrapper });
   return { created, store };
 };
 
@@ -412,6 +431,15 @@ describe("task/Toolbar Arc rows", () => {
     expect(await awaitArcTab(created)).toBe(a.key);
   });
 
+  it("opens an Arc dropped on the layout as its tab", async () => {
+    const { arc: a } = await createBoundArc();
+    const { created } = await renderToolbar({ layout: true });
+    await screen.findByText(a.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(a.name), leaf);
+    expect(await awaitArcTab(created)).toBe(a.key);
+  });
+
   it("starts the Arc from its start button", async () => {
     const { arc: a, task: t } = await createBoundArc();
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
@@ -572,6 +600,15 @@ describe("task/Toolbar", () => {
     // Re-query synchronously: async status/permission resolutions can replace the
     // text node, detaching a match held across an await before the event lands.
     fireEvent.doubleClick(screen.getByText(t.name));
+    expect(await awaitTaskResourceTab(created)).toBe(t.key);
+  });
+
+  it("opens a task dropped on the layout as its tab", async () => {
+    const t = await createTask();
+    const { created } = await renderToolbar({ layout: true });
+    await screen.findByText(t.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(t.name), leaf);
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
   });
 

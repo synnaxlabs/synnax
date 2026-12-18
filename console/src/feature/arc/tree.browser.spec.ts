@@ -11,9 +11,12 @@ import { arc as clientArc, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Arc } from "@/feature/arc";
+import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { retrieveRootDirectoryID } from "@/platform/arc/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import {
@@ -22,7 +25,12 @@ import {
   openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
-import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  getBySelector,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -107,6 +115,27 @@ describe("arc/tree", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource.key).toBe(arc.key);
+    });
+
+    it("should open the Arc as a tab when the row is dropped on the layout", async () => {
+      const { arc, root } = await createArcInDirectory();
+      const { store } = await renderLiveTree({
+        client,
+        root,
+        items: Arc.TREE_ITEMS,
+        extra: createElement(ProbeMosaic, { types: ["arc"] }),
+      });
+      await screen.findByText("Create panel");
+      await userEvent.dragAndDrop(
+        await findTreeRow(arc.name),
+        getBySelector(document, ".console-mosaic--empty"),
+      );
+      expect(await screen.findByText(probeText(arc.key))).toBeTruthy();
+      const tab = await resolveFocusedTab(store, client);
+      expect(tab).toMatchObject({
+        variant: "resource",
+        resource: clientArc.resourceID(arc.key),
+      });
     });
   });
 
