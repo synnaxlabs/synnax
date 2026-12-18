@@ -82,19 +82,20 @@ func (db *DB) sourceDeleted(source ChannelKey) error {
 }
 
 // moveClock moves w, whose source went on at first on clock, to clock. It commits the
-// samples of w and syncs them first, since the state takes back only the segments that
-// w holds. Each key then starts a new segment on clock.
+// samples of w first, since a commit reads their stamps on the clock of w, and a stored
+// w syncs them, since the state takes back only the segments that w holds. Each key
+// then starts a new segment on clock.
 func (w *logWriter) moveClock(
 	ctx context.Context,
 	clock ChannelKey,
 	first telem.TimeStamp,
 ) error {
+	if _, _, err := w.commit(ctx, nil); err != nil {
+		return err
+	}
 	if w.unstored {
 		w.clock = clock
 		return nil
-	}
-	if _, _, err := w.commit(ctx, nil); err != nil {
-		return err
 	}
 	if w.samples > 0 {
 		return errors.Newf(
@@ -121,6 +122,38 @@ func (w *logWriter) moveClock(
 		return err
 	}
 	w.clock = clock
+	return nil
+}
+
+// named returns the clock that Writer.Clocks names w by: for a group with a source, the
+// clock of the source at start, which a move does not change.
+func (w *logWriter) named() ChannelKey {
+	if w.stamps != nil && w.stamps.source != 0 {
+		return w.stamps.opened
+	}
+	return w.clock
+}
+
+// sharedClock refuses a group with a source whose clock at start is the clock of
+// another group of an open, since Writer.Clocks would then name both groups alike.
+// writers holds the group writers of the open, with the clocks that it did not pick.
+func sharedClock(groups []Group, writers []*logWriter) error {
+	for i, g := range groups {
+		if g.TimeOf == 0 {
+			continue
+		}
+		clock := writers[i].clock
+		for j, o := range writers {
+			if j != i && o.clock == clock {
+				return validate.PathedError(channel.Wrap(g.TimeOf, errors.Wrapf(
+					validate.ErrValidation,
+					"the clock <%d> of the source at start is the clock of group %d",
+					clock,
+					j,
+				)), "groups", strconv.Itoa(i), "time_of")
+			}
+		}
+	}
 	return nil
 }
 

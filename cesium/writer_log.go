@@ -261,6 +261,9 @@ func (db *DB) openLogWriters(
 		writers[i].syncClock, writers[i].lock = g.SyncClock, lock
 		picks = picks || cfg.Clock == 0
 	}
+	if err := sharedClock(groups, writers); err != nil {
+		return nil, err
+	}
 	if picks {
 		if !cfg.Unstored {
 			if err := db.checkGroups(ctx, opens); err != nil {

@@ -77,17 +77,15 @@ var ErrWriterClosed = resource.NewClosedError("cesium.writer")
 // Clocks returns the clock of each group of the writer, in the order of its config, or
 // the one clock of a writer with no groups. A clock that the open picked has no
 // channel. The clock of a group with TimeOf is that of the source at the start, also
-// after the source moves to another clock.
+// after the source moves to another clock. Handoff, SyncClock, and EndDomain name each
+// group by the clock that Clocks returns for it.
 func (w *Writer) Clocks() []ChannelKey {
 	if len(w.groups) == 0 {
 		return []ChannelKey{w.idx.idx.ch.Key}
 	}
 	clocks := make([]ChannelKey, len(w.groups))
 	for i, g := range w.groups {
-		clocks[i] = g.clock
-		if g.stamps != nil && g.stamps.source != 0 {
-			clocks[i] = g.stamps.opened
-		}
+		clocks[i] = g.named()
 	}
 	return clocks
 }
@@ -170,7 +168,7 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 // group returns the group of clock, or nil.
 func (w *Writer) group(clock ChannelKey) *logWriter {
 	for _, g := range w.groups {
-		if g.clock == clock {
+		if g.named() == clock {
 			return g
 		}
 	}
@@ -498,7 +496,7 @@ func (w *Writer) EndDomain(
 	if len(w.groups) > 0 {
 		var partial bool
 		if err := w.eachGroup(func(g *logWriter) error {
-			if len(clocks) > 0 && !slices.Contains(clocks, g.clock) {
+			if len(clocks) > 0 && !slices.Contains(clocks, g.named()) {
 				return nil
 			}
 			kept, err := g.endStretch(ctx, skip)
