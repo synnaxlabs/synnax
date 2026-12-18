@@ -186,6 +186,9 @@ type Check struct {
 	Segment uint64
 	// Key is the key whose samples the segment holds.
 	Key uint32
+	// At is the last stamp that the check read. A replay finds at it the part record of
+	// a segment that only a part holds.
+	At int64
 }
 
 // Intent sets or clears the delete intent of a key.
@@ -431,16 +434,20 @@ func (*Restart) decode(b []byte) error {
 }
 
 func (r *Check) append(dst []byte) []byte {
-	return le32(le64(appendHeader(dst, typeCheck, 16), r.Segment), r.Key, 0)
+	return le64(
+		le32(le64(appendHeader(dst, typeCheck, 24), r.Segment), r.Key, 0),
+		uint64(r.At),
+	)
 }
 
 func (r *Check) decode(b []byte) error {
-	if len(b) != 16 {
-		return sizeError("check", len(b), 16)
+	if len(b) != 24 {
+		return sizeError("check", len(b), 24)
 	}
 	r.Segment = binary.LittleEndian.Uint64(b)
 	r.Key = binary.LittleEndian.Uint32(b[8:])
-	return zeros("check", b[12:])
+	r.At = int64(binary.LittleEndian.Uint64(b[16:]))
+	return zeros("check", b[12:16])
 }
 
 func (r *Intent) append(dst []byte) []byte {

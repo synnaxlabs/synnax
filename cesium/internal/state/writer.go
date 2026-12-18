@@ -705,6 +705,7 @@ func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
+	s.endCheck(r.records, r.err)
 	reserve := false
 	var e log.Entry
 	for _, rec := range r.records {

@@ -42,19 +42,7 @@ var _ = Describe("Forget", func() {
 	// key 6 with the last of them, or with tag when it is not zero.
 	parted := func(generation, tag uint64, parts ...state.Part) {
 		GinkgoHelper()
-		last := parts[len(parts)-1].ID
-		if tag == 0 {
-			tag = last
-		}
-		record.Part = tag
-		Expect(s.Parted(
-			generation,
-			[]state.Tag{{Part: tag, Segment: record}},
-			[]state.PartRange{{Key: 6, Oldest: last, Newest: last, Size: 12}},
-			parts,
-			nil,
-			func(uint64) {},
-		)).To(Succeed())
+		partSix(s, &record, generation, tag, parts...)
 	}
 	// held returns the segments of key 6 that s holds.
 	held := func() []state.Segment {

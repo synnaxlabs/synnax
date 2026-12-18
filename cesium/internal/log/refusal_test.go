@@ -179,12 +179,12 @@ var entryRefusals = []refusal{
 	},
 	{
 		"a long check",
-		rawEntry(raw{9, le64(1, 2, 3)}),
-		"check record has 24 bytes, not 16",
+		rawEntry(raw{9, le64(1, 2, 3, 4)}),
+		"check record has 32 bytes, not 24",
 	},
 	{
 		"a set reserved field in a check",
-		rawEntry(raw{9, concat(le64(1), le32(2, 1))}),
+		rawEntry(raw{9, concat(le64(1), le32(2, 1), le64(3))}),
 		"check record has a set reserved byte",
 	},
 	{

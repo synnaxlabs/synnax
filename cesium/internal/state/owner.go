@@ -204,6 +204,8 @@ type State struct {
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
 	deletes []*Delete
+	// chk is the Check whose entry is in the log, or nil.
+	chk *checking
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -252,9 +254,11 @@ func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
-// Config.Preload, and returns its error. It returns an error that wraps ErrRefused for
-// a record that breaks a rule, or log.ErrUnknown for one this binary does not apply. It
-// reads no part for a Commit, whose writer checked the parts before it logged it.
+// Config.Preload, and for a Check, the record of its key at its stamp when only a part
+// holds its segment. It returns the error of Config.Preload. It returns an error that
+// wraps ErrRefused for a record that breaks a rule, or log.ErrUnknown for one this
+// binary does not apply. It reads no part for a Commit, whose writer checked the parts
+// before it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
@@ -293,10 +297,15 @@ func (s *State) ReplaySwitch(generation uint64) *Snapshot {
 	return s.core.switchHead(generation)
 }
 
-// restore puts back the part records that each Tombstone of records cuts, from s.pre.
-// It returns errMissing when s.pre lacks some.
+// restore puts back the part records that each Tombstone of records cuts, and the
+// record of the segment of each Check, from s.pre. It returns errMissing when s.pre
+// lacks some.
 func (s *State) restore(records []log.Record) error {
 	for _, r := range records {
+		if c, ok := r.(*log.Check); ok {
+			s.core.putBackCheck(c, &s.pre)
+			continue
+		}
 		t, ok := r.(*log.Tombstone)
 		if !ok {
 			continue
@@ -536,6 +545,7 @@ func (r *durableRequest) run(s *State) {
 	}
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
+	s.endCheck(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}
@@ -705,8 +715,12 @@ func (r *partedRequest) run(s *State) {
 			ch.partedSize = rg.Size
 		}
 	}
+	held := uint64(0)
+	if s.chk != nil {
+		held = s.chk.segment
+	}
 	for key, ch := range c.channels {
-		if c.forget(ch) {
+		if c.forget(ch, held) {
 			ch.split()
 			ch.respan()
 		} else if !changed.Contains(key) {
@@ -741,9 +755,10 @@ func (c *core) retag(tags []Tag) set.Set[uint32] {
 }
 
 // forget takes each segment whose record a part of the last head holds out of ch, and
-// reports whether it took one. It leaves a segment that a delete in progress reads, and
-// one whose part the head does not name, which the next switch writes to a new part.
-func (c *core) forget(ch *keyEntry) bool {
+// reports whether it took one. It leaves a segment that a delete in progress reads, the
+// segment held, which a Check in flight names, and one whose part the head does not
+// name, which the next switch writes to a new part.
+func (c *core) forget(ch *keyEntry, held uint64) bool {
 	parts := c.headParts()
 	kept := ch.segs[:0]
 	for _, s := range ch.segs {
@@ -754,7 +769,7 @@ func (c *core) forget(ch *keyEntry) bool {
 		)
 		// The check of the Tombstones of a delete reads the segments that it reaches.
 		first, last := s.visSpan.first, s.visSpan.last
-		if !named || c.deleting(s.key, first, last) != nil ||
+		if !named || s.vis.ID == held || c.deleting(s.key, first, last) != nil ||
 			c.deleting(s.vis.Clock, first, last) != nil {
 			kept = append(kept, s)
 			continue

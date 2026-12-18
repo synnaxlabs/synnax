@@ -165,6 +165,23 @@ func (c *core) record(r log.Record) error {
 
 // check turns on the checks of a sealed version 0 segment that now has its check file.
 func (c *core) check(r *log.Check) error {
+	if err := c.checkCheck(r); err != nil {
+		return err
+	}
+	s := c.segments[r.Segment]
+	ch := c.channels[s.key]
+	// A part, or a switch in flight that writes one, may hold the record before the
+	// check.
+	ch.kill(Kill{Key: s.key, Segment: s.vis.ID, Generation: c.generation})
+	ch.tag(s, 0)
+	s.vis.Checked = true
+	ch.reseal(s)
+	ch.publish()
+	return nil
+}
+
+// checkCheck returns an error that wraps ErrRefused when r breaks a rule of a Check.
+func (c *core) checkCheck(r *log.Check) error {
 	s := c.segments[r.Segment]
 	switch {
 	case s == nil || !s.dur.created:
@@ -178,10 +195,6 @@ func (c *core) check(r *log.Check) error {
 	case s.vis.Checked:
 		return refuse("check of segment %d, which has its checks", r.Segment)
 	}
-	s.vis.Checked = true
-	ch := c.channels[s.key]
-	ch.reseal(s)
-	ch.publish()
 	return nil
 }
 
