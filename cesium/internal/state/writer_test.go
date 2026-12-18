@@ -2676,8 +2676,7 @@ var _ = Describe("Writer", func() {
 			It("Should report a stretch as not ended while a session that went on "+
 				"with it is open, before its first commit", func() {
 				keep(kept)
-				w, ok := session(130)
-				Expect(ok).To(BeTrue())
+				w := MustBeOK(session(130))
 				Expect(ended(kept.Number)).To(BeFalse())
 				Expect(endedWith(kept.Number, free)).To(BeFalse())
 				Expect(w.Close()).To(Succeed())
@@ -2848,9 +2847,8 @@ var _ = Describe("Writer", func() {
 			"for it", func() {
 			keep(kept)
 			Expect(open(clockWriter(125, false, 5)).Close()).To(Succeed())
-			st, ok := next(130)
+			st := MustBeOK(next(130))
 			Expect(st).To(Equal(kept))
-			Expect(ok).To(BeTrue())
 		})
 
 		DescribeTable("Should clear the kept stretch of a clock only at a Drop of the "+
@@ -2937,9 +2935,8 @@ var _ = Describe("Writer", func() {
 				Clock: 5,
 				Start: 125,
 			})
-			st, ok := next(130)
+			st := MustBeOK(next(130))
 			Expect(st).To(Equal(kept))
-			Expect(ok).To(BeTrue())
 			Expect(data.Close()).To(Succeed())
 		})
 
