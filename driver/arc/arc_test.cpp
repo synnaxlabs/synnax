@@ -1123,10 +1123,15 @@ TEST(ArcErrorHandling, NodeWarningSendsItsOwnMessage) {
     const auto now = x::telem::Timestamp::now();
     x::telem::Frame fr(2);
     auto idx_series = x::telem::Series(
-        std::vector<x::telem::Timestamp>{now, now + x::telem::MILLISECOND * 10}
+        std::vector<x::telem::Timestamp>{
+            now,
+            now + x::telem::MILLISECOND * 10,
+            now + x::telem::MILLISECOND * 20,
+            now + x::telem::MILLISECOND * 30,
+        }
     );
     idx_series.alignment = x::telem::Alignment(1, 0);
-    auto value_series = x::telem::Series(std::vector<double>{1, 2});
+    auto value_series = x::telem::Series(std::vector<double>{1, 2, 3, 4});
     value_series.alignment = x::telem::Alignment(1, 0);
     fr.emplace(io.input_idx.key, std::move(idx_series));
     fr.emplace(io.input_ch.key, std::move(value_series));

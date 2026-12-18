@@ -638,6 +638,9 @@ private:
 /// @brief the product of a cutoff and a sample period at and above which the cutoff
 /// is near the Nyquist frequency.
 inline constexpr double NYQUIST_RATIO = 0.49;
+/// @brief the number of time steps in a row with the cutoff near the Nyquist frequency
+/// at which a filter warns, so one long gap in the data does not warn.
+inline constexpr int NYQUIST_RUN = 3;
 
 enum class FilterKind { LowPass, HighPass, BandPass };
 
@@ -742,8 +745,13 @@ class Filter : public runtime::node::Node {
     /// @brief first is the low-pass stage of every kind. second is the low-pass stage
     /// at the high cutoff of band_pass.
     LowPass first, second;
-    /// @brief the stamp of the last finite sample.
+    /// @brief the latest stamp of a finite sample.
     int64_t last = 0;
+    /// @brief the last output for a finite sample.
+    double out = 0;
+    /// @brief the number of time steps in a row with the top cutoff near the Nyquist
+    /// frequency.
+    int nyquist_steps = 0;
     /// @brief true once next reported invalid live cutoffs, so it reports once until
     /// they are valid again.
     bool invalid_reported = false;
@@ -800,6 +808,8 @@ public:
         this->first = LowPass();
         this->second = LowPass();
         this->last = 0;
+        this->out = 0;
+        this->nyquist_steps = 0;
         this->invalid_reported = false;
         this->nyquist_reported = false;
     }
@@ -819,27 +829,37 @@ private:
         if (!std::isfinite(x)) return x;
         double dt = 0;
         if (this->first.primed) {
-            dt = std::max(static_cast<double>(stamp - this->last) / 1e9, 0.0);
+            if (stamp <= this->last) return this->out;
+            dt = static_cast<double>(stamp - this->last) / 1e9;
             this->warn_near_nyquist(ctx, c, dt);
         }
         this->last = stamp;
         switch (this->filter) {
             case FilterKind::LowPass:
-                return this->first.next(x, c.cutoff, dt);
+                this->out = this->first.next(x, c.cutoff, dt);
+                break;
             case FilterKind::HighPass:
-                return x - this->first.next(x, c.cutoff, dt);
+                this->out = x - this->first.next(x, c.cutoff, dt);
+                break;
             default:
-                return this->second
-                    .next(x - this->first.next(x, c.low, dt), c.high, dt);
+                this->out = this->second
+                                .next(x - this->first.next(x, c.low, dt), c.high, dt);
         }
+        return this->out;
     }
 
     /// @brief reports, once until a reset, a top cutoff that is at or above
-    /// NYQUIST_RATIO of the sample rate of samples dt seconds apart.
+    /// NYQUIST_RATIO of the sample rate for NYQUIST_RUN time steps in a row. dt is the
+    /// current time step in seconds.
     void
     warn_near_nyquist(runtime::node::Context &ctx, const Cutoffs &c, const double dt) {
         const double fc = c.top(this->filter);
-        if (this->nyquist_reported || dt <= 0 || fc * dt < NYQUIST_RATIO) return;
+        if (fc * dt < NYQUIST_RATIO) {
+            this->nyquist_steps = 0;
+            return;
+        }
+        this->nyquist_steps++;
+        if (this->nyquist_reported || this->nyquist_steps < NYQUIST_RUN) return;
         this->nyquist_reported = true;
         std::array<char, 256> msg{};
         std::snprintf(

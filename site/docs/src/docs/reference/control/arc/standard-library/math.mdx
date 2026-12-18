@@ -228,8 +228,9 @@ the output as it is and does not change the filter. The Core and the Driver give
 same values.
 
 The compiler rejects a cutoff that is not positive, and a `band_pass` with `low` not
-below `high`. When a cutoff is 0.49 or more times the sample rate, the filter is near
-the Nyquist frequency and has almost no effect. The task then shows a warning once.
+below `high`. When a cutoff is 0.49 or more times the sample rate for three time steps
+in a row, the filter is near the Nyquist frequency and has almost no effect. The task
+then shows a warning once. One long gap in the data does not cause the warning.
 
 <Divider.Divider x />
 

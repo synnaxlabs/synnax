@@ -2508,6 +2508,29 @@ TEST(MathFilterTest, LowPassHoldsItsValueForARepeatedStamp) {
     expect_filtered(setup, {1, 1, 1});
 }
 
+/// @brief it should not move back in time for an earlier stamp.
+TEST(MathFilterTest, LowPassDoesNotMoveBackInTimeForAnEarlierStamp) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {1, 5, 3, 3, 0},
+        {1000 * ms, 2000 * ms, 1000 * ms, 1500 * ms, 3000 * ms}
+    );
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    const double y = 1 + 4 * alpha(1, 1);
+    expect_filtered(setup, {1, y, y, y, y - y * alpha(1, 1)});
+}
+
 /// @brief it should pass NaN and infinity through without changing the filter.
 TEST(MathFilterTest, LowPassPassesNaNAndInfinityThrough) {
     TestSetup setup(
@@ -2573,6 +2596,24 @@ TEST(MathFilterTest, HighPassGivesTheInputMinusItsLowPassValue) {
     expect_filtered(setup, {0, 5 - lp1, 5 - lp2});
 }
 
+/// @brief it should hold its value for a repeated stamp.
+TEST(MathFilterTest, HighPassHoldsItsValueForARepeatedStamp) {
+    TestSetup setup(
+        types::Kind::F64,
+        "high_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {0, 4, 9}, {sec, 2 * sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {0, 4 - 4 * alpha(1, 1), 4 - 4 * alpha(1, 1)});
+}
+
 /// @brief it should low-pass the high-pass of the input.
 TEST(MathFilterTest, BandPassLowPassesTheHighPassOfTheInput) {
     TestSetup setup(
@@ -2634,8 +2675,8 @@ TEST(MathFilterTest, RefusesCutoffsThatAreNotValid) {
     }
 }
 
-/// @brief it should warn once when the cutoff is near the Nyquist frequency.
-TEST(MathFilterTest, WarnsOnceWhenTheCutoffIsNearTheNyquistFrequency) {
+/// @brief it should warn once after three slow time steps in a row.
+TEST(MathFilterTest, WarnsOnceAfterThreeSlowTimeStepsInARow) {
     TestSetup setup(
         types::Kind::F64,
         "low_pass",
@@ -2649,10 +2690,10 @@ TEST(MathFilterTest, WarnsOnceWhenTheCutoffIsNearTheNyquistFrequency) {
     ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
     const auto ms = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
-    write_source_f64(source, {1, 2}, {0, 9 * ms});
+    write_source_f64(source, {1, 2, 3, 4}, {0, 9 * ms, 19 * ms, 29 * ms});
     ASSERT_NIL(node->next(ctx));
     EXPECT_TRUE(errors.empty());
-    write_source_f64(source, {3, 4}, {19 * ms, 29 * ms});
+    write_source_f64(source, {5, 6}, {39 * ms, 49 * ms});
     ASSERT_NIL(node->next(ctx));
     ASSERT_EQ(errors.size(), 1);
     ASSERT_MATCHES(errors[0], runtime::errors::NEAR_NYQUIST);
@@ -2666,9 +2707,33 @@ TEST(MathFilterTest, WarnsOnceWhenTheCutoffIsNearTheNyquistFrequency) {
         "so the filter has almost no effect. Lower the cutoff or sample faster."
     );
     node->reset(ctx);
-    write_source_f64(source, {1, 2}, {40 * ms, 50 * ms});
+    write_source_f64(source, {1, 2, 3, 4}, {60 * ms, 70 * ms, 80 * ms, 90 * ms});
     ASSERT_NIL(node->next(ctx));
     EXPECT_EQ(errors.size(), 2);
+}
+
+/// @brief it should not warn for one long gap in the data.
+TEST(MathFilterTest, DoesNotWarnForOneLongGapInTheData) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 50)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    std::vector<x::errors::Error> errors;
+    auto ctx = make_context();
+    ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {0, 0, 0, 0, 0, 0, 0, 0},
+        {0, ms, 2 * ms, 102 * ms, 103 * ms, 203 * ms, 204 * ms, 304 * ms}
+    );
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_TRUE(errors.empty());
 }
 
 /// @brief it should report invalid live cutoffs once and again after they recover.
