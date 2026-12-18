@@ -619,8 +619,14 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		matched = make([]E, 0, min(r.limit, minWalkBatch))
 		s.bind(&Entries[K, E]{entries: &matched}, false)
 	}
-	moved, err := r.walkOrdered(newContext(ctx, snap), &s, batch, snapshot)
-	if err != nil {
+	moved := make(map[K]E)
+	if err := r.walkOrdered(
+		newContext(ctx, snap),
+		&s,
+		batch,
+		snapshot,
+		moved,
+	); err != nil {
 		return err
 	}
 	s.flush()
@@ -645,18 +651,16 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 }
 
 // walkOrdered walks the OrderQuery in batches of batch keys and keeps each match in s
-// until s holds the limit. A walk with snapshot set keeps every match. It returns the
-// matches that a commit moved out of walk order, by key.
+// until s holds the limit. A walk with snapshot set keeps every match. It adds the
+// matches that a commit moved out of walk order to moved, by key.
 func (r *Retrieve[K, E]) walkOrdered(
 	ctx Context,
 	s *sink[K, E],
 	batch int,
 	snapshot bool,
-) (map[K]E, error) {
-	var (
-		counted = set.New[K]()
-		moved   = make(map[K]E)
-	)
+	moved map[K]E,
+) error {
+	counted := set.New[K]()
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {
 		// A commit between two batches can move a counted key ahead of the walk.
 		if counted.Contains(k) {
@@ -667,7 +671,7 @@ func (r *Retrieve[K, E]) walkOrdered(
 		}
 		_, match, err := r.filter.read(ctx, k, r.prefix, s)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !match {
 			continue
@@ -689,7 +693,7 @@ func (r *Retrieve[K, E]) walkOrdered(
 			break
 		}
 	}
-	return moved, nil
+	return nil
 }
 
 // errNoMatch returns the error of a read of one entry that matches nothing.
