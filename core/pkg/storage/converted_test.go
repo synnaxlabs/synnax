@@ -42,16 +42,13 @@ var undoneSuffix = regexp.MustCompile(`\.[0-9a-f]{16}\.undone$`)
 func treeOf(dir string) map[string]string {
 	GinkgoHelper()
 	files := make(map[string]string)
-	Expect(filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+	root := os.DirFS(dir)
+	Expect(fs.WalkDir(root, ".", func(p string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return err
 		}
-		b, err := os.ReadFile(filepath.Clean(p))
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		files[rel] = string(b)
+		b, err := fs.ReadFile(root, p)
+		files[filepath.FromSlash(p)] = string(b)
 		return err
 	})).To(Succeed())
 	return files
