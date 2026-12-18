@@ -45,12 +45,24 @@ func flagged(p *program, files *diagnostics.Files) {
 	Expect(ptr).To(HaveNoDiagnostics())                    // want "can be replaced with Expect"
 	Expect(p.diags).To(HaveNoDiagnostics(), "no diagnostics") // want "can be replaced with Expect"
 	Expect(files).To(HaveNoDiagnostics())                     // want "can be replaced with Expect"
+	Expect(ptr).To(HaveNoDiagnostics())       // want `^Expect\(ptr == nil \|\| ptr\.Ok\(\)\)\.To\(BeTrue\(\)\) can be replaced with Expect\(ptr\)\.To\(HaveNoDiagnostics\(\)\)$`
+	Expect(files).Should(HaveNoDiagnostics()) // want "can be replaced with Expect"
+	Expect(ptr).To(HaveNoDiagnostics())       // want "can be replaced with Expect"
 	Eventually(func() {
 		Expect(files).To(HaveNoDiagnostics()) // want "can be replaced with Expect"
 	})
 }
 
-func notFlagged(d diagnostics.Diagnostics, r result) {
+func notFlagged(
+	d diagnostics.Diagnostics,
+	r result,
+	ptr, other *diagnostics.Diagnostics,
+) {
+	Expect(ptr != nil && ptr.Ok()).To(BeTrue())
+	Expect(ptr == nil || isOK()).To(BeTrue())
+	Expect(ptr != nil || ptr.Ok()).To(BeTrue())
+	Expect(isOK() || ptr.Ok()).To(BeTrue())
+	Expect(other == nil || ptr.Ok()).To(BeTrue())
 	Expect(r.Ok()).To(BeTrue())
 	Expect(r.Empty()).To(BeTrue())
 	Expect(d.Ok()).To(BeFalse())
@@ -65,3 +77,5 @@ func notFlagged(d diagnostics.Diagnostics, r result) {
 }
 
 func isOK() bool { return true }
+
+func valid(x *diagnostics.Diagnostics) bool { return x == nil || x.Ok() }

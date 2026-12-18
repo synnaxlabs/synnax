@@ -576,18 +576,19 @@ func reportNoDiagnostics(pass *analysis.Pass, file *ast.File, qualifier string) 
 	return found
 }
 
-// noDiagnosticsCheck is an Expect(<recv>.Ok()).<verb>(BeTrue()) assertion, where check
-// is the Ok or Empty call.
+// noDiagnosticsCheck is an Expect(<check>).<verb>(BeTrue()) assertion, where check is
+// <recv>.Ok() or <recv>.Empty(), optionally after <recv> == nil ||.
 type noDiagnosticsCheck struct {
-	check *ast.CallExpr
+	check ast.Expr
 	recv  ast.Expr
 	verb  string
 }
 
 // matchExpectNoDiagnostics checks if call matches Expect(<d>.Ok()).To(BeTrue()) or
-// Expect(<d>.Empty()).To(BeTrue()), or the same with Should, where <d> is a
-// diagnostics.Diagnostics, a *diagnostics.Diagnostics, or a *diagnostics.Files. Returns
-// the match.
+// Expect(<d>.Empty()).To(BeTrue()), or the same with Should or with <d> == nil ||
+// before
+// the call, where <d> is a diagnostics.Diagnostics, a *diagnostics.Diagnostics, or a
+// *diagnostics.Files. Returns the match.
 func matchExpectNoDiagnostics(
 	pass *analysis.Pass,
 	call *ast.CallExpr,
@@ -603,18 +604,55 @@ func matchExpectNoDiagnostics(
 	if !ok || !isFuncCall(pass, expectCall, "Expect") || len(expectCall.Args) != 1 {
 		return noDiagnosticsCheck{}, false
 	}
-	check, ok := expectCall.Args[0].(*ast.CallExpr)
-	if !ok || len(check.Args) != 0 {
+	check := expectCall.Args[0]
+	recv, ok := checkedDiagnostics(pass, check)
+	if !ok {
 		return noDiagnosticsCheck{}, false
 	}
-	checkSel, ok := check.Fun.(*ast.SelectorExpr)
-	if !ok || (checkSel.Sel.Name != "Ok" && checkSel.Sel.Name != "Empty") {
-		return noDiagnosticsCheck{}, false
+	return noDiagnosticsCheck{check: check, recv: recv, verb: sel.Sel.Name}, true
+}
+
+// checkedDiagnostics returns <d> if expr is <d>.Ok() or <d>.Empty() on diagnostics, or
+// that call after <d> == nil ||.
+func checkedDiagnostics(pass *analysis.Pass, expr ast.Expr) (ast.Expr, bool) {
+	if or, ok := expr.(*ast.BinaryExpr); ok {
+		if or.Op != token.LOR {
+			return nil, false
+		}
+		recv, ok := diagnosticsCall(pass, or.Y)
+		if !ok || !isNilCheck(pass.Fset, or.X, recv) {
+			return nil, false
+		}
+		return recv, true
 	}
-	if !isDiagnosticsType(pass.TypesInfo.TypeOf(checkSel.X)) {
-		return noDiagnosticsCheck{}, false
+	return diagnosticsCall(pass, expr)
+}
+
+// diagnosticsCall returns <d> if expr is <d>.Ok() or <d>.Empty() on diagnostics.
+func diagnosticsCall(pass *analysis.Pass, expr ast.Expr) (ast.Expr, bool) {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return nil, false
 	}
-	return noDiagnosticsCheck{check: check, recv: checkSel.X, verb: sel.Sel.Name}, true
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "Ok" && sel.Sel.Name != "Empty") {
+		return nil, false
+	}
+	if !isDiagnosticsType(pass.TypesInfo.TypeOf(sel.X)) {
+		return nil, false
+	}
+	return sel.X, true
+}
+
+// isNilCheck reports whether expr is recv == nil or nil == recv.
+func isNilCheck(fset *token.FileSet, expr, recv ast.Expr) bool {
+	eq, ok := expr.(*ast.BinaryExpr)
+	if !ok || eq.Op != token.EQL {
+		return false
+	}
+	want := nodeString(fset, recv)
+	return (isNil(eq.Y) && nodeString(fset, eq.X) == want) ||
+		(isNil(eq.X) && nodeString(fset, eq.Y) == want)
 }
 
 // isDiagnosticsType reports whether HaveNoDiagnostics accepts a value of type t.
