@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/set"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("CRDT", func() {
@@ -76,10 +77,9 @@ var _ = Describe("CRDT", func() {
 		It("Should report the id at a live index", func() {
 			t := crdt.New(1)
 			ops := t.Insert(0, "ab")
-			id, ok := t.IndexToID(1)
-			Expect(ok).To(BeTrue())
+			id := MustBeOK(t.IndexToID(1))
 			Expect(id).To(Equal(ops[1].ID))
-			_, ok = t.IndexToID(2)
+			_, ok := t.IndexToID(2)
 			Expect(ok).To(BeFalse())
 		})
 	})

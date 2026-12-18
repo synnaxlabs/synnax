@@ -880,7 +880,8 @@ var _ = Describe("Infer", func() {
 		}
 
 		It("Should infer a field that 64 objects hold", func() {
-			shapes := MustBeOK(inferOne(nested(64)))
+			shapes, isJSON := inferOne(nested(64))
+			Expect(isJSON).To(BeTrue())
 			Expect(shapes).To(HaveLen(1))
 			Expect(shapes[0].Fields[0].Pointer).To(
 				Equal(strings.Repeat("/a", 64)),
@@ -894,7 +895,8 @@ var _ = Describe("Infer", func() {
 		})
 
 		It("Should infer a document that holds 4096 scalars", func() {
-			MustBeOK(inferOne(scalars(4096)))
+			_, isJSON := inferOne(scalars(4096))
+			Expect(isJSON).To(BeTrue())
 		})
 
 		It("Should refuse a document that holds more than 4096 values", func() {

@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/set"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // pair drives the production document and the frozen per-character reference model
@@ -62,8 +61,10 @@ func expectEquivalent(pr *pair) {
 	Expect(pr.p.String()).To(Equal(pr.r.String()))
 	Expect(pr.p.Len()).To(Equal(pr.r.Len()))
 	for i := range pr.p.Len() {
-		pid := MustBeOK(pr.p.IndexToID(i))
-		rid := MustBeOK(pr.r.IndexToID(i))
+		pid, pok := pr.p.IndexToID(i)
+		rid, rok := pr.r.IndexToID(i)
+		Expect(pok).To(BeTrue())
+		Expect(rok).To(BeTrue())
 		Expect(pid).To(Equal(rid))
 	}
 	Expect(set.New(pr.p.Collectable()...)).To(Equal(set.New(pr.r.Collectable()...)))
