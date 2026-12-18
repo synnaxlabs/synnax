@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { apiKey } from "@/auth/apikey";
@@ -86,6 +86,15 @@ describe("apiKey", () => {
 
   it("should refuse an API key that is not base64", () => {
     expect(() => apiKey.keyOf("syk_!!!")).toThrow(
+      new InvalidTokenError("malformed API key"),
+    );
+  });
+
+  it("should refuse an API key whose record key is not a UUID", () => {
+    const raw = new Uint8Array(48);
+    raw[0] = 1;
+    const token = `syk_${binary.encodeBase64(raw, { alphabet: "base64url" })}`;
+    expect(() => apiKey.keyOf(token)).toThrow(
       new InvalidTokenError("malformed API key"),
     );
   });
