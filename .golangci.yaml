@@ -8,9 +8,6 @@
 # included in the file licenses/APL.txt.
 
 version: "2"
-# Exclusion rule paths are relative to the repository root.
-run:
-  relative-path-mode: gitroot
 # Reports only issues on lines changed since the merge base with main, so a function
 # that grows without a change to its func line is not caught. Pass
 # --new-from-merge-base= to lint the whole module. The setting stays until the existing
@@ -265,11 +262,6 @@ linters:
       - path: analyzers/[^/]+/plugin\.go$
         linters:
           - gochecknoinits
-      # SY-4195: each module's MustBeOK sweep removes it from this list.
-      - path: ^(arc/go|cesium|core|freighter/go|gorp|oracle|x/go)/
-        text: MustBeOK
-        linters:
-          - must
 formatters:
   enable:
     - gci
