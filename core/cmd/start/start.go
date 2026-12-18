@@ -65,7 +65,8 @@ type CoreConfig struct {
 	// [OPTIONAL] - Defaults to version.Get()
 	Version string
 	// ServiceReady returns the channels that close once the service layer can take
-	// clients. The Core opens its server after each one closes.
+	// clients. The Core opens its server after each one closes. Run fails when it
+	// returns no channels.
 	//
 	// [OPTIONAL] - Defaults to the readiness of the Driver and the signals writer.
 	ServiceReady func(*service.Layer) []<-chan struct{}
@@ -144,6 +145,7 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 func (c CoreConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("insecure", c.insecure)
+	v.NotNil("service_ready", c.ServiceReady)
 	v.Ternaryf(
 		"key_exchange",
 		!c.keyExchange.IsValid(),
@@ -458,7 +460,11 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
-	if !b.lifetimes.Await(runCtx, b.cfg.ServiceReady(b.service)...) {
+	ready := b.cfg.ServiceReady(b.service)
+	if len(ready) == 0 {
+		return errors.New("service_ready returned no channels to wait on")
+	}
+	if !b.lifetimes.Await(runCtx, ready...) {
 		return nil
 	}
 	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {

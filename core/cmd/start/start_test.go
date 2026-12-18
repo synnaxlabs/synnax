@@ -71,6 +71,21 @@ var _ = Describe("Core", func() {
 		Expect(newCore().Run(ctx)).To(MatchError(ContainSubstring("bind")))
 	})
 
+	It("Should not be valid without a service readiness", func() {
+		Expect(start.CoreConfig{}.Validate()).
+			To(MatchError(ContainSubstring("service_ready")))
+	})
+
+	It("Should not start when its services name no readiness", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, true)
+		core := newCore(start.CoreConfig{
+			ServiceReady: func(*service.Layer) []<-chan struct{} { return nil },
+		})
+		Expect(core.Run(ctx)).
+			To(MatchError(ContainSubstring("service_ready returned no channels")))
+		Expect(core.Ready()).ToNot(BeClosed())
+	})
+
 	It("Should commit an update before it serves clients", func(ctx SpecContext) {
 		viper.Set(start.FlagMem, false)
 		createData(ctx, data)
