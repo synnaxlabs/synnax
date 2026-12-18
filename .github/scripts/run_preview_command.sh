@@ -10,15 +10,16 @@
 # included in the file licenses/APL.txt.
 
 # Runs COMMAND on the preview host INSTANCE through the SSM document DOCUMENT, prints
-# its output, and exits non-zero when the command fails or does not end in WAIT_SECONDS
-# (default 1500, which preview.sh matches for a late deploy).
+# its output, and exits non-zero when the command fails or does not end in WAIT_SECONDS.
+# The default of 2100 is the stale time of preview.sh (1500) plus 600 for the longest
+# deploy, so CI still waits for a deploy that starts just before it goes stale.
 # DOCUMENT defaults to synnax-preview, which runs only the preview commands CI sends.
 # The host runs one deploy at a time, so a command can wait behind a burst of deploys.
 
 set -euo pipefail
 
 : "${COMMAND:?}" "${INSTANCE:?}"
-wait=${WAIT_SECONDS:-1500}
+wait=${WAIT_SECONDS:-2100}
 
 id=$(aws ssm send-command --instance-ids "$INSTANCE" \
     --document-name "${DOCUMENT:-synnax-preview}" \

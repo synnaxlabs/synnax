@@ -363,8 +363,8 @@ prune_sims() {
     done
 }
 
-# CI stops waiting for a deploy this long after it reads the labels. SSM can deliver the
-# command later, when a newer run may have deployed, so the late deploy does nothing.
+# A deploy that has not started this long after CI read the labels does nothing. CI waits
+# 600 s longer than this, so a deploy that starts in time ends before CI stops waiting.
 STALE_SECONDS=${PREVIEW_STALE_SECONDS:-1500}
 
 # Holds the <time> of the newest up or down for a pull request. An eviction keeps it, so

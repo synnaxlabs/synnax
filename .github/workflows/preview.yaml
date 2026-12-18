@@ -268,8 +268,8 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    # The deploy waits up to 25 minutes on the host, and the notices up to 10.
-    timeout-minutes: 45
+    # The deploy waits up to 35 minutes on the host, and the notices up to 10.
+    timeout-minutes: 55
     env:
       DEVICES:
         ${{ vars.PREVIEW_DEVICES == 'true' ||
