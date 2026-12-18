@@ -71,7 +71,9 @@ var _ = Describe("Auth", func() {
 		),
 		Entry(
 			"basic auth with a nil password secret",
-			v0.Auth{Variant: v0.BasicAuth{Username: "admin", Password: new(uuid.Nil)}},
+			v0.Auth{
+				Variant: v0.BasicAuth{Username: "admin", Password: new(uuid.UUID{})},
+			},
 			"password",
 		),
 		Entry(
