@@ -19,7 +19,7 @@ import {
   xy,
 } from "@synnaxlabs/x";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 import { status } from "@/status/aether";
 import { text } from "@/text/aether";
@@ -114,7 +114,9 @@ export class Context {
   /** See the @link{clear.Program} for why this is necessary. */
   private clearProgram?: clear.Program;
   private readonly os: runtime.OS;
-  private static readonly CONTEXT_KEY = CSS.B("render-context");
+  private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
+    CSS.B("render-context"),
+  );
   private readonly addStatus: status.Adder;
   /** One key for the lost and restored statuses, so the restore replaces the loss. */
   private readonly statusKey = id.create();
@@ -227,11 +229,11 @@ export class Context {
   }
 
   static useOptional(ctx: aether.Context): Context | null {
-    return ctx.getOptional<Context>(Context.CONTEXT_KEY);
+    return ctx.getOptional(Context.CONTEXT_KEY);
   }
 
   static use(ctx: aether.Context): Context {
-    return ctx.get<Context>(Context.CONTEXT_KEY);
+    return ctx.get(Context.CONTEXT_KEY);
   }
 
   update(ctx: aether.Context): void {

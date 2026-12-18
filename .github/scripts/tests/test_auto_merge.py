@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "auto_merge.sh"
 BOT = "synnax-claude-code[bot]"
@@ -59,11 +58,7 @@ def gh(tmp_path: Path) -> FakeGH:
 
 @pytest.fixture
 def env(gh: FakeGH) -> dict[str, str]:
-    return {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-    }
+    return stub_env(gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
 
 
 @pytest.fixture
@@ -157,6 +152,7 @@ class TestAutoMerge:
             pull(["review/bot", "review/human"]),
             pull(["review/bot"], draft=True),
             pull(["review/bot"], base="feature"),
+            pull(["review/bot", "agent/needs-human"]),
             pull([]),
         ],
     )
@@ -193,6 +189,18 @@ class TestAutoMerge:
         decision, calls = run(pull(["review/bot", "review/human"], enabled_by=BOT))
         assert decision == "disabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_turns_off_its_own_auto_merge_when_the_agents_stop(self, run: Run) -> None:
+        """Should leave the merge of a pull request that waits for a person to that
+        person."""
+        labels = ["review/bot", "agent/needs-human"]
+        decision, calls = run(pull(labels, enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_keeps_a_person_auto_merge_when_the_agents_stop(self, run: Run) -> None:
+        labels = ["review/bot", "agent/needs-human"]
+        assert run(pull(labels, enabled_by="emilbon99")) == ("unchanged", [])
 
     def test_keeps_a_person_auto_merge(self, run: Run) -> None:
         """Should keep auto-merge that the author turned on for a review/human pull

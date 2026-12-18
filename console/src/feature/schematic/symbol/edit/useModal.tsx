@@ -57,7 +57,6 @@ export interface ModalParams {
   symbolKey?: Schematic.Symbol.FormQuery["key"];
   /** The group a new symbol joins. */
   group?: group.Key;
-  scale?: number;
   /**
    * createKey, when set on a create-mode open, forces the new symbol to be
    * persisted under this key. Used by the missing-symbol re-link flow so
@@ -262,14 +261,13 @@ const Editor = ({
     const [part] = Spec.levelIssues(spec).keys();
     if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
-    if (stored.data != null && uses.length > 0) {
-      const next = form.get(path.data).value;
-      if (
-        Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), next) &&
-        (await confirmSave({ stored: stored.data, spec: next, uses })) !== true
-      )
-        return;
-    }
+    if (
+      stored.data != null &&
+      uses.length > 0 &&
+      Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), spec) &&
+      (await confirmSave({ stored: stored.data, spec, uses })) !== true
+    )
+      return;
     save();
   };
   const useCount = stored.data?.uses?.length;

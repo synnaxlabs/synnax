@@ -52,7 +52,7 @@ const BINDINGS = Command.createBindings(Modals.COMMANDS);
 // stack needs a Redux Provider even though modals themselves live in a separate store.
 const store = createMinimalStore({
   reducer: Session.reducer,
-  preloadedState: deep.freeze(deep.copy(Session.ZERO_STATE)),
+  preloadedState: deep.copy(Session.ZERO_STATE),
 });
 
 export interface ModalWrapperOptions {
