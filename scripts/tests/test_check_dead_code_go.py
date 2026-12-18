@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ from check_dead_code_go import (
 
 FAKE_DEADCODE = """#!/usr/bin/env bash
 echo "$GOOS deadcode $*" >> ../calls.txt
-cat _deadcoderoots/main.go >> ../roots.txt 2>/dev/null
+cat _deadcoderoots*/main.go >> ../roots.txt 2>/dev/null
 cat "dead-$GOOS.json" 2>/dev/null || cat dead.json
 """
 FAKE_GO = f"""#!/usr/bin/env bash
@@ -37,9 +38,11 @@ if [ "$1" = install ]; then
   chmod +x "$GOBIN/deadcode"
 elif [[ "$*" == *'.Name'* ]]; then
   cat mains.txt 2>/dev/null || echo ex.com/main
-else
+elif [[ "$*" == *-deps* ]]; then
   echo "$GOOS go $*" >> ../calls.txt
   cat "compiled-$GOOS.txt" 2>/dev/null || cat compiled.txt
+else
+  cat listed.txt 2>/dev/null || true
 fi
 """
 
@@ -114,26 +117,35 @@ class TestCombine:
     def test_should_report_a_function_every_compiling_run_reports(self) -> None:
         dead = fn("ex.com/x", "F")
         runs = [
-            Run(dead=[dead], compiled={"x/go/a.go"}),
-            Run(dead=[dead], compiled={"x/go/a.go", "core/b.go"}),
-            Run(dead=[], compiled={"x/go/a_windows.go"}),
+            Run(dead=[dead], compiled={"x/go/a.go"}, listed=set()),
+            Run(dead=[dead], compiled={"x/go/a.go", "core/b.go"}, listed=set()),
+            Run(dead=[], compiled={"x/go/a_windows.go"}, listed=set()),
         ]
-        assert combine(runs) == [dead]
+        assert combine(runs) == [str(dead)]
 
     @pytest.mark.parametrize(
         "dead",
         [
-            Function(package="ex.com/x/testutil", name="F", path="x/go/a.go", line=1),
+            Function(
+                package="ex.com/x/testutil", name="F", path="x/go/testutil/a.go", line=1
+            ),
             Function(package="ex.com/x", name="F", path="x/go/testdata/a.go", line=1),
         ],
     )
     def test_should_leave_out_testutil_and_testdata(self, dead: Function) -> None:
-        assert combine([Run(dead=[dead], compiled={dead.path})]) == []
+        assert combine([Run(dead=[dead], compiled={dead.path}, listed=set())]) == []
+
+    def test_should_report_a_file_no_run_compiles(self) -> None:
+        runs = [
+            Run(dead=[], compiled={"x/go/a.go"}, listed={"x/go/a.go", "x/go/b/b.go"}),
+            Run(dead=[], compiled=set(), listed={"x/go/testutil/t.go"}),
+        ]
+        assert combine(runs) == ["x/go/b/b.go: no program compiles this file"]
 
     def test_should_keep_a_function_another_module_reaches(self) -> None:
         runs = [
-            Run(dead=[fn("ex.com/x", "F")], compiled={"x/go/a.go"}),
-            Run(dead=[], compiled={"x/go/a.go", "core/b.go"}),
+            Run(dead=[fn("ex.com/x", "F")], compiled={"x/go/a.go"}, listed=set()),
+            Run(dead=[], compiled={"x/go/a.go", "core/b.go"}, listed=set()),
         ]
         assert combine(runs) == []
 
@@ -262,19 +274,41 @@ class TestMain:
         with pytest.raises(SystemExit):
             run(tmp_path)
         calls = (tmp_path / "calls.txt").read_text().splitlines()
-        assert calls[:2] == [
-            "linux deadcode -json -tags= -filter ^github\\.com/synnaxlabs/ ./... "
-            "./_deadcoderoots",
-            f"linux go list -deps -tags= -f {FILES} ./... ./_deadcoderoots",
-        ]
+        roots = r"\./_deadcoderoots\w+"
+        assert re.fullmatch(
+            r"linux deadcode -json -tags= -filter \^github\\\.com/synnaxlabs/ "
+            rf"\./\.\.\. {roots}",
+            calls[0],
+        )
+        assert re.fullmatch(
+            rf"linux go list -deps -tags= -f {re.escape(FILES)} \./\.\.\. {roots}",
+            calls[1],
+        )
+        must = '\t_ "github.com/synnaxlabs/x/analyzers/must"\n'
         assert (
             (tmp_path / "roots.txt")
             .read_text()
-            .startswith(
-                'package main\n\nimport (\n\t_ "github.com/synnaxlabs/x/analyzers/must"\n)'
-            )
+            .startswith(f"package main\n\nimport (\n{must})")
         )
-        assert not (tmp_path / "x/_deadcoderoots").exists()
+        assert not list((tmp_path / "x").glob("_deadcoderoots*"))
+
+    def test_should_fail_on_a_file_no_program_compiles(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        repo = Repo(tmp_path, monkeypatch)
+        repo.module("x", {}, {"x/a.go"})
+        repo.module("core", {}, {"x/a.go", "core/b.go"})
+        (tmp_path / "x/listed.txt").write_text(
+            f"{tmp_path}/x/a.go\n{tmp_path}/x/c.go\n"
+        )
+        with pytest.raises(SystemExit):
+            run(tmp_path)
+        assert capsys.readouterr().out.splitlines() == [
+            "x/c.go: no program compiles this file",
+        ]
 
     def test_should_skip_a_module_with_no_main_package(
         self,

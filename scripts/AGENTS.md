@@ -55,11 +55,12 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   (`testutil`, `test`, or `mock`).
 - `uv run --project scripts scripts/check_dead_code_go.py` — runs the pinned `deadcode`
   in each Go module for Linux, Windows, and macOS, and reports the functions that no
-  main package or golangci-lint plugin of any module reaches on any of them. Tests are
-  not callers: move a helper that only specs use to a `testutil` package, which the
-  check skips. It skips the `driver` and `console` tags, so a helper that only their
-  files call belongs in those files. It fails on any finding; remove the dead function.
-  The `dead-code-go` CI job runs it.
+  main package or golangci-lint plugin of any module reaches on any of them, and the
+  files that none of them compiles. Tests are not callers: move a helper that only specs
+  use to a `testutil` package, which the check skips. It skips the `driver` and
+  `console` tags, so a helper that only their files call belongs in those files. It
+  fails on any finding; remove the dead function or file. The `dead-code-go` CI job runs
+  it.
 - `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
   with a minimum confidence of 80 over the uv workspace members. It fails on a finding
   that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.

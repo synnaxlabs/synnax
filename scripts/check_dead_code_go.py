@@ -12,10 +12,11 @@
 Runs `deadcode` in each Go module for each build in `BUILDS`. The roots are the `main`
 packages and the golangci-lint plugins that the module's `.custom-gcl.yaml` builds from
 the module. Tests are not roots. A function is dead only when no run that compiles its
-file reaches it, so a function that another module or platform calls is live. Findings
-in `testutil` packages and `testdata` folders are left out. The `driver` and `console` tags embed build outputs, so no run
+file reaches it, so a function that another module or platform calls is live. A file
+that no run compiles is dead as a whole. Findings in `testutil` packages and `testdata`
+folders are left out. The `driver` and `console` tags embed build outputs, so no run
 sets them: a helper that only their files call belongs in those files. Fails on any
-dead function.
+dead function or file.
 
     uv run --project scripts scripts/check_dead_code_go.py
 """
@@ -23,6 +24,7 @@ dead function.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,8 +53,8 @@ MAINS = '{{if eq .Name "main"}}{{.ImportPath}}{{"\\n"}}{{end}}'
 ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ".custom-gcl.yaml"
 ROOTS = "_deadcoderoots"
-"""The folder of the temporary `main` package that imports the plugins. The `go`
-tool leaves a folder that starts with `_` out of `./...`."""
+"""The name prefix of the temporary folder of the `main` package that imports the
+plugins. The `go` tool leaves a folder that starts with `_` out of `./...`."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,6 +89,8 @@ class Run:
     dead: list[Function]
     compiled: set[str]
     """The files the run compiled, relative to the repository."""
+    listed: set[str]
+    """The files of the module's own packages, relative to the repository."""
 
 
 def parse_dead(output: str, root: Path, module: str) -> list[Function]:
@@ -117,7 +121,7 @@ def parse_plugins(config: str) -> list[str]:
     """Returns the import path of each plugin in config, a `.custom-gcl.yaml`, that it
     builds from the module that holds config."""
     plugins: list[str] = []
-    entries = re.split(r"^\s*- ", config, flags=re.M)[1:]
+    entries = re.split(r"^\s*- ", config, flags=re.MULTILINE)[1:]
     for entry in entries:
         fields = dict(re.findall(r"(\w+):\s*\"?([^\"\n]*)\"?", entry))
         if fields.get("path") == "." and "import" in fields:
@@ -125,20 +129,22 @@ def parse_plugins(config: str) -> list[str]:
     return plugins
 
 
-def write_roots(path: Path, plugins: list[str]) -> None:
-    """Writes a `main` package at path that imports each plugin, so its `init`
-    registration is a root."""
-    path.mkdir()
+def write_roots(module: Path, plugins: list[str]) -> Path:
+    """Writes a `main` package in a new folder of module that imports each plugin, so
+    its `init` registration is a root. Returns the folder."""
+    path = Path(tempfile.mkdtemp(prefix=ROOTS, dir=module))
     imports = "".join(f'\t_ "{p}"\n' for p in plugins)
     (path / "main.go").write_text(
         f"package main\n\nimport (\n{imports})\n\nfunc main() {{}}\n"
     )
+    return path
 
 
-def excluded(f: Function) -> bool:
-    """Reports whether f is in a testutil package or a testdata folder, which only
-    specs use."""
-    return "testutil" in f.package.split("/") or "testdata" in f.path.split("/")
+def excluded(path: str) -> bool:
+    """Reports whether the file at path is in a testutil package or a testdata folder,
+    which only specs use."""
+    parts = path.split("/")
+    return "testutil" in parts or "testdata" in parts
 
 
 def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
@@ -155,15 +161,15 @@ def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
     tags = f"-tags={build.tags}"
     config = root / module / PLUGINS
     plugins = parse_plugins(config.read_text()) if config.exists() else []
+    listed = parse_compiled(go("go", "list", tags, "-f", FILES, "./..."), root)
     patterns = ["./..."]
-    roots = root / module / ROOTS
-    if plugins:
-        write_roots(roots, plugins)
-        patterns.append(f"./{ROOTS}")
+    roots = write_roots(root / module, plugins) if plugins else None
+    if roots:
+        patterns.append(f"./{roots.name}")
     try:
         if not go("go", "list", tags, "-f", MAINS, *patterns).strip():
             # deadcode fails with no main package. Other modules' runs cover the code.
-            return Run(dead=[], compiled=set())
+            return Run(dead=[], compiled=set(), listed=listed)
         return Run(
             dead=parse_dead(
                 go(str(deadcode), "-json", tags, "-filter", FILTER, *patterns),
@@ -173,21 +179,30 @@ def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
             compiled=parse_compiled(
                 go("go", "list", "-deps", tags, "-f", FILES, *patterns), root
             ),
+            listed=listed,
         )
     finally:
-        if plugins:
-            (roots / "main.go").unlink()
-            roots.rmdir()
+        if roots:
+            shutil.rmtree(roots)
 
 
-def combine(runs: Iterable[Run]) -> list[Function]:
-    """Returns the functions that every run that compiles their file reports dead."""
+def combine(runs: Iterable[Run]) -> list[str]:
+    """Returns a finding for each function that every run that compiles its file
+    reports dead, and for each file that no run compiles."""
     runs = list(runs)
     compiles = Counter(p for r in runs for p in r.compiled)
     reports = Counter(f for r in runs for f in r.dead)
-    return sorted(
-        f for f, n in reports.items() if n == compiles[f.path] and not excluded(f)
+    dead = sorted(
+        f for f, n in reports.items() if n == compiles[f.path] and not excluded(f.path)
     )
+    files = sorted(
+        p
+        for p in {p for r in runs for p in r.listed}
+        if not compiles[p] and not excluded(p)
+    )
+    return [str(f) for f in dead] + [
+        f"{p}: no program compiles this file" for p in files
+    ]
 
 
 def main(
@@ -208,7 +223,7 @@ def main(
     for f in found:
         print(f)
     if found:
-        print(f"{len(found)} dead functions. Remove them.", file=sys.stderr)
+        print(f"{len(found)} dead functions or files. Remove them.", file=sys.stderr)
         sys.exit(1)
 
 
