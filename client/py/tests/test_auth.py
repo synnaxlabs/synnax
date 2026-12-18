@@ -45,17 +45,8 @@ from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
 from tests.loop import LoopResponse
 from tests.proxy import Proxy
-from tests.user import create_user
+from tests.user import create_user, log_in
 from x.codec import JSONCodec
-
-
-def _log_in(
-    login_info: tuple[str, int, str, str], username: str, password: str
-) -> sy.Synnax:
-    host, port, _, _ = login_info
-    return sy.Synnax(
-        host=host, port=port, username=username, password=password, insecure=True
-    )
 
 
 def _sends(ctx: Context, endpoint: str) -> bool:
@@ -489,7 +480,6 @@ class TestSessions:
 
     def test_logout_after_session_ended(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -498,8 +488,8 @@ class TestSessions:
         """
         user_name = str(uuid4())
         create_user(fresh_client, user_name, "seldon", empty_role.key)
-        ending = _log_in(login_info, user_name, "seldon")
-        other = _log_in(login_info, user_name, "seldon")
+        ending = log_in(user_name, "seldon")
+        other = log_in(user_name, "seldon")
         assert ending.auth.session is not None
         assert other.auth.session is not None
         other.auth.sessions.delete(ending.auth.session.key)
@@ -512,7 +502,6 @@ class TestSessions:
 
     def test_close_leaves_no_session(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -521,8 +510,8 @@ class TestSessions:
         """
         user_name = str(uuid4())
         create_user(fresh_client, user_name, "seldon", empty_role.key)
-        closing = _log_in(login_info, user_name, "seldon")
-        other = _log_in(login_info, user_name, "seldon")
+        closing = log_in(user_name, "seldon")
+        other = log_in(user_name, "seldon")
         assert other.auth.session is not None
         assert len(other.auth.sessions.retrieve()) == 2
         closing.close()
@@ -583,7 +572,7 @@ class TestAPIKeys:
         host, port, _, _ = login_info
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "seldon", empty_role.key)
-        owner = _log_in(login_info, new_username, "seldon")
+        owner = log_in(new_username, "seldon")
         token, key = owner.auth.api_keys.create("script")
         assert token.startswith("syk_")
         assert key.name == "script"
@@ -654,9 +643,7 @@ class TestAPIKeys:
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
         """Should give the key a new secret, and keep the session and the lifetime."""
         host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        admin = log_in(username, password)
         lifetime = sy.TimeSpan.DAY * 30
         token, key = admin.auth.api_keys.create(
             "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
@@ -687,9 +674,7 @@ class TestAPIKeys:
         first token.
         """
         host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        admin = log_in(username, password)
         first, _ = admin.auth.api_keys.create("rotated twice")
         keyed = sy.Synnax(host=host, port=port, api_key=first, insecure=True)
         second, _ = keyed.auth.rotate_api_key()
@@ -706,10 +691,8 @@ class TestAPIKeys:
         self, login_info: tuple[str, int, str, str]
     ) -> None:
         """Should refuse to rotate when the client logged in with a password."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        admin = log_in(username, password)
         with pytest.raises(sy.ValidationError):
             admin.auth.rotate_api_key()
         admin.close()
@@ -762,7 +745,6 @@ class TestPasswords:
 
     def test_create_for_new_user(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -774,7 +756,7 @@ class TestPasswords:
         fresh_client.auth.passwords.create(
             new_username, "first", subject=sy.user.resource_id(user.key)
         )
-        client = _log_in(login_info, new_username, "first")
+        client = log_in(new_username, "first")
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
 
@@ -794,7 +776,6 @@ class TestPasswords:
 
     def test_set_for_another_user(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -805,13 +786,12 @@ class TestPasswords:
         assert before is not None
         fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
         assert fresh_client.auth.renew().key == before.key
-        _log_in(login_info, new_username, "new").close()
+        log_in(new_username, "new").close()
         with pytest.raises(sy.AuthError):
-            _log_in(login_info, new_username, "old")
+            log_in(new_username, "old")
 
     def test_set_own(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -820,7 +800,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         old = client.auth.session
         assert old is not None
         client.auth.passwords.set("new", current_password="old")
@@ -857,7 +837,7 @@ class TestPasswords:
         client.auth.log_out()
         assert client.auth.sessions.retrieve() != []
         assert client.auth.proof == proof
-        _log_in(login_info, new_username, "new").close()
+        log_in(new_username, "new").close()
         client.close()
 
     @pytest.mark.parametrize(
@@ -866,7 +846,6 @@ class TestPasswords:
     )
     def test_set_own_without_proof(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
         current: str | None,
@@ -875,7 +854,7 @@ class TestPasswords:
         """Should refuse a wrong or missing current password, and keep the session."""
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         before = client.auth.session
         assert before is not None
         with pytest.raises(error):
@@ -885,14 +864,13 @@ class TestPasswords:
 
     def test_set_denied(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
         """Should refuse a caller that may not update the user."""
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         owner = fresh_client.auth.subject
         assert owner is not None
         with pytest.raises(sy.AccessDenied):
@@ -917,7 +895,6 @@ class TestPasswords:
 
     def test_set_own_while_another_request_runs(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -926,7 +903,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         started, changed, rejected = (threading.Event() for _ in range(3))
 
         def gate(ctx: Context, _next: Next) -> Context:
@@ -958,7 +935,6 @@ class TestPasswords:
 
     def test_set_own_answer_lost(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -967,7 +943,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
 
         def lose_answer(ctx: Context, _next: Next) -> Context:
             res = _next(ctx)
@@ -985,7 +961,6 @@ class TestPasswords:
 
     def test_set_own_request_lost(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -994,7 +969,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         user = create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         before = client.auth.session
         assert before is not None
 
@@ -1015,14 +990,13 @@ class TestPasswords:
 
     def test_retrieve_own(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
         """Should retrieve the caller's own password by default."""
         new_username = str(uuid4())
         user = create_user(fresh_client, new_username, "test", empty_role.key)
-        client = _log_in(login_info, new_username, "test")
+        client = log_in(new_username, "test")
         [p] = client.auth.passwords.retrieve()
         assert (p.subject, p.username) == (sy.user.resource_id(user.key), new_username)
         client.close()
@@ -1191,14 +1165,13 @@ class TestInvites:
 
     def test_retrieve_denied(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
         """Should refuse to list the links and invites of another user."""
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "test", empty_role.key)
-        client = _log_in(login_info, new_username, "test")
+        client = log_in(new_username, "test")
         owner = fresh_client.auth.subject
         assert owner is not None
         with pytest.raises(sy.AccessDenied):
