@@ -82,11 +82,6 @@ class ReadTaskSource : public common::Source {
     Readers readers;
     /// @brief keys holds each channel that the readers write.
     std::vector<synnax::channel::Key> keys;
-    /// @brief backoff sets the waits between reads in which every request fails.
-    x::breaker::Config backoff;
-    /// @brief rejections counts the reads in a row in which every request failed and
-    /// the response channels still got samples.
-    std::size_t rejections = 0;
     common::SoftwareTimedSampleClock sample_clock;
 
 public:
@@ -94,14 +89,11 @@ public:
     /// @param processor the shared HTTP processor for executing requests.
     /// @param requests pre-built requests (one per endpoint).
     /// @param readers the readers of the responses (one per endpoint).
-    /// @param backoff sets the waits after a read in which every request fails but the
-    /// response channels get samples, and how many such reads in a row stop the task.
     ReadTaskSource(
         ReadTaskConfig cfg,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
-        Readers readers,
-        x::breaker::Config backoff
+        Readers readers
     );
 
     /// @brief returns the writer configuration for the task.
@@ -110,11 +102,10 @@ public:
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
-    /// @brief reads data from the task. When every request fails and the response
-    /// channels get no sample, returns TEMPORARY_ERROR, or UNREACHABLE_ERROR when no
-    /// request reached the device, so the pipeline backs off. When every request fails
-    /// and the response channels get samples, returns a warning and waits before the
-    /// next read, and returns CRITICAL_ERROR after max_retries such reads in a row.
+    /// @brief reads data from the task. When every request fails, returns
+    /// TEMPORARY_ERROR, or UNREACHABLE_ERROR when no request reached the device, so the
+    /// pipeline backs off. The frame then holds only the samples of the response
+    /// channels.
     /// @param breaker the breaker used to stop the read.
     /// @param frame the frame to write the data to.
     /// @returns the read result.

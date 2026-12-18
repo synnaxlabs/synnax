@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
-#include <format>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -225,10 +224,11 @@ std::pair<Readers, x::errors::Error> build_readers(
     std::set<synnax::channel::Key> channel_keys;
     for (const auto &ep: endpoints) {
         if (ep.icd.has_value()) icd_keys.insert(*ep.icd);
+        if (const auto status = ep.status_channel; status.has_value())
+            channel_keys.insert(*status);
         for (const auto &rm: ep.messages)
             for (const auto &b: rm.bindings)
                 if (b.channel != 0) channel_keys.insert(b.channel);
-        if (ep.status_channel.has_value()) channel_keys.insert(*ep.status_channel);
         for (const auto &h: ep.response_headers)
             channel_keys.insert(h.channel);
     }
@@ -351,7 +351,8 @@ void write_response(
 ) {
     std::vector<std::pair<const synnax::channel::Channel *, x::telem::Series>> values;
     std::set<synnax::channel::Key> skipped;
-    const auto add = [&](const synnax::channel::Channel &ch, x::telem::Series s) {
+    const auto add = [&](const synnax::channel::Channel &ch,
+                         const x::telem::Series &s) {
         auto [converted, err] = x::telem::convert(s, ch.data_type);
         if (!err) {
             values.emplace_back(&ch, std::move(converted));
@@ -407,14 +408,12 @@ ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
-    Readers readers,
-    x::breaker::Config backoff
+    Readers readers
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
     requests(std::move(requests)),
     readers(std::move(readers)),
-    backoff(std::move(backoff)),
     sample_clock(this->cfg.rate) {
     for (const auto &reader: this->readers.endpoints)
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
@@ -444,10 +443,6 @@ std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
 common::ReadResult
 ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     common::ReadResult res;
-    if (this->rejections > 0) {
-        breaker.wait_for(this->backoff.interval(this->rejections));
-        if (!breaker.running()) return res;
-    }
     this->sample_clock.wait(breaker);
 
     const auto tick_start = x::telem::Timestamp::now();
@@ -530,46 +525,19 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             "The device was unreachable, so the Driver did not send " +
             std::to_string(skipped) + " requests"
         );
-    // Back off from a device that fails every request, and stop only after the last
-    // retry: a 401 during a token refresh or a 404 while a device reboots must not stop
-    // the task. The pipeline drops the frame of a read that returns an error, so a read
-    // that holds the status codes or headers of rejected requests backs off itself.
+    // An error, not a warning, so the pipeline breaker backs off from a device that
+    // rejects every request. Always temporary: a 401 during a token refresh or a 404
+    // while a device reboots must not stop the task. The frame keeps the samples of the
+    // response channels, which the pipeline writes before it backs off.
     if (const auto failures = skipped + failed + rejected;
         failures == this->requests.size()) {
-        auto description = x::strings::join(warnings, "; ");
-        if (fr.empty()) {
-            this->rejections = 0;
-            res.error = x::errors::Error(
-                unreachable == failures ? errors::UNREACHABLE_ERROR
-                                        : errors::TEMPORARY_ERROR,
-                description
-            );
-            return res;
-        }
-        this->rejections++;
-        if (this->backoff.max_retries != x::breaker::RETRY_INFINITELY &&
-            std::cmp_greater(this->rejections, this->backoff.max_retries)) {
-            fr.clear();
-            res.error = x::errors::Error(
-                errors::CRITICAL_ERROR,
-                "Every request failed " + std::to_string(this->backoff.max_retries) +
-                    " times in a row: " + description
-            );
-            return res;
-        }
-        res.warning = {
-            .message = "Failed to read data",
-            .description = std::format(
-                "{} Next retry {}/{} in {:.1f} s.",
-                description,
-                this->rejections,
-                this->backoff.max_retries,
-                this->backoff.interval(this->rejections).seconds()
-            ),
-        };
+        res.error = x::errors::Error(
+            unreachable == failures ? errors::UNREACHABLE_ERROR
+                                    : errors::TEMPORARY_ERROR,
+            x::strings::join(warnings, "; ")
+        );
         return res;
     }
-    this->rejections = 0;
     std::string overrun;
     if (failed == 0 && skipped == 0 && !this->requests.empty() &&
         this->requests.size() > this->requests.front().max_concurrent_requests &&
@@ -644,8 +612,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
         std::move(cfg),
         processor,
         std::move(requests),
-        std::move(readers),
-        breaker_cfg
+        std::move(readers)
     );
 
     auto read_task = std::make_unique<common::ReadTask>(
