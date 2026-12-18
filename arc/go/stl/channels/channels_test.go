@@ -558,6 +558,22 @@ var _ = Describe("Channel", func() {
 			}))
 		}
 
+		// next runs the source once and returns whether it emitted and the errors
+		// it reported.
+		next := func(ctx SpecContext, source rnode.Node) (bool, []error) {
+			var (
+				emitted bool
+				errs    []error
+			)
+			source.Next(rnode.Context{
+				Context:       ctx,
+				ReserveStamps: testutil.ReserveStamps(0),
+				MarkChanged:   func(int) { emitted = true },
+				ReportError:   func(err error) { errs = append(errs, err) },
+			})
+			return emitted, errs
+		}
+
 		Describe("Data Reading", func() {
 			It("Should read channel data after ingestion", func(ctx SpecContext) {
 				source := createSource(10, types.F32())
@@ -565,14 +581,7 @@ var _ = Describe("Channel", func() {
 				fr = fr.Append(10, telem.NewSeriesV[float32](1.5, 2.5, 3.5))
 				fr = fr.Append(11, telem.NewSeriesSecondsTSV(100, 101, 102))
 				channelState.Ingest(fr)
-				var outputChanged bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { outputChanged = true },
-					},
-				)
+				outputChanged, _ := next(ctx, source)
 				Expect(outputChanged).To(BeTrue())
 				Expect(
 					*progState.Node("source").Output(0),
@@ -696,14 +705,7 @@ var _ = Describe("Channel", func() {
 				source := createSource(20, types.I32())
 				fr := telem.UnaryFrame[uint32](20, telem.NewSeriesV[int32](100, 200))
 				channelState.Ingest(fr)
-				var outputChanged bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { outputChanged = true },
-					},
-				)
+				outputChanged, _ := next(ctx, source)
 				Expect(outputChanged).To(BeTrue())
 				Expect(
 					*progState.Node("source").Output(0),
@@ -715,14 +717,7 @@ var _ = Describe("Channel", func() {
 
 			It("Should not trigger on empty channel", func(ctx SpecContext) {
 				source := createSource(999, types.F32())
-				var outputChanged bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { outputChanged = true },
-					},
-				)
+				outputChanged, _ := next(ctx, source)
 				Expect(outputChanged).To(BeFalse())
 			})
 
@@ -735,32 +730,18 @@ var _ = Describe("Channel", func() {
 					d1.Alignment = telem.NewAlignment(1, 0)
 					channelState.Ingest(telem.UnaryFrame[uint32](20, d1))
 
-					var triggered bool
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
-					)
+					triggered, _ := next(ctx, source)
 					Expect(triggered).To(BeTrue())
 					Expect(nodeState.Output(0).Len()).To(Equal(int64(3)))
 					Expect(nodeState.OutputTime(0).Len()).To(Equal(int64(3)))
 
 					channelState.ClearReads()
-					triggered = false
 
 					d2 := telem.NewSeriesV[int32](40, 50)
 					d2.Alignment = telem.NewAlignment(1, 3)
 					channelState.Ingest(telem.UnaryFrame[uint32](20, d2))
 
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
-					)
+					triggered, _ = next(ctx, source)
 					Expect(triggered).To(BeTrue())
 					Expect(nodeState.Output(0).Len()).To(Equal(int64(2)))
 					Expect(nodeState.OutputTime(0).Len()).To(Equal(int64(2)),
@@ -859,22 +840,6 @@ var _ = Describe("Channel", func() {
 		})
 
 		Describe("Data types", func() {
-			// next runs the source once and returns whether it emitted and the errors
-			// it reported.
-			next := func(ctx SpecContext, source rnode.Node) (bool, []error) {
-				var (
-					emitted bool
-					errs    []error
-				)
-				source.Next(rnode.Context{
-					Context:       ctx,
-					ReserveStamps: testutil.ReserveStamps(0),
-					MarkChanged:   func(int) { emitted = true },
-					ReportError:   func(err error) { errs = append(errs, err) },
-				})
-				return emitted, errs
-			}
-
 			It("Should convert a series of another type to the output type", func(
 				ctx SpecContext,
 			) {
@@ -1045,14 +1010,7 @@ var _ = Describe("Channel", func() {
 
 					source.Reset(rnode.Context{})
 
-					var triggered bool
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
-					)
+					triggered, _ := next(ctx, source)
 					Expect(
 						triggered,
 					).To(BeFalse(), "stale pre-reset data should not trigger the source")
@@ -1066,13 +1024,7 @@ var _ = Describe("Channel", func() {
 					fr2 = fr2.Append(11, t2)
 					channelState.Ingest(fr2)
 
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
-					)
+					triggered, _ = next(ctx, source)
 					Expect(
 						triggered,
 					).To(BeTrue(), "data written after reset should trigger the source")
@@ -1081,14 +1033,7 @@ var _ = Describe("Channel", func() {
 			It("Should be a no-op when channel has no data", func(ctx SpecContext) {
 				source := createSource(10, types.F32())
 				Expect(func() { source.Reset(rnode.Context{}) }).ToNot(Panic())
-				var triggered bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { triggered = true },
-					},
-				)
+				triggered, _ := next(ctx, source)
 				Expect(triggered).To(BeFalse())
 			})
 		})
