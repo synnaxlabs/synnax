@@ -162,9 +162,22 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
     uint8_t *err
 );
 
-SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index(
+SYNNAX_EXPORT int32_t synnax_writer_options_add_time_group(
     SynnaxWriterOptions options,
-    int32_t auto_index,
+    const uint32_t *channels,
+    uint64_t channel_count,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_time_of(
+    SynnaxWriterOptions options,
+    uint32_t time_of,
+    uint8_t *err
+);
+
+SYNNAX_EXPORT int32_t synnax_writer_options_set_arrival_timed(
+    SynnaxWriterOptions options,
+    int32_t arrival_timed,
     uint8_t *err
 );
 
@@ -177,7 +190,7 @@ SYNNAX_EXPORT int32_t synnax_writer_open(
 
 SYNNAX_EXPORT int32_t synnax_writer_write(
     SynnaxWriter writer,
-    uint32_t index_channel,
+    uint32_t group,
     const int64_t *timestamps,
     const uint32_t *channels,
     uint64_t channel_count,
@@ -190,7 +203,7 @@ SYNNAX_EXPORT int32_t synnax_writer_write(
 
 SYNNAX_EXPORT int32_t synnax_writer_write_strings(
     SynnaxWriter writer,
-    uint32_t index_channel,
+    uint32_t group,
     const int64_t *timestamps,
     const uint32_t *channels,
     uint64_t channel_count,
