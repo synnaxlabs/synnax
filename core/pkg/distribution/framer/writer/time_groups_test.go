@@ -216,6 +216,35 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		})
 
+		It("Should count a channel with two series in a write once", func(
+			ctx SpecContext,
+		) {
+			i1, i2 := index(ctx), index(ctx)
+			a, b := data(ctx, i1), data(ctx, i2)
+			w := MustSucceed(open(ctx, writer.Config{
+				Keys:       channel.Keys{i1, a, b},
+				Start:      10 * telem.SecondTS,
+				TimeGroups: []channel.Keys{{a, b}},
+			}))
+			matchPartial := And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(text(
+					"channel <%d>: is in the write: channel <%d>: is not in the "+
+						"write. A write holds all or none of the channels of a "+
+						"time group",
+					a, b,
+				))),
+			)
+			Expect(w.Write(frameOf(
+				channel.Keys{i1, a, a},
+				telem.NewSeriesSecondsTSV(10),
+				values(1),
+				values(1),
+			))).Error().To(matchPartial)
+			Expect(w.Close()).To(matchPartial)
+			Expect(count(ctx, i2)).To(BeZero())
+		})
+
 		It("Should fail a write of one group of a set that shares an index with "+
 			"another group, naming the shared index", func(ctx SpecContext) {
 			i1, i2 := index(ctx), index(ctx)
@@ -750,34 +779,56 @@ var _ = Describe("Time groups", func() {
 				values(1),
 			))).To(BeTrue())
 			commit(w)
+			d := data(ctx, i1)
 			Expect(open(ctx, writer.Config{
 				ControlSubject: control.Subject{Key: "late", Name: "late"},
-				Keys:           channel.Keys{i1, a, b},
+				Keys:           channel.Keys{i1, a, d, b},
 				Start:          5 * telem.SecondTS,
-				TimeGroups:     []channel.Keys{{a, b}},
+				TimeGroups:     []channel.Keys{{a}, {d, b}},
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(text(
-					"time_groups.0: channel <%d>: already has samples at or after "+
+					"time_groups.1: channel <%d>: already has samples at or after "+
 						"the start",
-					a,
+					b,
 				))),
 			))
 		})
 
-		It("Should fail an open with groups on the old storage layout", func(
+		DescribeTable("Should fail an open that declares time on the old storage "+
+			"layout", func(
 			ctx SpecContext,
+			declare func(idx, d channel.Key) writer.Config,
+			field string,
 		) {
 			old := mustOpenDBOnFS(ctx, fs.NewMem())
 			idx, d := old.createIndexed(ctx, telem.Int64T)
-			Expect(old.svc.Open(context.WithoutCancel(ctx), writer.Config{
-				ControlSubject: testSubject,
-				Keys:           channel.Keys{channel.Key(idx), channel.Key(d)},
-				TimeGroups:     []channel.Keys{{channel.Key(d)}},
-			})).Error().To(MatchError(ContainSubstring(
-				"time_groups: the Core's storage layout does not take time groups",
-			)))
-		})
+			cfg := declare(channel.Key(idx), channel.Key(d))
+			cfg.ControlSubject = testSubject
+			Expect(old.svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					field+": the Core's storage layout does not take declared time",
+				)),
+			))
+		},
+			Entry("time groups", func(idx, d channel.Key) writer.Config {
+				return writer.Config{
+					Keys:       channel.Keys{idx, d},
+					TimeGroups: []channel.Keys{{d}},
+				}
+			}, "time_groups"),
+			Entry("arrival_timed", func(_, d channel.Key) writer.Config {
+				return writer.Config{Keys: channel.Keys{d}, ArrivalTimed: new(true)}
+			}, "arrival_timed"),
+			Entry("time_of", func(idx, d channel.Key) writer.Config {
+				return writer.Config{
+					Keys:   channel.Keys{d},
+					TimeOf: idx,
+					Start:  10 * telem.SecondTS,
+				}
+			}, "time_of"),
+		)
 
 		It("Should return one clock per group, in the order of the groups", func() {
 			cfg := writer.Config{TimeGroups: []channel.Keys{{b}, {a}}}
