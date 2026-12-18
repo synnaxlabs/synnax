@@ -289,6 +289,11 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 			// A backward read in chunks of 2 gave samples again and again, and a
 			// forward read stopped after its first sample.
 			"smallest": {stamps: []int64{1, 3, 2}, pointers: [][2]int{{0, 3}}},
+			// A backward read in chunks of 1 with groups of 3 hung on its second chunk.
+			"group": {
+				stamps:   []int64{1, 2, 3, 10, 4, 11, 12, 13, 14},
+				pointers: [][2]int{{0, 9}},
+			},
 		}
 		// cuts are bounds that end or start inside the domain of each fall.
 		cuts = map[string][]telem.TimeRange{
@@ -304,11 +309,15 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 				(0 * telem.SecondTS).Range(2500 * telem.MillisecondTS),
 				(1500 * telem.MillisecondTS).Range(4 * telem.SecondTS),
 			},
+			"group": {
+				(0 * telem.SecondTS).Range(11500 * telem.MillisecondTS),
+				(2500 * telem.MillisecondTS).Range(15 * telem.SecondTS),
+			},
 		}
 		layouts = map[string]fallOpener{"old layout": openOld, "pointer log": openLog}
 		entries []TableEntry
 	)
-	for _, name := range []string{"hang", "slice", "smallest"} {
+	for _, name := range []string{"hang", "slice", "smallest", "group"} {
 		var reads []fallRead
 		for chunk := int64(1); chunk <= 3; chunk++ {
 			reads = append(reads, fallRead{

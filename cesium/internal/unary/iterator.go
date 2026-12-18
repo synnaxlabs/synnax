@@ -716,12 +716,20 @@ func (i *Iterator) alignStart(
 		if err != nil {
 			return 0, 0, err
 		}
-		if start, err = i.position(ctx, domainStart, stamp); err != nil {
+		next, err := i.position(ctx, domainStart, stamp)
+		if err != nil {
 			return 0, 0, err
 		}
 		if i.groupSize <= 1 {
-			return stamp, start, nil
+			return stamp, next, nil
 		}
+		// On a clock in order, the samples at stamp start at or before start. On a
+		// clock
+		// that falls they may not, and the loop would never end.
+		if next > start {
+			return 0, 0, i.unordered()
+		}
+		start = next
 		floor := i.groupFloor(first, start)
 		if floor == start || floor <= first {
 			return stamp, max(floor, first), nil
