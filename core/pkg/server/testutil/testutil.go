@@ -24,8 +24,10 @@ type Branch struct {
 	// Handler serves each request.
 	Handler http.Handler
 	// Policy sets when the server serves the branch.
-	Policy server.RoutingPolicy
-	srv    *http.Server
+	Policy   server.RoutingPolicy
+	srv      *http.Server
+	closed   chan struct{}
+	closeErr error
 }
 
 var _ server.Branch = (*Branch)(nil)
@@ -44,19 +46,23 @@ func (b *Branch) Routing() server.BranchRouting {
 // Init implements server.Branch.
 func (b *Branch) Init(server.BranchContext) {
 	b.srv = &http.Server{Handler: b.Handler, ReadHeaderTimeout: 5 * time.Second}
+	b.closed = make(chan struct{})
 }
 
-// Serve implements server.Branch.
+// Serve implements server.Branch. It serves on each Listener it gets. After Stop, it
+// returns the error of closing the server.
 func (b *Branch) Serve(ctx server.BranchContext) error {
 	if err := b.srv.Serve(ctx.Lis); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
-	return nil
+	<-b.closed
+	return b.closeErr
 }
 
 // Stop implements server.Branch.
 func (b *Branch) Stop() {
 	if b.srv != nil {
-		_ = b.srv.Close()
+		b.closeErr = b.srv.Close()
+		close(b.closed)
 	}
 }
