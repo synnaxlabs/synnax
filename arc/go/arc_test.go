@@ -496,11 +496,10 @@ sequence main() {
 		Expect(stop.Scope).ToNot(BeNil())
 		Expect(scopeNodeRefs(*stop.Scope)).ToNot(BeEmpty())
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("stop"))
 
-		_, ok = nextMember(main, "stop")
+		_, ok := nextMember(main, "stop")
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
@@ -575,11 +574,10 @@ sequence main() {
 		Expect(vent.Scope).ToNot(BeNil())
 		Expect(vent.Scope.Strata).ToNot(BeEmpty())
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("vent"))
 
-		_, ok = nextMember(main, "vent")
+		_, ok := nextMember(main, "vent")
 		Expect(ok).To(BeFalse())
 
 		// Two => transitions: press→next and vent→press.

@@ -260,8 +260,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, "seq")
 				completions := Completion(server, ctx, docURI, 0, 3)
-				item, found := FindCompletion(completions.Items, "sequence")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "sequence"))
 				Expect(ItemInsertText(item)).ToNot(ContainSubstring("stage"),
 					"the sequence snippet should not pre-populate a nested stage block")
 				Expect(
@@ -275,8 +274,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext, content string, line, char uint32, label, insert string) {
 				OpenArcDocument(server, ctx, docURI, content)
 				completions := Completion(server, ctx, docURI, line, char)
-				item, found := FindCompletion(completions.Items, label)
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, label))
 				Expect(ItemInsertText(item)).To(Equal(insert))
 			},
 			Entry("a sequence at the top level",
@@ -889,8 +887,7 @@ var _ = Describe("Completion", func() {
 			completions := Completion(server, ctx, docURI, 0, 7)
 			Expect(completions).ToNot(BeNil())
 
-			thresholdItem, found := FindCompletion(completions.Items, "threshold")
-			Expect(found).To(BeTrue())
+			thresholdItem := MustBeOK(FindCompletion(completions.Items, "threshold"))
 			Expect(ItemDetail(thresholdItem)).To(Equal("f64"))
 			Expect(thresholdItem.Kind).To(Equal(protocol.CompletionItemKindProperty))
 		})
@@ -1148,8 +1145,7 @@ var _ = Describe("Completion", func() {
 			completions := Completion(server, ctx, docURI, 1, 6)
 			Expect(completions).ToNot(BeNil())
 
-			item, found := FindCompletion(completions.Items, "for")
-			Expect(found).To(BeTrue())
+			item := MustBeOK(FindCompletion(completions.Items, "for"))
 			Expect(ItemInsertText(item)).To(ContainSubstring("range"))
 			Expect(item.InsertTextFormat).To(Equal(protocol.InsertTextFormatSnippet))
 		})
@@ -1334,11 +1330,9 @@ var _ = Describe("Completion", func() {
 					uint32(line),
 					uint32(col),
 				)
-				check, found := FindCompletion(completions.Items, "is_nan")
-				Expect(found).To(BeTrue())
+				check := MustBeOK(FindCompletion(completions.Items, "is_nan"))
 				Expect(ItemTextEdit(check).NewText).To(Equal("math.is_nan($0)"))
-				constant, found := FindCompletion(completions.Items, "nan")
-				Expect(found).To(BeTrue())
+				constant := MustBeOK(FindCompletion(completions.Items, "nan"))
 				Expect(constant.Kind).To(Equal(protocol.CompletionItemKindConstant))
 				Expect(ItemTextEdit(constant).NewText).To(Equal("math.nan"))
 				Expect(HasCompletion(completions.Items, "inf")).To(BeTrue())
@@ -1464,8 +1458,7 @@ var _ = Describe("Completion", func() {
 
 				completions := Completion(server, ctx, docURI, 0, 13)
 				Expect(completions).ToNot(BeNil())
-				item, found := FindCompletion(completions.Items, "set_authority")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "set_authority"))
 				Expect(
 					item.FilterText,
 				).To(Equal(protocol.NewOptional("control.set_authority")))
@@ -1544,8 +1537,7 @@ var _ = Describe("Completion", func() {
 			completions := Completion(server, ctx, docURI, 0, 5)
 			Expect(completions).ToNot(BeNil())
 
-			item, found := FindCompletion(completions.Items, "avg")
-			Expect(found).To(BeTrue())
+			item := MustBeOK(FindCompletion(completions.Items, "avg"))
 			Expect(item.FilterText).To(Equal(protocol.NewOptional("math.avg")))
 		})
 
@@ -1567,8 +1559,7 @@ var _ = Describe("Completion", func() {
 				completions := Completion(server, ctx, docURI, 0, 5)
 				Expect(completions).ToNot(BeNil())
 
-				item, found := FindCompletion(completions.Items, "avg")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("math.avg($0)"))
 				Expect(
@@ -1843,8 +1834,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, "func test() {\n    mat\n}")
 				completions := Completion(server, ctx, docURI, 1, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(1))
 				edit := item.AdditionalTextEdits[0]
 				Expect(edit.NewText).To(Equal("import math\n\n"),
@@ -1866,8 +1856,7 @@ var _ = Describe("Completion", func() {
 					"import (\n    time\n)\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 5, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(1))
 				edit := item.AdditionalTextEdits[0]
 				Expect(edit.NewText).To(Equal("import (\n    time\n    math\n)\n"))
@@ -1888,8 +1877,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(1))
 				edit := item.AdditionalTextEdits[0]
 				Expect(edit.NewText).To(Equal("import (\n    time\n    math\n)\n"))
@@ -1910,8 +1898,7 @@ var _ = Describe("Completion", func() {
 					"import time\nimport control\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 4, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(2))
 				replace := item.AdditionalTextEdits[0]
 				Expect(
@@ -1944,8 +1931,7 @@ var _ = Describe("Completion", func() {
 					"import time\n// keep this\nimport control\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 5, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(HaveLen(2))
 				replace := item.AdditionalTextEdits[0]
 				Expect(
@@ -1978,8 +1964,7 @@ var _ = Describe("Completion", func() {
 					"import math\n\nfunc test() {\n    mat\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 7)
-				item, found := FindCompletion(completions.Items, "math")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "math"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty(),
 					"an already-imported module must not produce a duplicate import edit")
 			},
@@ -2017,8 +2002,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    time.no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
-				item, found := FindCompletion(completions.Items, "now")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "now"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 			},
 		)
@@ -2032,8 +2016,7 @@ var _ = Describe("Completion", func() {
 				// import edit — the module is already in scope.
 				OpenArcDocument(server, ctx, docURI, "import math\n\nmath.")
 				completions := Completion(server, ctx, docURI, 2, 5)
-				item, found := FindCompletion(completions.Items, "avg")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty(),
 					"the module is already imported in the source; the dot completion must not re-add the import")
 			},
@@ -2067,8 +2050,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
-				item, found := FindCompletion(completions.Items, "time.now")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "time.now"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("time.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
@@ -2159,8 +2141,7 @@ var _ = Describe("Completion", func() {
 					"import math\n\nsequence main() {\n    math.av\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
-				item, found := FindCompletion(completions.Items, "avg")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("math.avg($0)"))
 				Expect(
@@ -2181,8 +2162,7 @@ var _ = Describe("Completion", func() {
 					"import time\n\nfunc test() {\n    time.no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 11)
-				item, found := FindCompletion(completions.Items, "now")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "now"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("time.now($0)"))
 				Expect(
@@ -2196,8 +2176,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    wai\n}")
 				completions := Completion(server, ctx, docURI, 1, 7)
-				item, found := FindCompletion(completions.Items, "time.wait")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(FindCompletion(completions.Items, "time.wait"))
 				Expect(ItemTextEdit(item)).ToNot(BeNil())
 				Expect(ItemTextEdit(item).NewText).To(Equal("time.wait($0)"))
 				Expect(
@@ -2224,8 +2203,9 @@ var _ = Describe("Completion", func() {
 				server.SetClient(&MockClient{})
 				OpenArcDocument(server, ctx, docURI, "sequence main() {\n    temp\n}")
 				completions := Completion(server, ctx, docURI, 1, 8)
-				item, found := FindCompletion(completions.Items, "temperature_sensor")
-				Expect(found).To(BeTrue())
+				item := MustBeOK(
+					FindCompletion(completions.Items, "temperature_sensor"),
+				)
 				Expect(ItemInsertText(item)).To(BeEmpty(),
 					"a channel symbol must not carry a snippet invocation suffix")
 				Expect(
