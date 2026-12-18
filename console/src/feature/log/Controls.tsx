@@ -23,10 +23,16 @@ import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
-// Below the button with the right edges aligned, so a tip never covers the field.
+// Right edges aligned, so a tip never covers the field or the other buttons.
 const TOOLTIP_LOCATION = {
   targetCorner: location.BOTTOM_RIGHT,
   dialogCorner: location.TOP_RIGHT,
+};
+
+// The open search sits under the first row, so the tips of that row go above it.
+const ROW_TOOLTIP_LOCATION = {
+  targetCorner: location.TOP_RIGHT,
+  dialogCorner: location.BOTTOM_RIGHT,
 };
 
 // Keeps a press or a copy in the search box from reaching the log around it.
@@ -132,6 +138,8 @@ export const Controls = (): ReactElement => {
     dispatch(Session.Log.setSearch({ key, text: "" }));
     setSearchView("closed");
   };
+  const rowTooltipLocation =
+    searchView === "closed" ? TOOLTIP_LOCATION : ROW_TOOLTIP_LOCATION;
   const handleHoldChange = (hold: boolean): void => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
@@ -153,7 +161,7 @@ export const Controls = (): ReactElement => {
               </Text.Text>
             )
           }
-          tooltipLocation={TOOLTIP_LOCATION}
+          tooltipLocation={rowTooltipLocation}
           aria-label="Search"
         >
           <Icon.Search />
@@ -164,7 +172,7 @@ export const Controls = (): ReactElement => {
           size="small"
           aria-label="Pause scrolling"
           className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
-          tooltipLocation={TOOLTIP_LOCATION}
+          tooltipLocation={rowTooltipLocation}
           tooltip={
             <Text.Text level="small" color={11}>
               {`${hold ? "Resume" : "Pause"} scrolling`}

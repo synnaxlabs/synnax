@@ -168,16 +168,25 @@ describe("log/Controls search", () => {
     expect((await screen.findByRole("tooltip")).textContent).toMatch(/^Close search/);
   });
 
-  it("should open the search row tooltips below the row", async () => {
+  it("should keep every tooltip off the search field and the buttons", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     await openSearch("err");
-    const input = screen.getByLabelText("Search text").getBoundingClientRect();
-    for (const name of ["Use regex", "Show only matching lines"]) {
-      const button = screen.getByRole("button", { name });
+    const names = [
+      "Search",
+      "Pause scrolling",
+      "Use regex",
+      "Show only matching lines",
+    ];
+    const buttons = names.map((name) => screen.getByRole("button", { name }));
+    const covered = [screen.getByLabelText("Search text"), ...buttons].map((el) =>
+      el.getBoundingClientRect(),
+    );
+    const overlaps = (a: DOMRect, b: DOMRect): boolean =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const button of buttons) {
       await act(async () => await userEvent.hover(button));
       const tip = (await screen.findByRole("tooltip")).getBoundingClientRect();
-      expect(tip.top).toBeGreaterThanOrEqual(button.getBoundingClientRect().bottom);
-      expect(tip.top).toBeGreaterThanOrEqual(input.bottom);
+      expect(covered.filter((r) => overlaps(tip, r))).toEqual([]);
       await act(async () => await userEvent.unhover(button));
       await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
     }
