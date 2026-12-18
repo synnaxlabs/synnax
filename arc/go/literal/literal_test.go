@@ -366,6 +366,21 @@ var _ = Describe("Literal Parser", func() {
 				Entry("a whole factor", "5s", "ms", telem.TimeSpan(5000), false),
 				Entry("a float that a whole factor makes whole",
 					"1.5s", "ms", telem.TimeSpan(1500), false),
+				Entry("a remainder far under the value",
+					"10000000999ns", "us", telem.TimeSpan(10000000), true),
+			)
+
+			It(
+				"Should drop the remainder of a large value in a 32-bit integer",
+				func() {
+					target := types.I32()
+					target.Unit = MustBeOk(units.Resolve("s"))
+					parsed := MustSucceed(
+						literal.Parse(getLiteral("5999999999ns"), target),
+					)
+					Expect(parsed.Value).To(Equal(int32(5)))
+					Expect(parsed.Truncated).To(BeTrue())
+				},
 			)
 
 			It("Should return an error for a float that a whole factor leaves in parts",
@@ -1142,6 +1157,12 @@ var _ = Describe("Convert", func() {
 			int64(10), hz, in(types.I64(), ns), telem.TimeSpan(100000000), false),
 		Entry("an integer to a float", int64(1500), ms, in(types.F64(), s), 1.5, false),
 		Entry("a float", 2.5, s, in(types.I64(), ms), telem.TimeSpan(2500), false),
+		Entry("a remainder far under the value", int64(10000000999), ns,
+			in(types.I64(), us), telem.TimeSpan(10000000), true),
+		Entry("a negative remainder far under the value", int64(-10000000999), ns,
+			in(types.I64(), us), telem.TimeSpan(-10000000), true),
+		Entry("a larger unit with no remainder", int64(10000000000), ns,
+			in(types.I64(), us), telem.TimeSpan(10000000), false),
 	)
 
 	It("Should reject a product above i64", func() {
