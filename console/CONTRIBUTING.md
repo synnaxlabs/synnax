@@ -63,5 +63,7 @@ in `session.json` in the local app data directory:
 `~/.local/share/com.synnaxlabs.dev` on Linux, and `%LOCALAPPDATA%/com.synnaxlabs.dev` on
 Windows. Synnax Desktop (`pnpm dev:desktop`) uses `com.synnaxlabs.desktop` in place of
 `com.synnaxlabs.dev`. In the browser, it stores the snapshot in the IndexedDB database
-`session`. To clear this data, delete `session.json`, or delete the site data of the
-Console in the browser.
+`session`. To clear this data, delete `session.json` and, if it exists, the 0.56 store
+`persisted-state.json` in the roaming app data directory (`%APPDATA%` on Windows, the
+same directory as `session.json` elsewhere). When `session.json` is missing, the Console
+reads that old store again. In the browser, delete the site data of the Console.
