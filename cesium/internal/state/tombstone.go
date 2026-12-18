@@ -495,6 +495,11 @@ func (r *beginDeleteRequest) run(s *State) {
 		r.d.done <- nil
 		return
 	}
+	if s.rep != nil && slices.ContainsFunc(r.keys, s.rep.touches) {
+		r.released = s.rep.released
+		r.d.done <- nil
+		return
+	}
 	for _, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if e, ok := ch.ends(r.start, r.end); ok {
@@ -517,10 +522,12 @@ func (r *beginDeleteRequest) run(s *State) {
 // one of keys, or when the range of one of keys holds visible samples of a writer that
 // are not durable. Otherwise, while another delete of one of keys is in flight, it
 // claims nothing and waits for that delete to end, then checks again on the durable
-// view that the delete leaves. A key that the state does not hold gets no claim. drops
-// is the value of Drops when the caller read the channels of keys: BeginDelete returns
-// an error that wraps channel.ErrNotFound, and claims nothing, when a later Drop took
-// one of keys before the claim, on the first check or on a check after a wait.
+// view that the delete leaves. It waits the same way for a Replace in flight of a
+// segment whose key or clock is one of keys. A key that the state does not hold gets no
+// claim. drops is the value of Drops when the caller read the channels of keys:
+// BeginDelete returns an error that wraps channel.ErrNotFound, and claims nothing, when
+// a later Drop took one of keys before the claim, on the first check or on a check
+// after a wait.
 func (s *State) BeginDelete(
 	keys []uint32,
 	drops uint64,

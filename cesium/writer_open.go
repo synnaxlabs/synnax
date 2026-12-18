@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -32,12 +34,25 @@ type Group struct {
 	Index channel.Key
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key
+	// SyncClock makes the stamps of Index durable, for a group whose Keys leave Index
+	// out. The writer calls it once when the stamps of its commits against the stored
+	// stamps of Index are not durable, with no lock of the database held: in Sync and
+	// in a Commit that syncs before it waits for them, and in Close on a background
+	// context. Close does not wait: when the stamps are still not durable, it takes
+	// back the commits that no sync made durable, and its error keeps the error of
+	// SyncClock. The writer does not call SyncClock for stamps that the clock took
+	// back, so a caller that synced every writer of the clock may hold the lock that
+	// SyncClock takes.
+	//
+	// [OPTIONAL]
+	SyncClock func(ctx context.Context) error
 }
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
-	// Groups sets one group on the pointer log layout. Leave Clock and Channels unset
-	// when you supply a group.
+	// Groups sets the groups of the writer on the pointer log layout, each with an
+	// index of its own. Start, Bounded, Inheriting, Unstored, and Holder apply to every
+	// group. Leave Clock and Channels unset when you supply groups.
 	//
 	// [OPTIONAL]
 	Groups []Group
@@ -99,18 +114,6 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
-	// SyncClock makes the stamps of the clock durable. On the pointer log layout, the
-	// writer calls it once when the stamps of its commits against the stored stamps of
-	// the clock are not durable, with no lock of the database held: in Sync and in a
-	// Commit that syncs before it waits for them, and in Close on a background context.
-	// Close does not wait: when the stamps are still not durable, it takes back the
-	// commits that no sync made durable, and its error keeps the error of SyncClock.
-	// The writer does not call SyncClock for stamps that the clock took back, so a
-	// caller that synced every writer of the clock may hold the lock that SyncClock
-	// takes.
-	//
-	// [OPTIONAL]
-	SyncClock func(ctx context.Context) error
 }
 
 // commitsNeverPersist is the persist interval of the internal writers. Their commits
@@ -122,21 +125,29 @@ var _ config.Config[WriterConfig] = WriterConfig{}
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
 	v := validate.New()
-	switch len(c.Groups) {
-	case 0:
+	if len(c.Groups) == 0 {
 		v.NotEmptySlice("channels", c.Channels)
 		v.Ternary("clock", c.Clock == 0, "must be set")
-	case 1:
+	} else {
 		v.Ternary(
 			"groups",
 			c.Clock != 0 || len(c.Channels) > 0,
 			"cannot set clock or channels with groups",
 		)
-		group := c.Groups[0]
-		v.Ternary("groups.index", group.Index == 0, "must be set")
-		v.NotEmptySlice("groups.keys", group.Keys)
-	default:
-		v.Ternary("groups", true, "expected one group")
+		v.Unique("groups", "index", len(c.Groups), func(i int) any {
+			return c.Groups[i].Index
+		})
+		grouped := make(set.Set[channel.Key])
+		for i, g := range c.Groups {
+			path := fmt.Sprintf("groups.%d.", i)
+			v.Ternary(path+"index", g.Index == 0, "must be set")
+			v.NotEmptySlice(path+"keys", g.Keys)
+			key, ok := lo.Find(g.Keys, grouped.Contains)
+			v.Ternaryf(path+"keys", ok, "channel %d is in an earlier group", key)
+			if i < len(c.Groups)-1 {
+				grouped.Add(g.Keys...)
+			}
+		}
 	}
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	return v.Error()
@@ -153,7 +164,6 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Unstored = c.Unstored || other.Unstored
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
-	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	return c
 }
 
@@ -179,26 +189,23 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	if len(cfg.Groups) > 0 {
-		if db.engine == nil {
-			return nil, validate.PathedError(
-				validate.Errorf("groups require the pointer log"), "groups",
-			)
-		}
-		cfg.Clock, cfg.Channels = cfg.Groups[0].Index, cfg.Groups[0].Keys
-	}
-	cfg.Channels = lo.Uniq(cfg.Channels)
-	if err = db.checkStart(cfg); err != nil {
-		return nil, err
-	}
 	if db.engine != nil {
-		lw, err := db.openLogWriter(ctx, cfg)
+		groups, err := db.openLogWriters(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
 		w := assembleWriter(cfg, nil, &db.guard)
-		w.log = lw
+		w.groups = groups
 		return w, nil
+	}
+	if len(cfg.Groups) > 0 {
+		return nil, validate.PathedError(
+			validate.Errorf("groups require the pointer log"), "groups",
+		)
+	}
+	cfg.Channels = lo.Uniq(cfg.Channels)
+	if err = db.checkStart(cfg); err != nil {
+		return nil, err
 	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {

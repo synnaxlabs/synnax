@@ -91,7 +91,8 @@ Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
 Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
-stops. Use it for tests and development, not for production.
+stops. Use it for tests and development, not for production. Without `--password`, the
+Core prints a random root password to standard error at each start.
 
 </Field.Item>
 
@@ -178,10 +179,13 @@ The username of the root user. The Core applies it at every start. See
 
 </Field.Item>
 
-<Field.Item name="--password" type="string" default='"seldon"' env="SYNNAX_PASSWORD">
+<Field.Item name="--password" type="string" env="SYNNAX_PASSWORD">
 
-The password of the root user. At every start, the Core sets the root password to this
-value. See [the root user](/reference/enterprise/users#the-root-user).
+The password of the root user. When you set it, the Core sets the root password to this
+value at every start. Without it, a new Core writes a random password to the
+`root-password` file in its data directory, and an existing Core keeps its root
+password. A Core with `--mem` prints the random password to standard error and writes no
+file. See [the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 
@@ -432,7 +436,6 @@ Example files:
   "node-cert": "node.crt",
   "node-key": "node.key",
   "username": "synnax",
-  "password": "seldon",
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
@@ -468,7 +471,7 @@ ca-cert: ca.crt
 node-cert: node.crt
 node-key: node.key
 username: synnax
-password: seldon
+# password: your-password
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
@@ -503,7 +506,7 @@ ca-cert = "ca.crt"
 node-cert = "node.crt"
 node-key = "node.key"
 username = "synnax"
-password = "seldon"
+# password = "your-password"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"

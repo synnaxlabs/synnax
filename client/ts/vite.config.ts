@@ -48,6 +48,8 @@ const NODE_SPECS = [
   "src/schematic/orphans.spec.ts",
   // Reads the path vectors from the file system.
   "src/channel/paths.vectors.spec.ts",
+  // Reads the username names from the file system.
+  "src/auth/password/username.spec.ts",
   // Finds a closed port with a TCP server.
   "src/impact/unreachable.spec.ts",
 ];
