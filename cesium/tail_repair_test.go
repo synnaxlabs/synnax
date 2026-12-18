@@ -633,6 +633,41 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		expectSamples(ctx, db, other, 0, 3)
 	})
 
+	It("Should keep the samples that a writer of data commits on the stamps of a torn "+
+		"tail when a later writer takes the clock", func(ctx SpecContext) {
+		session(ctx, 0, 12000, data)
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: other, Index: idx, DataType: telem.Int64T,
+		})).To(Succeed())
+		tear(fs, idx, 96004, true)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{other},
+			Start:    stamp(8190),
+		}))
+		_, _, writeErr := w.Write(
+			ctx,
+			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
+			nil,
+		)
+		_, _, commitErr := w.Commit(ctx, nil)
+		if refused := cmp.Or(writeErr, commitErr); refused != nil {
+			Expect(w.Close(ctx)).To(MatchError(refused))
+			return
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		clock := open(ctx, 30000)
+		MustSucceed2(clock.Write(
+			ctx,
+			telem.UnaryFrame(idx, telem.NewSeriesV(stamp(30000), stamp(30001))),
+			nil,
+		))
+		MustSucceed2(clock.Commit(ctx, nil))
+		Expect(clock.Close(ctx)).To(Succeed())
+		expectSamples(ctx, db, other, 0, 3)
+	})
+
 	It("Should cut the clock when a writer of data against its stamps takes it",
 		func(ctx SpecContext) {
 			session(ctx, 0, 12000, data)
