@@ -666,6 +666,15 @@ var _ = Describe("Read", func() {
 				))
 			})
 
+			It("Should return the error of a check for N.domain_temp", func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(1, 2, 3))
+				root.pointers(1, old{1, 4, 1, 0, 24})
+				c := cfg()
+				c.FS = existsErrFS{FS: c.FS, err: errExists, on: "1/1.domain_temp"}
+				Expect(convert.Read(c)).Error().To(MatchError(errExists))
+			})
+
 			It("Should keep entries at their stored offsets in a file that an old "+
 				"compaction cut short, and lose only the entry past its end", func() {
 				root.channel(idx(1))
@@ -2669,13 +2678,19 @@ var _ = Describe("Read", func() {
 
 var errExists = errors.New("exists failed")
 
-// existsErrFS fails each Exists with err.
+// existsErrFS fails with err each Exists of on, or of every name when on is empty.
 type existsErrFS struct {
 	xfs.FS
 	err error
+	on  string
 }
 
-func (f existsErrFS) Exists(string) (bool, error) { return false, f.err }
+func (f existsErrFS) Exists(name string) (bool, error) {
+	if f.on != "" && name != f.on {
+		return f.FS.Exists(name)
+	}
+	return false, f.err
+}
 
 var _ = Describe("Skips", func() {
 	DescribeTable("Should report whether the old layout's Open skips a directory",
