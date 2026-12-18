@@ -463,8 +463,7 @@ var _ = Describe("Multi", func() {
 	Describe("Held", func() {
 		held := func(s *scope, key int) []string {
 			GinkgoHelper()
-			values, known := m.Held(s, key)
-			Expect(known).To(BeTrue())
+			values := MustBeOK(m.Held(s, key))
 			return values
 		}
 
