@@ -299,7 +299,7 @@ func (p *printer) emitToken(
 			// The parameters of a declaration stay on the line of its name.
 		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
 			p.writeNewline()
-			if !hasLeadingComments {
+			if !hasLeadingComments && tokType != parser.ArcLexerRPAREN {
 				lineDiff := tokLine - p.prevLine
 				blankLines := min(lineDiff-1, maxBlankLines)
 				for range blankLines {
