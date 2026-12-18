@@ -680,8 +680,8 @@ func (i *Iterator) alignEnd(
 		if i.groupSize <= 1 {
 			return stamp + 1, next, nil
 		}
-		// On a clock in order, the run of stamp ends past end. On a clock that falls it
-		// may not, and the loop would never end.
+		// On a clock in order, the samples at stamp end past end. On a clock that falls
+		// they may not, and the loop would never end.
 		if next <= end {
 			return 0, 0, i.unordered()
 		}
