@@ -168,6 +168,15 @@ const normalizeIdentifier = (body: string): string => {
   return `${type}=${identifier}`;
 };
 
+// A URI with a malformed escape, such as a bare '%', reads as written.
+const decodeNamespace = (encoded: string): string => {
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
+};
+
 // The form that the Core stores a node ID in: no namespace for namespace 0, nsu=<uri>
 // for a namespace URI, and ns=<index> only while the binding is unresolved.
 const normalizeNode = (id: string): string => {
@@ -175,7 +184,7 @@ const normalizeNode = (id: string): string => {
   const prefix = cut === -1 ? "" : id.slice(0, cut).toLowerCase();
   const body = normalizeIdentifier(id.slice(cut + 1));
   if (prefix.startsWith("nsu=")) {
-    const uri = decodeURIComponent(id.slice(4, cut));
+    const uri = decodeNamespace(id.slice(4, cut));
     if (uri === CORE_NAMESPACE) return body;
     return `nsu=${uri.replaceAll("%", "%25").replaceAll(";", "%3B")};${body}`;
   }
