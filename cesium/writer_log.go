@@ -360,7 +360,9 @@ func (w *logWriter) openState(
 	return nil
 }
 
-// takeOver appends to each open segment of the keys of w that the state hands over. It
+// takeOver appends to each open segment of keys that the state hands over. It cuts the
+// proved loss of each short segment from every key of its clock, and returns the error
+// of a refused cut with no segment sealed, so the next takeover checks them again. It
 // seals a segment that is at a bound at start, and one that it cannot resume, which it
 // reports: a file that it cannot open, or a tail that fails its check or its read. The
 // key then starts a new segment.
