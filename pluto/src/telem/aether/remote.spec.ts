@@ -401,6 +401,28 @@ describe("remote", () => {
       expect(statuses).toEqual([]);
     });
 
+    it("should report a channel the Core deletes between its retrieve and its watch as deleted", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const statuses: cstatus.Crude[] = [];
+      const client = connect(core);
+      const retrieve = client.channels.retrieve.bind(client.channels);
+      vi.spyOn(client.channels, "retrieve").mockImplementation(async (ch) => {
+        const found = await retrieve(ch);
+        // The delete lands before the source watches the channel, so no change of
+        // the watch reports it.
+        core.delete(key);
+        return found;
+      });
+      const source = createNumber(client, key, {
+        onStatusChange: (s) => statuses.push(s),
+      });
+      source.value();
+      await expect.poll(() => source.value().status, POLL).toBe(telem.DELETED_STATUS);
+      expect(source.value().data).toBeNaN();
+      expect(statuses).toEqual([]);
+    });
+
     it("should retry a channel retrieval that fails to connect", async () => {
       const core = createCore();
       const { key } = core.data[0];
