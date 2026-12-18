@@ -53,11 +53,11 @@ type switchWrites struct {
 // plan folds the kills of s, the state at a switch, into the parts of the last head,
 // and places each segment of s. A sealed segment that a part holds live stays there: s
 // tags it with the part, or a part that a switch wrote after the last Parted of s holds
-// its record. Sealed segments that no part holds go to a new part once their records
-// pass the part size, or when s tags one with a part that the last head does not name,
-// so that the new part replaces the stale tag. The head holds the rest, with the part
-// range of each key and the kills that no part took. plan returns an error when the
-// part identities run out.
+// its record. Sealed segments that no part holds and that are no candidates of a
+// rewrite go to a new part once their records pass the part size, or when s tags one
+// with a part that the last head does not name, so that the new part replaces the
+// stale tag. The head holds the rest, with the part range of each key and the kills
+// that no part took. plan returns an error when the part identities run out.
 func (o *Owner) plan(generation uint64, s *state.Snapshot) (plan, error) {
 	pl := plan{
 		index: &Index{
@@ -89,7 +89,7 @@ func (o *Owner) plan(generation uint64, s *state.Snapshot) (plan, error) {
 	if stale != nil {
 		pl.faults = append(pl.faults, stale)
 	}
-	if stale != nil || f.sealedSize() > o.cfg.PartSize {
+	if stale != nil || f.partableSize() > o.cfg.PartSize {
 		channels := f.keep(true)
 		pl.writes = append(pl.writes, partWrite{channels: channels})
 		for _, c := range channels {
@@ -97,7 +97,7 @@ func (o *Owner) plan(generation uint64, s *state.Snapshot) (plan, error) {
 				pl.grown[c.key] += seg.Pointers.Size()
 			}
 		}
-		f.part(f.sealedAt())
+		f.part(f.partableAt())
 	}
 	pl.head, pl.lasts = f.keep(false), f.lasts(s)
 	if uint64(len(pl.writes)) > math.MaxUint64-pl.index.limit {
@@ -317,24 +317,26 @@ func (pl *plan) tags() []state.Tag {
 	return tags
 }
 
-// Oversized returns the size of the records of s of sealed segments that no part
-// holds, and reports whether it passes partSize, so that a switch moves them. A
-// partSize of zero means 8 MiB.
+// Oversized returns the size of the records of s that a part can hold, the sealed
+// segments that no part holds and that no rewrite has as a candidate, and reports
+// whether it passes partSize, so that a switch moves them. A partSize of zero means 8
+// MiB.
 func Oversized(s *state.Snapshot, partSize int) (int, bool) {
 	if partSize == 0 {
 		partSize = defaultPartSize
 	}
-	size := flatten(s).sealedSize()
+	size := flatten(s).partableSize()
 	return size, size > partSize
 }
 
 // flat numbers the segments of a state in record order, and marks the ones that a part
-// holds.
+// holds and the candidates of a rewrite, which the head holds.
 type flat struct {
 	channels []channel
 	// first holds the number of the first segment of each channel.
-	first  []int
-	parted []bool
+	first     []int
+	parted    []bool
+	candidate []bool
 }
 
 func flatten(s *state.Snapshot) *flat {
@@ -346,7 +348,25 @@ func flatten(s *state.Snapshot) *flat {
 		f.first[i+1] = f.first[i] + len(ch.segs)
 	}
 	f.parted = make([]bool, f.first[len(f.channels)])
+	if len(s.Candidates) == 0 {
+		return f
+	}
+	f.candidate = make([]bool, len(f.parted))
+	for i, ch := range f.channels {
+		for k, seg := range ch.segs {
+			_, f.candidate[f.first[i]+k] = slices.BinarySearch(s.Candidates, seg.ID)
+		}
+	}
 	return f
+}
+
+// isCandidate reports whether segment number j is a candidate of a rewrite.
+func (f *flat) isCandidate(j int) bool { return f.candidate != nil && f.candidate[j] }
+
+// partable reports whether segment number j, seg, may go to a new part: sealed, held by
+// no part, and no candidate of a rewrite.
+func (f *flat) partable(j int, seg state.Segment) bool {
+	return seg.Sealed && !f.parted[j] && !f.isCandidate(j)
 }
 
 // markParted marks the sealed segments of f that a part holds live: held holds the
@@ -474,12 +494,15 @@ func withRanges(
 	return append(out, head[i:]...)
 }
 
-// keep returns the segments that no part holds, the sealed ones alone when sealed is
-// true, as channels. A channel that keeps every segment shares the segments of the flat
-// state, and the rest come from one slab of segments.
-func (f *flat) keep(sealed bool) []channel {
+// keep returns the segments that no part holds, the partable ones alone when partable
+// is true, as channels. A channel that keeps every segment shares the segments of the
+// flat state, and the rest come from one slab of segments.
+func (f *flat) keep(partable bool) []channel {
 	want := func(j int, seg state.Segment) bool {
-		return !f.parted[j] && (seg.Sealed || !sealed)
+		if partable {
+			return f.partable(j, seg)
+		}
+		return !f.parted[j]
 	}
 	counts := make([]int, len(f.channels))
 	var emitted, cutSegs int
@@ -517,12 +540,12 @@ func (f *flat) keep(sealed bool) []channel {
 	return out
 }
 
-// sealedAt returns the numbers of the sealed segments that no part holds.
-func (f *flat) sealedAt() []int {
+// partableAt returns the numbers of the partable segments.
+func (f *flat) partableAt() []int {
 	var at []int
 	for i, ch := range f.channels {
 		for k, seg := range ch.segs {
-			if j := f.first[i] + k; seg.Sealed && !f.parted[j] {
+			if j := f.first[i] + k; f.partable(j, seg) {
 				at = append(at, j)
 			}
 		}
@@ -530,14 +553,13 @@ func (f *flat) sealedAt() []int {
 	return at
 }
 
-// sealedSize returns the size in a head of the records of the sealed segments that no
-// part holds.
-func (f *flat) sealedSize() int {
+// partableSize returns the size in a head of the records of the partable segments.
+func (f *flat) partableSize() int {
 	size := 0
 	for i, ch := range f.channels {
 		held := false
 		for k, seg := range ch.segs {
-			if seg.Sealed && !f.parted[f.first[i]+k] {
+			if f.partable(f.first[i]+k, seg) {
 				held = true
 				size += int(headFormat.sizes[sectionSegs]) +
 					seg.Pointers.Len()*int(headFormat.sizes[sectionPtrs])
@@ -552,7 +574,7 @@ func (f *flat) sealedSize() int {
 
 func sameSegment(a, b state.Segment) bool {
 	if a.Length != b.Length || a.TailCRC != b.TailCRC || a.Sealed != b.Sealed ||
-		a.Pointers.Len() != b.Pointers.Len() {
+		a.Kept != b.Kept || a.Pointers.Len() != b.Pointers.Len() {
 		return false
 	}
 	for i, p := range a.Pointers.All() {

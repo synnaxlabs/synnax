@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -88,6 +89,39 @@ func (f *unsteadyFile) ReadAt(p []byte, off int64) (int, error) {
 		p[i] ^= f.reads
 	}
 	return n, err
+}
+
+var errRead = errors.New("read failed")
+
+// failFS fails read number at, from zero, of the file name with errRead, and counts the
+// reads of that file in reads. A negative at fails none.
+type failFS struct {
+	xfs.FS
+	name  string
+	at    int
+	reads *int
+}
+
+func (f failFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || name != f.name {
+		return file, err
+	}
+	return failFile{File: file, fs: f}, nil
+}
+
+type failFile struct {
+	xfs.File
+	fs failFS
+}
+
+func (f failFile) ReadAt(p []byte, off int64) (int, error) {
+	n := *f.fs.reads
+	*f.fs.reads++
+	if n == f.fs.at {
+		return 0, errRead
+	}
+	return f.File.ReadAt(p, off)
 }
 
 // segmentsOf returns the segments of ch, in rising order of identity.
@@ -2043,6 +2077,52 @@ var _ = Describe("Read", func() {
 		})
 
 		It("Should keep a data file at its start inside a group of equal stamps when "+
+			"its own count ends at the last stamp before its end", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 56})
+			root.channel(data(telem.Uint8T))
+			// A writer of only the data channel opened at 31, so file 2 holds the
+			// samples of 40 and 50.
+			root.file(2, 1, []byte{1, 2, 3})
+			root.file(2, 2, []byte{4, 5})
+			root.pointers(2, old{10, 31, 1, 0, 3}, old{31, 51, 2, 0, 2})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+		})
+
+		It("Should read a text file that a write goes on in inside a group of equal "+
+			"stamps as the old layout does when a walk counted the file before it",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+				// The index has a hole from 21 to 30, so the conversion walks file 1.
+				root.pointers(1, old{10, 21, 1, 0, 16}, old{30, 51, 1, 16, 40})
+				root.channel(data(telem.StringT))
+				first, second := strs("a", "b", "c"), strs("d", "e", "f", "g")
+				root.file(2, 1, first)
+				root.file(2, 2, second)
+				root.pointers(
+					2,
+					old{10, 31, 1, 0, uint32(len(first))},
+					old{31, 51, 2, 0, uint32(len(second))},
+				)
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+					HaveField("First", telem.TimeStamp(40)),
+					HaveField("Offset", uint32(0)),
+				)))
+				Expect(warned(onRepeats)).To(BeEmpty())
+			},
+		)
+
+		It("Should keep a data file at its start inside a group of equal stamps when "+
 			"the text file before it takes a sample for each stamp", func() {
 			root.channel(idx(1))
 			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
@@ -2232,6 +2312,50 @@ var _ = Describe("Read", func() {
 				))
 			},
 		)
+
+		It("Should cut the lost first stamp of an index pointer whose time range "+
+			"starts below zero", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(-20, 30, 20))
+			// A corrupt index.domain gives the last stamp to both pointers. The first
+			// keeps the stamps before the start of the second, and its first stamp is
+			// past that start.
+			root.pointers(1, old{-10, 30, 1, 0, 24}, old{25, 30, 1, 16, 8})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[0], 0)).To(Equal(
+				[]state.Pointer{ptr(20, 20, 1, 1, 16, 8, 1)},
+			))
+		})
+
+		It("Should cut a data pointer whose start a search finds at a position that "+
+			"an earlier data pointer took", func() {
+			root.channel(idx(1))
+			// A damaged file holds stamps that do not rise.
+			root.file(1, 1, stamps(1, 2, 5, 3, 6, 2, 6, 5, 3, 7, 12, 12))
+			root.pointers(1, old{1, 13, 1, 0, 96})
+			root.channel(data(telem.Int64T))
+			root.file(
+				2,
+				1,
+				telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10).Data,
+			)
+			root.pointers(2, old{1, 6, 1, 0, 48}, old{6, 13, 1, 48, 40})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(1, 2, 1, 0, 0, 48, 6)},
+			))
+			Expect(warned(
+				"cut the samples of a data pointer whose stamps an earlier data " +
+					"pointer took",
+			)).To(Equal([]map[string]any{{
+				"key":     uint32(2),
+				"channel": "data",
+				"file":    "2/1.domain",
+				"offset":  uint32(48),
+				"bytes":   uint32(40),
+				"stamp":   telem.TimeStamp(6).String(),
+			}}))
+		})
 
 		It("Should end a data piece at its last stamp inside its index pointer, and "+
 			"keep the zero inside the index pointer for the check pass", func() {
@@ -2442,5 +2566,55 @@ var _ = Describe("Read", func() {
 				ConsistOf(HaveField("Context", ContainElement(zap.Uint32("key", 1)))),
 			)
 		})
+	})
+})
+
+var errExists = errors.New("exists failed")
+
+// existsErrFS fails each Exists with err.
+type existsErrFS struct {
+	xfs.FS
+	err error
+}
+
+func (f existsErrFS) Exists(string) (bool, error) { return false, f.err }
+
+var _ = Describe("Skips", func() {
+	DescribeTable("Should report whether the old layout's Open skips a directory",
+		func(write func(r oldRoot), key uint32, skips bool) {
+			fs := xfs.NewMem()
+			write(oldRoot{fs: fs})
+			Expect(convert.Skips(convert.Config{FS: fs, Codec: codec}, key)).
+				To(Equal(skips))
+		},
+		Entry("with no meta.json", func(r oldRoot) {
+			r.file(2, 1, []byte{1, 2, 3, 4})
+		}, uint32(2), true),
+		Entry("with a meta.json that does not decode", func(r oldRoot) {
+			r.write("2/meta.json", nil)
+		}, uint32(2), true),
+		Entry("of an index", func(r oldRoot) { r.channel(idx(1)) }, uint32(1), false),
+		Entry("of a data channel whose index loads", func(r oldRoot) {
+			r.channel(idx(1))
+			r.channel(data(telem.Float64T))
+		}, uint32(2), false),
+		Entry("of a data channel whose index has no meta.json", func(r oldRoot) {
+			r.channel(data(telem.Float64T))
+		}, uint32(2), true),
+		Entry("of a data channel whose index is not an index", func(r oldRoot) {
+			r.channel(channel.Channel{Key: 1, DataType: telem.Float64T, Index: 3})
+			r.channel(data(telem.Float64T))
+		}, uint32(2), true),
+		Entry("of a virtual channel", func(r oldRoot) {
+			r.channel(channel.Channel{Key: 2, DataType: telem.StringT, Virtual: true})
+		}, uint32(2), false),
+	)
+
+	It("Should return the error of a meta.json that it cannot read", func() {
+		fs := xfs.NewMem()
+		oldRoot{fs: fs}.channel(idx(1))
+		failing := existsErrFS{FS: fs, err: errExists}
+		Expect(convert.Skips(convert.Config{FS: failing, Codec: codec}, 1)).
+			Error().To(MatchError(errExists))
 	})
 })

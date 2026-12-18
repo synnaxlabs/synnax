@@ -66,6 +66,9 @@ type Segment struct {
 	// Part is the identity of a part that holds the record of the sealed segment as it
 	// is, or 0. A reader may read the pointers of the segment from that part.
 	Part uint64
+	// Kept is true for a clock segment whose stamps a try did not encode as
+	// progressions in half of its live bytes. It is then no candidate of encoding.
+	Kept bool
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
@@ -330,7 +333,8 @@ func (c *Channel) segment(id uint64) *Segment {
 
 // Kill marks dead the record of a segment of Key, or of every segment of Key when All
 // is set, in each part that the switch of Generation or an older one wrote. The state
-// adds a kill when a cut or a Drop changes a sealed segment that a part may hold.
+// adds a kill when a cut, a Replace, or a Drop changes a sealed segment that a part may
+// hold.
 type Kill struct {
 	Key     uint32
 	All     bool
@@ -381,4 +385,7 @@ type Snapshot struct {
 	// Parted is the generation of the head whose Parted the state last applied, or 0.
 	// Only the state sets it, and no head holds it.
 	Parted uint64
+	// Candidates are the segments that pass the candidate test of a rewrite, in rising
+	// order. The head holds each one.
+	Candidates []uint64
 }

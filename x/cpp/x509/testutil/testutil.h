@@ -21,6 +21,21 @@ namespace x::x509::testutil {
     const std::string &pem
 );
 
+/// @returns the PEM certificate cert, renamed to a subject and issuer of one
+/// PrintableString common name, and signed again with key. The name is not checked,
+/// so it may hold characters that a PrintableString does not allow.
+[[nodiscard]] std::string create_printable_named(
+    const std::string &cert,
+    const std::string &key,
+    const std::string &common_name
+);
+
+/// @returns the PEM certificate cert, renamed to a subject and issuer of one
+/// UTF8String common name that holds the byte 0xFF, which is not valid UTF-8, and
+/// signed again with key, an RSA key.
+[[nodiscard]] std::string
+create_invalid_utf8_named(const std::string &cert, const std::string &key);
+
 /// @brief a self-signed P-256 certificate for "CN=Test Client,O=Synnax", valid from
 /// 2026-01-01 to 2125-12-31, with a URI and a DNS name in its alternative name.
 const std::string CERTIFICATE = R"(-----BEGIN CERTIFICATE-----

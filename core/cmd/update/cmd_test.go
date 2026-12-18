@@ -78,6 +78,25 @@ var _ = Describe("Update", func() {
 	}
 	run := func(args ...string) (string, error) { return runIn("", args...) }
 
+	DescribeTable("Should fail when it cannot create the folder of the log file",
+		func(sub string) {
+			file := filepath.Join(dir, "logs")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			cmd := update.NewCmd(release.DefaultConfig)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs([]string{
+				sub,
+				"--data", dir,
+				"--log-file-path", filepath.Join(file, "synnax.log"),
+			})
+			Expect(cmd.Execute()).To(MatchError(os.ErrExist))
+		},
+		Entry("history", "history"),
+		Entry("retry", "retry"),
+		Entry("undo", "undo"),
+	)
+
 	Describe("History", func() {
 		It("Should say when there are no backups", func() {
 			Expect(MustSucceed(run("history"))).To(Equal("There are no backups.\n"))

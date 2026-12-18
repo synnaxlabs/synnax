@@ -1000,6 +1000,34 @@ describe("Read", () => {
   });
 });
 
+describe("Read malformed node IDs", () => {
+  it("should import a node ID whose namespace URI holds a bare percent", async () => {
+    const dev = await createOPCServer(client);
+    const held = createReadChannel();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    const index = await client.channels.create({
+      name: uniqueName("opcua_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const bound = await client.channels.create({
+      name: uniqueName("opcua_ch"),
+      dataType: "float32",
+      index: index.key,
+    });
+    const after = deep.copy(bindings);
+    after.reads.push({ node: held.nodeId, field: "", channel: bound.key });
+    await OPCUA.Device.writeBindings(client, dev.key, bindings, after);
+    const draft = await createDraft(client, createReadConfig(dev.key, [held]));
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(held.nodeName));
+    const nodeId = "nsu=urn:100%;s=Level";
+    await importCSV(["name,node_id", `,${nodeId}`]);
+    await screen.findByText(`Level ${nodeId}`);
+    expect(screen.getByText(new RegExp(held.nodeName))).toBeTruthy();
+  });
+});
+
 describe("Read structure members", () => {
   it("should add each dropped member of a node once", async () => {
     const { scan, device } = await createScannedDevice(client);

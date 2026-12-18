@@ -48,6 +48,8 @@ const (
 	restartRetryInterval = time.Second
 	// blockCacheSize is the budget of the cache of checked blocks that readers share.
 	blockCacheSize = 64 << 20
+	// stampSize is the stream bytes of one stamp of a clock.
+	stampSize = 8
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -72,6 +74,8 @@ type engine struct {
 	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
 	// writes them.
 	links commitLinks
+	// compact rewrites the segments that pass the candidate test of the state.
+	compact *compactor
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// reserve is the delete reserve of the log.
@@ -197,8 +201,11 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	// conversion, asks for a switch, which moves them to a part.
 	sealedSize, oversized := checkpoint.Oversized(snapshot, e.partSize)
 	if e.state, err = state.Open(state.Config{
-		Versions:   set.New[uint16](0, segmentVersion),
+		Versions:   set.New[uint16](0, segmentVersion, segment.ProgressionVersion),
 		Version:    segmentVersion,
+		Threshold:  o.gcCfg.Threshold,
+		Block:      segment.BlockSize,
+		EntryLimit: e.entryLimit,
 		Append:     e.append,
 		Executor:   e.exec,
 		OnHead:     e.onHead,
@@ -223,6 +230,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
+	e.compact = newCompactor(e, newLimiter(o.clock, o.gcCfg.Rate))
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
@@ -536,16 +544,24 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state. A refusal fails the state, whose later
-// calls return the error, so the hook only hands it to the error handler. Once the stop
-// of run starts, the state stops before the log and run returns its error, so the hooks
-// of the log hand no error of the state to the error handler.
+// durable hands a durable entry to the state, and signals the compactor for a record
+// that may make a candidate. A refusal fails the state, whose later calls return the
+// error, so the hook only hands it to the error handler. Once the stop of run starts,
+// the state stops before the log and run returns its error, so the hooks of the log
+// hand no error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
 		e.errorHandler(
 			errors.Wrapf(err, "state refused the durable log entry %d", sequence),
 		)
+	}
+	for _, r := range records {
+		switch r.(type) {
+		case *log.Tombstone, *log.Seal:
+			e.compact.signal()
+			return
+		}
 	}
 }
 
@@ -688,13 +704,15 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 }
 
 // run runs the owners until ctx is done or an owner fails, then stops them in order. It
-// runs the orphan pass first, and calls removeDeleted for each ask of askDelete.
+// runs the orphan pass first, then the compactor, and calls removeDeleted for each ask
+// of askDelete.
 //
-// The stop waits for the writer syncs, writer closes, and range deletes in progress,
-// then stops the state, so no Seal reaches the log after it stops, then the log, so
-// that its queued entries and its mark reach the file, then the checkpointer. It then
-// stops cover from removing files, and waits for the unlinks in flight, so no file goes
-// after run returns. The next Open removes the files that a read still held.
+// The stop waits for the compactor to drop its rewrite, and for the writer syncs,
+// writer closes, and range deletes in progress, then stops the state, so no Seal
+// reaches the log after it stops, then the log, so that its queued entries and its mark
+// reach the file, then the checkpointer. It then stops cover from removing files, and
+// waits for the unlinks in flight, so no file goes after run returns. The next Open
+// removes the files that a read still held.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
 	count := e.register()
 	if e.pending.Load() != nil {
@@ -711,8 +729,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	var stateErr, logErr error
-	// served closes once the orphan pass and each removal of deleted files end, as
-	// both need the state and the log.
+	// served closes once the orphan pass, each removal of deleted files, and the
+	// compactor end, as all three need the state and the log.
 	served := make(chan struct{})
 	g.Go(func() error {
 		<-served
@@ -744,7 +762,13 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	e.orphanHead = nil
 	e.unregister(count)
 	close(e.ready)
+	compacted := make(chan struct{})
+	go func() {
+		defer close(compacted)
+		e.compact.run(ctx)
+	}()
 	e.serve(ctx, removeDeleted)
+	<-compacted
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -1015,6 +1039,13 @@ func (e *engine) segmentReader() *segment.Reader {
 	if !e.readsChecked {
 		return nil
 	}
+	return e.decoder()
+}
+
+// decoder returns a reader of the pool whether or not reads are checked, for the stamps
+// of a version 2 segment, which only a reader decodes. Its reads check each block. The
+// caller gives it back with giveSegmentReader.
+func (e *engine) decoder() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -1039,6 +1070,7 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		ID:       seg.ID,
 		DataType: seg.DataType,
 		Clock:    seg.Clock,
+		Version:  seg.Version,
 		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
 		Bare:     seg.Version == 0,
 		Key:      key,

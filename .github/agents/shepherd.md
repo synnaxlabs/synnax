@@ -83,7 +83,8 @@ and style findings included, gets a fix or a reply that gives the reason.
 - Each `review <id> <changed> <url>` line of the work is a review body from a person
   that nobody answered yet. Read it with
   `gh api repos/synnaxlabs/synnax/pulls/<number>/reviews/<id> --jq .body`. A body can
-  hold many findings. Each one needs a fix or a reply.
+  hold many findings. Each one needs a fix or a reply. An approval body is often a nit
+  or a remark. When it asks for no change, a one-line reply is enough.
 - `.github/scripts/outside_diff.sh <number>` prints Sedosaur's "Comments Outside Diff"
   comment when it lists findings nobody answered yet.
 

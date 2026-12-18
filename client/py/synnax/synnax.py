@@ -605,7 +605,9 @@ class Synnax(framer.Client):
 
     @_Lazy
     def line_plots(self) -> lineplot.Client:
-        return lineplot.Client(client=self._transport.unary)
+        return lineplot.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def panels(self) -> panel.Client:
@@ -701,10 +703,8 @@ def _configure_transport(
     keep_alive_timeout: CrudeTimeSpan | None,
     max_retries: int,
     registry: Registry,
-    instrumentation: Instrumentation = NOOP,
-    replayable: Callable[[str, dict[str, str] | None], bool] = (
-        lambda _target, _params: False
-    ),
+    instrumentation: Instrumentation,
+    replayable: Callable[[str, dict[str, str] | None], bool],
 ) -> Transport:
     return Transport(
         instrumentation=instrumentation,

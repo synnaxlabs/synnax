@@ -138,9 +138,10 @@ const SelectSampling = <K extends string>({
 
 const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
   const line = LinePlot.useLine({ lineKey: itemKey });
+  const xChannel = LinePlot.useXAxisChannel({ axisKey: "x1" });
   // A line whose x channel is not an index always reads decimated samples.
   const { data: xIsIndex = true } = Channel.useResultIsIndex(
-    line.xChannel > 0 ? { key: line.xChannel } : null,
+    xChannel != null ? { key: xChannel } : null,
   );
   const dispatch = LinePlot.useSingleDispatch();
 

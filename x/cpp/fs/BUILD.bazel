@@ -53,6 +53,7 @@ cc_test(
     srcs = ["file_test.cpp"],
     deps = [
         ":file",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

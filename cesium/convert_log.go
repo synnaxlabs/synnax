@@ -72,7 +72,10 @@ func convertRoot(
 			TimeRange: f.TimeRange,
 		}
 	}
-	return plan.Snapshot, unread, g.Wait()
+	if err := g.Wait(); err != nil {
+		return nil, nil, err
+	}
+	return plan.Snapshot, unread, nil
 }
 
 // oldIntents returns the keys of the live delete intents of the old layout in the root
