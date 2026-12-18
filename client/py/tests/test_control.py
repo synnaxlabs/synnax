@@ -895,6 +895,45 @@ class TestControllerWrite:
             held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
         assert [s.authority for s in held if s is not None] == [50, 255, 50]
 
+    def test_handoff_on_shared_index(self, client: sy.Synnax) -> None:
+        """Should let a second controller write a channel that the first one handed
+        off, when the channel shares its index with a channel the first one keeps."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with client.control.acquire(
+            name="first", read=None, write=[a.key, b.key]
+        ) as first:
+            first.set_authority(a.key, authority=50)
+            with client.control.acquire(
+                name="second", read=None, write=[a.key], write_authorities=100
+            ) as second:
+                second.set(a.key, 7)
+
+        def check() -> None:
+            assert list(a.read(sy.TimeRange.MAX)) == [7]
+
+        assert_eventually(check)
+
+    def test_two_commands_on_one_index(self, client: sy.Synnax) -> None:
+        """Should write two command channels that share an index channel together,
+        and refuse a write of one alone."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with pytest.raises(sy.ValidationError, match="exactly one series"):
+            with client.control.acquire(
+                name="shared", read=None, write=[a.key, b.key]
+            ) as ctrl:
+                ctrl.set({a.key: 1, b.key: 2})
+                ctrl.set(a.key, 3)
+                ctrl.set(a.key, 4)
+        stored = client.read(sy.TimeRange.MAX, [a.key, b.key])
+        assert list(stored[a.key]) == [1]
+        assert list(stored[b.key]) == [2]
+
     def test_repeated_channel(self, client: sy.Synnax) -> None:
         """Should take a channel once when the list names it by name and by key."""
         _, data = create_indexed(client, sy.DataType.FLOAT64)
@@ -963,6 +1002,27 @@ class TestControllerAcquireFailure:
                 name="failed_acquire", read=[hidden.name], write=[cmd.key]
             )
         assert client.control.retrieve(key=cmd.key) is None
+
+    def test_no_create_access_on_index(self, client: sy.Synnax) -> None:
+        """Should refuse control of a stored channel to a subject that cannot create
+        samples in its index channel."""
+        _, data = create_indexed(client, sy.DataType.FLOAT64)
+        role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="control",
+                objects=[
+                    data.resource_id,
+                    sy.resource.ID(type="framer", key=str(data.key)),
+                ],
+                actions=["retrieve", "create"],
+                role=role.key,
+            )
+        )
+        _, user_client = create_user_client(client, role.key)
+        with pytest.raises(sy.AccessDenied):
+            user_client.control.acquire(name="no_index", read=None, write=[data.key])
+        assert client.control.retrieve(key=data.key) is None
 
 
 @pytest.mark.control

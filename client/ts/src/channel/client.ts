@@ -252,9 +252,14 @@ export class Channel {
    * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
    * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
+   * @param opts - see {@link framer.WriteChannelOptions}.
    */
-  async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
-    return await this.framer.write(start, this.key, data);
+  async write(
+    start: CrudeTimeStamp,
+    data: TypedArray,
+    opts?: framer.WriteChannelOptions,
+  ): Promise<void> {
+    return await this.framer.write(start, this.key, data, opts);
   }
 
   /**

@@ -289,6 +289,42 @@ describe("control/aether/Controller", SUITE, () => {
     expect(openCount()).toEqual(1);
   });
 
+  it.each([
+    ["stored", true, false],
+    ["virtual", false, true],
+    ["stored and virtual", true, true],
+  ])(
+    "should open with a time group for each stored channel of a %s list",
+    async (_, stored, virtual) => {
+      const data = stored ? [await createIndexed(), await createIndexed()] : [];
+      const channels = virtual ? [...data, await createVirtual()] : data;
+      const configs: framer.WriterConfig[] = [];
+      const { controller } = await setup([], async (_client, config) => {
+        configs.push(config);
+        throw new Error("no writer");
+      });
+      channels.forEach(({ key }) =>
+        controller.create(control.setChannelValue({ channel: key })),
+      );
+      controller.acquire();
+      await expect.poll(() => configs.length, POLL).toEqual(1);
+      const [{ channels: opened, timeGroups, arrivalTimed }] = configs as [
+        {
+          channels: channel.Key[];
+          timeGroups?: channel.Key[][];
+          arrivalTimed?: boolean;
+        },
+      ];
+      expect(new Set(opened)).toEqual(
+        new Set([...data.map((c) => c.index), ...channels.map((c) => c.key)]),
+      );
+      expect(arrivalTimed).toEqual(stored ? true : undefined);
+      expect(timeGroups?.toSorted((a, b) => a[0] - b[0])).toEqual(
+        stored ? data.map((c) => [c.key]).toSorted((a, b) => a[0] - b[0]) : undefined,
+      );
+    },
+  );
+
   it("should return the channel when control is released", async () => {
     const ch = await createIndexed();
     const { controller, source } = await setup([ch.key]);
@@ -483,6 +519,61 @@ describe("control/aether/Controller", SUITE, () => {
     await expect
       .poll(async () => (await client.read(TimeRange.MAX, ch.key)).length, POLL)
       .toEqual(1);
+  });
+
+  it("should write two channels on one index together and refuse one alone", async () => {
+    const a = await createIndexed();
+    const b = await client.channels.create({
+      name: `control_data_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      index: a.index,
+    });
+    const { controller, source } = await setup([a.key, b.key]);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.create(control.setChannelValue({ channel: b.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [a.key]: [1], [b.key]: [2] });
+    await expect
+      .poll(async () => (await client.read(TimeRange.MAX, b.key)).length, POLL)
+      .toEqual(1);
+    // The Core refuses the write after it returns, so a later write reports it.
+    await expect
+      .poll(async () => {
+        try {
+          await controller.set({ [a.key]: [3] });
+          return "";
+        } catch (e) {
+          return String(e);
+        }
+      }, POLL)
+      .toContain("exactly one series");
+  });
+
+  it("should stamp writes later across a handoff from another writer", async () => {
+    const ch = await createIndexed();
+    const other = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: [ch.key],
+      timeGroups: [[ch.key]],
+      arrivalTimed: true,
+    });
+    await other.write(ch.key, [1]);
+    await other.close();
+    const { controller, source } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [ch.key]: [2] });
+    await expect
+      .poll(async () => (await client.read(TimeRange.MAX, ch.index)).length, POLL)
+      .toEqual(2);
+    const [first, second] = Array.from(
+      await client.read(TimeRange.MAX, ch.index),
+      (t) => BigInt(t as bigint),
+    );
+    expect(second).toBeGreaterThan(first);
+    expect(Array.from(await client.read(TimeRange.MAX, ch.key))).toEqual([1, 2]);
   });
 
   it("should reopen the writer and replay the write on a closed stream", async () => {

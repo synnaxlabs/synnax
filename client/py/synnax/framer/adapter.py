@@ -9,8 +9,9 @@
 
 import warnings
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any
 
 import numpy as np
@@ -26,6 +27,7 @@ from synnax.framer.frame import (
     K,
     check_no_missing,
     columns_of,
+    datetime_index_of,
     is_dataframe,
 )
 from synnax.telem import (
@@ -253,6 +255,8 @@ class WriteFrameAdapter:
 
     retriever: Retriever
     codec: Codec
+    time_groups: list[list[channel.Key]] | None
+    time_of: channel.Key | None
 
     def __init__(
         self,
@@ -273,10 +277,28 @@ class WriteFrameAdapter:
         self._strict_data_types = strict_data_types
         self._suppress_warnings = suppress_warnings
         self.codec = Codec()
+        self.time_groups = None
+        self.time_of = None
 
-    def update(self, channels: channel.Params) -> None:
+    def update(
+        self,
+        channels: channel.Params,
+        *,
+        time_groups: Sequence[channel.Params] | None = None,
+        time_of: channel.Key | str | channel.Payload | None = None,
+    ) -> None:
         lookups = channel.lookups(channels)
-        found = self.retriever.look_up(lookups)
+        groups = [channel.lookups(g) for g in time_groups or []]
+        sources = [] if time_of is None else channel.lookups(time_of)
+        refs = list(dict.fromkeys(chain(lookups, *groups, sources)))
+        by_ref = dict(zip(refs, self.retriever.look_up(refs), strict=True))
+        found = [by_ref[ref] for ref in lookups]
+        self.time_groups = (
+            None
+            if time_groups is None
+            else [[by_ref[r].key for r in g] for g in groups]
+        )
+        self.time_of = by_ref[sources[0]].key if len(sources) > 0 else None
         results = list({ch.key: ch for ch in found}.values())
         self._adapter = {
             ref: ch.key
@@ -308,8 +330,20 @@ class WriteFrameAdapter:
     def set_clocks(self, clocks: list[channel.Key]) -> None:
         """Sets the clock of each channel from the clocks that the Core returned for the
         open of the writer. The clock of a channel is its index channel. A channel with
-        no index channel takes the clock that is the index of no channel.
+        no index channel takes the clock that is the index of no channel. When the open
+        declared groups, clocks holds the clock of each group, in their order, and an
+        index channel in no group is its own clock.
         """
+        if self.time_groups is not None:
+            grouped = {key: key for key, ch in self._channels.items() if ch.is_index}
+            for group, clock in zip(self.time_groups, clocks, strict=False):
+                grouped.update(dict.fromkeys(group, clock))
+            self._clocks = {
+                key: clock
+                for key, clock in grouped.items()
+                if key in self._channels and not self._channels[key].virtual
+            }
+            return
         indexes = {
             key: key if ch.is_index else ch.index
             for key, ch in self._channels.items()
@@ -423,6 +457,12 @@ class WriteFrameAdapter:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
         if TIME in frame.channels:
             frame = self._expand_time(frame)
+        elif (stamps := datetime_index_of(channels_or_data)) is not None and len(
+            self._open_clocks(frame.channels)
+        ) > 0:
+            check_no_missing(stamps)
+            frame.append(TIME, Series(stamps))
+            frame = self._expand_time(frame)
 
         for i, (col, series) in enumerate(
             zip(frame.channels, frame.series, strict=True)
@@ -457,6 +497,12 @@ class WriteFrameAdapter:
                 frame.series[i] = series.astype(ch.data_type)
         return frame
 
+    def _open_clocks(self, channels: Sequence[channel.Key | str]) -> list[channel.Key]:
+        """Returns each clock of channels that is not one of channels."""
+        held = set(channels)
+        clocks = (self._clocks.get(c) for c in channels if isinstance(c, channel.Key))
+        return list(dict.fromkeys(c for c in clocks if c is not None and c not in held))
+
     def _expand_time(self, frame: Frame) -> Frame:
         """Puts the time of frame under each clock of its channels, and returns frame. A
         channel whose index channel is in the frame has its time already.
@@ -480,12 +526,7 @@ class WriteFrameAdapter:
                         ),
                     )
                 times.append(data)
-        held = set(channels)
-        clocks = dict.fromkeys(
-            clock
-            for ch in channels
-            if (clock := self._clocks.get(ch)) is not None and clock not in held
-        )
+        clocks = self._open_clocks(channels)
         if len(clocks) == 0:
             raise _no_clock_error()
         for clock in clocks:
