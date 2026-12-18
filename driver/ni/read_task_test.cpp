@@ -84,6 +84,16 @@ x::json::json create_analog_config(const std::shared_ptr<synnax::Synnax> &client
     return j;
 }
 
+/// @brief it should give the span of the DAQmx default buffer of the rate, or of
+/// samples_per_chan when that is larger.
+TEST(InputBufferTest, testSpansDefaultOrSamplesPerChan) {
+    EXPECT_EQ(input_buffer(x::telem::HERTZ * 50, 5), x::telem::SECOND * 20);
+    EXPECT_EQ(input_buffer(x::telem::HERTZ * 1000, 40), x::telem::SECOND * 10);
+    EXPECT_EQ(input_buffer(x::telem::KILOHERTZ * 100, 1000), x::telem::SECOND);
+    EXPECT_EQ(input_buffer(x::telem::MEGAHERTZ * 2, 100), x::telem::MILLISECOND * 500);
+    EXPECT_EQ(input_buffer(x::telem::HERTZ * 1000, 20000), x::telem::SECOND * 20);
+}
+
 /// @brief it should parse basic analog read task configuration.
 TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
