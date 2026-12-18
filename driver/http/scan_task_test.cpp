@@ -847,6 +847,32 @@ TEST(HTTPScanTask, TestConnectionSecretNeedsGrant) {
     );
 }
 
+/// @brief it should refuse a command that sends a server with a client certificate and
+/// no grant, so that a command cannot present a saved certificate to any server.
+TEST(HTTPScanTask, TestConnectionClientCertificateNeedsGrant) {
+    auto server = make_server("https://127.0.0.1:1");
+    synnax::tls::TLSTransport tls;
+    tls.client_certificate = x::uuid::create();
+    server.transport = tls;
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to server");
+    EXPECT_EQ(
+        status.description,
+        "The command sends a server with a secret or a client certificate, so it "
+        "must carry a grant."
+    );
+}
+
+/// @brief it should answer a command whose grant argument is not the key of a grant
+/// with an error.
+TEST(HTTPScanTask, TestConnectionInvalidGrant) {
+    const auto status = test_connection_once({{"grant", 12}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to spend grant");
+    EXPECT_EQ(status.description, "The grant argument must be the key of a grant.");
+}
+
 /// @brief it should send a basic login with no password without a grant.
 TEST(HTTPScanTask, TestConnectionBasicWithNoPassword) {
     testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
