@@ -214,7 +214,8 @@ linters:
         type: "module"
         description: >
           Detects errors and ok values that a test captures in a variable before it
-          asserts on them, which MustSucceed, MustBeOK, or Expect(f()).Error() replace.
+          asserts on them, which MustSucceed, MustBeOK, or Expect(f()).Error() replace,
+          and Ok or Empty checks on diagnostics, which HaveNoDiagnostics replaces.
       set:
         type: "module"
         description: >

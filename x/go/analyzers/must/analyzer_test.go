@@ -231,6 +231,54 @@ var _ = Describe("Analyzer", func() {
 		)
 	})
 
+	It("Should replace Ok and Empty diagnostics checks with HaveNoDiagnostics", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "nodiag",
+		)
+	})
+
+	It("Should qualify HaveNoDiagnostics with a diagnostics testutil alias", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "diagalias",
+		)
+	})
+
+	It("Should qualify HaveNoDiagnostics with an unaliased import", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "diagplain",
+		)
+	})
+
+	It("Should not add an import when diagnostics testutil is a dot import", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "diagdot",
+		)
+	})
+
+	It("Should call HaveNoDiagnostics without a qualifier inside its package", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(),
+			analysistest.TestData(),
+			must.Analyzer,
+			"github.com/synnaxlabs/x/diagnostics/testutil",
+		)
+	})
+
+	It("Should add both testutil imports when a file needs both", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "diagboth",
+		)
+	})
+
+	It("Should not flag the specs of the diagnostics package itself", func() {
+		analysistest.Run(
+			GinkgoT(),
+			analysistest.TestData(),
+			must.Analyzer,
+			"github.com/synnaxlabs/x/diagnostics",
+		)
+	})
+
 	It("Should not treat Expect on a Gomega value as the global Expect", func() {
 		analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, "gomega")
 	})

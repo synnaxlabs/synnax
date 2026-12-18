@@ -25,7 +25,12 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-const testutilImport = `"github.com/synnaxlabs/x/testutil"`
+const (
+	testutilImport       = `"github.com/synnaxlabs/x/testutil"`
+	diagnosticsPkg       = "github.com/synnaxlabs/x/diagnostics"
+	diagTestutilImport   = `"` + diagnosticsPkg + `/testutil"`
+	haveNoDiagnosticsFix = "HaveNoDiagnostics"
+)
 
 var Analyzer = &analysis.Analyzer{
 	Name: "must",
@@ -47,6 +52,11 @@ call and then checked with Expect. These can assert on the call itself:
   v, ok := f()                          →  v := MustBeOK(f())
   Expect(ok).To(BeTrue())
 
+It also finds checks on diagnostics that HaveNoDiagnostics replaces:
+
+  Expect(d.Ok()).To(BeTrue())           →  Expect(d).To(HaveNoDiagnostics())
+  Expect(d.Empty()).To(BeTrue())
+
 Error() also asserts that every other result is zero. The Expect(err) check does not
 need to be immediately adjacent to the assignment; the analyzer walks backwards to find
 the binding assignment as long as no intervening statement references err.`,
@@ -60,9 +70,11 @@ var asyncGomegaFuncs = set.New("Eventually", "Consistently")
 
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
-		info := fileImportInfo(file)
-		if `"`+pass.Pkg.Path()+`"` == testutilImport {
-			info = importInfo{hasTestutil: true}
+		info := fileImportInfo(pass, file, testutilImport)
+		diagInfo := fileImportInfo(pass, file, diagTestutilImport)
+		if !testsDiagnostics(pass) &&
+			reportNoDiagnostics(pass, file, diagInfo.qualifier) {
+			reportMissingImport(pass, diagInfo)
 		}
 		var needsImport bool
 		skipFuncLits := collectAsyncFuncLits(file)
@@ -79,33 +91,42 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 			return true
 		})
-		if needsImport && !info.hasTestutil && info.insertPos.IsValid() {
-			pass.Report(analysis.Diagnostic{
-				Pos:     info.insertPos,
-				End:     info.insertPos,
-				Message: "missing testutil import",
-				SuggestedFixes: []analysis.SuggestedFix{
-					{
-						Message: "Add testutil import",
-						TextEdits: []analysis.TextEdit{
-							{
-								Pos:     info.insertPos,
-								End:     info.insertPos,
-								NewText: []byte(info.insertText),
-							},
-						},
-					},
-				},
-			})
+		if needsImport {
+			reportMissingImport(pass, info)
 		}
 	}
 	return nil, nil
 }
 
-// importInfo holds pre-computed import information for a file.
+func reportMissingImport(pass *analysis.Pass, info importInfo) {
+	if info.hasImport || !info.insertPos.IsValid() {
+		return
+	}
+	pass.Report(analysis.Diagnostic{
+		Pos:     info.insertPos,
+		End:     info.insertPos,
+		Message: "missing " + info.label + " import",
+		SuggestedFixes: []analysis.SuggestedFix{
+			{
+				Message: "Add " + info.label + " import",
+				TextEdits: []analysis.TextEdit{
+					{
+						Pos:     info.insertPos,
+						End:     info.insertPos,
+						NewText: []byte(info.insertText),
+					},
+				},
+			},
+		},
+	})
+}
+
+// importInfo holds pre-computed information about one import of a file.
 type importInfo struct {
-	hasTestutil bool
-	// qualifier prefixes the testutil calls in fixes: empty for a dot import, else the
+	// label names the import in diagnostics.
+	label     string
+	hasImport bool
+	// qualifier prefixes the imported calls in fixes: empty for a dot import, else the
 	// import name and a dot.
 	qualifier string
 	// insertPos is the position where a new import line should be inserted. This is
@@ -116,10 +137,19 @@ type importInfo struct {
 	insertText string
 }
 
-func fileImportInfo(file *ast.File) importInfo {
-	info := importInfo{}
+// fileImportInfo returns how file imports path, a quoted import path. Code in the
+// imported package itself calls its functions without a qualifier.
+func fileImportInfo(pass *analysis.Pass, file *ast.File, path string) importInfo {
+	info := importInfo{label: "testutil"}
+	if path == diagTestutilImport {
+		info.label = "diagnostics testutil"
+	}
+	if `"`+pass.Pkg.Path()+`"` == path {
+		info.hasImport = true
+		return info
+	}
 	for _, imp := range file.Imports {
-		if imp.Path.Value != testutilImport {
+		if imp.Path.Value != path {
 			continue
 		}
 		switch {
@@ -130,7 +160,7 @@ func fileImportInfo(file *ast.File) importInfo {
 		case imp.Name.Name != ".":
 			info.qualifier = imp.Name.Name + "."
 		}
-		info.hasTestutil = true
+		info.hasImport = true
 		return info
 	}
 	// Find the import block to determine insertion point.
@@ -142,18 +172,18 @@ func fileImportInfo(file *ast.File) importInfo {
 		if genDecl.Lparen.IsValid() {
 			// Grouped import: insert before closing paren.
 			info.insertPos = genDecl.Rparen
-			info.insertText = "\t. " + testutilImport + "\n"
+			info.insertText = "\t. " + path + "\n"
 		} else if len(genDecl.Specs) > 0 {
 			// Single import: insert after the existing import line.
 			info.insertPos = genDecl.End()
-			info.insertText = "\nimport . " + testutilImport
+			info.insertText = "\nimport . " + path
 		}
 		break
 	}
 	if !info.insertPos.IsValid() {
 		// No import block at all: insert after the package clause.
 		info.insertPos = file.Name.End()
-		info.insertText = "\n\nimport . " + testutilImport
+		info.insertText = "\n\nimport . " + path
 	}
 	return info
 }
@@ -493,6 +523,152 @@ func reportOK(
 	}
 	pass.Report(d)
 	return fixable
+}
+
+// testsDiagnostics reports whether pass is the diagnostics package or its tests, which
+// check Ok and Empty themselves.
+func testsDiagnostics(pass *analysis.Pass) bool {
+	path := pass.Pkg.Path()
+	return path == diagnosticsPkg || path == diagnosticsPkg+"_test"
+}
+
+// reportNoDiagnostics reports each Expect(d.Ok()) or Expect(d.Empty()) assertion that
+// d holds no diagnostics, which HaveNoDiagnostics replaces. qualifier prefixes
+// HaveNoDiagnostics in fixes. Returns true if a fix was emitted.
+func reportNoDiagnostics(pass *analysis.Pass, file *ast.File, qualifier string) bool {
+	var found bool
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		m, ok := matchExpectNoDiagnostics(pass, call)
+		if !ok {
+			return true
+		}
+		matcher := qualifier + haveNoDiagnosticsFix + "()"
+		recvStr := nodeString(pass.Fset, m.recv)
+		pass.Report(analysis.Diagnostic{
+			Pos: call.Pos(),
+			End: call.End(),
+			Message: fmt.Sprintf(
+				"%s can be replaced with Expect(%s).%s(%s)",
+				assertionString(pass.Fset, call),
+				recvStr,
+				m.verb,
+				haveNoDiagnosticsFix+"()",
+			),
+			SuggestedFixes: []analysis.SuggestedFix{{
+				Message: "Replace with " + haveNoDiagnosticsFix,
+				TextEdits: []analysis.TextEdit{
+					{Pos: m.check.Pos(), End: m.check.End(), NewText: []byte(recvStr)},
+					{
+						Pos:     call.Args[0].Pos(),
+						End:     call.Args[0].End(),
+						NewText: []byte(matcher),
+					},
+				},
+			}},
+		})
+		found = true
+		return true
+	})
+	return found
+}
+
+// noDiagnosticsCheck is an Expect(<check>).<verb>(BeTrue()) assertion, where check is
+// <recv>.Ok() or <recv>.Empty(), optionally after <recv> == nil ||.
+type noDiagnosticsCheck struct {
+	check ast.Expr
+	recv  ast.Expr
+	verb  string
+}
+
+// matchExpectNoDiagnostics checks if call matches Expect(<d>.Ok()).To(BeTrue()) or
+// Expect(<d>.Empty()).To(BeTrue()), or the same with Should or with <d> == nil ||
+// before the call, where <d> is a diagnostics.Diagnostics, a *diagnostics.Diagnostics,
+// or a *diagnostics.Files. Returns the match.
+func matchExpectNoDiagnostics(
+	pass *analysis.Pass,
+	call *ast.CallExpr,
+) (noDiagnosticsCheck, bool) {
+	if len(call.Args) == 0 || !isCallTo(call.Args[0], "BeTrue", 0) {
+		return noDiagnosticsCheck{}, false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "To" && sel.Sel.Name != "Should") {
+		return noDiagnosticsCheck{}, false
+	}
+	expectCall, ok := sel.X.(*ast.CallExpr)
+	if !ok || !isFuncCall(pass, expectCall, "Expect") || len(expectCall.Args) != 1 {
+		return noDiagnosticsCheck{}, false
+	}
+	check := expectCall.Args[0]
+	recv, ok := checkedDiagnostics(pass, check)
+	if !ok {
+		return noDiagnosticsCheck{}, false
+	}
+	return noDiagnosticsCheck{check: check, recv: recv, verb: sel.Sel.Name}, true
+}
+
+// checkedDiagnostics returns <d> if expr is <d>.Ok() or <d>.Empty() on diagnostics, or
+// that call after <d> == nil ||.
+func checkedDiagnostics(pass *analysis.Pass, expr ast.Expr) (ast.Expr, bool) {
+	if or, ok := expr.(*ast.BinaryExpr); ok {
+		if or.Op != token.LOR {
+			return nil, false
+		}
+		recv, ok := diagnosticsCall(pass, or.Y)
+		if !ok || !isNilCheck(pass.Fset, or.X, recv) {
+			return nil, false
+		}
+		return recv, true
+	}
+	return diagnosticsCall(pass, expr)
+}
+
+// diagnosticsCall returns <d> if expr is <d>.Ok() or <d>.Empty() on diagnostics.
+func diagnosticsCall(pass *analysis.Pass, expr ast.Expr) (ast.Expr, bool) {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return nil, false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "Ok" && sel.Sel.Name != "Empty") {
+		return nil, false
+	}
+	if !isDiagnosticsType(pass.TypesInfo.TypeOf(sel.X)) {
+		return nil, false
+	}
+	return sel.X, true
+}
+
+// isNilCheck reports whether expr is recv == nil or nil == recv.
+func isNilCheck(fset *token.FileSet, expr, recv ast.Expr) bool {
+	eq, ok := expr.(*ast.BinaryExpr)
+	if !ok || eq.Op != token.EQL {
+		return false
+	}
+	want := nodeString(fset, recv)
+	return (isNil(eq.Y) && nodeString(fset, eq.X) == want) ||
+		(isNil(eq.X) && nodeString(fset, eq.Y) == want)
+}
+
+// isDiagnosticsType reports whether HaveNoDiagnostics accepts a value of type t.
+func isDiagnosticsType(t types.Type) bool {
+	names := set.New("Diagnostics")
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = ptr.Elem()
+		names.Add("Files")
+	}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Pkg() != nil &&
+		obj.Pkg().Path() == diagnosticsPkg &&
+		names.Contains(obj.Name())
 }
 
 // errorMatchers are the matchers on a captured error that the check moves inline.
