@@ -7,11 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Reports Go functions that no main package or test reaches.
+"""Reports Go functions that no program reaches.
 
-Runs `deadcode` in each Go module for each build in `BUILDS`. A function is dead only
-when no run that compiles its file reaches it, so a function that another module or
-platform calls is live. The `driver` and `console` tags embed build outputs, so no run
+Runs `deadcode` in each Go module for each build in `BUILDS`. The roots are the `main`
+packages and the golangci-lint plugins that the module's `.custom-gcl.yaml` builds from
+the module. Tests are not roots. A function is dead only when no run that compiles its
+file reaches it, so a function that another module or platform calls is live. Findings
+in `testutil` packages and `testdata` folders are left out. The `driver` and `console` tags embed build outputs, so no run
 sets them: a helper that only their files call belongs in those files. Fails on any
 dead function.
 
@@ -20,6 +22,7 @@ dead function.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,9 +45,14 @@ MODULES = (
 DEADCODE = "golang.org/x/tools/cmd/deadcode@v0.53.0"
 FILTER = r"^github\.com/synnaxlabs/"
 FILES = '{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}'
-"""The `go list` template that prints the path of each Go file a package compiles. With
-`-test`, only the test variants that the run builds list the test files."""
+"""The `go list` template that prints the path of each Go file a package compiles."""
+MAINS = '{{if eq .Name "main"}}{{.ImportPath}}{{"\\n"}}{{end}}'
+"""The `go list` template that prints the import path of each `main` package."""
 ROOT = Path(__file__).resolve().parents[1]
+PLUGINS = ".custom-gcl.yaml"
+ROOTS = "_deadcoderoots"
+"""The folder of the temporary `main` package that imports the plugins. The `go`
+tool leaves a folder that starts with `_` out of `./...`."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +113,34 @@ def parse_compiled(output: str, root: Path) -> set[str]:
     }
 
 
+def parse_plugins(config: str) -> list[str]:
+    """Returns the import path of each plugin in config, a `.custom-gcl.yaml`, that it
+    builds from the module that holds config."""
+    plugins: list[str] = []
+    entries = re.split(r"^\s*- ", config, flags=re.M)[1:]
+    for entry in entries:
+        fields = dict(re.findall(r"(\w+):\s*\"?([^\"\n]*)\"?", entry))
+        if fields.get("path") == "." and "import" in fields:
+            plugins.append(fields["import"])
+    return plugins
+
+
+def write_roots(path: Path, plugins: list[str]) -> None:
+    """Writes a `main` package at path that imports each plugin, so its `init`
+    registration is a root."""
+    path.mkdir()
+    imports = "".join(f'\t_ "{p}"\n' for p in plugins)
+    (path / "main.go").write_text(
+        f"package main\n\nimport (\n{imports})\n\nfunc main() {{}}\n"
+    )
+
+
+def excluded(f: Function) -> bool:
+    """Reports whether f is in a testutil package or a testdata folder, which only
+    specs use."""
+    return "testutil" in f.package.split("/") or "testdata" in f.path.split("/")
+
+
 def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
     def go(*args: str) -> str:
         return subprocess.run(
@@ -117,16 +153,31 @@ def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
         ).stdout
 
     tags = f"-tags={build.tags}"
-    return Run(
-        dead=parse_dead(
-            go(str(deadcode), "-test", "-json", tags, "-filter", FILTER, "./..."),
-            root,
-            module,
-        ),
-        compiled=parse_compiled(
-            go("go", "list", "-deps", "-test", tags, "-f", FILES, "./..."), root
-        ),
-    )
+    config = root / module / PLUGINS
+    plugins = parse_plugins(config.read_text()) if config.exists() else []
+    patterns = ["./..."]
+    roots = root / module / ROOTS
+    if plugins:
+        write_roots(roots, plugins)
+        patterns.append(f"./{ROOTS}")
+    try:
+        if not go("go", "list", tags, "-f", MAINS, *patterns).strip():
+            # deadcode fails with no main package. Other modules' runs cover the code.
+            return Run(dead=[], compiled=set())
+        return Run(
+            dead=parse_dead(
+                go(str(deadcode), "-json", tags, "-filter", FILTER, *patterns),
+                root,
+                module,
+            ),
+            compiled=parse_compiled(
+                go("go", "list", "-deps", tags, "-f", FILES, *patterns), root
+            ),
+        )
+    finally:
+        if plugins:
+            (roots / "main.go").unlink()
+            roots.rmdir()
 
 
 def combine(runs: Iterable[Run]) -> list[Function]:
@@ -134,7 +185,9 @@ def combine(runs: Iterable[Run]) -> list[Function]:
     runs = list(runs)
     compiles = Counter(p for r in runs for p in r.compiled)
     reports = Counter(f for r in runs for f in r.dead)
-    return sorted(f for f, n in reports.items() if n == compiles[f.path])
+    return sorted(
+        f for f, n in reports.items() if n == compiles[f.path] and not excluded(f)
+    )
 
 
 def main(

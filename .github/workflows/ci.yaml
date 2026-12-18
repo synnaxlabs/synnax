@@ -723,7 +723,8 @@ jobs:
     with:
       base: ${{ needs.changes.outputs.base }}
 
-  # Fails on a Go function that no main package or test of any module reaches.
+  # Fails on a Go function that no main package or golangci-lint plugin of any module
+  # reaches. Tests are not callers.
   dead-code-go:
     name: Dead code (Go)
     needs: changes
