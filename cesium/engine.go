@@ -991,10 +991,10 @@ func (e *engine) scanSegments(
 
 // orphansOf runs the orphan pass in the directory of key. It removes each segment and
 // check file that named does not name, and cuts each other segment file to the size
-// that named gives its identity. stored is true when the head holds a segment of key,
-// and olds holds the old data files that a live segment names. The conversion skipped
-// the directory of any other key, or found no sample in it, so the pass changes no
-// leftover there, and only the open that converts logs them.
+// that named gives its identity. stored is true when the head or a part holds a
+// segment of key, and olds holds the old data files that a live segment names. The
+// conversion skipped the directory of any other key, or found no sample in it, so the
+// pass changes no leftover there, and only the open that converts logs them.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
