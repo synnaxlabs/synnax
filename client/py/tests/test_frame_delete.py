@@ -15,6 +15,8 @@ import pandas as pd
 import pytest
 
 import synnax as sy
+from alamos import NOOP
+from synnax.framer import Deleter
 from x.strings import random_name
 from x.telem import seconds_linspace
 
@@ -119,3 +121,29 @@ class TestDeleter:
                     )
                 ),
             )
+
+
+@pytest.mark.framer
+@pytest.mark.delete
+class TestDeleterCrudeTimeRange:
+    @pytest.mark.parametrize("form", ["tuple", "mapping"])
+    def test_crude_time_range(
+        self,
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        form: Literal["tuple", "mapping"],
+    ) -> None:
+        """Should delete the samples in a time range given as a tuple or a mapping"""
+        idx_ch, _ = indexed_pair
+        client.write(0, idx_ch.key, seconds_linspace(1, count=50))
+        start, end = sy.Timestamp(0), sy.Timestamp(25 * sy.TimeSpan.SECOND)
+        tr: sy.telem.CrudeTimeRange = (
+            (start, end) if form == "tuple" else {"start": start, "end": end}
+        )
+        Deleter(client=client._transport.unary, instrumentation=NOOP).delete(
+            [idx_ch.key], tr
+        )
+        series = idx_ch.read(sy.TimeRange.MAX)
+        assert series.to_numpy().size == 26
+        assert series.time_range is not None
+        assert series.time_range.start == sy.Timestamp(25 * sy.TimeSpan.SECOND)

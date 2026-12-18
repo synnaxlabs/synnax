@@ -99,10 +99,10 @@ var _ = Describe("Timed iteration", func() {
 					stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
 					values[i] = int64(i)
 				}
-				Expect(unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps))).
+				Expect(WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps))).
 					To(Succeed())
 				for _, db := range []*unary.DB{data, other} {
-					Expect(unary.Write(ctx, db, stamps[0], telem.NewSeries(values))).
+					Expect(WriteUnary(ctx, db, stamps[0], telem.NewSeries(values))).
 						To(Succeed())
 				}
 			})
@@ -116,7 +116,7 @@ var _ = Describe("Timed iteration", func() {
 			) (channel.Frame, channel.Frame) {
 				GinkgoHelper()
 				iter := MustOpen(db.OpenIterator(
-					unary.IterRange(telem.TimeRangeMax),
+					unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 					cfg,
 				))
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -132,7 +132,7 @@ var _ = Describe("Timed iteration", func() {
 			) (channel.Frame, channel.Frame) {
 				GinkgoHelper()
 				iter := MustOpen(db.OpenIterator(
-					unary.IterRange(telem.TimeRangeMax),
+					unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 					cfg,
 				))
 				Expect(iter.SeekLast(ctx)).To(BeTrue())
@@ -207,7 +207,7 @@ var _ = Describe("Timed iteration", func() {
 
 			It("Should give the stamps of a backward read", func(ctx SpecContext) {
 				iter := MustOpen(data.OpenIterator(
-					unary.IterRange(telem.TimeRangeMax),
+					unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 					unary.IteratorConfig{Timed: true},
 				))
 				Expect(iter.SeekLast(ctx)).To(BeTrue())
@@ -239,7 +239,7 @@ var _ = Describe("Timed iteration", func() {
 								float64(stamps[i])/float64(telem.Second),
 							)
 						}
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							db,
 							stamps[span[0]],
@@ -347,14 +347,14 @@ var _ = Describe("Timed iteration", func() {
 					for i := range values {
 						values[i] = int64(100 + i)
 					}
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						rewritten[0],
 						telem.NewSeries(rewritten),
 					)).To(Succeed())
 					Expect(
-						unary.Write(ctx, other, rewritten[0], telem.NewSeries(values)),
+						WriteUnary(ctx, other, rewritten[0], telem.NewSeries(values)),
 					).
 						To(Succeed())
 					fr, time := readTimed(ctx, other, cfg)
@@ -379,14 +379,14 @@ var _ = Describe("Timed iteration", func() {
 						for i := range later {
 							later[i] = stamps[i] + 20*telem.SecondTS
 						}
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							later[0],
 							telem.NewSeries(later),
 						)).To(Succeed())
 						for _, db := range []*unary.DB{data, other} {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								db,
 								later[0],
@@ -404,7 +404,7 @@ var _ = Describe("Timed iteration", func() {
 					cache := unary.NewStampCache()
 					timed := unary.IteratorConfig{Timed: true, Stamps: cache}
 					Expect(read(MustOpen(data.OpenIterator(
-						unary.IterRange(telem.TimeRangeMax),
+						unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 						timed,
 					)))).To(BeTrue())
 					allocs := func(cfg unary.IteratorConfig) float64 {
@@ -417,14 +417,14 @@ var _ = Describe("Timed iteration", func() {
 						)
 						if reused {
 							iter = MustOpen(other.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 								cfg,
 							))
 						}
 						n := testing.AllocsPerRun(20, func() {
 							if !reused {
 								if iter, err = other.OpenIterator(
-									unary.IterRange(telem.TimeRangeMax),
+									unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 									cfg,
 								); err != nil {
 									return

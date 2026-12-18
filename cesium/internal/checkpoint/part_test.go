@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -292,6 +293,68 @@ var _ = Describe("Parts", func() {
 			Expect(partFiles()).To(BeEmpty())
 			switchTo(3, withSealed(sealed(1, 10)), "0000000000000002.part")
 		})
+
+	// kept returns the identities of the segments of key 5 in s with a Kept mark.
+	kept := func(s *state.Snapshot) set.Set[uint64] {
+		GinkgoHelper()
+		Expect(s.Channels).To(HaveLen(1))
+		out := set.New[uint64]()
+		for seg := range s.Channels[0].All() {
+			if seg.Kept {
+				out.Add(seg.ID)
+			}
+		}
+		return out
+	}
+
+	It("Should keep the Kept mark of a segment record in a part", func() {
+		one, three := sealed(1, 10), sealed(3, 30)
+		one.Kept, three.Kept = true, true
+		switchTo(2, withSealed(one, sealed(2, 20), three), partFile)
+		Expect(kept(load(2))).To(Equal(set.New[uint64](1, 3)))
+	})
+
+	It("Should write a part again under a new identity when a segment in it gains "+
+		"a Kept mark", func() {
+		switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)), partFile)
+		two := sealed(2, 20)
+		two.Kept = true
+		// The root keeps the part of the head before for readers.
+		switchTo(
+			3,
+			withSealed(sealed(1, 10), two, sealed(3, 30)),
+			partFile,
+			"0000000000000002.part",
+		)
+		Expect(kept(load(3))).To(Equal(set.New[uint64](2)))
+	})
+
+	It("Should keep a candidate of a rewrite in the head at a switch", func() {
+		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		s.Candidates = []uint64{2}
+		switchTo(2, s, partFile)
+		_, head := MustSucceed2(checkpoint.Read(fs, 2))
+		Expect(ids(head)).To(Equal([]uint64{2, 100}))
+		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
+	})
+
+	It("Should kill the part record of a segment that turns into a candidate, and "+
+		"keep the segment in the head", func() {
+		switchTo(
+			2,
+			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
+			partFile,
+		)
+		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		s.Candidates = []uint64{2}
+		switchTo(3, s, partFile)
+		b := fileBytes(fs, checkpoint.Name(3))
+		off, n := section(b, sectionDead)
+		Expect(b[off : off+n]).To(Equal([]byte{0b010}))
+		_, head := MustSucceed2(checkpoint.Read(fs, 3))
+		Expect(ids(head)).To(Equal([]uint64{2, 100}))
+		Expect(ids(load(3))).To(Equal([]uint64{1, 2, 3, 100}))
+	})
 
 	It("Should drop a part whose segments are all dead", func() {
 		switchTo(2, withSealed(sealed(1, 10)), partFile)

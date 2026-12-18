@@ -222,6 +222,31 @@ var _ = Describe("Service", func() {
 			Entry("edge", func(s *mqtt.Service) config.Store { return s.Edge }),
 		)
 
+		It("Should keep an edge tag whose command channel is missing, with no command",
+			func(ctx SpecContext) {
+				data := MustSucceed(MustSucceed(svc.Edge.Decode(
+					ctx,
+					3,
+					msgpack.EncodedJSON{
+						"group":     "plant",
+						"edge_node": "synnax",
+						"tags": []any{map[string]any{
+							"key":  "tag-1",
+							"name": "pressure",
+							"command": map[string]any{
+								"type":    "channel",
+								"channel": 424242,
+							},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(data["tags"]).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("name", "pressure"),
+					HaveKeyWithValue("command", HaveKeyWithValue("type", "none")),
+				)))
+			},
+		)
+
 		It("Should import a v2 read config as the same config at v3", func(
 			ctx SpecContext,
 		) {
@@ -259,6 +284,31 @@ var _ = Describe("Service", func() {
 			Expect(
 				MustSucceed(svc.Read.Decode(ctx, 2, cfg)).Normalize(ctx, db),
 			).To(Equal(v3))
+		})
+
+		It("Should keep a Sparkplug target whose command channel is missing, with "+
+			"no command", func(ctx SpecContext) {
+			b := createBroker(ctx, uuid.New())
+			cfg := msgpack.EncodedJSON{"device": b.Key, "targets": []any{
+				map[string]any{
+					"key":       "valve",
+					"type":      "sparkplug",
+					"group":     "plant",
+					"edge_node": "line1",
+					"tag":       "valve",
+					"command":   map[string]any{"type": "channel", "channel": 999999},
+				},
+			}}
+			normalized := MustSucceed(
+				MustSucceed(svc.Write.Decode(ctx, 3, cfg)).Normalize(ctx, db),
+			)
+			var got mqtt.WriteConfig
+			Expect(normalized.Unmarshal(&got)).To(Succeed())
+			Expect(got.Targets).To(HaveLen(1))
+			target, ok := got.Targets[0].Variant.(mqtt.SparkplugWriteTarget)
+			Expect(ok).To(BeTrue())
+			Expect(target.Tag).To(Equal("valve"))
+			Expect(target.Command.Variant).To(Equal(mqtt.NoneWriteCommand{}))
 		})
 	})
 

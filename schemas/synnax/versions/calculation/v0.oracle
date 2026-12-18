@@ -16,16 +16,17 @@ Key = uuid {
 }
 
 Window struct {
-    reset    channel.Key?   {
+    reset    channel.Key?    {
         @doc value """
             is the channel whose samples reset the window. When absent, only the
             duration resets it.
         """
     }
-    duration telem.TimeSpan = 0 {
-        @doc value """
-            is the interval at which the window resets. Zero resets it on no timer.
+    duration telem.TimeSpan? {
+        @doc value   """
+            is the interval at which the window resets. Absent when no timer resets it.
         """
+        @validate gt 0s
     }
 
     @doc value  "is the span of samples that a windowed operation aggregates."

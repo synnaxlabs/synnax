@@ -21,9 +21,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -32,8 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -51,7 +49,6 @@ var (
 	// seal seals the tokens of keyed creates in specs.
 	seal        cipher.AEAD
 	db          *gorp.DB
-	node        disttestutil.Node
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -76,50 +73,16 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = disttestutil.NewNode(ctx)
-	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		DB:         db,
-		WeakHashes: new(true),
-	}))
-	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB: db,
-	}))
-	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
-	fixture := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
-		DB:     db,
-		User:   userSvc,
-		Status: statusSvc,
-	}))
-	root, _ = MustSucceed2(user.ProvisionRoot(
-		ctx,
-		userSvc,
-		passwordSvc,
-		creds,
-		fixture.RBAC.Builtin.OwnerKey,
-	))
-	rbacSvc, rackSvc = fixture.RBAC, fixture.Rack
-	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: auth.Authenticators{
-			Password: passwordSvc,
-			APIKey:   apiKeySvc,
-		},
-	}))
+	services := authtestutil.Open(ctx, creds)
+	db, root = services.DB, services.Root
+	passwordSvc, userSvc = services.Password, services.User
+	apiKeySvc, rbacSvc, rackSvc = services.APIKey, services.RBAC, services.Rack
+	authSvc = services.OpenAuth(ctx, nil)
 	seal = MustSucceed(cipher.NewGCMWithRandomNonce(
 		MustSucceed(aes.NewCipher(make([]byte, 32))),
 	))
 	apiSvc = newService(authSvc)
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		IdempotencySecret: []byte("secret"),
-		Holders:           taskconfig.NewHolders(),
-		DB:                db,
-		RBAC:              rbacSvc,
-		Held:              apiauth.HeldTables(),
-	}))
+	binder := services.NewBinder()
 	createKey = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	retrieveKeys = bind.Read(binder, func(
 		ctx context.Context,

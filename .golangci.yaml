@@ -26,6 +26,7 @@ linters:
     - wrapverb
     - errvar
     - receive
+    - fprint
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -245,7 +246,9 @@ linters:
         type: "module"
         description: >
           Forbids formatting an error argument of errors.Newf with a verb other than %w.
-          Only %w makes the argument a cause that errors.Is and errors.As find.
+          Only %w makes the argument a cause that errors.Is and errors.As find. Also
+          flags fmt.Sprintf or fmt.Sprint inside errors.Wrap or errors.New, and suggests
+          errors.Wrapf or errors.Newf.
       errvar:
         type: "module"
         description: >
@@ -256,6 +259,11 @@ linters:
         description: >
           Forbids a bare channel receive in the body of a Ginkgo node. Eventually with
           Receive or BeClosed fails the spec when no value comes.
+      fprint:
+        type: "module"
+        description: >
+          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln,
+          except on a *strings.Builder or a *bytes.Buffer.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

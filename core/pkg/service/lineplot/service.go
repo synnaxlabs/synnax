@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -64,6 +65,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Ranger *ranger.Service
+	// Channel holds the channels whose data types the x1 kind of each line plot
+	// matches.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -76,6 +82,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Color = override.Nil(c.Color, other.Color)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	return c
 }
 
@@ -86,6 +93,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("color", c.Color)
 	v.NotNil("ranger", c.Ranger)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -101,6 +109,8 @@ type Service struct {
 // OpenService instantiates a new line plot service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
 // list. See ServiceConfig for the fields to set.
+// The caller runs Writer.SyncAllKinds once after the service opens, so the x1 kind of
+// each stored plot matches its channel.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -119,11 +129,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Indexes: s.indexes.all(),
 		References: append(
 			s.indexes.references(),
-			channelsReference(),
+			s.channelsReference(),
 		),
 		Migrations: newMigrations(),
-		// A channel or named color delete, or a retarget, rewrites the line plot
-		// outside any line plot write, so the service sends it as a create.
+		// A named color delete, or a retarget, rewrites the line plot outside any line
+		// plot write, so the service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, p *LinePlot) error {
 			s.state.Dispatcher().
 				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: *p}))
@@ -177,6 +187,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 		color:      s.cfg.Color,
 		ranger:     s.cfg.Ranger,
+		channel:    s.cfg.Channel,
 	}
 }
 
