@@ -89,23 +89,9 @@ func newMetaCodec() encoding.Codec {
 // holds at most 4 GiB, and a commit can take a segment past the cap.
 const maxSegmentSize = 1 << 30
 
-func mergeAndValidateOptions(o *options) error {
-	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
-	o.fs = override.Nil(xfs.Default, o.fs)
-	o.clock = override.Nil(xtime.Real, o.clock)
-	if o.random == nil {
-		var entropy [16]byte
-		if _, err := crand.Read(entropy[:]); err != nil {
-			return err
-		}
-		o.random = rand.NewPCG(
-			binary.LittleEndian.Uint64(entropy[:8]),
-			binary.LittleEndian.Uint64(entropy[8:]),
-		)
-	}
-	if o.executor == nil {
-		o.executor = func(f func()) { go f() }
-	}
+// mergeLogSizes sets the default log file size and delete reserve, and returns an
+// error when either is out of range.
+func (o *options) mergeLogSizes() error {
 	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
 	o.logDeleteReserve = override.Numeric(
 		int64(log.DeleteReserve),
@@ -134,6 +120,29 @@ func mergeAndValidateOptions(o *options) error {
 			log.BlockSize,
 			least,
 		)
+	}
+	return nil
+}
+
+func mergeAndValidateOptions(o *options) error {
+	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
+	o.fs = override.Nil(xfs.Default, o.fs)
+	o.clock = override.Nil(xtime.Real, o.clock)
+	if o.random == nil {
+		var entropy [16]byte
+		if _, err := crand.Read(entropy[:]); err != nil {
+			return err
+		}
+		o.random = rand.NewPCG(
+			binary.LittleEndian.Uint64(entropy[:8]),
+			binary.LittleEndian.Uint64(entropy[8:]),
+		)
+	}
+	if o.executor == nil {
+		o.executor = func(f func()) { go f() }
+	}
+	if err := o.mergeLogSizes(); err != nil {
+		return err
 	}
 	if o.readsChecked && !o.pointerLog {
 		return errors.Wrap(

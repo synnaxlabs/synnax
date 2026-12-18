@@ -70,19 +70,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Timed:         timed.Contains(key),
 			Stamps:        it.stamps,
 		}
-		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, it)
-			if iterErr != nil {
-				return nil, iterErr
-			}
-			internal = append(internal, iter)
-			continue
-		}
-		uDB, ok := db.mu.dbs.unary[key]
-		if !ok {
-			return nil, db.noChannelError(key)
-		}
-		u, err := uDB.OpenIterator(ucfg)
+		u, err := db.openChannelIterator(key, ucfg, it)
 		if err != nil {
 			return nil, err
 		}
@@ -90,6 +78,22 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	it.internal = internal
 	return it, nil
+}
+
+// openChannelIterator opens the iterator of it over the channel with key.
+func (db *DB) openChannelIterator(
+	key ChannelKey,
+	cfg unary.IteratorConfig,
+	it *Iterator,
+) (*unary.Iterator, error) {
+	if db.engine != nil {
+		return db.openLogIterator(key, cfg, it)
+	}
+	uDB, ok := db.mu.dbs.unary[key]
+	if !ok {
+		return nil, db.noChannelError(key)
+	}
+	return uDB.OpenIterator(cfg)
 }
 
 // validateTimed returns an error that wraps validate.ErrValidation for the first timed

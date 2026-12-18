@@ -432,27 +432,14 @@ func (w *logWriter) write(
 		return w.writeData(ctx, fr, uint32(n), skip)
 	}
 	if skip != nil && skip(w.clock) {
-		for _, k := range fr.RawKeys() {
-			if _, ok := w.byKey[k]; ok || k == w.clock {
-				w.excluded = append(w.excluded, k)
-			}
-		}
-		return fr.ExcludeKeys(w.excluded), true, nil
+		return w.excludeAll(fr), true, nil
 	}
 	first, last, step, err := w.checkOrder(clock)
 	if err != nil {
 		return fr, false, err
 	}
-	if taking {
-		if err = w.takeClock(ctx, first); err != nil {
-			return fr, false, err
-		}
-	}
-	if w.idle {
-		if err = w.st.ClaimFrom(ctx, first); err != nil {
-			return fr, false, err
-		}
-		w.idle = false
+	if err = w.claimWrite(ctx, first, taking); err != nil {
+		return fr, false, err
 	}
 	if refused, err := w.stretch(ctx, n, first, skip); err != nil || refused {
 		return fr, refused, err
@@ -480,6 +467,38 @@ func (w *logWriter) write(
 		s.Alignment, s.TimeRange = alignment, tr
 		fr.SetRawSeriesAt(i, s)
 	}
+	w.landWrite(n, first, last, step)
+	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+}
+
+// claimWrite takes the clock for a write from first when taking is set, and claims
+// the channels of an idle writer from first.
+func (w *logWriter) claimWrite(
+	ctx context.Context,
+	first telem.TimeStamp,
+	taking bool,
+) error {
+	if taking {
+		if err := w.takeClock(ctx, first); err != nil {
+			return err
+		}
+	}
+	if w.idle {
+		if err := w.st.ClaimFrom(ctx, first); err != nil {
+			return err
+		}
+		w.idle = false
+	}
+	return nil
+}
+
+// landWrite moves w past a write of n samples from first to last, and publishes where
+// the next write lands.
+func (w *logWriter) landWrite(
+	n int64,
+	first, last telem.TimeStamp,
+	step telem.TimeSpan,
+) {
 	if w.samples == 0 {
 		w.from, w.first = w.next, first
 	}
@@ -490,7 +509,16 @@ func (w *logWriter) write(
 	if !w.unstored {
 		w.st.Publish(telem.NewAlignment(w.number, w.next))
 	}
-	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+}
+
+// excludeAll returns fr without the keys that w writes.
+func (w *logWriter) excludeAll(fr Frame) Frame {
+	for _, k := range fr.RawKeys() {
+		if _, ok := w.byKey[k]; ok || k == w.clock {
+			w.excluded = append(w.excluded, k)
+		}
+	}
+	return fr.ExcludeKeys(w.excluded)
 }
 
 // takeClock makes w, a writer of data against the stored stamps of its clock, a writer

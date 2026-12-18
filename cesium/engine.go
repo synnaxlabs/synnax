@@ -112,24 +112,8 @@ type engine struct {
 	drained chan struct{}
 }
 
-// openEngine recovers the database of the root of o, or makes a new one in an empty
-// root, and returns the recovered state. It refuses a root that holds the old layout
-// with errors.ErrUnsupported.
-func openEngine(o *options) (*engine, *state.Snapshot, error) {
-	r := &recovery{fs: o.fs, logSize: o.logFileSize}
-	old, err := r.list()
-	if err != nil {
-		return nil, nil, err
-	}
-	// pickHead removes each head that is not complete, and such a head can be all that
-	// shows that its log is lost.
-	if err = r.checkLogs(); err != nil {
-		return nil, nil, err
-	}
-	snapshot, err := r.pickHead()
-	if err != nil {
-		return nil, nil, err
-	}
+// newEngine returns an engine for the options in o, with no state and nothing open.
+func newEngine(o *options) *engine {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
@@ -150,6 +134,28 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	}
 	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
+	return e
+}
+
+// openEngine recovers the database of the root of o, or makes a new one in an empty
+// root, and returns the recovered state. It refuses a root that holds the old layout
+// with errors.ErrUnsupported.
+func openEngine(o *options) (*engine, *state.Snapshot, error) {
+	r := &recovery{fs: o.fs, logSize: o.logFileSize}
+	old, err := r.list()
+	if err != nil {
+		return nil, nil, err
+	}
+	// pickHead removes each head that is not complete, and such a head can be all that
+	// shows that its log is lost.
+	if err = r.checkLogs(); err != nil {
+		return nil, nil, err
+	}
+	snapshot, err := r.pickHead()
+	if err != nil {
+		return nil, nil, err
+	}
+	e := newEngine(o)
 	if snapshot == nil {
 		if old {
 			return nil, nil, errors.Wrap(
