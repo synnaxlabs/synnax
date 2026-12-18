@@ -83,16 +83,20 @@ type logView struct {
 type viewKey struct {
 	ch  *state.Channel
 	win *checkpoint.Window
-	// A frozen key keeps ch. A failed freeze keeps its registration until a retry or
-	// Close.
+	// A frozen key keeps ch and the use of count, the load of ch, so the files that ch
+	// names stay until Close. It reads windows of its parts as a live key does.
 	frozen bool
+	count  uint64
+	// named reports whether a frozen key holds in clocks every clock that the records
+	// of its parts can name. A failed freeze retries until it does.
+	named  bool
+	clocks []uint32
 	fault  *partFault
 }
 
 type partFault struct {
 	err error
-	// A failed freeze keeps the old registration and the clocks it already held.
-	count  uint64
+	// A failed freeze keeps the clocks that the view already held.
 	clocks []uint32
 }
 
@@ -172,7 +176,6 @@ func (v *logView) load() {
 	v.moved = false
 	count := v.e.register()
 	original := len(v.keys)
-	var transferred []uint64
 	for {
 		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
 		loaded := v.e.state.Load(v.keys, v.next)
@@ -185,18 +188,13 @@ func (v *logView) load() {
 			return
 		}
 		// The keys freeze first, so the reach covers the ranges of a key that freezes.
-		transferred = v.freeze(transferred)
+		v.freeze()
 		v.readParts()
 		if !v.addClocks() {
 			break
 		}
 	}
 	v.settle(original)
-	// A frozen key can name a clock in a later pass. Its registration prevents reuse
-	// of the clock key until settlement.
-	for _, old := range transferred {
-		v.release(old, 1)
-	}
 	if v.live == 0 {
 		v.e.unregister(count)
 		return
@@ -218,30 +216,32 @@ func (v *logView) load() {
 	v.cur, v.loaded = count, true
 }
 
-// Before the first load, the published order can prove a miss without reading parts.
-// Leave the view unloaded so wider bounds still check the parts. This holds only while
-// the state keeps a copy of each part record.
+// The retained and parted stamps together bound the gaps between consecutive samples.
+// Leave a miss unloaded so wider bounds still check the parts.
 func (v *logView) outside() bool {
-	parted := false
-	for _, ch := range v.next {
-		if ch != nil && ch.Oldest != 0 {
-			parted = true
-			break
-		}
-	}
-	if !parted {
+	if v.bounds.Start >= v.bounds.End {
 		return false
 	}
+	parted := false
 	for _, ch := range v.next[1 : len(v.keys)-len(v.extra)] {
 		if ch == nil {
 			continue
 		}
-		r, ok := ch.At(ch.SearchGE(v.bounds.Start))
-		if ok && r.TimeRange().OverlapsWith(v.bounds) {
+		parted = parted || ch.Oldest != 0
+		if ch.Last() < v.bounds.Start {
+			continue
+		}
+		if r, ok := ch.At(0); ok && r.Start < v.bounds.End {
 			return false
 		}
+		if ch.Oldest != 0 {
+			if before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End); err != nil ||
+				!before {
+				return false
+			}
+		}
 	}
-	return true
+	return parted
 }
 
 // given returns key i as the load in next gives it: with its last Channel when it is
@@ -290,21 +290,23 @@ func (v *logView) growReach() {
 	}
 }
 
-// inParts reports whether a part holds records of the Channel of key i in next, which
-// the key takes.
+// inParts reports whether a part holds records of the Channel that key i takes from the
+// load in next.
 func (v *logView) inParts(i int) bool {
-	return !v.chs[i].frozen && v.next[i] != nil && v.next[i].Oldest != 0
+	ch := v.given(i).ch
+	return ch != nil && ch.Oldest != 0
 }
 
-// window sets the Window of key i for its Channel in next and the stamps of tr, or nil
-// when no part holds the key. It keeps the Window that serves them.
+// window sets the Window of key i for the Channel that it takes from the load in next
+// and the stamps of tr, or nil when no part holds the key. It keeps the Window that
+// serves them.
 func (v *logView) window(i int, tr telem.TimeRange) {
 	k := &v.chs[i]
 	if !v.inParts(i) || k.fault != nil {
 		k.win = nil
 		return
 	}
-	ch := v.next[i]
+	ch := v.given(i).ch
 	last := tr.End
 	if tr.Start < last {
 		last--
@@ -319,35 +321,35 @@ func (v *logView) window(i int, tr telem.TimeRange) {
 		k.win = w
 	}
 	if invariants.Enabled {
-		// The state still holds a copy of each record that a part holds. The read does
-		// without them here, so each spec shows that the parts alone are enough.
-		v.next[i] = ch.WithRecords(nil)
 		checkWindow(ch, v.given(i).merge(), tr)
 	}
 }
 
-// checkWindow panics when m does not give the ranges of ch that overlap tr.
+// checkWindow panics when m lacks a pointer of ch that overlaps tr, or gives one from
+// the parts after the last stamp in parts of ch.
 func checkWindow(ch *state.Channel, m checkpoint.Merge, tr telem.TimeRange) {
-	got, gotOK := m.SeekGE(tr.Start)
-	for i := ch.SearchGE(tr.Start); ; i++ {
-		want, wantOK := ch.At(i)
-		gotOK = gotOK && got.Start < tr.End
-		wantOK = wantOK && want.Start < tr.End
-		if !gotOK && !wantOK {
-			return
+	want := ch.SearchGE(tr.Start)
+	for got, ok := m.SeekGE(tr.Start); ok && got.Start < tr.End; got, ok = m.Next(got) {
+		if held, found := ch.At(want); found && held.Pointer == got.Pointer {
+			want++
+			continue
 		}
-		if gotOK != wantOK || got.Segment.ID != want.Segment.ID ||
-			got.Pointer != want.Pointer || got.Start != want.Start {
+		if got.Pointer.Last > ch.PartedLast {
 			panic(errors.Newf(
-				"cesium: the parts of key %d give the range %+v (%t), not %+v (%t)",
+				"cesium: a part holds a sample of key %d at %d, after its last stamp "+
+					"in parts, %d",
 				ch.Key,
-				got,
-				gotOK,
-				want,
-				wantOK,
+				got.Pointer.Last,
+				ch.PartedLast,
 			))
 		}
-		got, gotOK = m.Next(got)
+	}
+	if held, ok := ch.At(want); ok && held.Pointer.First < tr.End {
+		panic(errors.Newf(
+			"cesium: a read of key %d lacks the pointer %+v that the state holds",
+			ch.Key,
+			held.Pointer,
+		))
 	}
 }
 
@@ -361,6 +363,7 @@ func (v *logView) addClocks() bool {
 			continue
 		}
 		v.addNamed(k.ch.Clocks())
+		v.addNamed(k.clocks)
 		if k.win != nil {
 			v.addNamed(k.win.Clocks())
 		}
@@ -417,34 +420,28 @@ func (v *logView) cut() bool {
 
 // freeze freezes each live key that the load in next drops, and every live key when the
 // load drops a clock or cuts its stamps. It leaves the keys that have no Channel yet to
-// settle. It appends to transferred the count of each key that it froze with its
-// records, for load to release.
-func (v *logView) freeze(transferred []uint64) []uint64 {
+// settle.
+func (v *logView) freeze() {
 	cut := v.cut()
 	for i, next := range v.next {
 		k := v.chs[i]
-		count := v.cur
 		if k.frozen {
-			if k.fault == nil || k.fault.err != nil {
+			if k.named || k.fault == nil || k.fault.err != nil {
 				continue
 			}
-			count = k.fault.count
 		} else {
 			if k.ch == nil || (!cut && next != nil) {
 				continue
 			}
 			v.live--
+			v.chs[i].frozen, v.chs[i].count = true, v.cur
 			if k.fault != nil {
-				v.pin(k.fault, count)
-				v.chs[i].frozen = true
+				v.pin(k.fault)
 				continue
 			}
 		}
-		if v.hold(i, k.ch, count) {
-			transferred = append(transferred, count)
-		}
+		v.hold(i)
 	}
-	return transferred
 }
 
 // settle freezes the live keys without a Channel that cannot load on, once next holds
@@ -480,17 +477,17 @@ func (v *logView) timesFrozen(i int) bool {
 	if !v.isClock(i) {
 		return false
 	}
+	clock := v.keys[i]
 	for j, k := range v.chs {
 		if !v.isClock(j) && k.frozen && k.ch != nil && k.fault == nil &&
-			slices.Contains(k.ch.Clocks(), v.keys[i]) {
+			(slices.Contains(k.ch.Clocks(), clock) || slices.Contains(k.clocks, clock)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (v *logView) pin(f *partFault, count uint64) {
-	f.count = count
+func (v *logView) pin(f *partFault) {
 	for i, k := range v.chs {
 		if v.isClock(i) && k.ch != nil {
 			f.clocks = append(f.clocks, v.keys[i])
@@ -500,13 +497,13 @@ func (v *logView) pin(f *partFault, count uint64) {
 
 // A sibling can adopt another clock while the freeze waits. After a cut that clock
 // might give the same sample count and different stamps.
-func (v *logView) checkClocks(i int, ch *state.Channel, f *partFault) {
+func (v *logView) checkClocks(i int, clocks []uint32, f *partFault) {
 	for j, k := range v.chs {
 		if !v.isClock(j) || k.ch == nil || k.ch.Cuts == 0 {
 			continue
 		}
 		clock := v.keys[j]
-		if !slices.Contains(f.clocks, clock) && slices.Contains(ch.Clocks(), clock) {
+		if !slices.Contains(f.clocks, clock) && slices.Contains(clocks, clock) {
 			if v.lost == nil {
 				v.lost = make(map[int][]uint32)
 			}
@@ -515,37 +512,29 @@ func (v *logView) checkClocks(i int, ch *state.Channel, f *partFault) {
 	}
 }
 
-// hold freezes key i with every record of ch, and reports whether it could read them. A
-// frozen key needs all records for a wider seek. A failed load keeps the original
-// registration across switches for a retry.
-func (v *logView) hold(i int, ch *state.Channel, count uint64) bool {
-	if ch.Oldest != 0 {
-		records, err := v.e.ckpt.Cache().Range(
-			ch.Key,
-			ch.Parts,
-			ch.Oldest,
-			ch.Newest,
-			ch.Kills,
-		)
-		if err != nil {
-			f := v.chs[i].fault
-			if f == nil {
-				f = &partFault{}
-				v.pin(f, count)
-			}
-			f.err = err
-			v.chs[i] = viewKey{ch: ch, frozen: true, fault: f}
-			v.failed = true
-			return false
-		}
-		ch = ch.WithRecords(records)
-		if f := v.chs[i].fault; f != nil && !v.isClock(i) {
-			v.checkClocks(i, ch, f)
-		}
+// hold finishes the freeze of key i. A frozen data key reads parts that no load of a
+// clock reached yet, so it first names each clock that its parts can name. A failed
+// read keeps the key frozen with its use for a retry.
+func (v *logView) hold(i int) {
+	k := &v.chs[i]
+	if v.isClock(i) || k.ch.Oldest == 0 {
+		k.named, k.fault = true, nil
+		return
 	}
-	v.e.hold(ch)
-	v.chs[i] = viewKey{ch: ch, frozen: true}
-	return true
+	clocks, err := v.e.ckpt.Cache().Clocks(k.ch)
+	if err != nil {
+		if k.fault == nil {
+			k.fault = &partFault{}
+			v.pin(k.fault)
+		}
+		k.fault.err, k.win = err, nil
+		v.failed = true
+		return
+	}
+	if k.fault != nil {
+		v.checkClocks(i, slices.Concat(k.ch.Clocks(), clocks), k.fault)
+	}
+	k.named, k.clocks, k.fault = true, clocks, nil
 }
 
 // use adds n uses of count and reports whether the view already held it.
@@ -587,7 +576,7 @@ func (v *logView) reset(seek bool) {
 	v.failed, v.moved = false, true
 	for i := range v.chs {
 		k := &v.chs[i]
-		if k.frozen && k.fault != nil {
+		if k.frozen && k.fault != nil && !k.named {
 			k.fault.err = nil
 		} else {
 			k.fault = nil
@@ -605,13 +594,8 @@ func (v *logView) close() {
 		v.release(v.cur, v.live)
 	}
 	for _, k := range v.chs {
-		if !k.frozen {
-			continue
-		}
-		if k.fault != nil {
-			v.release(k.fault.count, 1)
-		} else if k.ch != nil {
-			v.e.unhold(k.ch)
+		if k.frozen && k.ch != nil {
+			v.release(k.count, 1)
 		}
 	}
 	v.fresh, v.loaded, v.live = false, false, len(v.keys)

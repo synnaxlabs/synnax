@@ -532,42 +532,6 @@ var _ = Describe("Recovery", func() {
 		)
 	})
 
-	It("Should refuse a head that names a missing part", func(ctx SpecContext) {
-		cycle(ctx)
-		h, _ := MustSucceed2(checkpoint.Read(fs, 1))
-		failed := make(chan error, 1)
-		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         fs,
-			DB:         h.DB,
-			LogSize:    log.FileSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   func(_ uint64, err error) { failed <- err },
-			Executor:   func(f func()) { go f() },
-			PartSize:   1,
-		}))
-		c.Head(2, &state.Snapshot{
-			Limits: state.Limits{Segments: 2, Alignments: 2},
-			Channels: []*state.Channel{state.NewChannel(1, state.Segment{
-				ID: 1, Clock: 1, Version: 1, DataType: 1, Sealed: true,
-			})},
-		})
-		stopped, stop := context.WithCancel(ctx)
-		stop()
-		c.Run(stopped)
-		Expect(failed).ToNot(Receive())
-		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
-		// A switch makes the log of head 2 durable before the head.
-		f := MustSucceed(fs.Open(log.Name(2), os.O_RDWR|os.O_CREATE))
-		header := log.Header{DB: h.DB, Generation: 2, Size: minLogFileSize}
-		MustSucceed(f.WriteAt(header.Encode(0), 0))
-		Expect(f.Truncate(minLogFileSize)).To(Succeed())
-		Expect(f.Close()).To(Succeed())
-		Expect(open(ctx)).Error().To(And(
-			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("part 1 that head 2 names is missing")),
-		))
-	})
-
 	It("Should open a head that names parts, keep them at the next switch, and remove "+
 		"a part that no head names", func(ctx SpecContext) {
 		open := func() *cesium.DB {

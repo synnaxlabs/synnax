@@ -78,6 +78,77 @@ var _ = Describe("Writer", func() {
 		return MustSucceed(s.OpenWriter(context.Background(), cfg))
 	}
 
+	DescribeTable("Should refuse a writer only between pointers of one stretch",
+		func(leftInPart, rightInPart bool, index, searches int) {
+			h := head(5, 3)
+			left := pointer(1, 0, 10, 10, 0, 4, 1)
+			var right state.Pointer
+			if index >= 0 {
+				right = pointer(1, uint32(index), 30, 30, 0, 4, 1)
+			}
+			var held []state.Segment
+			keep := func(id uint64, p state.Pointer) {
+				held = append(held, state.Segment{
+					ID: id, Clock: 5, Version: 1, DataType: 4, Sealed: true, Length: 4,
+					Pointers: state.NewPointers(p),
+				})
+			}
+			if !leftInPart {
+				keep(1, left)
+			}
+			if !rightInPart {
+				keep(2, right)
+			}
+			ch := state.NewChannel(5, held...)
+			ch.Oldest, ch.Newest, ch.PartedLast = 7, 7, 30
+			h.Channels = []*state.Channel{ch}
+			loads := 0
+			start(h, func(cfg *state.Config) {
+				cfg.Parts = []state.Part{{ID: 7}}
+				cfg.Preload = func(
+					pre []state.Preload,
+					n state.Needs,
+				) ([]state.Preload, error) {
+					loads++
+					Expect(loads).To(BeNumerically("<=", searches))
+					p := state.Preload{Key: 5, Parts: s.Channel(5).Parts}
+					if slices.Contains(n.Neighbors, uint32(5)) {
+						p.Neighbors = true
+						if slices.Contains(n.Previous, uint32(5)) {
+							Expect(leftInPart).To(BeTrue())
+							p.Before = left
+						} else {
+							p.Earlier = leftInPart
+						}
+						if rightInPart {
+							p.After = right
+						}
+					} else {
+						p.Earlier, p.Later = leftInPart, rightInPart
+					}
+					return append(pre[:0], p), nil
+				}
+			})
+			w, err := s.OpenWriter(context.Background(), clockWriter(20, true, 5))
+			Expect(loads).To(Equal(searches))
+			if index != 1 {
+				Expect(err).ToNot(HaveOccurred())
+				Expect(w.Close()).To(Succeed())
+				return
+			}
+			Expect(err).To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
+			))
+		},
+		Entry("first pointer in a part", true, false, 1, 3),
+		Entry("second pointer in a part", false, true, 1, 2),
+		Entry("both pointers in parts", true, true, 1, 3),
+		Entry("no later pointer", true, true, -1, 2),
+		Entry("a new stretch", true, true, 0, 2),
+		Entry("a missing sample between the pointers", true, true, 2, 3),
+	)
+
 	It("Should return at the deadline of an open that waits for Run, and never run it",
 		func() {
 			a = &appended{}

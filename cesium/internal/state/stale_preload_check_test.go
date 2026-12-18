@@ -84,12 +84,15 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 		Expect(s.Parted(
 			5,
 			[]state.Tag{{Part: 7, Segment: record}},
-			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
+			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7, Size: 12}},
 			[]state.Part{{ID: 7}},
+			nil,
 			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
+		// The state no longer holds the segment, so only a load can give the record.
 		Expect(s.Channel(6).Oldest).To(Equal(uint64(7)))
+		Expect(segments(s.Channel(6))).To(BeEmpty())
 	})
 	// left expects that the steps and the delete between them made n loads, and that
 	// the state holds one sample of key 6 at each of stamps, and no other sample.

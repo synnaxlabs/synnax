@@ -73,7 +73,7 @@ func partOwner(fs xfs.FS) (c *checkpoint.Owner, failed *calls, stop func() error
 func keys(fs xfs.FS, generation uint64) []uint32 {
 	GinkgoHelper()
 	h, s := MustSucceed2(checkpoint.Read(fs, generation))
-	MustSucceed(checkpoint.LoadParts(fs, h, s))
+	MustSucceed(scanParts(fs, h, s))
 	out := make([]uint32, 0, len(s.Channels))
 	for _, ch := range s.Channels {
 		out = append(out, ch.Key)
@@ -149,6 +149,7 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 				_ []state.Tag,
 				_ []state.PartRange,
 				_ []state.Part,
+				_ []state.Kill,
 				ids []uint64,
 			) {
 				mu.Lock()

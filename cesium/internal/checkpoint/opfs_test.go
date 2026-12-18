@@ -35,6 +35,8 @@ type opFS struct {
 	// bit. A negative count flips every read.
 	flips map[int64]int
 	reads map[int64]int
+	// flipped, when set, names the only file whose reads flips reach.
+	flipped string
 }
 
 func newOpFS(fs xfs.FS) *opFS {
@@ -135,6 +137,9 @@ func (f *opFile) ReadAt(p []byte, off int64) (int, error) {
 	}
 	f.fs.mu.Lock()
 	defer f.fs.mu.Unlock()
+	if f.fs.flipped != "" && f.name != f.fs.flipped {
+		return n, err
+	}
 	for at, left := range f.fs.flips {
 		if at < off || at >= off+int64(n) {
 			continue

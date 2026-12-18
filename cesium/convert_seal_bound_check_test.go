@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -55,12 +56,35 @@ func headPointers(fs xfs.FS) map[uint64]map[cesium.ChannelKey][]int {
 		}
 		g := MustSucceed(strconv.ParseUint(hex, 16, 64))
 		h, s := MustSucceed2(checkpoint.Read(fs, g))
-		MustSucceed(checkpoint.LoadParts(fs, h, s))
 		counts := map[cesium.ChannelKey][]int{}
 		for _, ch := range s.Channels {
 			for seg := range ch.All() {
 				counts[ch.Key] = append(counts[ch.Key], seg.Pointers.Len())
 			}
+		}
+		index := checkpoint.NewIndex(h, s)
+		o := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         h.DB,
+			LogSize:    1 << 20,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   func(uint64, error) {},
+			Executor:   func(f func()) { f() },
+			Parts:      index,
+		}))
+		for _, p := range index.Parts() {
+			Expect(o.Cache().Scan(
+				p,
+				func(key uint32) ([]state.Kill, bool) {
+					return slices.DeleteFunc(
+						slices.Clone(s.Kills),
+						func(k state.Kill) bool { return k.Key != key },
+					), true
+				},
+				func(key uint32, seg state.Segment) {
+					counts[key] = append(counts[key], seg.Pointers.Len())
+				},
+			)).To(Succeed())
 		}
 		heads[g] = counts
 	}

@@ -59,7 +59,7 @@ func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
 // decodeSectorOf decodes s, the first bytes up to a header sector of a file of size
 // bytes, as decodeSector does.
 func (f *format) decodeSectorOf(s []byte, size, file uint64) (Header, error) {
-	if allZero(s) {
+	if f.kind == kindHead && allZero(s) {
 		return Header{}, ErrIncomplete
 	}
 	if len(s) < sectorSize {
@@ -223,6 +223,9 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 	if bd.parts, err = f.parseParts(b, secs); err != nil {
 		return body{}, err
 	}
+	if bd.kills, err = f.parseKills(b, secs[sectionKills]); err != nil {
+		return body{}, err
+	}
 	if bd.channels, err = f.parseChannels(
 		b,
 		secs,
@@ -265,6 +268,28 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 		}
 	}
 	return bd, nil
+}
+
+// parseKills parses the kill records of a head.
+func (f *format) parseKills(b []byte, ks section) ([]state.Kill, error) {
+	if ks.count == 0 {
+		return nil, nil
+	}
+	kills := make([]state.Kill, ks.count)
+	for i := range kills {
+		r := b[ks.off+uint64(i)*uint64(f.sizes[sectionKills]):]
+		flags := binary.LittleEndian.Uint32(r[4:])
+		if flags&^flagAll != 0 {
+			return nil, f.corrupt("kill %d has unknown flags %#x", i, flags)
+		}
+		kills[i] = state.Kill{
+			Key:        binary.LittleEndian.Uint32(r),
+			All:        flags == flagAll,
+			Segment:    binary.LittleEndian.Uint64(r[8:]),
+			Generation: binary.LittleEndian.Uint64(r[16:]),
+		}
+	}
+	return kills, nil
 }
 
 // parseParts parses the part records of a head and their dead bitmaps. A bitmap runs to
@@ -393,9 +418,11 @@ func (f *format) parseChannels(
 }
 
 // parseChannel returns the channel of the channel record r of key, without its
-// segments, and with the part range that a head record names. hasSegs reports whether
-// the key has segment records. It returns an error when a head record names tombstones
-// or parts that the head lacks, or when the key has neither segment records nor parts.
+// segments, and with the part range, the parted size, and the last stamp in parts that
+// a head record holds. hasSegs reports whether the key has segment records. It returns
+// an error when a head record names tombstones or parts that the head lacks, or holds
+// a parted size or a last stamp in parts but names no part, or when the key has
+// neither segment records nor parts.
 func (f *format) parseChannel(
 	key uint32,
 	r []byte,
@@ -404,12 +431,19 @@ func (f *format) parseChannel(
 ) (channel, error) {
 	c := channel{key: key}
 	if f.kind == kindHead {
-		if binary.LittleEndian.Uint32(r[8:]) != 0 {
-			return channel{}, f.corrupt("key %d names tombstones", key)
-		}
 		var err error
 		if c.oldest, c.newest, err = f.partRange(key, r, parts); err != nil {
 			return channel{}, err
+		}
+		c.partedSize = telem.Size(binary.LittleEndian.Uint64(r[16:]))
+		c.partedLast = telem.TimeStamp(binary.LittleEndian.Uint64(r[24:]))
+		if c.oldest == 0 && (c.partedSize != 0 || c.partedLast != 0) {
+			return channel{}, f.corrupt(
+				"key %d has %d parted bytes up to stamp %d and no part",
+				key,
+				c.partedSize,
+				c.partedLast,
+			)
 		}
 	}
 	if !hasSegs && c.oldest == 0 {
@@ -425,7 +459,7 @@ func (f *format) partRange(
 	r []byte,
 	parts []part,
 ) (oldest, newest uint64, err error) {
-	lo, hi := binary.LittleEndian.Uint32(r[12:]), binary.LittleEndian.Uint32(r[16:])
+	lo, hi := binary.LittleEndian.Uint32(r[8:]), binary.LittleEndian.Uint32(r[12:])
 	switch {
 	case lo == noPart && hi == noPart:
 		return 0, 0, nil

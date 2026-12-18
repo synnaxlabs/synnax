@@ -33,6 +33,15 @@ type Preload struct {
 	// Segments are the live records of the key in the parts of that Channel whose
 	// pointers reach the time range of the step, in rising order of identity.
 	Segments []Segment
+	// With Neighbors, Before and After hold the nearest live pointers outside the
+	// range. Earlier and Later mark sides with unsearched parts. AfterOnly skips
+	// parts before the range until a pointer after it can continue a stretch.
+	Neighbors, AfterOnly bool
+	Before, After        Pointer
+	Earlier, Later       bool
+	// The retained pointers bounded the search at Lower and Upper. A later step
+	// must check these bounds again before it uses the result.
+	Lower, Upper telem.TimeStamp
 	// UserParts are the parts of the State that Users come from, or nil when the step
 	// needs no users of the key.
 	UserParts []Part
@@ -59,7 +68,10 @@ type User struct {
 // are in rising order, and Keys holds each of Users.
 type Needs struct {
 	Keys, Users []uint32
-	First, Last telem.TimeStamp
+	// Neighbors names the keys to check for a gap. Previous names those that need
+	// records from earlier parts too.
+	Neighbors, Previous []uint32
+	First, Last         telem.TimeStamp
 }
 
 // preloads holds the part records that the steps of one call on the state read. The
@@ -101,7 +113,7 @@ func (p *preloads) need(key uint32, first, last telem.TimeStamp) *Preload {
 // no part holds a record of c that can reach them. It returns false when p lacks the
 // records, or has them from older parts or kills of c.
 func (p *preloads) of(c *keyEntry, first, last telem.TimeStamp) (*Preload, bool) {
-	if c.oldest == 0 || c.visSpan.last < first {
+	if c.oldest == 0 || c.last() < first {
 		return nil, true
 	}
 	l := p.need(c.key, first, last)
@@ -122,7 +134,7 @@ func (c *core) addUsers(
 	first, last telem.TimeStamp,
 ) {
 	parts := c.headParts()
-	if len(parts) == 0 || ch.visSpan.last < first {
+	if len(parts) == 0 || ch.last() < first || !ch.mayTime() {
 		return
 	}
 	if ch.oldest == 0 &&
@@ -138,14 +150,26 @@ func (c *core) addUsers(
 	for _, u := range l.Users {
 		// A key that a Drop took out has no part range, also once a writer creates it
 		// again.
-		user := c.channels[u.Key]
-		if user != nil && user.oldest != 0 && !slices.ContainsFunc(
-			user.kills,
-			func(k Kill) bool { return k.Segment == u.Segment.ID },
-		) {
+		if user := c.channels[u.Key]; user != nil && user.inParts(u.Segment) {
 			users[u.Key] = append(users[u.Key], u.Segment)
 		}
 	}
+}
+
+// mayTime reports whether a record can use the stamps of c. A clock times its own
+// segments, so a key with a visible segment on another clock is not one.
+func (c *keyEntry) mayTime() bool {
+	return len(c.clocks) == 0 || slices.Contains(c.clocks, c.key)
+}
+
+// inParts reports whether record, which its part does not mark dead, is live in c: the
+// part range of c holds its part, and no kill of c names it. A Drop takes the range.
+func (c *keyEntry) inParts(record Segment) bool {
+	return c.oldest != 0 && c.oldest <= record.Part && record.Part <= c.newest &&
+		!slices.ContainsFunc(
+			c.kills,
+			func(k Kill) bool { return k.Segment == record.ID },
+		)
 }
 
 // overlaps returns the first visible pointer of c that shares a stamp with the range
@@ -155,7 +179,78 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 	if !ok {
 		return Pointer{}, false
 	}
-	return c.overlaps(first, last, false, l)
+	if ptr, hit := c.overlaps(first, last, false, l); hit || c.last() < first {
+		return ptr, hit
+	}
+	var before, afterGap Pointer
+	i := after(c.order, last)
+	if i > 0 {
+		before = c.visible(c.order[i-1])
+	}
+	if i < len(c.order) {
+		afterGap = c.visible(c.order[i])
+	}
+	if l != nil {
+		if !l.Neighbors && (l.Earlier || l.Later) &&
+			(l.Earlier || before.Samples != 0) && (l.Later || afterGap.Samples != 0) {
+			p.missing = true
+			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			return Pointer{}, false
+		}
+		before, afterGap = l.nearest(first, last, before, afterGap)
+		if l.Neighbors && l.Later &&
+			(afterGap.Samples == 0 || afterGap.First > l.Upper) {
+			p.missing = true
+			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			return Pointer{}, false
+		}
+		if l.Neighbors && l.Earlier && afterGap.Alignment.SampleIndex() != 0 &&
+			(l.AfterOnly || before.Samples == 0 || before.Last < l.Lower) {
+			p.missing = true
+			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			p.needs.Previous = append(p.needs.Previous, c.key)
+			return Pointer{}, false
+		}
+	}
+	if before.Samples == 0 || afterGap.Samples == 0 ||
+		!afterGap.Follows(before) {
+		return Pointer{}, false
+	}
+	afterGap.First = before.Last + 1
+	return afterGap, true
+}
+
+// A step can check a smaller range than the load, or use it again before Next. The
+// records that reached the load can then supply either neighbor.
+func (p *Preload) nearest(
+	first, last telem.TimeStamp,
+	before, after Pointer,
+) (Pointer, Pointer) {
+	add := func(ptr Pointer) {
+		if ptr.Last < first && (before.Samples == 0 || ptr.Last > before.Last) {
+			before = ptr
+		}
+		if ptr.First > last && (after.Samples == 0 || ptr.First < after.First) {
+			after = ptr
+		}
+	}
+	if p.Before.Samples != 0 {
+		add(p.Before)
+	}
+	if p.After.Samples != 0 {
+		add(p.After)
+	}
+	parts := p.ordered()
+	i := parts.SearchGE(first)
+	if i > 0 {
+		_, ptr := parts.pointer(i - 1)
+		add(ptr)
+	}
+	if i < len(parts.order) {
+		_, ptr := parts.pointer(i)
+		add(ptr)
+	}
+	return before, after
 }
 
 // preloaded runs step, which waits for a step of the owner that reads p. While step
@@ -163,13 +258,17 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 func (s *State) preloaded(p *preloads, step func() error) error {
 	p.loaded = p.loaded[:0]
 	p.covered = noSpan()
+	p.needs.Neighbors = p.needs.Neighbors[:0]
+	p.needs.Previous = p.needs.Previous[:0]
 	for {
 		p.missing = false
 		p.needs = Needs{
-			Keys:  p.needs.Keys[:0],
-			Users: p.needs.Users[:0],
-			First: telem.TimeStampMax,
-			Last:  telem.TimeStampMin,
+			Neighbors: p.needs.Neighbors,
+			Previous:  p.needs.Previous,
+			Keys:      p.needs.Keys[:0],
+			Users:     p.needs.Users[:0],
+			First:     telem.TimeStampMax,
+			Last:      telem.TimeStampMin,
 		}
 		if err := step(); !errors.Is(err, errMissing) {
 			return err
@@ -177,6 +276,10 @@ func (s *State) preloaded(p *preloads, step func() error) error {
 		slices.Sort(p.needs.Keys)
 		p.needs.Keys = slices.Compact(p.needs.Keys)
 		slices.Sort(p.needs.Users)
+		slices.Sort(p.needs.Neighbors)
+		p.needs.Neighbors = slices.Compact(p.needs.Neighbors)
+		slices.Sort(p.needs.Previous)
+		p.needs.Previous = slices.Compact(p.needs.Previous)
 		if s.cfg.Preload == nil {
 			return refuse("no preload of key %d, which parts hold", p.needs.Keys[0])
 		}

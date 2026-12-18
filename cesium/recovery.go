@@ -40,7 +40,7 @@ type recovery struct {
 	head checkpoint.Header
 	// held is the database identity that the caller holds, or 0 when it holds none.
 	held uint64
-	// parts are the parts that head names, read whole.
+	// parts are the parts that head names. Only a replay of a Tombstone reads one.
 	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.
@@ -86,9 +86,9 @@ func (r *recovery) list() (old bool, err error) {
 			}
 			continue
 		}
-		if g, ok := generationOf(name, ".head"); ok {
+		if g, ok := numberOf(name, ".head"); ok {
 			r.heads = append(r.heads, g)
-		} else if g, ok := generationOf(name, ".log"); ok {
+		} else if g, ok := numberOf(name, ".log"); ok {
 			r.logs = append(r.logs, g)
 		}
 	}
@@ -97,8 +97,9 @@ func (r *recovery) list() (old bool, err error) {
 	return old, nil
 }
 
-// generationOf parses the generation of a file named by 16 hex digits and suffix.
-func generationOf(name, suffix string) (uint64, bool) {
+// numberOf parses the number of a file named by 16 hex digits and suffix: the
+// generation of a head or a log, or the identity of a segment.
+func numberOf(name, suffix string) (uint64, bool) {
 	hex, ok := strings.CutSuffix(name, suffix)
 	if !ok || len(hex) != 16 {
 		return 0, false
@@ -107,13 +108,11 @@ func generationOf(name, suffix string) (uint64, bool) {
 	return g, err == nil
 }
 
-// pickHead takes the newest head that passes, loads its parts, and removes each newer
-// head that is not complete. It returns nil when the root holds no head that passes and
-// may start as a new database: at most an incomplete head 1, and a log 1 that is
-// missing or holds only zeros. For any other root whose heads are all incomplete or
-// corrupt, it returns an error that wraps place.ErrCorrupt. When the head names a
-// database other than the one that r holds, it returns ErrIdentity before it changes or
-// loads any file, since an undo that a crash cut short can have renamed the parts.
+// pickHead takes the newest valid head without reading its parts and removes newer
+// incomplete heads. It returns nil for an unused root. If no head passes in any other
+// root, the error wraps place.ErrCorrupt. When the head names a database other than the
+// one that r holds, it returns ErrIdentity before it changes any file, since an undo
+// that a crash cut short can have renamed the parts.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -141,9 +140,7 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 			}
 		}
 		r.db, r.head = h.DB, h
-		if r.parts, err = checkpoint.LoadParts(r.fs, h, s); err != nil {
-			return nil, err
-		}
+		r.parts = checkpoint.NewIndex(h, s)
 		return s, nil
 	}
 	unused, err := r.unused(incomplete)

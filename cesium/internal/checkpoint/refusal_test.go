@@ -42,7 +42,7 @@ func table(b []byte) uint64                { return binary.LittleEndian.Uint64(b
 // at returns the file offset of field of record of section kind of head b.
 func at(b []byte, kind int, record, field uint64) uint64 {
 	off, _ := section(b, kind)
-	size := []uint64{0, 48, 1, 24, 20, 32, 36, 96, 4, 4}[kind]
+	size := []uint64{0, 48, 1, 24, 32, 32, 36, 96, 4, 4}[kind]
 	return off + record*size + field
 }
 
@@ -95,19 +95,23 @@ var headRefusals = []headRefusal{
 		put32(b, at(b, 4, 0, 4), 1)
 		return b
 	}, place.ErrCorrupt, "key 5 has segment records 1 to 2"},
-	{"a tombstone index", func(b []byte) []byte {
-		put32(b, at(b, 4, 0, 8), 1)
-		return b
-	}, place.ErrCorrupt, "key 5 names tombstones"},
 	{"a newest part below the oldest", func(b []byte) []byte {
-		put32(b, at(b, 4, 2, 16), 0)
+		put32(b, at(b, 4, 2, 12), 0)
 		return b
 	}, place.ErrCorrupt, "names parts 4294967295 to 0 of 0"},
 	{"a part range past the parts", func(b []byte) []byte {
+		put32(b, at(b, 4, 0, 8), 0)
 		put32(b, at(b, 4, 0, 12), 0)
-		put32(b, at(b, 4, 0, 16), 0)
 		return b
 	}, place.ErrCorrupt, "key 5 names parts 0 to 0 of 0"},
+	{"a channel record with parted bytes and no part", func(b []byte) []byte {
+		put64(b, at(b, 4, 1, 16), 8)
+		return b
+	}, place.ErrCorrupt, "key 6 has 8 parted bytes up to stamp 0 and no part"},
+	{"a channel record with a last stamp in parts and no part", func(b []byte) []byte {
+		put64(b, at(b, 4, 1, 24), 70)
+		return b
+	}, place.ErrCorrupt, "key 6 has 0 parted bytes up to stamp 70 and no part"},
 	{"a channel record with no segment and no part", func(b []byte) []byte {
 		put32(b, at(b, 4, 1, 4), 0)
 		return b

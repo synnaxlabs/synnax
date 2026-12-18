@@ -77,6 +77,7 @@ var _ = Describe("Edge stamps", func() {
 				nil,
 				[]state.PartRange{{Key: 5, Oldest: 7, Newest: 7}},
 				[]state.Part{{ID: 7}},
+				nil,
 				func(uint64) {},
 			)).To(Succeed())
 			MustSucceed(s.Snapshot())
@@ -88,13 +89,9 @@ var _ = Describe("Edge stamps", func() {
 			}
 			Expect(d.Ends[0].Left.Stamps).To(Equal(want))
 			Expect(d.Ends[0].Right.Stamps).To(Equal(want))
+			// Key 6 is timed by clock 5, so the delete loads only the stamps.
 			Expect(loads).To(HaveExactElements(
-				state.Needs{
-					Keys: []uint32{6}, Users: []uint32{6}, First: 25, Last: 27,
-				},
-				state.Needs{
-					Keys: []uint32{5, 6}, Users: []uint32{6}, First: 10, Last: 30,
-				},
+				state.Needs{Keys: []uint32{5}, First: 10, Last: 30},
 			))
 			Expect(d.Release()).To(Succeed())
 		},

@@ -11,13 +11,13 @@ package checkpoint_test
 
 import (
 	"math/rand/v2"
-	"os"
 	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -93,6 +93,7 @@ var _ = Describe("Window", func() {
 				_ []state.Tag,
 				rgs []state.PartRange,
 				parts []state.Part,
+				_ []state.Kill,
 				_ []uint64,
 			) {
 				mu.Lock()
@@ -336,7 +337,10 @@ var _ = Describe("Window", func() {
 		Expect(r.Segment.ID).To(BeEquivalentTo(4))
 		Expect(MustBeOk(m.Prev(r)).Segment.ID).To(BeEquivalentTo(3))
 		Expect(MustBeOk(m.Next(r)).Segment.ID).To(BeEquivalentTo(5))
-		Expect(c.Cache().Window(ch, 25, 45)).Error().To(MatchError(os.ErrNotExist))
+		Expect(c.Cache().Window(ch, 25, 45)).Error().To(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("part 2 is missing")),
+		))
 	})
 
 	DescribeTable("Should use the alignment of the neighbor at the exclusive end",

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
-	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -194,6 +193,7 @@ var _ = Describe("Check: a switch after switches that failed, over cut, buried, 
 					_ []state.Tag,
 					_ []state.PartRange,
 					_ []state.Part,
+					_ []state.Kill,
 					_ []uint64,
 				) {
 					outcomes <- cutOutcome{generation: g}
@@ -212,21 +212,8 @@ var _ = Describe("Check: a switch after switches that failed, over cut, buried, 
 				return o.err
 			}
 
-			// kept are the kills of the failed switches, which the state keeps, and
-			// parted the segments that the last head holds in parts.
+			// kept are the kills of the failed switches, which the state keeps.
 			var kept []state.Kill
-			parted := set.New[uint64]()
-			committed := func(g uint64) {
-				kept = nil
-				parted = set.New[uint64]()
-				for _, segs := range want[g] {
-					for _, seg := range segs {
-						if seg.Sealed {
-							parted.Add(seg.ID)
-						}
-					}
-				}
-			}
 			// next moves the model to the snapshot of head g.
 			next := func(g uint64) *state.Snapshot {
 				s, want[g] = m.snapshot(g)
@@ -237,7 +224,6 @@ var _ = Describe("Check: a switch after switches that failed, over cut, buried, 
 			m.log = 1
 			m.step()
 			Expect(end(2, next(2))).To(Succeed())
-			committed(2)
 
 			m.log = 2
 			m.step()
@@ -247,44 +233,19 @@ var _ = Describe("Check: a switch after switches that failed, over cut, buried, 
 			faults.set(cutFaultPlan{})
 			kept = s.Kills
 
-			// The next switch breaks the rule that each segment which leaves the state
-			// has a kill.
 			m.log = 3
 			m.step()
-			var key uint32
-			at := -1
-			for _, k := range m.keys() {
-				if i := slices.IndexFunc(m.channels[k], func(c cutSeg) bool {
-					return parted.Contains(c.seg.ID)
-				}); i >= 0 {
-					key, at = k, i
-				}
-			}
-			Expect(
-				at,
-			).To(BeNumerically(">=", 0), "a parted segment that the state holds")
-			broken := m.channels[key][at].seg.ID
-			m.remove(key, at)
 			s = next(4)
-			kept = slices.Clone(s.Kills)
-			s.Kills = slices.DeleteFunc(s.Kills, func(k state.Kill) bool {
-				return k.Key == key && k.Segment == broken
-			})
-			images := len(im.list)
-			Expect(end(4, s)).To(MatchError(ContainSubstring(
-				"holds a live record of segment %d of key %d that the state does not hold",
-				broken,
-				key,
-			)))
-			Expect(
-				im.list,
-			).To(HaveLen(images), "a switch that breaks a rule writes nothing")
+			faults.set(cutFaultPlanOf(runKey+1, 4, rng))
+			Expect(end(4, s)).To(MatchError(errCutFault))
+			faults.set(cutFaultPlan{})
+			kept = s.Kills
 
 			for g := uint64(5); g <= cutGenerations; g++ {
 				m.log = g - 1
 				m.step()
 				Expect(end(g, next(g))).To(Succeed())
-				committed(g)
+				kept = nil
 				newest, view := MustSucceed2(cutNewest(disk))
 				Expect(newest).To(Equal(g))
 				Expect(view).To(Equal(want[g]))
