@@ -1092,24 +1092,25 @@ var _ = Describe("Calculation", Ordered, func() {
 						Value: bases[1].Key(),
 					}),
 				)).To(Succeed())
-				// Only the second input writes until the restarted calculation, now
-				// timed by it, outputs a sample. The old calculation outputs nothing
-				// for
-				// these writes, so the first output comes from the new one.
+				// Only the second input writes until the restarted calculation,
+				// now timed by it, outputs a sample. The old calculation outputs
+				// nothing for these writes, so the first output comes from the
+				// new one. The probes stay before the last output, which bounds
+				// the poll.
 				probe := last - 1500*telem.MillisecondTS
 				var behind, newest telem.TimeStamp
-				for behind == 0 {
+				Eventually(func(g Gomega) {
 					probe += telem.MillisecondTS
-					Expect(probe).To(BeNumerically("<", last-500*telem.MillisecondTS))
-					writeBehind(probe)
-					select {
-					case res := <-sOutlet.Outlet():
-						stamps := stampsOf(res)
-						behind = stamps.ValueAt[telem.TimeStamp](0)
-						newest = stamps.ValueAt[telem.TimeStamp](int(stamps.Len()) - 1)
-					case <-time.After(50 * time.Millisecond):
+					if probe >= last-500*telem.MillisecondTS {
+						StopTrying("no output for a probe").Now()
 					}
-				}
+					writeBehind(probe)
+					var res framer.StreamerResponse
+					g.Expect(sOutlet.Outlet()).To(Receive(&res))
+					stamps := stampsOf(res)
+					behind = stamps.ValueAt[telem.TimeStamp](0)
+					newest = stamps.ValueAt[telem.TimeStamp](int(stamps.Len()) - 1)
+				}).WithTimeout(time.Minute).Should(Succeed())
 				Expect(behind).To(BeNumerically("<", last))
 				if newest < probe {
 					await(probe)
