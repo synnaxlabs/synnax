@@ -1022,11 +1022,12 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfASharedBudget) {
     const auto budget = std::make_shared<Budget>(size_t{16} * 1024 * 1024);
     const auto first = std::make_shared<GatedFactory>();
     const auto second = std::make_shared<GatedFactory>();
-    first->allow(1000);
+    first->allow(4);
     second->allow(1000);
     const ForwarderConfig cfg{.budget = budget, .commit_interval = x::telem::HOUR};
     Forwarder a(first, {.channels = {1}}, cfg);
     Forwarder b(second, {.channels = {1}}, cfg);
+    x::defer::defer release([&first] { first->allow(1000); });
     for (size_t i = 0; i < 4; i++) {
         auto fr = x::telem::Frame(
             1,
@@ -1034,7 +1035,10 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfASharedBudget) {
         );
         ASSERT_NIL(a.write(fr));
     }
-    ASSERT_EVENTUALLY_EQ(first->written.load(), 4);
+    // A fifth write that waits for a credit shows that a decided not to commit after
+    // its fourth frame, before b holds any of the budget.
+    ASSERT_NIL(a.write(frame(4)));
+    ASSERT_EVENTUALLY_EQ(first->started.load(), 5);
     for (size_t i = 0; i < 4; i++) {
         auto fr = x::telem::Frame(
             1,
@@ -1043,8 +1047,11 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfASharedBudget) {
         ASSERT_NIL(b.write(fr));
     }
     ASSERT_EVENTUALLY_EQ(second->live_commits.load(), 1);
-    ASSERT_NIL(a.close());
+    // b frees its share only after its commit returns, so it closes before a goes on.
     ASSERT_NIL(b.close());
+    first->allow(1);
+    ASSERT_NIL(a.close());
+    ASSERT_EQ(first->written.load(), 5);
     ASSERT_EQ(first->live_commits.load(), 0);
     ASSERT_EQ(budget->held_sent(), 0);
 }
