@@ -67,6 +67,9 @@ func notFlagged() {
 	_, skipped := xtestutil.MustSucceed2(write())
 	Expect(skipped).To(BeTrue())
 
+	_, changed := get()
+	Expect(changed).To(BeTrue())
+
 	_, n := getInts()
 	Expect(n).To(BeTrue())
 

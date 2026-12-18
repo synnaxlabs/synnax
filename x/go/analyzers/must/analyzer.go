@@ -19,6 +19,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"strings"
 
 	"github.com/synnaxlabs/x/set"
 	"golang.org/x/tools/go/analysis"
@@ -397,8 +398,8 @@ func matchExpectErrSucceeds(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 }
 
 // matchExpectOK checks if an expression matches Expect(<name>).To(BeTrue()) or
-// Expect(<name>).Should(BeTrue()), where <name> is a bool. Returns the name and true if
-// matched.
+// Expect(<name>).Should(BeTrue()), where <name> is a bool with an ok name. Returns the
+// name and true if matched.
 func matchExpectOK(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 	outerCall, ok := expr.(*ast.CallExpr)
 	if !ok || len(outerCall.Args) != 1 || !isCallTo(outerCall.Args[0], "BeTrue", 0) {
@@ -413,10 +414,20 @@ func matchExpectOK(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 		return "", false
 	}
 	ident, ok := expectCall.Args[0].(*ast.Ident)
-	if !ok || !isBool(pass.TypesInfo.TypeOf(ident)) {
+	if !ok || !isOKName(ident.Name) || !isBool(pass.TypesInfo.TypeOf(ident)) {
 		return "", false
 	}
 	return ident.Name, true
+}
+
+// isOKName reports whether a bool named name says only that a value exists. MustBeOK
+// would hide what a bool such as changed or refused means.
+func isOKName(name string) bool {
+	switch name {
+	case "ok", "found", "exists":
+		return true
+	}
+	return strings.HasSuffix(name, "Ok") || strings.HasSuffix(name, "OK")
 }
 
 func isBool(t types.Type) bool {

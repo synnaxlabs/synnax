@@ -225,6 +225,10 @@ var _ = Describe("Analyzer", func() {
 		)
 	})
 
+	It("Should flag a bool named found but skip a bool named changed", func() {
+		analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, "okalias")
+	})
+
 	It("Should add a dot import for MustBeOK when testutil is missing", func() {
 		analysistest.RunWithSuggestedFixes(
 			GinkgoT(), analysistest.TestData(), must.Analyzer, "okdot",
