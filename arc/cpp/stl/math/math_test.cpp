@@ -2333,4 +2333,58 @@ TEST(MathMovingAvgTest, StampsTheCycleWhenTheInputIsALiteral) {
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 1234 * sec);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 5);
 }
+
+template<typename T>
+void expect_moving_avg_of(const types::Kind kind) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    TestSetup
+        setup(kind, "moving_avg", {window_param("count", 2)}, false, types::Kind::F64);
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<T>{1, 2, 4}
+    );
+    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{sec, 2 * sec, 3 * sec}
+    );
+    source.mark_fresh(0);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {1, 1.5, 3});
+}
+
+/// @brief it should average each numeric input type as f64.
+TEST(MathMovingAvgTest, AveragesEachNumericType) {
+    expect_moving_avg_of<double>(types::Kind::F64);
+    expect_moving_avg_of<float>(types::Kind::F32);
+    expect_moving_avg_of<int64_t>(types::Kind::I64);
+    expect_moving_avg_of<int32_t>(types::Kind::I32);
+    expect_moving_avg_of<int16_t>(types::Kind::I16);
+    expect_moving_avg_of<int8_t>(types::Kind::I8);
+    expect_moving_avg_of<uint64_t>(types::Kind::U64);
+    expect_moving_avg_of<uint32_t>(types::Kind::U32);
+    expect_moving_avg_of<uint16_t>(types::Kind::U16);
+    expect_moving_avg_of<uint8_t>(types::Kind::U8);
+}
+
+/// @brief it should emit nothing for an empty or stale input.
+TEST(MathMovingAvgTest, EmitsNothingForAnEmptyOrStaleInput) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    bool changed = false;
+    auto ctx = make_context();
+    ctx.mark_changed = [&](size_t) { changed = true; };
+    auto source = setup.make_source_node();
+    write_source_f64(source, {}, {});
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_FALSE(changed);
+}
 }

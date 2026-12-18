@@ -593,7 +593,7 @@ private:
     void evict(const int64_t count, const x::telem::TimeSpan duration, int64_t stamp) {
         while (!this->window.empty() &&
                (count > 0
-                    ? static_cast<int64_t>(this->window.size()) >= count
+                    ? std::cmp_greater_equal(this->window.size(), count)
                     : stamp - this->window.front().stamp >= duration.nanoseconds())) {
             this->sum.remove(this->window.front().value);
             this->window.pop_front();

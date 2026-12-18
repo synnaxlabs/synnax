@@ -1246,53 +1246,6 @@ var _ = DescribeTable(
 	),
 )
 
-var _ = Describe("moving_avg window arguments", func() {
-	compile := func(ctx SpecContext, source string) error {
-		root := symbol.NewRoot(nil, stl.NewSymbols())
-		root.Parent.AddChild(
-			&symbol.Symbol{
-				Name: "sensor",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F64()),
-				ID:   1,
-			},
-			&symbol.Symbol{
-				Name: "out",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F64()),
-				ID:   2,
-			},
-		)
-		_, err := arc.CompileText(ctx, arc.Text{Raw: source}, root)
-		return err
-	}
-	DescribeTable("Should accept exactly one window",
-		func(ctx SpecContext, args string) {
-			Expect(compile(
-				ctx, "import math\n\nsensor -> math.moving_avg("+args+") -> out",
-			)).To(Succeed())
-		},
-		Entry("count", "count=10"),
-		Entry("duration", "duration=5s"),
-		Entry("positional duration", "5s"),
-	)
-	DescribeTable("Should reject a call without exactly one positive window",
-		func(ctx SpecContext, args, message string) {
-			Expect(compile(
-				ctx, "import math\n\nsensor -> math.moving_avg("+args+") -> out",
-			)).To(MatchError(ContainSubstring(message)))
-		},
-		Entry("neither", "", "moving_avg needs a count or a duration"),
-		Entry(
-			"both",
-			"count=10, duration=5s",
-			"moving_avg takes a count or a duration, not both",
-		),
-		Entry("a zero count", "count=0", "count must be positive"),
-		Entry("a negative duration", "duration=-1s", "duration must be positive"),
-	)
-})
-
 var _ = DescribeTable(
 	"a rate for a time span input",
 	func(ctx SpecContext, source string) {

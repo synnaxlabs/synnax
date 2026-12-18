@@ -14,11 +14,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
+	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
@@ -267,4 +270,93 @@ var _ = Describe("MovingAvg", func() {
 			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
 		Expect(s.Node("n").Output(0).Unmarshal[float64]()).To(Equal([]float64{5}))
 	})
+
+	It("Should emit nothing for an empty or stale input", func(ctx SpecContext) {
+		s := open(ctx, types.F64(), countParam(2))
+		*s.inputNode.Output(0) = telem.NewSeriesV[float64]()
+		*s.inputNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+		s.inputNode.MarkFresh(0)
+		Expect(nextChanged(ctx, s.n)).To(BeEmpty())
+		Expect(nextChanged(ctx, s.n)).To(BeEmpty())
+	})
+
+	It("Should refuse a window value that is not a number", func(ctx SpecContext) {
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:  "math",
+			Type: "moving_avg",
+			Inputs: types.Params{
+				{Name: ir.DefaultInputParam, Type: types.F64(), Value: 0.0},
+				{Name: "count", Type: types.String(), Value: []any{1}},
+			},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		host := MustSucceed(stlmath.NewHost(ctx, nil))
+		Expect(host.Create(node.Config{
+			Node:    prog.Nodes[0],
+			State:   s.Node("math"),
+			Program: program.Program{IR: prog},
+		})).Error().To(BeAValidationPathError())
+	})
+})
+
+var _ = Describe("moving_avg window arguments", func() {
+	compile := func(ctx SpecContext, args string) error {
+		root := symbol.NewRoot(nil, stl.NewSymbols())
+		root.Parent.AddChild(
+			&symbol.Symbol{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			},
+			&symbol.Symbol{
+				Name: "out",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   2,
+			},
+		)
+		_, err := arc.CompileText(ctx, arc.Text{
+			Raw: "import math\n\nsensor -> math.moving_avg(" + args + ") -> out",
+		}, root)
+		return err
+	}
+	DescribeTable("Should accept exactly one window",
+		func(ctx SpecContext, args string) {
+			Expect(compile(ctx, args)).To(Succeed())
+		},
+		Entry("count", "count=10"),
+		Entry("duration", "duration=5s"),
+		Entry("duration as a rate", "duration=2hz"),
+		Entry("positional duration", "5s"),
+		Entry("computed count", "count=2+3"),
+	)
+	DescribeTable("Should reject a call without exactly one positive window",
+		func(ctx SpecContext, args, message string) {
+			Expect(compile(ctx, args)).To(MatchError(ContainSubstring(message)))
+		},
+		Entry("neither", "", "moving_avg needs a count or a duration"),
+		Entry(
+			"both",
+			"count=10, duration=5s",
+			"moving_avg takes a count or a duration, not both",
+		),
+		Entry(
+			"both by position",
+			"5s, 10",
+			"moving_avg takes a count or a duration, not both",
+		),
+		Entry("a zero count", "count=0", "count must be positive"),
+		Entry("a negative duration", "duration=-1s", "duration must be positive"),
+	)
+	DescribeTable("Should leave a mistyped window to the type checks",
+		func(ctx SpecContext, args string) {
+			err := compile(ctx, args)
+			Expect(err).To(HaveOccurred())
+			Expect(err).ToNot(MatchError(ContainSubstring("must be positive")))
+		},
+		Entry("a string count", `count="a"`),
+		Entry("a float count", "count=1.5"),
+	)
 })
