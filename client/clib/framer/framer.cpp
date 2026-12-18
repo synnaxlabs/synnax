@@ -169,19 +169,29 @@ int32_t synnax_writer_options_set_auto_index_persist_interval(
     });
 }
 
-int32_t synnax_writer_options_add_time_group(
+int32_t synnax_writer_options_set_time_groups(
     SynnaxWriterOptions *options,
     const uint32_t *channels,
-    const size_t channel_count,
+    const uint32_t *group_sizes,
+    const size_t group_count,
     SynnaxError *err
 ) {
     return set_option(options, err, [&](SynnaxWriterOptions &o) {
-        if (channels == nullptr && channel_count > 0)
-            return validation_err(err, "null channels with a nonzero channel_count");
-        if (channels == nullptr)
-            o.config.time_groups.emplace_back();
-        else
-            o.config.time_groups.emplace_back(channels, channels + channel_count);
+        if (group_sizes == nullptr && group_count > 0)
+            return validation_err(err, "null group_sizes with a nonzero group_count");
+        size_t total = 0;
+        for (size_t i = 0; i < group_count; i++)
+            total += group_sizes[i];
+        if (channels == nullptr && total > 0)
+            return validation_err(err, "null channels with groups that hold channels");
+        std::vector<std::vector<synnax::channel::Key>> groups;
+        groups.reserve(group_count);
+        const auto *next = channels;
+        for (size_t i = 0; i < group_count; i++) {
+            groups.emplace_back(next, next + group_sizes[i]);
+            next += group_sizes[i];
+        }
+        o.config.time_groups = std::move(groups);
         return CODE_OK;
     });
 }

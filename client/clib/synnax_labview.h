@@ -162,10 +162,11 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
     uint8_t *err
 );
 
-SYNNAX_EXPORT int32_t synnax_writer_options_add_time_group(
+SYNNAX_EXPORT int32_t synnax_writer_options_set_time_groups(
     SynnaxWriterOptions options,
     const uint32_t *channels,
-    uint64_t channel_count,
+    const uint32_t *group_sizes,
+    uint64_t group_count,
     uint8_t *err
 );
 

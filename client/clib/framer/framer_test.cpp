@@ -47,11 +47,13 @@ new_untimed_writer_options(const int64_t start, const std::vector<uint32_t> &cha
 WriterOptions
 new_test_writer_options(const int64_t start, const std::vector<uint32_t> &channels) {
     auto options = new_untimed_writer_options(start, channels);
+    const auto size = static_cast<uint32_t>(channels.size());
     EXPECT_EQ(
-        synnax_writer_options_add_time_group(
+        synnax_writer_options_set_time_groups(
             options.get(),
             channels.data(),
-            channels.size(),
+            &size,
+            1,
             nullptr
         ),
         OK
@@ -377,8 +379,9 @@ TEST(ClibWriterOptions, testSetOnNullOptionsReturnsValidationError) {
     );
     EXPECT_STREQ(err.type, "sy.validation");
     const uint32_t group[] = {1};
+    const uint32_t group_size = 1;
     EXPECT_EQ(
-        synnax_writer_options_add_time_group(nullptr, group, 1, &err),
+        synnax_writer_options_set_time_groups(nullptr, group, &group_size, 1, &err),
         SYNNAX_CODE_VALIDATION
     );
     EXPECT_EQ(
@@ -415,8 +418,15 @@ TEST(ClibWriterOptions, testSetUnknownModeReturnsValidationError) {
 TEST(ClibWriterOptions, testSetNullArrayWithCountReturnsValidationError) {
     const auto options = new_writer_options();
     SynnaxError err;
+    const uint32_t sizes[] = {2};
     EXPECT_EQ(
-        synnax_writer_options_add_time_group(options.get(), nullptr, 2, &err),
+        synnax_writer_options_set_time_groups(options.get(), nullptr, sizes, 1, &err),
+        SYNNAX_CODE_VALIDATION
+    );
+    EXPECT_STREQ(err.type, "sy.validation");
+    const uint32_t keys[] = {1, 2};
+    EXPECT_EQ(
+        synnax_writer_options_set_time_groups(options.get(), keys, nullptr, 1, &err),
         SYNNAX_CODE_VALIDATION
     );
     EXPECT_STREQ(err.type, "sy.validation");
@@ -1090,14 +1100,16 @@ TEST(ClibWriter, testWritesTheTimeOfTheNamedGroup) {
         start.nanoseconds(),
         {data_a.key, data_b.key}
     );
-    const uint32_t group_a[] = {data_a.key};
-    const uint32_t group_b[] = {data_b.key};
+    const uint32_t grouped[] = {data_a.key, data_b.key};
+    const uint32_t group_sizes[] = {1, 1};
     ASSERT_EQ(
-        synnax_writer_options_add_time_group(options.get(), group_a, 1, &err),
-        OK
-    );
-    ASSERT_EQ(
-        synnax_writer_options_add_time_group(options.get(), group_b, 1, &err),
+        synnax_writer_options_set_time_groups(
+            options.get(),
+            grouped,
+            group_sizes,
+            2,
+            &err
+        ),
         OK
     );
     SynnaxWriter *writer = nullptr;
@@ -1172,6 +1184,57 @@ TEST(ClibWriter, testRejectsTimeOfAnUnknownGroup) {
     );
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "time group 1"), nullptr) << err.message;
+
+    synnax_writer_close(writer, &err);
+    synnax_client_close(client);
+}
+
+/// @brief it should replace the time groups when the options set them again, so a
+/// caller that runs its setup again on the same options keeps one copy of each group.
+TEST(ClibWriter, testSetTimeGroupsAgainReplacesThem) {
+    auto cpp_client = new_test_client();
+    auto [time, data] = create_indexed_pair(cpp_client);
+
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+    const auto options = new_untimed_writer_options(
+        x::telem::Timestamp::now().nanoseconds(),
+        {data.key}
+    );
+    const uint32_t keys[] = {data.key, data.key};
+    const uint32_t two[] = {1, 1};
+    ASSERT_EQ(
+        synnax_writer_options_set_time_groups(options.get(), keys, two, 2, &err),
+        OK
+    );
+    const uint32_t one[] = {1};
+    ASSERT_EQ(
+        synnax_writer_options_set_time_groups(options.get(), keys, one, 1, &err),
+        OK
+    );
+    SynnaxWriter *writer = nullptr;
+    ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
+        << err.message;
+
+    const int64_t timestamps[] = {x::telem::Timestamp::now().nanoseconds()};
+    const float values[] = {1.0f};
+    EXPECT_EQ(
+        synnax_writer_write(
+            writer,
+            1,
+            timestamps,
+            keys,
+            1,
+            values,
+            sizeof(values),
+            1,
+            "float32",
+            &err
+        ),
+        SYNNAX_CODE_ERROR
+    );
+    EXPECT_NE(std::strstr(err.message, "1 time group"), nullptr) << err.message;
 
     synnax_writer_close(writer, &err);
     synnax_client_close(client);
