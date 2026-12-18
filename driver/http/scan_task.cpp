@@ -94,6 +94,8 @@ health_check_request(const srv::Server &server, const secret::Reader &reader) {
     if (!body.empty()) cfg.request_content_type = "application/json";
     auto request = device::build_request(conn, cfg);
     request.body = body;
+    // Every scan sends the same health check.
+    request.idempotent = true;
     return {std::move(request), x::errors::NIL};
 }
 

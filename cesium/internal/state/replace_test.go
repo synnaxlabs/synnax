@@ -204,7 +204,7 @@ var _ = Describe("Replace", func() {
 	BeforeEach(func() {
 		a = &appended{}
 		cfg := rewriting(a)
-		cfg.Versions = set.New[uint16](1, 2)
+		cfg.Versions = set.New[uint16](1, 2, 3)
 		s = MustSucceed(state.Open(cfg, sample()))
 		Expect(s.Replay(10, []log.Record{sealThree, cutThree})).To(Succeed())
 	})
@@ -282,7 +282,7 @@ var _ = Describe("Replace", func() {
 				"version"),
 		Entry("by a new segment of another version",
 			[]log.Record{
-				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 2, DataType: 4},
+				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 3, DataType: 4},
 			}, nil,
 			"replace of segment 3 by 9, which differs in key, clock, type, or "+
 				"version"),

@@ -15,6 +15,7 @@ import {
   lineplot,
   type resource,
   task as taskClient,
+  udp,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -41,8 +42,8 @@ import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
-  createPlot,
   createReadTask,
+  createSocket,
   createVirtualChannel,
   expectGone,
   findChoiceOf,
@@ -549,16 +550,11 @@ describe("channel/tree", () => {
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
       );
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      const plot = await client.lineplots.create({
-        project: proj.key,
-        name: uniqueName("plot"),
-        channels: { y1: [ch.key] },
-      });
+      const socket = await createSocket(client, [ch.key]);
       await clickDelete();
       await screen.findByText("These records changed. Check them again.");
       await screen.findByText("Loses the channel");
-      await screen.findByText(plot.name);
+      await screen.findByText(socket.name);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
@@ -622,7 +618,7 @@ describe("channel/tree", () => {
 
     it("keeps the focus off Delete when nothing blocks the delete", async () => {
       const ch = await createVirtualChannel(client);
-      await createPlot(client, ch.key);
+      await createSocket(client, [ch.key]);
       await openDelete(client, [ch]);
       await waitForDelete();
       const del = findLastButton("Delete");
@@ -635,12 +631,13 @@ describe("channel/tree", () => {
 
     it("passes the scroll of a long list on to the dialog at its end", async () => {
       const ch = await createVirtualChannel(client);
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      await client.lineplots.create(
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      await client.udp.sockets.create(
         Array.from({ length: 9 }, () => ({
-          project: proj.key,
-          name: uniqueName("plot"),
-          channels: { y1: [ch.key] },
+          rack: rack.key,
+          name: uniqueName("socket"),
+          local: { port: 5020 },
+          reads: { "entry#message": { channels: { "/lat": ch.key } } },
         })),
       );
       await openDelete(client, [ch]);
@@ -760,13 +757,15 @@ describe("channel/tree", () => {
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
       const ch = await createVirtualChannel(client);
-      const kept = await createPlot(client, ch.key);
-      const gone = await createPlot(client, ch.key);
+      const kept = await createSocket(client, [ch.key]);
+      const gone = await createSocket(client, [ch.key]);
       await openDelete(client, [ch]);
       await screen.findByText(gone.name);
-      await client.lineplots.delete(gone.key);
+      await client.udp.sockets.delete(gone.key);
       // The client's cache drops the record, and the dialog keeps the plan's name.
-      await expectGone(() => client.resources.retrieve(lineplot.resourceID(gone.key)));
+      await expectGone(() =>
+        client.resources.retrieve(udp.socket.resourceID(gone.key)),
+      );
       expect(screen.getByText(gone.name)).toBeVisible();
       expect(screen.queryByText(gone.key)).toBeNull();
       await clickDelete();

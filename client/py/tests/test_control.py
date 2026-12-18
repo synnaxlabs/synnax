@@ -11,7 +11,6 @@ import asyncio
 import threading
 import time
 from collections.abc import Callable, Iterator
-from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -22,8 +21,7 @@ from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
 from tests.channel import RetrieveCounter, create_indexed
-from tests.conftest import HOST, PORT
-from tests.user import create_user
+from tests.user import create_user_client
 from x.strings import random_name
 from x.testutil import assert_eventually
 
@@ -998,11 +996,7 @@ class TestControllerAcquireFailure:
                 role=role.key,
             )
         )
-        username = str(uuid4())
-        create_user(client, username, "control", role.key)
-        user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password="control", insecure=True
-        )
+        _, user_client = create_user_client(client, role.key)
         with pytest.raises(sy.AccessDenied):
             user_client.control.acquire(
                 name="failed_acquire", read=[hidden.name], write=[cmd.key]

@@ -451,64 +451,64 @@ describe("log/aether/Log", () => {
     });
   });
 
-  describe("newLines", () => {
-    const pausedAfter = (streamedLines: number) => {
+  describe("unseen", () => {
+    const paused = () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const result = setup(entries);
-      result.source.streamedLines = streamedLines;
       result.updateState({ scrolling: false, empty: false });
-      result.updateState({ scrolling: true, empty: false });
+      result.leaf.hold(true);
       return result;
     };
 
-    it("should count the lines that stream in while paused", () => {
-      const { leaf, source } = pausedAfter(40);
-      expect(leaf.state.newLines).toBe(0);
-      source.streamedLines = 47;
+    const arrive = (source: logTest.MockSource): void => {
+      source.streamedIn = true;
       source.notify();
-      expect(leaf.state.newLines).toBe(7);
+    };
+
+    it("should mark lines that stream in while paused", () => {
+      const { leaf, source } = paused();
+      expect(leaf.state.unseen).toBe(false);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
     });
 
-    it("should stay at zero while live", () => {
+    it("should stay clear while live", () => {
       const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.newLines).toBe(0);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(false);
     });
 
-    it("should clear the count on resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
+    it("should stay marked after a change without new lines", () => {
+      const { leaf, source } = paused();
+      arrive(source);
       source.notify();
+      expect(leaf.state.unseen).toBe(true);
+    });
+
+    it("should clear on resume", () => {
+      const { leaf, source } = paused();
+      arrive(source);
+      leaf.hold(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should clear when a scroll reaches the newest line", () => {
+      const { leaf, source } = paused();
+      leaf.wheel(-10 * leaf.lineHeight);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
+      leaf.wheel(20 * leaf.lineHeight);
+      expect(leaf.state.scrolling).toBe(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should not mark lines that arrived before the pause", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      expect(leaf.state.newLines).toBe(0);
-    });
-
-    it("should count from a source that replaces the one it paused on", () => {
-      const { h } = pausedAfter(40);
-      const testId = `log-test-${++testIdCounter}`;
-      const replaced = new logTest.MockSource();
-      logTest.registerMockSource(testId, replaced);
-      h.setState(() =>
-        log.logStateZ.parse(
-          baseInput(testId, REGION_500, { scrolling: true, empty: false }),
-        ),
-      );
-      replaced.streamedLines = 3;
-      replaced.notify();
-      expect(h.component.state.newLines).toBe(3);
-    });
-
-    it("should count from the next pause after a resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
-      source.notify();
-      updateState({ scrolling: false, empty: false });
-      updateState({ scrolling: true, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.newLines).toBe(2);
+      arrive(source);
+      leaf.hold(true);
+      expect(leaf.state.unseen).toBe(false);
     });
   });
 

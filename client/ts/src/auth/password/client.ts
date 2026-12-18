@@ -120,8 +120,9 @@ export class Client {
    * @throws {PasswordExistsError} when the user already has a password.
    * @throws {ValidationError} when the password is empty.
    * @throws {ValidationError} when the username breaks the username rule of the Core.
-   * @throws {Error} when the username is empty or has more than 64 characters. The
-   * client checks it before it sends the request.
+   * @throws {Error} when the username is empty, has more than 64 characters, or holds
+   * a space, a control character, or an invisible character. The client checks it
+   * before it sends the request.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -183,8 +184,9 @@ export class Client {
    * @throws {NotFoundError} when no password has the key.
    * @throws {ValidationError} when an action sets a username that breaks the
    * username rule of the Core.
-   * @throws {Error} when an action sets a username that is empty or has more than 64
-   * characters. The client checks it before it sends the request.
+   * @throws {Error} when an action sets a username that is empty, has more than 64
+   * characters, or holds a space, a control character, or an invisible character. The
+   * client checks it before it sends the request.
    */
   async dispatch(key: Key, ...actions: Action[]): Promise<void> {
     const generation = this.config.generation();

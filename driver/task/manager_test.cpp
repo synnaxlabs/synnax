@@ -14,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
@@ -35,6 +36,8 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/control/control.pb.h"
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
@@ -2663,8 +2666,8 @@ TEST_F(TaskManagerTest, StartAnswersWithErrorWhenConfigureThrows) {
     EXPECT_EQ(s.message, "Failed to configure task");
     EXPECT_EQ(
         s.description,
-        "The Driver could not configure the task: std::bad_alloc. Check the task "
-        "configuration."
+        "The Driver could not configure the task: " +
+            std::string(std::bad_alloc().what()) + ". Check the task configuration."
     );
     EXPECT_EQ(s.details.cmd, unique_key("start-cmd"));
     EXPECT_FALSE(s.details.running);
@@ -2681,8 +2684,8 @@ TEST_F(TaskManagerTest, BootSetsAnErrorWhenConfigureThrows) {
     EXPECT_EQ(s.message, "Failed to configure task");
     EXPECT_EQ(
         s.description,
-        "The Driver could not configure the task: std::bad_alloc. Check the task "
-        "configuration."
+        "The Driver could not configure the task: " +
+            std::string(std::bad_alloc().what()) + ". Check the task configuration."
     );
     EXPECT_TRUE(s.details.cmd.empty());
     EXPECT_FALSE(s.details.running);

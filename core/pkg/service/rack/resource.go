@@ -60,11 +60,3 @@ func KeyFromResourceID(id resource.ID) (Key, error) {
 	}
 	return Key(k), nil
 }
-
-// KeysFromResourceIDs returns the key of the rack that each ID names. A malformed key
-// is a validation error.
-func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
-	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return KeyFromResourceID(id)
-	})
-}
