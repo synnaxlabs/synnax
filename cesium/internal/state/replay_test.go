@@ -539,7 +539,12 @@ var _ = Describe("Replay", func() {
 			refused(), "intent of key 9 cleared, but it has none"),
 		Entry("a replace", &log.Replace{Old: 2, New: 5}, MatchError(log.ErrUnknown),
 			"Replace"),
-		Entry("a check", &log.Check{Segment: 2}, MatchError(log.ErrUnknown), "Check"),
+		Entry(
+			"a check of a version 1 segment",
+			&log.Check{Segment: 2, Key: 5},
+			refused(),
+			"check of segment 2, which is not a sealed version 0 segment",
+		),
 	)
 
 	It("Should refuse a commit that names segments of two clocks", func() {

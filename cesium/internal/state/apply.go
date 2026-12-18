@@ -156,9 +156,33 @@ func (c *core) record(r log.Record) error {
 		return c.intent(r)
 	case *log.Tombstone:
 		return c.tombstone(r)
+	case *log.Check:
+		return c.check(r)
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}
+}
+
+// check turns on the checks of a sealed version 0 segment that now has its check file.
+func (c *core) check(r *log.Check) error {
+	s := c.segments[r.Segment]
+	switch {
+	case s == nil || !s.dur.created:
+		return refuse("check of segment %d, which no create made", r.Segment)
+	case s.key != r.Key:
+		return refuse("check of segment %d of key %d, which holds key %d", r.Segment,
+			r.Key, s.key)
+	case s.vis.Version != 0:
+		return refuse("check of segment %d, which is not a sealed version 0 segment",
+			r.Segment)
+	case s.vis.Checked:
+		return refuse("check of segment %d, which has its checks", r.Segment)
+	}
+	s.vis.Checked = true
+	ch := c.channels[s.key]
+	ch.reseal(s)
+	ch.publish()
+	return nil
 }
 
 func (c *core) reserve(r *log.Reserve) error {
@@ -321,6 +345,7 @@ func (c *core) bury(s *segEntry) {
 		Segment:  s.vis.ID,
 		Key:      s.key,
 		File:     s.vis.File,
+		Checked:  s.vis.Checked,
 		Sequence: c.sequence + 1,
 	})
 	ch.publish()
@@ -362,6 +387,7 @@ func (c *core) drop(key uint32) error {
 				Segment:  s.vis.ID,
 				Key:      key,
 				File:     s.vis.File,
+				Checked:  s.vis.Checked,
 				Sequence: c.sequence + 1,
 			})
 		}

@@ -545,6 +545,33 @@ var _ = Describe("Parts", func() {
 		Expect(ids(load(4))).To(Equal([]uint64{1, 3, 100}))
 	})
 
+	It("Should write the record of a segment again in a new part when it gains its "+
+		"checks", func() {
+		old := func(id uint64, stamp telem.TimeStamp, checked bool) state.Segment {
+			s := sealed(id, stamp)
+			s.Version, s.Checked = 0, checked
+			return s
+		}
+		switchTo(
+			2,
+			withSealed(old(1, 10, false), old(2, 20, false), old(3, 30, false)),
+			partFile,
+		)
+		switchTo(
+			3,
+			withKills(
+				withSealed(old(1, 10, false), old(2, 20, true), old(3, 30, false)),
+				2,
+				2,
+			),
+			partFile,
+			"0000000000000002.part",
+		)
+		segs := slices.Collect(load(3).Channels[0].All())
+		Expect(segs[1].Checked).To(BeTrue())
+		Expect(segs[0].Checked).To(BeFalse())
+	})
+
 	It("Should drop a part whose segments are all dead", func() {
 		switchTo(2, withSealed(sealed(1, 10)), partFile)
 		switchTo(3, withKills(withSealed(), 2, 1), partFile)

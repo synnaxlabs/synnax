@@ -46,6 +46,7 @@ const (
 	noPart        uint32 = 0xFFFFFFFF
 	flagSealed    uint8  = 1
 	flagAll       uint32 = 1
+	flagChecked   uint8  = 2
 	sectionParts         = 1
 	sectionDead          = 2
 	sectionKills         = 3
@@ -309,7 +310,10 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 			binary.LittleEndian.PutUint16(b[sAt+24:], seg.Version)
 			b[sAt+26] = seg.DataType
 			if seg.Sealed {
-				b[sAt+27] = flagSealed
+				b[sAt+27] |= flagSealed
+			}
+			if seg.Checked {
+				b[sAt+27] |= flagChecked
 			}
 			binary.LittleEndian.PutUint16(b[sAt+28:], seg.File)
 			sAt += uint64(l.f.sizes[sectionSegs])

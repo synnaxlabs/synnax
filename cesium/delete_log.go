@@ -530,9 +530,10 @@ type stampReader struct {
 	from    uint32
 	samples int
 	spans   []stampSpan
-	// h is the handle of segment hSeg, or nil.
+	// h is the handle of segment hSeg, whose committed part is com, or nil.
 	h    *segment.Handle
 	hSeg uint64
+	com  segment.Committed
 }
 
 // openStamps returns the reader of the stamps of the samples of the pointer of edge,
@@ -616,14 +617,17 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		if err := r.close(); err != nil {
 			return 0, err
 		}
+		com, err := r.e.readCommitted(r.clock, sp.seg)
+		if err != nil {
+			return 0, err
+		}
 		r.h = r.e.budget.Open(
 			r.e.dataFS(sp.seg.File),
 			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
 		)
-		r.hSeg = sp.seg.ID
+		r.hSeg, r.com = sp.seg.ID, com
 	}
-	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	stamp, err := r.com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
@@ -647,11 +651,14 @@ func (e *engine) variableOffset(
 	k int,
 ) (uint32, error) {
 	p := edge.Pointer
+	com, err := e.readCommitted(key, edge.Segment)
+	if err != nil {
+		return 0, err
+	}
 	h := e.budget.Open(
 		e.dataFS(edge.Segment.File),
 		dataFileName(key, edge.Segment.ID, edge.Segment.File),
 	)
-	com := e.committed(key, edge.Segment)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

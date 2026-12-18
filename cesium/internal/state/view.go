@@ -254,6 +254,17 @@ func (c *keyEntry) toDurable(s *segEntry) {
 	c.respan()
 }
 
+// reseal puts the visible view of s, a sealed segment of c, back in the sealed views,
+// in a new array, as published Channels share the old one.
+func (c *keyEntry) reseal(s *segEntry) {
+	c.sealed = slices.Clone(c.sealed)
+	for i := range c.sealed {
+		if c.sealed[i].ID == s.vis.ID {
+			c.sealed[i] = s.vis
+		}
+	}
+}
+
 // remove takes s out of c. A sealed s leaves the sealed views in a new array, as
 // published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
@@ -450,7 +461,8 @@ func sameSegment(a, b Segment) bool {
 func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.File == b.File && a.DataType == b.DataType && a.Sealed == b.Sealed &&
-		a.Length == b.Length && a.TailCRC == b.TailCRC && a.Pointers.equal(b.Pointers)
+		a.Checked == b.Checked && a.Length == b.Length && a.TailCRC == b.TailCRC &&
+		a.Pointers.equal(b.Pointers)
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c

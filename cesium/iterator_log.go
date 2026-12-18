@@ -879,6 +879,10 @@ func (c *logCursor) Location() (domain.Location, bool) {
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	c.live()
 	r, e, key := c.cur, c.src.view.e, c.src.view.keys[c.src.nth]
+	com, err := e.readCommitted(key, *r.Segment)
+	if err != nil {
+		return nil, err
+	}
 	hs := e.readHandles(key, r.Segment.ID, r.Segment.File)
 	h := hs.take(e.budget, e.dataFS(r.Segment.File))
 	file, err := h.Hold()
@@ -903,7 +907,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	*lr = logReader{
 		e:      e,
 		lender: lender,
-		seg:    e.committed(key, *r.Segment),
+		seg:    com,
 		hs:     hs,
 		h:      h,
 		file:   file,

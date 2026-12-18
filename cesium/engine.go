@@ -609,6 +609,9 @@ type segmentHandles struct {
 	// The arrays back idle and all for one handle, so a file with one reader at a time
 	// allocates no slice. A segmentHandles must not be copied.
 	idleArr, allArr [1]*segment.Handle
+	// checks holds the checksums of a version 0 segment whose checks are on, once a
+	// read loads them.
+	checks *segment.Checks
 }
 
 // take returns a handle of s that no read holds, and opens a new one through b when
@@ -631,6 +634,32 @@ func (s *segmentHandles) give(h *segment.Handle) {
 	s.mu.Lock()
 	s.idle = append(s.idle, h)
 	s.mu.Unlock()
+}
+
+// loadChecks returns the checksums of com, a version 0 segment whose checks are on,
+// from its check file name in fs. It reads the file once for s, and once more when the
+// file fails its checksum, then returns an error that wraps place.ErrCorrupt.
+func (s *segmentHandles) loadChecks(
+	fs xfs.FS,
+	name string,
+	com segment.Committed,
+) (*segment.Checks, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checks != nil {
+		return s.checks, nil
+	}
+	var err error
+	for range 2 {
+		var b []byte
+		if b, err = xfs.ReadFile(fs, name); err != nil {
+			return nil, err
+		}
+		if s.checks, err = com.DecodeChecks(b, com.Length); err == nil {
+			return s.checks, nil
+		}
+	}
+	return nil, err
 }
 
 // close closes every handle of s. It waits for the reads that hold them.
@@ -842,6 +871,11 @@ func dataFileName(key ChannelKey, id uint64, n uint16) string {
 	return segmentName(key, id)
 }
 
+// checkName returns the file name of the check file of version 0 segment id of key.
+func checkName(key ChannelKey, id uint64) string {
+	return fmt.Sprintf("%d/%016x.chk", key, id)
+}
+
 // dataFS returns the file system that opens the data file of a segment whose old data
 // file is n: convert.OldFS of e.fs for a version 0 segment, and e.fs otherwise.
 func (e *engine) dataFS(n uint16) xfs.FS {
@@ -856,19 +890,23 @@ func segmentFile(name string) bool {
 	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
-// orphans removes each segment and check file of a channel directory that neither
-// snapshot nor a live record in a part names, and cuts each named segment file to its
-// committed length. It leaves the directory of a key that a part it cannot read can
-// hold, and sends the error of each such part to the error handler. The checkpointer
-// cleans the root.
+// orphans removes each segment file of a channel directory that neither snapshot nor a
+// live record in a part names, and each check file of a segment that neither names as
+// checked, and cuts each named segment file to its committed length. It leaves the
+// directory of a key that a part it cannot read can hold, and sends the error of each
+// such part to the error handler. The checkpointer cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[uint64]int64)
+	checked := set.New[uint64]()
 	keep := func(key ChannelKey, seg state.Segment) {
 		com := e.committed(key, seg)
 		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
 	}
 	files := make(map[oldFile]int)
 	name := func(key ChannelKey, seg state.Segment) {
+		if seg.Checked {
+			checked.Add(seg.ID)
+		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
 			return
@@ -881,6 +919,9 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	for i, ch := range snapshot.Channels {
 		keys[i] = ch.Key
 		for seg := range ch.All() {
+			if seg.Checked {
+				checked.Add(seg.ID)
+			}
 			if seg.File == 0 && seg.Part == 0 {
 				keep(ch.Key, *seg)
 			}
@@ -901,7 +942,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 		if err != nil || !info.IsDir() || unread.Contains(key) {
 			continue
 		}
-		if err = e.orphansOf(key, named); err != nil {
+		if err = e.orphansOf(key, named, checked); err != nil {
 			return err
 		}
 	}
@@ -962,9 +1003,14 @@ func (e *engine) scanSegments(
 	return unread, nil
 }
 
-// orphansOf removes each segment and check file in the directory of key that named does
-// not name, and cuts each other segment file to the size that named gives its identity.
-func (e *engine) orphansOf(key ChannelKey, named map[uint64]int64) error {
+// orphansOf removes each segment file in the directory of key that named does not name,
+// and each check file of a segment that checked does not hold. It cuts each other
+// segment file to the size that named gives its identity.
+func (e *engine) orphansOf(
+	key ChannelKey,
+	named map[uint64]int64,
+	checked set.Set[uint64],
+) error {
 	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
@@ -974,6 +1020,9 @@ func (e *engine) orphansOf(key ChannelKey, named map[uint64]int64) error {
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
 		if !segmentFile(name) {
+			continue
+		}
+		if id, ok := numberOf(info.Name(), ".chk"); ok && checked.Contains(id) {
 			continue
 		}
 		id, ok := numberOf(info.Name(), ".seg")
@@ -1045,6 +1094,22 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		Length:   int64(seg.Length),
 		TailCRC:  seg.TailCRC,
 	}
+}
+
+// readCommitted returns the committed part of seg, a segment of key, for a read: with
+// the checksums of a version 0 segment whose checks are on, when reads are checked.
+func (e *engine) readCommitted(
+	key ChannelKey,
+	seg state.Segment,
+) (segment.Committed, error) {
+	com := e.committed(key, seg)
+	if !seg.Checked || !e.readsChecked {
+		return com, nil
+	}
+	var err error
+	com.Checks, err = e.readHandles(key, seg.ID, seg.File).
+		loadChecks(e.fs, checkName(key, seg.ID), com)
+	return com, errors.Wrapf(err, "key %d", key)
 }
 
 // nextPointer returns the first pointer of key in time that ends at or after from, of

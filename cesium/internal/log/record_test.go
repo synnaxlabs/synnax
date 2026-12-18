@@ -186,7 +186,7 @@ var _ = Describe("Record", func() {
 			&replace,
 			&log.Drop{Key: 8},
 			&log.Restart{},
-			&log.Check{Segment: 12},
+			&log.Check{Segment: 12, Key: 4},
 			&log.Intent{Key: 8},
 			&log.Intent{Key: 8, Cleared: true},
 		}
@@ -200,7 +200,7 @@ var _ = Describe("Record", func() {
 			replace,
 			log.Drop{Key: 8},
 			log.Restart{},
-			log.Check{Segment: 12},
+			log.Check{Segment: 12, Key: 4},
 			log.Intent{Key: 8},
 			log.Intent{Key: 8, Cleared: true},
 		}))
@@ -304,8 +304,8 @@ var _ = Describe("Record", func() {
 		),
 		Entry(
 			"check",
-			&log.Check{Segment: 12},
-			concat([]byte{9, 0, 0, 0}, le32(8), le64(12)),
+			&log.Check{Segment: 12, Key: 4},
+			concat([]byte{9, 0, 0, 0}, le32(16), le64(12), le32(4, 0)),
 		),
 	)
 
@@ -390,7 +390,7 @@ var _ = Describe("Record", func() {
 		}),
 		Entry("drop", &log.Drop{Key: 8}, &log.Drop{Key: 9}),
 		Entry("restart", &log.Restart{}, &log.Restart{}),
-		Entry("check", &log.Check{Segment: 12}, &log.Check{Segment: 13}),
+		Entry("check", &log.Check{Segment: 12, Key: 4}, &log.Check{Segment: 13}),
 		Entry("intent", &log.Intent{Key: 8}, &log.Intent{Key: 9, Cleared: true}),
 	)
 

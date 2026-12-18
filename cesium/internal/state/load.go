@@ -95,6 +95,9 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 		return refuse("head names segment %d twice", seg.ID)
 	case seg.Sealed && seg.Pointers.Len() == 0:
 		return refuse("head names segment %d, sealed with no pointer", seg.ID)
+	case seg.Checked && (seg.Version != 0 || !seg.Sealed):
+		return refuse("head names segment %d of version %d with the check flag, which "+
+			"only a sealed version 0 segment has", seg.ID, seg.Version)
 	case !c.versions.Contains(seg.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d", seg.ID,
 			seg.Version)

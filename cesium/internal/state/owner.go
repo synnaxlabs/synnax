@@ -789,6 +789,8 @@ type Dead struct {
 	// File is the old file number of a version 0 segment, and zero for every other
 	// version.
 	File uint16
+	// Checked is true when the segment has a check file to unlink with it.
+	Checked bool
 	// Sequence is the entry whose record took the segment out of the state, or 0 when
 	// no durable record named the segment.
 	Sequence uint64
