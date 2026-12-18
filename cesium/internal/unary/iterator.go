@@ -89,10 +89,6 @@ func (i IteratorConfig) Validate() error {
 
 var _ config.Config[IteratorConfig] = IteratorConfig{}
 
-func IterRange(tr telem.TimeRange) IteratorConfig {
-	return IteratorConfig{Bounds: domain.IterRange(tr).Bounds, AutoChunkSize: 0}
-}
-
 var ErrIteratorClosed = resource.NewClosedError("unary.iterator")
 
 type Iterator struct {
