@@ -74,7 +74,7 @@ integration/tests/results/
             ├── trace.zip              # Playwright trace, only on FAILED/TIMEOUT/KILLED
             ├── server.log             # byte-sliced to this test's wall-clock window
             ├── *.png                  # screenshots from `console.screenshot()`
-            └── *.json, *.csv          # exports from `console.workspace.export()` etc.
+            └── *.json, *.csv          # exports from `console.project.export()` etc.
 ```
 
 Per-test artifacts only exist for tests that actually wrote them. A passing test
