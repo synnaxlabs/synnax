@@ -425,6 +425,8 @@ func (f *filterNode) step(
 		f.out = x - f.first.next(x, c.Cutoff, dt)
 	case bandPassKind:
 		f.out = f.second.next(x-f.first.next(x, c.Low, dt), c.High, dt)
+	default:
+		panic("unknown filter kind " + f.kind.String())
 	}
 	return f.out
 }
