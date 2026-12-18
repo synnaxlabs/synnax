@@ -35,6 +35,23 @@ namespace driver::ni {
 /// that a read task accepts, as a fraction of the configured rate.
 const double MAX_RATE_ERROR = 1e-3;
 
+/// @returns the shortest span of samples that the input buffer of a continuous DAQmx
+/// task at rate keeps. DAQmx sizes the buffer to samples_per_chan or to the default
+/// of the rate, whichever is larger.
+inline x::telem::TimeSpan
+input_buffer(const x::telem::Rate &rate, const std::size_t samples_per_chan) {
+    const double hz = rate.hz();
+    double samples = 1e6;
+    if (hz <= 100)
+        samples = 1e3;
+    else if (hz <= 1e4)
+        samples = 1e4;
+    else if (hz <= 1e6)
+        samples = 1e5;
+    samples = std::max(samples, static_cast<double>(samples_per_chan));
+    return x::telem::SECOND * (samples / hz);
+}
+
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief sets the timing source for the task. If not provided, the task will
@@ -219,13 +236,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return std::make_unique<common::SoftwareTimedSampleClock>(
                 this->stream_rate
             );
-        return std::make_unique<common::HardwareTimedSampleClock>(
-            common::HardwareTimedSampleClockConfig::create_simple(
-                sample_rate,
-                stream_rate,
-                this->timing.correct_skew
-            )
+        auto cfg = common::HardwareTimedSampleClockConfig::create_simple(
+            sample_rate,
+            stream_rate,
+            this->timing.correct_skew
         );
+        cfg.buffer = input_buffer(sample_rate, this->samples_per_chan);
+        return std::make_unique<common::HardwareTimedSampleClock>(cfg);
     }
 
 private:
@@ -338,11 +355,11 @@ private:
         auto [hw, err] = this->make_hw(this->cfg);
         if (err) return err;
         this->set_hw(std::move(hw));
-        (*this->sample_clock).reset();
         if (const auto start_err = this->hw_reader->start()) {
             this->set_hw(nullptr);
             return start_err;
         }
+        (*this->sample_clock).reset();
         return x::errors::NIL;
     }
 
