@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cmath>
+#include <memory>
 #include <numbers>
 #include <random>
 #include <utility>
@@ -503,5 +504,109 @@ TEST(TestCommonReadTask, testGenerateIndexDataEmptyIndices) {
 
     generate_index_data(fr, index_keys, start, end, n_read, offset);
     EXPECT_EQ(fr.size(), 1);
+}
+
+namespace {
+/// @brief a channel of a read task, as initialize_frame reads it.
+struct ReadChannel {
+    synnax::channel::Key synnax_key = 0;
+    synnax::channel::Channel ch;
+};
+
+/// @returns read channels of float64 with the given keys.
+std::vector<std::shared_ptr<ReadChannel>>
+read_channels(const std::vector<synnax::channel::Key> &keys) {
+    std::vector<std::shared_ptr<ReadChannel>> channels;
+    for (const auto key: keys) {
+        auto ch = std::make_shared<ReadChannel>();
+        ch->synnax_key = key;
+        ch->ch.data_type = x::telem::FLOAT64_T;
+        channels.push_back(std::move(ch));
+    }
+    return channels;
+}
+
+/// @returns the stamps of s in nanoseconds.
+std::vector<std::int64_t> stamps_of(const x::telem::Series &s) {
+    std::vector<std::int64_t> out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); i++)
+        out.push_back(s.at<x::telem::Timestamp>(static_cast<int>(i)).nanoseconds());
+    return out;
+}
+}
+
+/// @brief it should add the time of a group as evenly spaced timestamps when the frame
+/// holds none for the group.
+TEST(TestSampleClock, EmplaceGroupTimeAddsTheTimeOfAGroup) {
+    x::telem::Frame fr;
+    emplace_group_time(fr, 2, x::telem::Timestamp(1000), x::telem::Timestamp(4000), 3);
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 2);
+    EXPECT_EQ(fr.times->at(0).series.data_type(), x::telem::TIMESTAMP_T);
+    EXPECT_EQ(
+        stamps_of(fr.times->at(0).series),
+        (std::vector<std::int64_t>{1000, 2000, 3000})
+    );
+    EXPECT_TRUE(fr.empty());
+}
+
+/// @brief it should write the time of a group into the buffer the frame holds for it,
+/// and leave the times of other groups alone.
+TEST(TestSampleClock, EmplaceGroupTimeReusesTheBufferOfTheGroup) {
+    x::telem::Frame fr;
+    initialize_frame(fr, read_channels({1}), 2, 4);
+    const auto *buffer = fr.times->at(1).series.data();
+    emplace_group_time(fr, 1, x::telem::Timestamp(0), x::telem::Timestamp(300), 3);
+    EXPECT_EQ(fr.times->at(1).series.data(), buffer);
+    EXPECT_EQ(
+        stamps_of(fr.times->at(1).series),
+        (std::vector<std::int64_t>{0, 100, 200})
+    );
+    emplace_group_time(fr, 1, x::telem::Timestamp(300), x::telem::Timestamp(500), 2);
+    EXPECT_EQ(fr.times->at(1).series.data(), buffer);
+    EXPECT_EQ(stamps_of(fr.times->at(1).series), (std::vector<std::int64_t>{300, 400}));
+    EXPECT_EQ(fr.times->at(0).series.size(), 0);
+    EXPECT_EQ(fr.times->size(), 2);
+}
+
+/// @brief it should replace the time of a group whose buffer has no room for the read.
+TEST(TestSampleClock, EmplaceGroupTimeGrowsATimeWithNoRoom) {
+    x::telem::Frame fr;
+    initialize_frame(fr, read_channels({1}), 1, 2);
+    emplace_group_time(fr, 0, x::telem::Timestamp(0), x::telem::Timestamp(400), 4);
+    EXPECT_EQ(
+        stamps_of(fr.times->at(0).series),
+        (std::vector<std::int64_t>{0, 100, 200, 300})
+    );
+    EXPECT_EQ(fr.times->size(), 1);
+}
+
+/// @brief it should make a series for each channel and a time for each group, by
+/// position, and keep them on a later call.
+TEST(TestSampleClock, InitializeFrameMakesATimePerGroup) {
+    x::telem::Frame fr;
+    const auto channels = read_channels({1, 2});
+    initialize_frame(fr, channels, 2, 5);
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
+    for (const auto &s: *fr.series) {
+        EXPECT_EQ(s.data_type(), x::telem::FLOAT64_T);
+        EXPECT_EQ(s.cap(), 5);
+    }
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 2);
+    for (std::uint32_t g = 0; g < 2; g++) {
+        EXPECT_EQ(fr.times->at(g).group, g);
+        EXPECT_EQ(fr.times->at(g).series.data_type(), x::telem::TIMESTAMP_T);
+        EXPECT_EQ(fr.times->at(g).series.cap(), 5);
+    }
+    const auto *buffer = fr.series->at(0).data();
+    const auto *time = fr.times->at(1).series.data();
+    initialize_frame(fr, channels, 2, 5);
+    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.times->size(), 2);
+    EXPECT_EQ(fr.series->at(0).data(), buffer);
+    EXPECT_EQ(fr.times->at(1).series.data(), time);
 }
 }

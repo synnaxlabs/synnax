@@ -1605,4 +1605,177 @@ TEST(WriterTest, SpoolsOnlyTheChannelsThatTheTaskHeldAtTheWrite) {
     EXPECT_EQ(spooled[0].at<float>(1, 0), 1.5f);
 }
 
+namespace {
+/// @returns a frame with one sample on each of keys, and a time of one stamp for each
+/// of groups, as a source of a writer with time groups builds it.
+x::telem::Frame timed(
+    const std::vector<synnax::channel::Key> &keys,
+    const std::vector<std::uint32_t> &groups
+) {
+    x::telem::Frame fr;
+    for (const auto key: keys)
+        fr.emplace(key, x::telem::Series(static_cast<float>(key)));
+    for (const auto group: groups)
+        fr.emplace_time(group, x::telem::Series(x::telem::Timestamp(100 + group)));
+    return fr;
+}
+
+/// @returns the groups of the times of fr, in order.
+std::vector<std::uint32_t> time_groups(const x::telem::Frame &fr) {
+    std::vector<std::uint32_t> groups;
+    if (fr.times != nullptr)
+        for (const auto &t: *fr.times)
+            groups.push_back(t.group);
+    return groups;
+}
+
+/// @returns a retrieve that gives channel 1 on index 10 and channel 2 on index 20.
+std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> two_indexes(
+    const std::vector<synnax::channel::Key> &,
+    const std::shared_ptr<freighter::Canceler> &
+) {
+    std::vector<synnax::channel::Channel> channels(2);
+    channels[0].key = 1;
+    channels[0].index = 10;
+    channels[1].key = 2;
+    channels[1].index = 20;
+    return {channels, x::errors::NIL};
+}
+}
+
+/// @brief it should give each frame on the bus the id of its writer and the group of
+/// each series, and leave both off the frame to the Core.
+TEST(WriterTest, SetsTheWriterAndGroupsOnTheBusOnly) {
+    auto bus = std::make_shared<Bus>();
+    auto sub = bus->subscribe({1, 2});
+    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    WriterFactory
+        factory(mock_factory, bus, std::make_shared<control::States>(), 0, unindexed);
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2}, .time_groups = {{1}, {2}}}, nullptr)
+    );
+    ASSERT_NIL(writer->write(timed({1, 2}, {0, 1})));
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    EXPECT_NE(received.writer, 0);
+    ASSERT_NE(received.groups, nullptr);
+    EXPECT_EQ(*received.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(time_groups(received), (std::vector<std::uint32_t>{0, 1}));
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
+    const auto &to_core = mock_factory->writes->at(0);
+    EXPECT_EQ(to_core.writer, 0);
+    EXPECT_EQ(to_core.groups, nullptr);
+    EXPECT_EQ(time_groups(to_core), (std::vector<std::uint32_t>{0, 1}));
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should show the time of a group over two indexes under both index keys
+/// on the bus, and send it once, under no index key, in the frame to the Core.
+TEST(WriterTest, ShowsAGroupOverTwoIndexesUnderBothOnTheBusOnly) {
+    auto bus = std::make_shared<Bus>();
+    auto indexes = bus->subscribe({10, 20});
+    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    WriterFactory
+        factory(mock_factory, bus, std::make_shared<control::States>(), 0, two_indexes);
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2}, .time_groups = {{1, 2}}}, nullptr)
+    );
+    ASSERT_NIL(writer->write(timed({1, 2}, {0})));
+    x::telem::Frame received;
+    ASSERT_TRUE(indexes->try_pop(received));
+    EXPECT_EQ(*received.channels, (std::vector<std::uint32_t>{10, 20}));
+    for (const auto &s: *received.series)
+        EXPECT_EQ(s.at<x::telem::Timestamp>(0), x::telem::Timestamp(100));
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
+    const auto &to_core = mock_factory->writes->at(0);
+    EXPECT_EQ(*to_core.channels, (std::vector<std::uint32_t>{1, 2}));
+    EXPECT_EQ(time_groups(to_core), (std::vector<std::uint32_t>{0}));
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should publish a group with no index, with its time, before the open
+/// reaches the Core and while the Core cannot give the channels.
+TEST(WriterTest, PublishesAGroupWithNoIndexWhileTheCoreIsDown) {
+    auto bus = std::make_shared<Bus>();
+    auto sub = bus->subscribe({1});
+    auto factory = unreachable_core(
+        bus,
+        std::make_shared<control::States>(),
+        unreachable
+    );
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .time_groups = {{1}}}, nullptr)
+    );
+    for (const std::uint64_t want: {0, 1}) {
+        ASSERT_NIL(writer->write(timed({1}, {0})));
+        x::telem::Frame received;
+        ASSERT_TRUE(sub->try_pop(received));
+        EXPECT_EQ(received.series->at(0).alignment.uint64(), want);
+        ASSERT_EQ(time_groups(received), (std::vector<std::uint32_t>{0}));
+        EXPECT_EQ(received.times->at(0).series.alignment.uint64(), want);
+        EXPECT_EQ(
+            received.times->at(0).series.at<x::telem::Timestamp>(0),
+            x::telem::Timestamp(100)
+        );
+    }
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should remove the counters of a writer at its close, publish a frame
+/// held past the close with the alignments of its channels and no new counter, and
+/// start the next writer past them.
+TEST(WriterTest, MakesNoCounterForAFrameHeldPastItsClose) {
+    auto bus = std::make_shared<Bus>();
+    auto states = std::make_shared<control::States>();
+    auto sub = bus->subscribe({1});
+    WriterFactory factory(
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
+        bus,
+        states,
+        0,
+        unindexed
+    );
+    const synnax::framer::WriterConfig cfg{.channels = {1}, .time_groups = {{1}}};
+    auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_EQ(bus->counted_writers(), 1);
+    ASSERT_NIL(first->write(timed({1}, {0})));
+    states->hold();
+    ASSERT_NIL(first->write(timed({1}, {0})));
+    ASSERT_NIL(first->close());
+    ASSERT_EQ(bus->counted_writers(), 0);
+    states->set({});
+    ASSERT_EQ(bus->counted_writers(), 0);
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_TRUE(sub->try_pop(received));
+    EXPECT_EQ(received.series->at(0).alignment.uint64(), 1);
+    EXPECT_EQ(received.times->at(0).series.alignment.uint64(), 1);
+    auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_NIL(second->write(timed({1}, {0})));
+    ASSERT_TRUE(sub->try_pop(received));
+    EXPECT_EQ(received.series->at(0).alignment.uint64(), 2);
+    ASSERT_NIL(second->close());
+}
+
+/// @brief it should keep the time of a frame from a source while the frame keeps a
+/// channel, through the filter, a pin before an authority change, and a freeze at a
+/// close.
+TEST(SubjectFilterTest, KeepsTheTimeOfAFrameThatKeepsAChannel) {
+    auto states = std::make_shared<control::States>();
+    const x::control::Subject owner{.key = "owner", .name = "owner"};
+    const x::control::Subject other{.key = "other", .name = "other"};
+    states->set({{.subject = other, .resource = 2, .authority = 200}});
+    SubjectFilter filter(states, owner);
+    const auto fr = timed({1, 2}, {0});
+    const auto pinned = filter.pin({1, 2});
+    for (const auto &kept: {filter(fr), pinned(fr)}) {
+        EXPECT_EQ(*kept.channels, (std::vector<std::uint32_t>{1}));
+        EXPECT_EQ(time_groups(kept), (std::vector<std::uint32_t>{0}));
+    }
+    filter.freeze({1, 2});
+    states->set({{.subject = other, .resource = 1, .authority = 200}});
+    const auto frozen = filter(fr);
+    EXPECT_EQ(*frozen.channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(frozen), (std::vector<std::uint32_t>{0}));
+}
 }

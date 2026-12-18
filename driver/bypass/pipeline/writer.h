@@ -82,11 +82,9 @@ private:
         const std::unordered_set<synnax::channel::Key> &held,
         const x::telem::Frame &fr
     ) {
-        x::telem::Frame out;
-        out.reserve(fr.size());
-        for (auto [key, series]: fr)
-            if (held.contains(key)) out.emplace(key, series.shallow_copy());
-        return out;
+        return fr.keep([&held](const synnax::channel::Key key) {
+            return held.contains(key);
+        });
     }
 };
 
@@ -102,8 +100,11 @@ class Writer final : public ::driver::pipeline::Writer {
     std::uint64_t id;
     /// @brief the spool filter of the forwarder, or null without a spool.
     std::shared_ptr<SubjectFilter> filter;
-    /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
-    /// write returns.
+    std::shared_ptr<Bus> bus;
+    /// @brief this writer and its time groups, as the bus reads them.
+    std::shared_ptr<const Origin> origin;
+    /// @brief publishes to the bus. It owns the bus and the origin, since a held frame
+    /// publishes after write returns, and can publish after close.
     control::Publish publish;
 
 public:
@@ -120,7 +121,12 @@ public:
         cfg(std::move(cfg)),
         id(id),
         filter(std::move(filter)),
-        publish([bus = std::move(bus)](const x::telem::Frame &f) { bus->publish(f); }) {
+        bus(std::move(bus)),
+        origin(std::make_shared<const Origin>(id, this->cfg.time_groups)),
+        publish([bus = this->bus, origin = this->origin](const x::telem::Frame &f) {
+            bus->publish(f, *origin);
+        }) {
+        this->bus->open_writer(this->origin);
     }
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
@@ -174,11 +180,13 @@ public:
     }
 
 private:
-    /// @brief closes the gate of this writer. The spool filter first keeps the
-    /// authority that this writer holds now, so the queue spools with it.
+    /// @brief closes the gate of this writer and removes its counters from the bus.
+    /// The spool filter first keeps the authority that this writer holds now, so the
+    /// queue spools with it.
     void close_gate() {
         if (this->filter != nullptr) this->filter->freeze(this->cfg.channels);
         this->states->close_gate(this->cfg.subject, this->id);
+        this->bus->close_writer(this->id);
     }
 };
 
