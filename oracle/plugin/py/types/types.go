@@ -1515,9 +1515,12 @@ func scalarDefault(
 			return distinctDefault("%s", `b""`, typeRef, table, data)
 		}
 		return distinctDefault("%q", defaultVal.StringValue, typeRef, table, data)
-	default:
-		panic(fmt.Sprintf("value kind %d is not a scalar", defaultVal.Kind))
+	case resolution.ValueKindBool,
+		resolution.ValueKindIdent,
+		resolution.ValueKindArray,
+		resolution.ValueKindStruct:
 	}
+	panic(fmt.Sprintf("value kind %d is not a scalar", defaultVal.Kind))
 }
 
 // appendDefault appends the default= or default_factory= constraints for the default
