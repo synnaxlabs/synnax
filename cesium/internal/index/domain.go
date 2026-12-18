@@ -709,15 +709,12 @@ func (i *Domain) forwardStamp(
 			return approx, m, err
 		}
 	}
-	upperTSByteOffset := byteSize(endOffset)
-	lowerTSOffset := endOffset - startApprox.Span()
-	lowerTSByteOffset := byteSize(lowerTSOffset)
 	approx, err = i.approximateStamp(
 		ctx,
 		r,
 		&iter,
-		upperTSByteOffset,
-		lowerTSByteOffset,
+		byteSize(endOffset),
+		byteSize(endOffset-startApprox.Span()),
 	)
 	return approx, m, err
 }
@@ -897,14 +894,12 @@ func (i *Domain) backwardStamp(
 			return approx, m, err
 		}
 	}
-	upperTSByteOffset := iter.Size() - byteSize(endOffset)
-	lowerTSByteOffset := iter.Size() - byteSize(endOffset+startApprox.Span())
 	approx, err = i.approximateStamp(
 		ctx,
 		r,
 		&iter,
-		upperTSByteOffset,
-		lowerTSByteOffset,
+		iter.Size()-byteSize(endOffset),
+		iter.Size()-byteSize(endOffset+startApprox.Span()),
 	)
 	return approx, m, err
 }
