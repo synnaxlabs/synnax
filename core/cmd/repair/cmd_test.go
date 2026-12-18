@@ -190,7 +190,24 @@ var _ = Describe("Repair", func() {
 		},
 			Entry("--adopt and no", "--adopt", "n\n"),
 			Entry("--convert and no", "--convert", "no\n"),
-			Entry("--adopt and no answer", "--adopt", ""),
+			Entry("--adopt and an empty line", "--adopt", "\n"),
+		)
+
+		DescribeTable("Should refuse an input that ends with no answer, and change "+
+			"nothing", func(ctx SpecContext, flag string) {
+			out, err := runRepairIn(strings.NewReader(""), dir, flag)
+			Expect(err).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("the input ended with no answer")),
+			))
+			Expect(out).To(And(
+				ContainSubstring("[y/N]"),
+				Not(ContainSubstring("Changed nothing.")),
+			))
+			expectRefused(ctx)
+		},
+			Entry("--adopt", "--adopt"),
+			Entry("--convert", "--convert"),
 		)
 
 		It("Should go back to the samples of the old layout with --convert --yes", func(
@@ -231,8 +248,9 @@ var _ = Describe("Repair", func() {
 		})
 	})
 
-	It("Should fail each flag on data that opens, and keep the data", func(
+	DescribeTable("Should fail on data that opens, and keep the data", func(
 		ctx SpecContext,
+		flag string,
 	) {
 		l, closeLayer := openDir(ctx, dir, true)
 		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
@@ -242,16 +260,17 @@ var _ = Describe("Repair", func() {
 		})).To(Succeed())
 		commit(ctx, l, 1)
 		closeLayer()
-		for _, flag := range []string{"--adopt", "--convert"} {
-			Expect(runRepair(dir, flag, "--yes")).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"records the database of the telemetry files already",
-				)),
-			))
-		}
+		Expect(runRepair(dir, flag, "--yes")).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"records the database of the telemetry files already",
+			)),
+		))
 		Expect(stamps(ctx, dir)).To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
-	})
+	},
+		Entry("--adopt", "--adopt"),
+		Entry("--convert", "--convert"),
+	)
 
 	It("Should name both cases in the help text", func() {
 		var out bytes.Buffer
