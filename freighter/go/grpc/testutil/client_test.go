@@ -12,6 +12,7 @@ package testutil_test
 import (
 	"context"
 	"io"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -75,13 +76,21 @@ func (f *fakeStream) CloseSend() error { return f.closeErr }
 
 func (f *fakeStream) Header() (metadata.MD, error) { return f.header, f.headerErr }
 
+// unaryServer answers with the request ID plus one, or with err when it is set. It
+// records the metadata of the last request.
 type unaryServer struct {
 	v1.UnimplementedTestUnaryServiceServer
-	exec func(context.Context, *v1.Request) (*v1.Response, error)
+	err error
+	md  atomic.Pointer[metadata.MD]
 }
 
-func (s unaryServer) Exec(ctx context.Context, req *v1.Request) (*v1.Response, error) {
-	return s.exec(ctx, req)
+func (s *unaryServer) Exec(ctx context.Context, req *v1.Request) (*v1.Response, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	s.md.Store(&md)
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &v1.Response{Id: req.Id + 1}, nil
 }
 
 var codec = errors.NewCodec(freighter.ErrorProvider())
@@ -90,17 +99,14 @@ var _ = Describe("UnaryClient", func() {
 	var (
 		addr   address.Address
 		pool   *Pool
-		exec   func(context.Context, *v1.Request) (*v1.Response, error)
+		server *unaryServer
 		client *UnaryClient[*v1.Request, *v1.Request, *v1.Response, *v1.Response]
 	)
 	BeforeEach(func() {
 		addr = StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
 			pool = p
-			v1.RegisterTestUnaryServiceServer(reg, unaryServer{
-				exec: func(ctx context.Context, req *v1.Request) (*v1.Response, error) {
-					return exec(ctx, req)
-				},
-			})
+			server = &unaryServer{}
+			v1.RegisterTestUnaryServiceServer(reg, server)
 		})
 		client = &UnaryClient[*v1.Request, *v1.Request, *v1.Response, *v1.Response]{
 			RequestTranslator:  identity[*v1.Request]{},
@@ -119,19 +125,11 @@ var _ = Describe("UnaryClient", func() {
 	})
 
 	It("Should send the request and return the response", func(ctx SpecContext) {
-		exec = func(_ context.Context, req *v1.Request) (*v1.Response, error) {
-			return &v1.Response{Id: req.Id + 1}, nil
-		}
 		res := MustSucceed(client.Send(ctx, addr, &v1.Request{Id: 1}))
 		Expect(res.Id).To(Equal(int32(2)))
 	})
 
 	It("Should send string params as gRPC metadata", func(ctx SpecContext) {
-		var md metadata.MD
-		exec = func(ctx context.Context, _ *v1.Request) (*v1.Response, error) {
-			md, _ = metadata.FromIncomingContext(ctx)
-			return &v1.Response{}, nil
-		}
 		client.Use(freighter.MiddlewareFunc(func(
 			fCtx freighter.Context,
 			next freighter.Next,
@@ -141,6 +139,7 @@ var _ = Describe("UnaryClient", func() {
 			return next(fCtx)
 		}))
 		MustSucceed(client.Send(ctx, addr, &v1.Request{}))
+		md := *server.md.Load()
 		Expect(md.Get("key")).To(Equal([]string{"value"}))
 		Expect(md.Get("skipped")).To(BeEmpty())
 	})
@@ -154,9 +153,7 @@ var _ = Describe("UnaryClient", func() {
 	DescribeTable(
 		"Should translate the status that the server returns",
 		func(ctx SpecContext, err error, expected OmegaMatcher) {
-			exec = func(context.Context, *v1.Request) (*v1.Response, error) {
-				return nil, err
-			}
+			server.err = err
 			Expect(client.Send(ctx, addr, &v1.Request{})).Error().To(expected)
 		},
 		Entry(

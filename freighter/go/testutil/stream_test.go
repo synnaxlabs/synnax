@@ -303,7 +303,9 @@ var _ = Describe("Receive", func() {
 		stream := MustSucceed(client.Stream(ctx, "localhost:0"))
 		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
 		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
-		Expect((<-handled).Receive()).Error().
+		var handlerStream freighter.ServerStream[rq, rs]
+		Eventually(handled).Should(Receive(&handlerStream))
+		Expect(handlerStream.Receive()).Error().
 			To(MatchError(freighter.ErrStreamClosed))
 	})
 })
