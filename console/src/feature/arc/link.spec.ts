@@ -25,7 +25,7 @@ describe("Arc.useLink", () => {
     const created = await client.arcs.create({
       name: id.create(),
       type: "automation",
-      source: { mode: "graph", graph: { nodes: [], edges: [] } },
+      source: { mode: "text" },
     });
     const { handler, store } = await renderLinkHook(Arc.useLink, { client });
     store.dispatch(Session.Project.select(project.key));

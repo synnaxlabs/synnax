@@ -140,13 +140,14 @@ jobs:
           }
 
       # The run needs the hardware to itself. A Core without a Driver holds none.
+      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles.
       - name: Check that the hardware is free
         id: hardware
         shell: powershell
         run: |
           $procs = Get-CimInstance Win32_Process |
             Where-Object {
-              $_.Name -match '^(synnax-driver|driver-[0-9a-f]{16}|DEWEsoft)'
+              $_.Name -match '^(synnax-driver|driver-[0-9a-f]{16}|DEWEsoft|RunExeFile)'
             }
           if ($procs) {
             # GetOwner needs an administrator to read other users' processes. quser
@@ -168,6 +169,13 @@ jobs:
               "station's hardware: $list. Close them, then run the workflow again.")
             exit 1
           }
+
+      # New factory-bench jobs on server-2 wait until the last step, so the jobs that run
+      # now can end while the Core downloads and starts.
+      - name: Pause the factory-bench jobs on server-2
+        id: pause
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 pause
 
       - name: Download Core
         shell: powershell
@@ -219,6 +227,13 @@ jobs:
           uv run python -m tests.hitl.station --server $env:CORE_HOST --port
           $env:CORE_PORT --password synnax-test-password
 
+      # A load on server-2 that is not the test's own skews the timing of its cases.
+      - name: Wait for server-2 to be idle
+        id: idle
+        timeout-minutes: 12
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 wait
+
       # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
       # suite with no case left does not run, as tc stops with an error for it.
       - name: Correctness tests
@@ -235,10 +250,19 @@ jobs:
           uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
             --port $env:CORE_PORT --password synnax-test-password @skip hitl
 
+      # The correctness tests run long enough for other load to come back.
+      - name: Wait for server-2 to be idle again
+        id: idle_perf
+        if: >-
+          !cancelled() && steps.core.outcome == 'success' && steps.idle.outcome ==
+          'success' && steps.station.outputs.hitl_perf != 'false'
+        timeout-minutes: 12
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 wait
+
       - name: Performance tests
         if: >-
-          !cancelled() && steps.core.outcome == 'success' &&
-          steps.station.outputs.hitl_perf != 'false'
+          !cancelled() && steps.idle_perf.outcome == 'success'
         timeout-minutes: 25
         shell: powershell
         working-directory: integration
@@ -287,6 +311,11 @@ jobs:
         env:
           RUNNING: ${{ steps.services.outputs.running }}
         run: Start-Service -Name ($env:RUNNING -split ',')
+
+      - name: Resume the factory-bench jobs on server-2
+        if: always() && steps.pause.outcome != 'skipped'
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 release
 
   # A failed day posts once: the first failed attempt posts, and later ones stay quiet.
   # A run that finds the hardware in use posts only on the last attempt of the day.

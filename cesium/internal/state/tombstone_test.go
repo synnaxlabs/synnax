@@ -343,6 +343,40 @@ var _ = Describe("Tombstone", func() {
 			To(Succeed())
 	})
 
+	It("Should let a writer delete over its own claim, and refuse it over the claim "+
+		"of another writer or a delete", func() {
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		other := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 7, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		d := MustSucceed(w.BeginDelete([]uint32{6}, s.Drops(), 35, 45))
+		Expect(w.BeginDelete([]uint32{6}, s.Drops(), 39, 40)).Error().To(MatchError(
+			ContainSubstring("reaches the claim of a delete from 35"),
+		))
+		Expect(d.Release()).To(Succeed())
+		Expect(w.BeginDelete([]uint32{6, 7}, s.Drops(), 35, 45)).Error().To(SatisfyAll(
+			held(
+				7,
+				telem.TimeRange{Start: 40, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 40, End: 45},
+				false,
+				BeNil(),
+			),
+			MatchError(
+				ContainSubstring("reaches the claim of another writer from 40"),
+			),
+		))
+		Expect(other.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+	})
+
 	It("Should release a delete that claims no key once the state stops", func() {
 		stop := run(s)
 		d := MustSucceed(s.BeginDelete([]uint32{7}, s.Drops(), 0, 100))

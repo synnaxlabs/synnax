@@ -272,7 +272,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				Expression: double(secret),
 				Operations: []calculation.Operation{{
 					Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: telem.Second},
+						Window: calculation.Window{Duration: new(telem.Second)},
 					},
 				}},
 			})

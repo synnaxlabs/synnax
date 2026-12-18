@@ -114,15 +114,13 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const id = resource.parseID(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
-  const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
+  const { store, canDrop, onDrop, onDragStart, onDragEnd } =
+    useContext("Tree.itemRenderProp");
   const drop = Item.useDrop();
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
   );
-  // A drop re-parents the dragged items, so the grant is read on them and not on the
-  // destination. The item itself carries the same grant to leave its parent.
-  const client = Synnax.use();
   const canMove = Access.useUpdateGranted(id);
 
   const [draggingOver, setDraggingOver] = useState(false);
@@ -130,14 +128,9 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const onDropDrops = Haul.useDrop({
     type: Base.HAUL_TYPE,
     key: itemKey,
-    canDrop: ({ items: entities, source }) => {
-      const keys = entities.map((item) => item.key);
+    canDrop: (dragging) => {
       setDraggingOver(false);
-      if (source.type !== Base.HAUL_TYPE || keys.includes(itemKey)) return false;
-      return Access.updateGranted({
-        client,
-        id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
-      });
+      return canDrop(itemKey, dragging);
     },
     onDrop: (props) => onDrop(itemKey, props, drop),
     onDragOver: () => setDraggingOver(true),

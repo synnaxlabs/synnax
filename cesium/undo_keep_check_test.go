@@ -139,6 +139,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 				Clock:    metaIndexCh.Key,
 				Start:    start * telem.SecondTS,
 			}))
+			nextLog := awaitNextLog(fs, 1)
 			for i := 0; !MustSucceed(fs.Exists(head)); i++ {
 				Expect(i).To(BeNumerically("<", 1_000_000))
 				at := start + telem.TimeStamp(i*3)
@@ -147,6 +148,9 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				if switchedTo(fs, nextLog) {
+					nextLog = awaitNextLog(fs, nextLog)
+				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
