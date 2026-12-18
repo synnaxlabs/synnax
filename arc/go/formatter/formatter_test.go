@@ -1123,6 +1123,16 @@ var _ = Describe("Formatter", func() {
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
 		),
 		Entry(
+			"comment on its own line between entries",
+			"authority (\n    valve 100\n    // vent note\n    vent 150\n)",
+			"authority (\n    valve 100\n    // vent note\n    vent 150\n)\n",
+		),
+		Entry(
+			"comment on its own line after the last entry",
+			"authority (\n    valve 100\n    // end\n)",
+			"authority (\n    valve 100\n    // end\n)\n",
+		),
+		Entry(
 			"default already at top stays",
 			"authority (200 valve 100)",
 			"authority (\n    200\n    valve 100\n)\n",

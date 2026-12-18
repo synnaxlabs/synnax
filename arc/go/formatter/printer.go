@@ -284,7 +284,7 @@ func (p *printer) emitToken(
 
 	if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
 		switch {
-		case p.inAuthorityParenContext():
+		case p.inAuthorityParenContext() && !hasLeadingComments:
 			// Skip general newline handling inside authority blocks;
 			// entry formatting handles newlines independently.
 		case p.inCollapsedImportParen():
