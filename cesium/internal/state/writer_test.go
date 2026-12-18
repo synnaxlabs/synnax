@@ -2837,7 +2837,7 @@ var _ = Describe("Writer", func() {
 			keep(kept)
 			st := MustBeOK(next(130))
 			Expect(st).To(Equal(kept))
-			st, ok = next(130)
+			st, ok := next(130)
 			Expect(st).To(BeZero())
 			Expect(ok).To(BeFalse())
 		})
