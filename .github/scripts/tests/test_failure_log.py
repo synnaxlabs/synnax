@@ -305,6 +305,46 @@ class TestCause:
     def test_should_name_no_error_when_no_step_failed(self) -> None:
         assert read("main.go:3:1: syntax error").error == ""
 
+    def test_should_name_the_error_of_the_conductor_summary(self) -> None:
+        """The summary's error line wins over an earlier error line of the case."""
+        log = fixture("hitl").replace(
+            "analog_read > FAILED (❌)",
+            "analog_read > ValueError: a channel failed to open",
+            1,
+        )
+        assert read(log).causes == {
+            "integration ni/analog_read": (
+                "ERROR: Value of ai_0 was 0.0, expected 5.0 ± 0.1"
+            )
+        }
+
+
+class TestRetried:
+    """The integration conductor runs a failed case again, and the summary marks a case
+    that passed then."""
+
+    def test_should_name_a_case_that_passed_on_retry(self) -> None:
+        verdict = read(fixture("hitl"))
+        assert [t.key() for t in verdict.tests] == ["integration ni/analog_read"]
+        assert [t.key() for t in verdict.retried] == ["integration ni/digital_write"]
+
+    def test_should_name_a_retried_case_when_no_case_failed(self) -> None:
+        log = (
+            f"{RULE}\n✅ modbus/coil_write (20.0s)\n⚠️ ni/digital_write (29.0s)\n"
+            f"{RULE}\nTEST EXECUTION SUMMARY\n{RULE}\n"
+            "##[error]Missing HITL hardware: cRIO. See the job summary.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        verdict = read(log)
+        assert (verdict.kind, verdict.error) == (
+            "unknown",
+            "Missing HITL hardware: cRIO. See the job summary.",
+        )
+        assert [t.key() for t in verdict.retried] == ["integration ni/digital_write"]
+
+    def test_should_not_name_a_retried_line_outside_the_summary(self) -> None:
+        assert read("⚠️ ni/digital_write is slow\n").retried == ()
+
 
 class TestReadInfra:
     def test_should_find_a_lost_runner_in_the_annotations(self) -> None:

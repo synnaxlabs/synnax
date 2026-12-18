@@ -11,17 +11,18 @@
 
     python3 triage_failures.py --run-id <id> --out <dir> [--dry-run]
 
-It reads the runs that ended between the start of the last successful sweep that was
-not a dry run and the start of this one: CI runs in the merge queue, Nightly runs that
-the schedule or a person started on main, and runs of a push to main. A merge queue run
-that ends cancelled counts only when a job in it failed or timed out. It sorts each
-failed job into one category:
+It reads the runs that ended between the start of the last successful sweep that was not
+a dry run and the start of this one: CI runs in the merge queue, runs of Nightly and
+Test - HITL that the schedule or a person started on main, runs of Merge - Auto, and
+runs of a push to main. A merge queue run that ends cancelled counts only when a job in
+it failed or timed out. It sorts each failed job into one category:
 
 - infra: failure_log.py found a fault of the runner, the disk, the memory, the network,
   a package mirror, a registry, a rate limit, or a timeout. When every failed job of a
   run is infra, it reruns the failed jobs one time: only on the first attempt, only
   while the merge group still exists, and only on the newest run of its branch and
-  event.
+  event. It does not rerun Test - HITL or Merge - Auto: the schedule starts HITL again,
+  and a pull request's next change starts Merge - Auto again.
 - own: a merge queue job that also failed on the newest CI run of the pull request.
   A job that the pull request's CI does not run, such as Integration, is never own.
   When only the merge groups of one pull request have failed it, in this sweep and in
@@ -31,30 +32,32 @@ failed job into one category:
 - new: all other failures.
 
 It files one issue with the `flake` label for each failed test that is known or new,
-and comments on that issue when the test fails again. The issue body holds the test's
-key, so a test gets one issue. A job that the issue already links gets no second
-comment. A job with more than MAX_TESTS failed tests gets no issues, since one cause
-such as a lost Core failed them all. A test with no open issue that failed in a job its
-pull request's CI does not run gets no issue while one pull request is in every merge
-group that failed it, since that change can cause it. A merge group holds each entry
-ahead of it in the queue. The summary lists the held test, and the sweep keeps it in an
-annotation for the next sweeps, up to HOLD_TTL. A failure that no held pull request
-explains files it: a merge group without that pull request, a push to main, Nightly, or
-a job that the pull request's CI runs. Reads go through the retrying gh_api.sh, and each
-write is sent one time.
+except in Test - HITL and Merge - Auto, and comments on that issue when the test fails
+again. The issue body holds the test's key, so a test gets one issue. A job that the
+issue already links gets no second comment. A job with more than MAX_TESTS failed tests
+gets no issues, since one cause such as a lost Core failed them all. A test with no open
+issue that failed in a job its pull request's CI does not run gets no issue while one
+pull request is in every merge group that failed it, since that change can cause it. A
+merge group holds each entry ahead of it in the queue. The summary lists the held test,
+and the sweep keeps it in an annotation for the next sweeps, up to HOLD_TTL. A failure
+that no held pull request explains files it: a merge group without that pull request, a
+push to main, Nightly, or a job that the pull request's CI runs. Reads go through the
+retrying gh_api.sh, and each write is sent one time.
 
 Slack posts only when a person should act. From a push to main or Nightly, it posts a
 new failure of one test; a new job failure with no single test; and a known flake with
-no open issue and no open fix. From any run, it posts a known
-flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. A Nightly with
-only infra faults that the sweep cannot rerun gets one line, one time. It does not post
-a failure in the merge queue, since the queue tells its author, a known flake with an
-open issue below that rate, any other infra fault, a job that an earlier successful
-sweep handled, or a run it could not read. A failure that a digest posted in the last
-REPOST, or RUN_REPOST for a whole Nightly, is not posted again. Each line names one test
-or one job, its first error, and its job, or the open pull request that fixes it. When
-nothing qualifies, it does not post. Each sweep keeps the posted failures in an
-annotation for the next.
+no open issue and no open fix. From Test - HITL and Merge - Auto, it posts each failed
+test and each job failure with no single test, and a line of the conductor cases that
+passed on their retry. A job failure with no single test there gets one line per error.
+From any run, it posts a known flake whose issue reaches RATE failures in RATE_WINDOW
+during this sweep. A Nightly, Test - HITL, or Merge - Auto run with only infra faults
+that the sweep does not rerun gets one line, one time. It does not post a failure in the
+merge queue, since the queue tells its author, a known flake with an open issue below
+that rate, any other infra fault, a job that an earlier successful sweep handled, or a
+run it could not read. A failure that a digest posted in the last REPOST, or RUN_REPOST
+for a whole Nightly, is not posted again. Each line names one test or one job, its first
+error, and its job, or the open pull request that fixes it. When nothing qualifies, it
+does not post. Each sweep keeps the posted failures in an annotation for the next.
 
 It writes to <out>:
 
@@ -106,6 +109,8 @@ REPOST = timedelta(hours=24)
 MAX_POSTED = 100
 # Workflows of a push to main that are not builds or tests.
 IGNORED = ("agent.", "dispatch.", "relay.", "report.", "merge.", "review.", "label.")
+# The workflows whose every failure on main the digest posts, and that file no issues.
+DIGESTED = ("test.hitl.yaml", "merge.auto.yaml")
 GATES = ("OK", "Fail fast", "Wake the shepherd")
 FAILED = ("failure", "timed_out")
 RUN_FAILED = (*FAILED, "startup_failure")
@@ -124,6 +129,15 @@ SOURCES = (
         NIGHTLY_CREATED,
     ),
     ("actions/runs?event=push&branch=main", CREATED),
+    ("actions/workflows/test.hitl.yaml/runs?event=schedule", NIGHTLY_CREATED),
+    (
+        "actions/workflows/test.hitl.yaml/runs?event=workflow_dispatch&branch=main",
+        NIGHTLY_CREATED,
+    ),
+    (
+        "actions/workflows/merge.auto.yaml/runs?event=workflow_dispatch&branch=main",
+        CREATED,
+    ),
 )
 # The post of a whole run is kept for as long as a sweep can read the run again.
 RUN_REPOST = NIGHTLY_CREATED + MAX_WINDOW
@@ -205,7 +219,9 @@ class Failure:
         """Returns the key of the failures that share one digest line."""
         if self.test:
             return self.test.key()
-        return f"{self.verdict.reason}: {self.job['name']}"
+        key = f"{self.verdict.reason}: {self.job['name']}"
+        # Each run of Merge - Auto is for its own pull request.
+        return f"{key}: {self.verdict.error}" if _digested(self.run) else key
 
 
 @dataclass(kw_only=True)
@@ -356,8 +372,13 @@ def watched(run: Run, since: datetime, until: datetime) -> bool:
             run["conclusion"] in RUN_FAILED
             or (run["event"] == "merge_group" and run["conclusion"] == "cancelled")
         )
-        and not name.startswith(IGNORED)
+        and (name in DIGESTED or not name.startswith(IGNORED))
     )
+
+
+def _digested(run: Run) -> bool:
+    """Returns True if run is of a workflow in DIGESTED, on main."""
+    return run["path"].split("/")[-1] in DIGESTED and run["head_branch"] == "main"
 
 
 def _nightly(run: Run) -> bool:
@@ -375,14 +396,17 @@ def _nightly(run: Run) -> bool:
 
 def _reported(run: Run) -> bool:
     """Returns True if Slack posts the failures of run one by one."""
-    return run["event"] == "push" or _nightly(run)
+    return run["event"] == "push" or _nightly(run) or _digested(run)
 
 
-def _failed_nightly(run: Run) -> bool:
-    """Returns True if run is a Nightly that ended in failure. An unread run can be in
-    progress again, or a person can have cancelled it."""
+def _posts_infra(run: Run) -> bool:
+    """Returns True if Slack posts the infra faults of run when it gets no rerun: run is
+    a Nightly, or a run of a workflow in DIGESTED, that ended in failure. An unread run
+    can be in progress again, or a person can have cancelled it."""
     return (
-        _nightly(run) and run["status"] == "completed" and run["conclusion"] in FAILED
+        (_nightly(run) or _digested(run))
+        and run["status"] == "completed"
+        and run["conclusion"] in FAILED
     )
 
 
@@ -700,6 +724,8 @@ class Sweep:
 
     def rerun(self, run: Run) -> str:
         """Reruns the failed jobs of run if it is safe and returns the outcome."""
+        if run["path"].split("/")[-1] in DIGESTED:
+            return "not rerun: the sweep does not rerun this workflow"
         if run["run_attempt"] != 1:
             return "not rerun: it was rerun before"
         if run["event"] == "merge_group":
@@ -877,18 +903,18 @@ def sweep(
                     note = sweeper.known(f.test)
                     f.fix = sweeper.fix_pr(f.test)
                     f.category, f.note = ("known", note) if note else ("new", "")
-                    if not f.held:
+                    if not f.held and not _digested(run):
                         sweeper.file(f)
             if all(f.category == "infra" for f in failures):
                 last = unread.get(run["id"], 0) + 1 >= MAX_TRIES
                 try:
                     outcome = sweeper.rerun(run)
                 except subprocess.CalledProcessError:
-                    if not (last and _failed_nightly(run)):
+                    if not (last and _posts_infra(run)):
                         raise
                     outcome = "not rerun: the request failed"
                 result.reruns[run["id"]] = outcome
-                if outcome != RERUN and _failed_nightly(run):
+                if outcome != RERUN and _posts_infra(run):
                     for f in failures:
                         f.alert = True
         except subprocess.CalledProcessError as e:
@@ -921,7 +947,7 @@ def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
         if f.category not in ("new", "known") or f.held:
             continue
         reported = _reported(f.run)
-        if f.category == "new":
+        if f.category == "new" or _digested(f.run):
             f.alert = reported
             continue
         if not f.test:
@@ -989,6 +1015,17 @@ def _line(group: list[Failure], repo_url: str) -> str:
     return f"{line}. Error: `{_slack(cause)}`" if cause else line
 
 
+def _retried(failure: Failure) -> str:
+    """Returns the line of the conductor cases of the job of failure that passed on
+    their retry, for a run of a workflow in DIGESTED, or an empty string."""
+    tests = failure.verdict.retried
+    if not tests or not _digested(failure.run):
+        return ""
+    names = ", ".join(f"`{_slack(t.key())}`" for t in tests)
+    job = _slack(f"{failure.run['name']} / {failure.job['name']}")
+    return f"• `{job}` passed on retry: {names}"
+
+
 def _groups(shown: list[Failure]) -> list[list[Failure]]:
     """Returns the failures of each digest line: one test, one job, or the infra faults
     of one run."""
@@ -1014,7 +1051,13 @@ def digest(result: Result, repo_url: str) -> Digest | None:
     if not shown:
         return None
     lines: list[tuple[str, list[Failure]]] = [("*CI failures*", [])]
-    lines += [(_line(g, repo_url), g) for g in _groups(shown)]
+    groups = _groups(shown)
+    # The line of a job's retried cases follows the last line of that job.
+    last = {f.job["html_url"]: i for i, g in enumerate(groups) for f in g}
+    for i, g in enumerate(groups):
+        lines.append((_line(g, repo_url), g))
+        ends = {f.job["html_url"]: f for f in g if last[f.job["html_url"]] == i}
+        lines += [(r, []) for r in map(_retried, ends.values()) if r]
     size = len(lines[0][0])
     end = 1
     while end < len(lines) and size + 1 + len(lines[end][0]) <= MAX_SLACK:
