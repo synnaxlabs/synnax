@@ -48,14 +48,18 @@ var _ = Describe("Channel references", func() {
 	}
 
 	It(
-		"Should attach the log as written to the delete that detaches a channel",
+		"Should keep the entry of a deleted channel, and send no change",
 		func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 2))
-			gone, kept := keys[0], keys[1]
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
+			first, gone, third := keys[0], keys[1], keys[2]
 			l := defaults.Fill(log.Log{
-				Project:  &proj.Key,
-				Name:     "edited",
-				Channels: []log.ChannelEntry{{Channel: gone}, {Channel: kept}},
+				Project: &proj.Key,
+				Name:    "weak",
+				Channels: []log.ChannelEntry{
+					{Channel: first},
+					{Channel: gone, Alias: "gone"},
+					{Channel: third},
+				},
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &l)
@@ -70,17 +74,22 @@ var _ = Describe("Channel references", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
 			})).To(Succeed())
-			seen := rec.Snapshot()
-			Expect(seen).To(HaveLen(1))
-			Expect(seen[0].Key).To(Equal(l.Key))
-			Expect(seen[0].Actions).To(HaveLen(1))
-			Expect(seen[0].Actions[0].Create).ToNot(BeNil())
-			Expect(channelsOf(seen[0].Actions[0].Create.Log)).
-				To(Equal([]channel.Key{kept}))
+			res := retrieve(ctx, db, l.Key)
+			Expect(channelsOf(res)).To(Equal([]channel.Key(keys)))
+			Expect(res.Channels[1].Alias).To(Equal("gone"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+			Expect(dispatch(ctx, l.Key, "", []log.Action{
+				log.NewSetAction(log.SetPayload{
+					Path: []string{"name"}, Value: "after",
+				}),
+			})).To(Succeed())
+			res = retrieve(ctx, db, l.Key)
+			Expect(res.Name).To(Equal("after"))
+			Expect(channelsOf(res)).To(Equal([]channel.Key(keys)))
 		},
 	)
 
-	It("Should refuse a channel the Core does not hold", func(ctx SpecContext) {
+	It("Should refuse a channel the Core never issued", func(ctx SpecContext) {
 		l := defaults.Fill(log.Log{
 			Project:  &proj.Key,
 			Name:     "missing",
@@ -89,44 +98,12 @@ var _ = Describe("Channel references", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &l)
 		})).To(MatchError(
-			ContainSubstring("channels.1.channel: channel 404 does not exist"),
+			ContainSubstring("channels.1.channel: channel 404 was never issued"),
 		))
 	})
 
 	It(
-		"Should remove the entry of a deleted channel and keep the others",
-		func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
-			first, gone, third := keys[0], keys[1], keys[2]
-			l := defaults.Fill(log.Log{
-				Project: &proj.Key,
-				Name:    "detach",
-				Channels: []log.ChannelEntry{
-					{Channel: first, Alias: "first"},
-					{Channel: gone},
-					{Channel: third, Alias: "third"},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &l)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, l.Key)
-				})).To(Succeed())
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
-			})).To(Succeed())
-			res := retrieve(ctx, db, l.Key)
-			Expect(channelsOf(res)).To(Equal([]channel.Key{first, third}))
-			Expect(res.Channels[0].Alias).To(Equal("first"))
-			Expect(res.Channels[1].Alias).To(Equal("third"))
-		},
-	)
-
-	It(
-		"Should drop channels the Core does not hold from an imported log",
+		"Should keep a deleted channel of an imported log",
 		func(ctx SpecContext) {
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 2))
 			kept, gone := keys[0], keys[1]
@@ -149,11 +126,11 @@ var _ = Describe("Channel references", func() {
 				return err
 			})).To(Succeed())
 			res := retrieve(ctx, db, MustSucceed(uuid.Parse(id.Key)))
-			Expect(channelsOf(res)).To(Equal([]channel.Key{kept}))
+			Expect(channelsOf(res)).To(Equal([]channel.Key{kept, gone}))
 		},
 	)
 
-	It("Should drop channels the Core does not hold on open", func(ctx SpecContext) {
+	It("Should drop channels the Core never issued on open", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,

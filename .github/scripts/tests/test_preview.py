@@ -77,6 +77,20 @@ FAKE_FLOCK = """#!/usr/bin/env bash
 echo "flock $*" >> "$FAKE_DIR/calls"
 """
 
+FAKE_SYSTEMD_RUN = """#!/usr/bin/env bash
+echo "systemd-run $*" >> "$FAKE_DIR/calls"
+"""
+
+# The settings template that the SSM agent ships, cut to the lines that matter.
+AGENT_TEMPLATE = """{
+    "Mds": {
+        "CommandWorkersLimit" : 5,
+        "CommandWorkerBufferLimit" : 5,
+        "StopTimeoutMillis" : 20000
+    }
+}
+"""
+
 
 class Host:
     """A fake preview host with Docker, the AWS CLI, and flock on PATH."""
@@ -93,6 +107,7 @@ class Host:
             ("docker", FAKE_DOCKER),
             ("aws", FAKE_AWS),
             ("flock", FAKE_FLOCK),
+            ("systemd-run", FAKE_SYSTEMD_RUN),
             ("sleep", "#!/bin/sh\n"),
         ):
             fake = bin_dir / name
@@ -100,6 +115,8 @@ class Host:
             fake.chmod(0o755)
         (path / "calls").touch()
         (path / "containers").touch()
+        self.agent_config = path / "amazon-ssm-agent.json"
+        Path(f"{self.agent_config}.template").write_text(AGENT_TEMPLATE)
         env_file = path / "preview.env"
         env_file.write_text(
             "PREVIEW_DOMAIN=preview.example.com\n"
@@ -125,6 +142,7 @@ class Host:
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_DIR": str(path),
             "PREVIEW_ENV": str(env_file),
+            "PREVIEW_AGENT_CONFIG": str(self.agent_config),
             # The specs mark with small times, which a real deploy never sends.
             "PREVIEW_STALE_SECONDS": str(10**10),
         }
@@ -451,7 +469,7 @@ WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
 
 class TestWorkflowSwitch:
     """Tests that the Driver and the devices join a deploy only when PREVIEW_DEVICES is
-    on and a Driver is found."""
+    on or the pull request has the preview/devices label, and a Driver is found."""
 
     @pytest.fixture
     def jobs(self) -> dict[str, Any]:
@@ -472,15 +490,37 @@ class TestWorkflowSwitch:
     def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
         return next(s for s in job["steps"] if match in yaml.safe_dump(s))
 
-    def test_should_read_the_switch_from_the_variable(
+    def test_should_read_the_switch_from_the_variable_or_the_label(
         self, build: dict[str, Any], deploy: dict[str, Any]
     ) -> None:
         for job in (build, deploy):
-            assert job["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
+            assert " ".join(job["env"]["DEVICES"].split()) == (
+                "${{ vars.PREVIEW_DEVICES == 'true' || "
+                "contains(github.event.pull_request.labels.*.name, "
+                "'preview/devices') }}"
+            )
 
     def test_should_get_the_driver_only_when_on(self, build: dict[str, Any]) -> None:
         step = self.step(build, "preview_driver.sh")
         assert step["if"] == "env.DEVICES == 'true'"
+
+    def test_should_build_the_core_when_on(self, build: dict[str, Any]) -> None:
+        step = self.step(build, "Copy the Core image of main")
+        assert step["if"].endswith("env.DEVICES != 'true'")
+
+    def test_should_redeploy_when_the_devices_label_changes(
+        self, build: dict[str, Any]
+    ) -> None:
+        condition = " ".join(build["if"].split())
+        assert "github.event.action != 'unlabeled' &&" not in condition
+        assert "github.event.label.name == 'preview/devices'" in condition
+        assert "github.event.pull_request.state == 'open'" in condition
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        group = " ".join(workflow["concurrency"]["group"].split())
+        assert (
+            "!(github.event.pull_request.state == 'open' && "
+            "github.event.label.name == 'preview/devices')"
+        ) in group
 
     def test_should_embed_the_driver_only_when_found(
         self, build: dict[str, Any]
@@ -679,11 +719,14 @@ class TestSeed:
             if ast.unparse(c.func) == "client.tasks.configure"
             and isinstance(c.args[0], ast.Call)
         ]
-        assert configured == [
-            "opcua.ReadTask",
-            "modbus.ReadTask",
+        assert sorted(configured) == [
             "http.ReadTask",
+            "modbus.ReadTask",
             "mqtt.ReadTask",
+            "opcua.ReadTask",
+            "sy.labjack.ReadTask",
+            "sy.ni.AnalogReadTask",
+            "sy.ni.DigitalReadTask",
         ]
 
     def test_should_tell_reviewers_to_start_the_tasks(self) -> None:
@@ -967,6 +1010,24 @@ class TestUpgrade:
         assert updates == [
             f"docker update --cpus 0.25 synnax-pr-{pr}" for pr in (12, 13)
         ]
+
+    def test_should_raise_the_agent_buffer(self, host: Host) -> None:
+        assert host.run("upgrade").returncode == 0
+        assert host.agent_config.read_text() == AGENT_TEMPLATE.replace(
+            '"CommandWorkerBufferLimit" : 5', '"CommandWorkerBufferLimit" : 100'
+        )
+
+    def test_should_not_restart_the_agent(self, host: Host) -> None:
+        assert host.run("upgrade").returncode == 0
+        assert not any(c.startswith("systemd-run ") for c in host.calls())
+
+    def test_should_keep_the_agent_config_when_the_template_has_no_buffer(
+        self, host: Host
+    ) -> None:
+        host.agent_config.write_text("current\n")
+        Path(f"{host.agent_config}.template").write_text("{}\n")
+        assert host.run("upgrade").returncode != 0
+        assert host.agent_config.read_text() == "current\n"
 
 
 class TestDown:

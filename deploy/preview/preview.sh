@@ -32,7 +32,9 @@
 #                             rewrites the site of each preview, starts Caddy or
 #                             recreates it without its access log mount, and applies
 #                             the CPU limit to the running previews. Memory limits
-#                             apply from the next deploy.
+#                             apply from the next deploy. It also sets the command
+#                             buffer of the SSM agent, which takes effect when the
+#                             agent restarts.
 #   preview down <pr> [<time>]
 #                             Removes the Core for a pull request, closed at <time>
 #                             (Unix seconds, default now). It does nothing when an up
@@ -479,6 +481,19 @@ down() {
     prune_images
 }
 
+AGENT_CONFIG=${PREVIEW_AGENT_CONFIG:-/etc/amazon/ssm/amazon-ssm-agent.json}
+AGENT_BUFFER='"CommandWorkerBufferLimit" : 100'
+
+# Each command waits on the lock, so at busy times more commands wait than the SSM agent
+# holds: 5 that run and 5 in its buffer. The agent drops the next one, and SSM can send
+# it again later than CI waits.
+configure_agent() {
+    sed "s/\"CommandWorkerBufferLimit\" : [0-9]*/$AGENT_BUFFER/" \
+        "$AGENT_CONFIG.template" > "$AGENT_CONFIG.new"
+    grep -qF "$AGENT_BUFFER" "$AGENT_CONFIG.new"
+    mv "$AGENT_CONFIG.new" "$AGENT_CONFIG"
+}
+
 upgrade() {
     local mounts preview pr
     renew_cert
@@ -502,6 +517,7 @@ upgrade() {
     for preview in $(docker ps --all --quiet --filter label=synnax.preview); do
         docker update --cpus "$PREVIEW_CPUS" "$preview" > /dev/null
     done
+    configure_agent
 }
 
 sweep() {

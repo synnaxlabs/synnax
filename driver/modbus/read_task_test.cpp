@@ -1380,4 +1380,37 @@ TEST_F(ModbusReadTest, testKeepsReadingAfterDroppedConnection) {
     for (const auto &status: ctx->statuses)
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.message;
 }
+
+/// @brief it should return no samples with a failed read, so the pipeline writes no
+/// partial frame before it backs off.
+TEST_F(ModbusReadTest, testClearsFrameOnReadError) {
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.coils[0] = 1;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    auto data_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("coil"),
+        .data_type = x::telem::UINT8_T,
+        .index = index_channel.key,
+    };
+    ASSERT_NIL(client->channels.create(data_ch));
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", data_ch, 0));
+    auto p = x::json::Parser(cfg);
+    auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
+    ASSERT_NIL(p.error());
+    ReadTaskSource source(std::make_shared<device::Manager>(), std::move(*task_cfg));
+    x::breaker::Breaker breaker(x::breaker::default_config("read"));
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    ASSERT_NIL(source.start("start_cmd", breaker));
+    slave.stop();
+    x::telem::Frame fr(0);
+    ASSERT_TRUE(static_cast<bool>(source.read(breaker, fr).error));
+    EXPECT_TRUE(fr.empty());
+    ASSERT_NIL(source.stop());
+}
 }

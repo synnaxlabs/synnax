@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -23,12 +22,10 @@ import (
 
 var _ = Describe("Check: a writer of data whose start the clock wrote and did not "+
 	"commit yet", func() {
-	// Every client commits each write of the clock by default, so the stamps are
-	// visible before the write returns. With no such commit, the data takes the stamps
-	// after the written ones, so a commit finds another stamp at its start and stores
-	// nothing.
-	DescribeTable("Should store the samples when each write of the clock commits, and "+
-		"otherwise drop them with one report", func(
+	// Every client commits each write of the clock by default. With no such commit,
+	// the data still anchors on the written stamp equal to its start.
+	DescribeTable("Should store the samples at their own stamps, whether or not each "+
+		"write of the clock commits", func(
 		ctx SpecContext,
 		autoCommit bool,
 		want []int64,
@@ -103,11 +100,8 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 		Entry(
 			"pointer log, no commit",
 			false,
-			nil,
-			ConsistOf(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("dropped 4 of the samples")),
-			)),
+			[]int64{10, 11, 12, 13},
+			BeEmpty(),
 			cesium.WithPointerLog(),
 		),
 	)
