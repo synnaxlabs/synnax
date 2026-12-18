@@ -409,8 +409,8 @@ func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
 // shiftedTorn returns d, a torn record cut between its times and its size, with a bound
 // that an old delete stored one sample off put right, as shifted does for a whole
 // record. ok is false unless d has a covered start, no hole and no stale pointer in
-// its range, and the moved record then matches with no gap in its range and no sign of
-// two records.
+// its range, a later start has an unused sample right before d, and the moved record
+// then matches with no gap in its range and no sign of two records.
 func (s *splitter) shiftedTorn(d pointer) (_ pointer, ok bool, err error) {
 	from, err := s.start(d.start)
 	if err != nil {
@@ -426,6 +426,16 @@ func (s *splitter) shiftedTorn(d pointer) (_ pointer, ok bool, err error) {
 	p, err := s.shiftedBound(d, from)
 	if err != nil || p.start == d.start && p.end == d.end {
 		return pointer{}, false, err
+	}
+	// The delete that stored the start one stamp early took the first sample, which
+	// stays unused right before d. A last record that a writer was making longer has no
+	// such sample, and counts from its start.
+	if p.start != d.start {
+		_, off, _ := s.previous(d)
+		unused, _, err := s.span(d.file, off, d.offset, 1)
+		if err != nil || unused == 0 {
+			return pointer{}, false, err
+		}
 	}
 	at, n, ok, err := s.matches(p)
 	if err != nil || !ok {
