@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -126,7 +127,7 @@ var _ = Describe("Channel", func() {
 		"Should accept a channel that Arc has no type for where code uses its key",
 		func(ctx SpecContext, source string) {
 			inter, diagnostics := analyze(ctx, "import control\n"+source)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Nodes).To(ContainElement(SatisfyAll(
 				HaveField("Type", "control.set_authority"),
 				HaveField("Channels.Write", HaveKey(uint32(952))),
