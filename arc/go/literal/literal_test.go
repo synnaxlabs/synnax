@@ -1163,6 +1163,10 @@ var _ = Describe("Convert", func() {
 			in(types.I64(), us), telem.TimeSpan(-10000000), true),
 		Entry("a larger unit with no remainder", int64(10000000000), ns,
 			in(types.I64(), us), telem.TimeSpan(10000000), false),
+		Entry("a float with a remainder far under the value", 5999999999.0, ns,
+			in(types.I32(), s), int32(5), true),
+		Entry("a float that a factor leaves off a whole value", 15e9, ns,
+			in(types.I64(), s), telem.TimeSpan(15), false),
 	)
 
 	It("Should reject a product above i64", func() {

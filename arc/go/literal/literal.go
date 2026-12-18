@@ -409,16 +409,23 @@ func convertFloat(
 		return ParsedValue{}, err
 	}
 	value *= factor
-	// IsExactInteger takes a value under 1e-9 as an exact zero.
-	dropped := value != 0 && math.Round(value) == 0
 	truncated := targetType.IsInteger() && factor != math.Trunc(factor) &&
-		(dropped || !IsExactInteger(value))
+		!nearInteger(value)
 	if truncated {
 		value = math.Trunc(value)
 	}
 	parsed, err := convertToTargetKind(value, targetType, targetType.Unit)
 	parsed.Truncated = truncated
 	return parsed, err
+}
+
+// productTolerance is the relative error that one product with a unit factor can
+// leave on a whole value.
+const productTolerance = 4 * 0x1p-52
+
+// nearInteger reports whether value is a whole number up to the error of one product.
+func nearInteger(value float64) bool {
+	return math.Abs(value-math.Round(value)) <= productTolerance*math.Abs(value)
 }
 
 // parseIntegerLiteral converts an integer value to the target type.
