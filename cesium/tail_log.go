@@ -390,7 +390,9 @@ func (t *tails) report(e *engine, records []log.Record) {
 	}
 }
 
-func (e *engine) repairHeld(t *tails) error {
+// repairHeld cuts the damaged ranges of t at a takeover by the writer st, whose claims
+// do not refuse the cut.
+func (e *engine) repairHeld(st *state.Writer, t *tails) error {
 	if !e.appends.enter() {
 		return ErrDBClosed
 	}
@@ -408,7 +410,7 @@ func (e *engine) repairHeld(t *tails) error {
 		for i, ch := range r.keys {
 			keys[i] = ch.Key
 		}
-		d, err := e.state.BeginDelete(keys, drops, r.start, r.end)
+		d, err := st.BeginDelete(keys, drops, r.start, r.end)
 		if err != nil {
 			return err
 		}

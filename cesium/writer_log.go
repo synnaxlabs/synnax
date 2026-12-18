@@ -389,7 +389,7 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		seals = append(seals, pending)
 	}
 	if len(checks.damaged) > 0 {
-		if err := w.e.repairHeld(&checks); err != nil {
+		if err := w.e.repairHeld(w.st, &checks); err != nil {
 			return err
 		}
 	}
