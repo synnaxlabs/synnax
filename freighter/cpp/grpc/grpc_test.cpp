@@ -175,6 +175,16 @@ TEST(testGRPC, testMultipleTargets) {
     ASSERT_EQ(res_two.payload(), "Read request: Sending to Server Two");
 }
 
+/// @brief it should return an error, not throw, when a target is not a valid address.
+TEST(testGRPC, testInvalidTarget) {
+    auto pool = std::make_shared<Pool>();
+    auto unary = UnaryClient<RQ, RS, UNARY_RPC>(pool);
+    auto mes = test::Message();
+    ASSERT_OCCURRED_AS_P(unary.send("localhost:0", mes), x::url::INVALID);
+    auto stream = StreamClient<RQ, RS, STREAM_RPC>(pool);
+    ASSERT_OCCURRED_AS_P(stream.stream("[::1"), x::url::INVALID);
+}
+
 /// @brief it should send and receive a message over a stream.
 TEST(testGRPC, testBasicStream) {
     const testutil::Server server;
@@ -728,6 +738,24 @@ TEST(testGRPC, testErrFromStatusMapsCodes) {
         const auto err = priv::err_from_status(::grpc::Status(code, msg));
         ASSERT_EQ(err.type(), expected.type());
         ASSERT_EQ(err.data(), msg);
+    }
+}
+
+/// @brief it should map each TLS error for a reply that is not TLS to NO_TLS, and other
+/// TLS errors to UNREACHABLE.
+TEST(testGRPC, testErrFromStatusMapsNoTLS) {
+    const std::vector<std::pair<std::string, x::errors::Error>> cases = {
+        {"error:0A00010B:SSL routines::wrong version number", NO_TLS},
+        {"error:0A0000C6:SSL routines::packet length too long", NO_TLS},
+        {"error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER", NO_TLS},
+        {"error:0A000086:SSL routines::certificate verify failed", UNREACHABLE},
+        {"error:0A000139:SSL routines::record layer failure", UNREACHABLE},
+    };
+    for (const auto &[msg, expected]: cases) {
+        const auto err = priv::err_from_status(
+            ::grpc::Status(::grpc::StatusCode::UNAVAILABLE, msg)
+        );
+        ASSERT_EQ(err.type(), expected.type()) << msg;
     }
 }
 

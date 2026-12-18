@@ -29,11 +29,6 @@ var _ = Describe("MatchOpcodes", func() {
 			Expect(actual).To(MatchOpcodes(expected))
 		})
 
-		It("should match when comparing OPCodes directly", func() {
-			opcodes := wasm.OPCodes{wasm.OpF32Add, wasm.OpF32Mul}
-			Expect(opcodes).To(MatchOpcodes(wasm.OpF32Add, wasm.OpF32Mul))
-		})
-
 		It("should fail when opcodes differ", func() {
 			bytecode := []byte{byte(wasm.OpI32Const), 10, byte(wasm.OpI32Add)}
 			Expect(
@@ -96,6 +91,23 @@ var _ = Describe("MatchOpcodes", func() {
 			Expect(message).To(ContainSubstring("Opcodes did not match"))
 			Expect(message).To(ContainSubstring("OpI32Sub"))
 			Expect(message).To(ContainSubstring("OpI32Mul"))
+		})
+
+		It("should name the type of an invalid input in the failure message", func() {
+			Expect(MatchOpcodes(wasm.OpI32Add).FailureMessage("invalid")).
+				To(Equal("Expected []byte, got string"))
+		})
+
+		It("should name the type of an invalid input in the negated message", func() {
+			Expect(MatchOpcodes(wasm.OpI32Add).NegatedFailureMessage("invalid")).
+				To(Equal("Expected not to match, but got invalid type string"))
+		})
+
+		It("should list the opcodes in the negated failure message", func() {
+			bytecode := []byte{byte(wasm.OpI32Add), byte(wasm.OpI32Sub)}
+			Expect(MatchOpcodes(bytecode).NegatedFailureMessage(bytecode)).To(Equal(
+				"Expected opcodes not to match, but they did:\n  OpI32Add OpI32Sub",
+			))
 		})
 	})
 })

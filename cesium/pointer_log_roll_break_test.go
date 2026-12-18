@@ -73,19 +73,27 @@ var _ = Describe("Pointer log roll breaker", func() {
 		}
 		write(roll, 16)
 		Expect(w.Close(ctx)).To(Succeed())
-		segments := func(key cesium.ChannelKey) int {
+		// sizes returns the size of each segment file of key.
+		sizes := func(key cesium.ChannelKey) []int64 {
 			GinkgoHelper()
-			n := 0
+			var out []int64
 			dir := strconv.FormatUint(uint64(key), 10)
 			for _, e := range MustSucceed(fs.List(dir)) {
 				if strings.HasSuffix(e.Name(), ".seg") {
-					n++
+					out = append(out, e.Size())
 				}
 			}
-			return n
+			return out
 		}
-		Expect(segments(idx)).To(Equal(2))
-		Expect(segments(data)).To(Equal(1))
+		// The compactor encodes the sealed clock segment as progressions in a new file,
+		// then removes the old one. Wait for the end of that rewrite, so the count does
+		// not see both files.
+		Eventually(func(g Gomega) {
+			s := sizes(idx)
+			g.Expect(s).To(HaveLen(2))
+			g.Expect(s).To(HaveEach(BeNumerically("<", 1<<20)))
+		}).Should(Succeed())
+		Expect(sizes(data)).To(HaveLen(1))
 		tr := telem.TimeRange{
 			Start: telem.TimeStamp(2 * (roll - 4 + 1)),
 			End:   telem.TimeStamp(2*(roll+4+1) + 1),

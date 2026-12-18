@@ -93,7 +93,7 @@ func newReadTopic(entry PlainReadEntry, source *read.Source) (*readTopic, error)
 		source:          source,
 		groups:          source.Groups(),
 	}
-	if err = validateTopic(entry.Topic); err != nil {
+	if err := validateTopic(entry.Topic); err != nil {
 		return nil, err
 	}
 	return t, nil

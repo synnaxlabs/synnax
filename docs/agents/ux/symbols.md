@@ -795,6 +795,10 @@
 - An old schematic's shared connection points become tees 24 px out when an editor first
   turns on edit mode, in one change that undo does not take back. A viewer never
   converts.
+- Drag a free port to a straight pipe or the open side of a rounded elbow to form a tee.
+  The preview shows the joint. A crossing alone makes no connection.
+- A small offset between facing ports eases into the pipe. Both ends stay square to
+  their ports. A larger offset leaves room for a bend away from the tee.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.

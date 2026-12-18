@@ -64,30 +64,29 @@ func (p *Plugin) Domains() []string { return []string{"go"} }
 // Requires returns plugin dependencies.
 func (p *Plugin) Requires() []string { return []string{"go/types"} }
 
+// outputEntry holds the @retrieve types of one output path.
+type outputEntry struct {
+	path    string
+	structs []resolution.Type
+	// roots are the @retrieve references types, which several can share.
+	roots []resolution.Type
+}
+
 // Generate produces retrieve.gen.go files for structs and unions with a @retrieve
 // annotation.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
+	table := req.Resolutions
 
-	// Group @retrieve structs by output path.
-	type entry struct {
-		path    string
-		structs []resolution.Type
-		// roots are the @retrieve references types, which several can share.
-		roots []resolution.Type
-	}
-	entries := make(map[string]*entry)
+	entries := make(map[string]*outputEntry)
 	searched := make(set.Set[fieldDecl])
 	referenced := make(set.Set[fieldDecl])
-	rt := newResourceTypes(req.Resolutions)
-	if err := checkNamespacedRetrieves(req.Resolutions); err != nil {
+	rt := newResourceTypes(table)
+	if err := checkNamespacedRetrieves(table); err != nil {
 		return nil, err
 	}
 
-	for _, typ := range slices.Concat(
-		req.Resolutions.StructTypes(),
-		req.Resolutions.UnionTypes(),
-	) {
+	for _, typ := range slices.Concat(table.StructTypes(), table.UnionTypes()) {
 		if plugindomain.HasDomainFromType(typ, "search") {
 			return nil, errors.Newf(
 				"%s: @search goes on the fields to search, not on the type",
@@ -103,36 +102,101 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		}
 		e, ok := entries[outputPath]
 		if !ok {
-			e = &entry{path: outputPath}
+			e = &outputEntry{path: outputPath}
 			entries[outputPath] = e
 		}
-		if plugindomain.HasExprFromType(typ, "retrieve", "references") {
-			w := newRefWalker(req.Resolutions)
-			if _, err := w.walk(typ); err != nil {
-				return nil, err
-			}
-			referenced.Add(w.declared.Slice()...)
+		root := plugindomain.HasExprFromType(typ, "retrieve", "references")
+		if err := addReadFields(typ, root, table, searched, referenced); err != nil {
+			return nil, err
+		}
+		if root {
 			e.roots = append(e.roots, typ)
-			continue
+		} else {
+			e.structs = append(e.structs, typ)
 		}
-		addDeclared(typ, req.Resolutions, "search", searched)
-		sw := newSearchWalker(req.Resolutions)
-		if _, err := sw.walk(typ); err != nil {
-			return nil, err
-		}
-		searched.Add(sw.declared.Slice()...)
-		addDeclared(typ, req.Resolutions, "ref", referenced)
-		w := newRefWalker(req.Resolutions)
-		if _, err := w.walk(typ); err != nil {
-			return nil, err
-		}
-		referenced.Add(w.declared.Slice()...)
-		e.structs = append(e.structs, typ)
 	}
 
-	for _, typ := range req.Resolutions.StructTypes() {
+	if err := checkFieldReaders(table, searched, referenced); err != nil {
+		return nil, err
+	}
+
+	for _, e := range entries {
+		file, err := p.generateOutput(e, req, rt)
+		if err != nil {
+			return nil, err
+		}
+		resp.Files = append(resp.Files, file)
+	}
+
+	return resp, nil
+}
+
+// generateOutput returns the retrieve file of the output e.
+func (p *Plugin) generateOutput(
+	e *outputEntry,
+	req *plugin.Request,
+	rt resourceTypes,
+) (plugin.File, error) {
+	// Every entry emits the same Retrieve, Filter, and MatchKeys names.
+	if len(e.structs) > 1 {
+		return plugin.File{}, errors.Newf(
+			"%s: only one @retrieve type is allowed per output, found %d",
+			e.path,
+			len(e.structs),
+		)
+	}
+	content, err := generateRetrieveFile(
+		e.path,
+		e.structs,
+		e.roots,
+		req.Resolutions,
+		rt,
+		req.RepoRoot,
+	)
+	if err != nil {
+		return plugin.File{}, errors.Wrapf(err, "failed to generate %s", e.path)
+	}
+	return plugin.File{
+		Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
+		Content: content,
+	}, nil
+}
+
+// addReadFields adds the fields that the @retrieve type typ searches to searched, and
+// the @ref fields that it stores to referenced. A root, a type with @retrieve
+// references, adds only its @ref fields.
+func addReadFields(
+	typ resolution.Type,
+	root bool,
+	table *resolution.Table,
+	searched, referenced set.Set[fieldDecl],
+) error {
+	if !root {
+		addDeclared(typ, table, "search", searched)
+		sw := newSearchWalker(table)
+		if _, err := sw.walk(typ); err != nil {
+			return err
+		}
+		searched.Add(sw.declared.Slice()...)
+		addDeclared(typ, table, "ref", referenced)
+	}
+	w := newRefWalker(table)
+	if _, err := w.walk(typ); err != nil {
+		return err
+	}
+	referenced.Add(w.declared.Slice()...)
+	return nil
+}
+
+// checkFieldReaders returns an error for a @search field that no @retrieve type reads,
+// in searched, and for a @ref field that no @retrieve type stores, in referenced.
+func checkFieldReaders(
+	table *resolution.Table,
+	searched, referenced set.Set[fieldDecl],
+) error {
+	for _, typ := range table.StructTypes() {
 		form := resolution.MustForm[resolution.StructForm](typ)
-		inherited := resolution.InheritedFields(form.Extends, req.Resolutions)
+		inherited := resolution.InheritedFields(form.Extends, table)
 		for _, f := range form.Fields {
 			// An inherited @search is checked on the parent that declares it.
 			if parent, ok := inherited[f.Name]; ok &&
@@ -141,7 +205,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			}
 			if plugindomain.HasDomainFromField(f, "search") &&
 				!searched.Contains(fieldDecl{typ: typ.QualifiedName, field: f.Name}) {
-				return nil, errors.Newf(
+				return errors.Newf(
 					"%s: @search field %s needs a @retrieve type to read it",
 					typ.QualifiedName,
 					f.Name,
@@ -150,7 +214,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			if _, ok := inherited[f.Name]; !ok &&
 				plugindomain.HasDomainFromField(f, "ref") &&
 				!referenced.Contains(fieldDecl{typ: typ.QualifiedName, field: f.Name}) {
-				return nil, errors.Newf(
+				return errors.Newf(
 					"%s: @ref field %s needs a @retrieve type to store it",
 					typ.QualifiedName,
 					f.Name,
@@ -158,34 +222,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			}
 		}
 	}
-
-	for _, e := range entries {
-		// Every entry emits the same Retrieve, Filter, and MatchKeys names.
-		if len(e.structs) > 1 {
-			return nil, errors.Newf(
-				"%s: only one @retrieve type is allowed per output, found %d",
-				e.path,
-				len(e.structs),
-			)
-		}
-		content, err := generateRetrieveFile(
-			e.path,
-			e.structs,
-			e.roots,
-			req.Resolutions,
-			rt,
-			req.RepoRoot,
-		)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to generate %s", e.path)
-		}
-		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
-			Content: content,
-		})
-	}
-
-	return resp, nil
+	return nil
 }
 
 // filterInfo holds extracted data about a field with a matcher.
@@ -996,22 +1033,7 @@ func (c *fieldCollector) addFilterOrIndex(
 		}
 	}
 	if filter != nil {
-		var (
-			elems        string
-			isArrayValue bool
-		)
-		if filter.Kind == matcher.Element {
-			elems = filter.Value()
-			if field.Type.ArraySize != nil {
-				isArrayValue = !filter.Pointer
-				if isArrayValue {
-					elems = "elems"
-				} else {
-					elems = "(" + elems + ")"
-				}
-				elems += "[:]"
-			}
-		}
+		elems, isArrayValue := filterElems(filter, field)
 		c.filters = append(c.filters, filterInfo{
 			FieldName:      field.Name,
 			GoName:         goFieldName,
@@ -1032,6 +1054,22 @@ func (c *fieldCollector) addFilterOrIndex(
 		})
 	}
 	return nil
+}
+
+// filterElems returns the slice of elements that an element filter on field reads, and
+// true when the filter takes a fixed-size array by value.
+func filterElems(filter *matcher.Matcher, field resolution.Field) (string, bool) {
+	if filter.Kind != matcher.Element {
+		return "", false
+	}
+	elems := filter.Value()
+	if field.Type.ArraySize == nil {
+		return elems, false
+	}
+	if !filter.Pointer {
+		return "elems[:]", true
+	}
+	return "(" + elems + ")[:]", false
 }
 
 func (c *fieldCollector) addSearch(field resolution.Field, access string) error {

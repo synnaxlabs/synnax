@@ -95,6 +95,14 @@ const payloadData = (type: string): string =>
     : "message";
 
 describe("decode", () => {
+  test.each([
+    ["sy.querying", UnexpectedError],
+    ["sy.validation_failed", UnexpectedError],
+    ["sy.auth.access_denied_other", AuthError],
+  ])("does not decode %s as a refusal", (type, expected) => {
+    expect(errors.decode({ type, data: "unknown" })).toBeInstanceOf(expected);
+  });
+
   test("decodes every error type the Core sends to its own class", async () => {
     const classes = [
       ...Object.values(await import("@/index")),

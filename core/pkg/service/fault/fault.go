@@ -267,9 +267,11 @@ func build(err error) status.Status[any] {
 	case errors.Is(err, cesium.ErrCheckpointFailed):
 		st.Key, st.Message = checkpointKey, "Checkpointing stopped"
 		st.Description = fmt.Sprintf(
-			"Storage failed to write a checkpoint of its log. Writes go on until the "+
-				"store holds 16 logs, then they stop. Reads go on. A later checkpoint "+
-				"that succeeds clears this status. %s",
+			"Storage failed to write a checkpoint of its log. Writes and reads go "+
+				"on, and the logs grow. Once the store holds 16 logs, the log stops "+
+				"switching, and writes fail when that last log fills. Check the free "+
+				"space and the health of the disk that holds the storage directory. "+
+				"A later checkpoint that succeeds clears this status. %s",
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrLogSyncFailed):

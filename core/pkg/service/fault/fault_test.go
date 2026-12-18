@@ -410,9 +410,10 @@ var _ = Describe("Reporter", func() {
 			SatisfyAll(
 				ContainSubstring("Storage failed to write a checkpoint of its log"),
 				ContainSubstring(
-					"Writes go on until the store holds 16 logs, then they "+
-						"stop. Reads go on.",
+					"Once the store holds 16 logs, the log stops switching, and "+
+						"writes fail when that last log fills.",
 				),
+				ContainSubstring("Check the free space and the health of the disk"),
 				ContainSubstring("that succeeds clears this status"),
 				ContainSubstring("disk failed a sync"),
 			),
