@@ -196,7 +196,7 @@ func settle(
 }
 
 // confirm reports whether to go on: when yes is true, or when the answer to question
-// that it reads from in, a terminal, is yes.
+// that it reads from in is yes. It refuses a file that is not a terminal.
 func confirm(in io.Reader, w io.Writer, yes bool, question string) (bool, error) {
 	switch {
 	case yes:
@@ -207,11 +207,12 @@ func confirm(in io.Reader, w io.Writer, yes bool, question string) (bool, error)
 	return ask(in, w, question)
 }
 
-// terminal reports whether in is a terminal that can answer the question.
+// terminal reports whether in can answer the question: a file only when it is a
+// terminal, and any other reader.
 func terminal(in io.Reader) bool {
 	f, ok := in.(*os.File)
 	if !ok {
-		return false
+		return true
 	}
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
