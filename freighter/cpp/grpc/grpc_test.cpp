@@ -156,6 +156,19 @@ TEST(testGRPC, testFailedUnary) {
     ASSERT_OCCURRED_AS_P(client.send("", mes), UNREACHABLE);
 }
 
+/// @brief it should fail a call to a closed port of each address of a host faster
+/// than the time between the tries of a caller.
+TEST(testGRPC, testFailsRefusedConnectFast) {
+    const auto pool = std::make_shared<Pool>();
+    // gRPC shares the connections to a target across channels, so a target that no
+    // other spec dials makes sure that this call starts a new connect.
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, "localhost:2");
+    auto mes = test::Message();
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_OCCURRED_AS_P(client.send("", mes), UNREACHABLE);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+}
+
 /// @brief it should send messages to multiple targets.
 TEST(testGRPC, testMultipleTargets) {
     const testutil::Server server_one;
