@@ -12,6 +12,7 @@ package testutil_test
 import (
 	"context"
 	"io"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -244,5 +245,65 @@ var _ = Describe("Context cancellation", func() {
 			Expect(stream.CloseSend()).To(Succeed())
 		}()
 		Eventually(closed).Should(BeClosed())
+	})
+})
+
+var _ = Describe("Receive", func() {
+	type (
+		rq = testutil.Request
+		rs = testutil.Response
+	)
+
+	It("Should return the context error when the context is already done", func(
+		ctx SpecContext,
+	) {
+		cancelCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		client, server := testutil.NewStreams[rq, rs](cancelCtx)
+		Expect(server.Receive()).Error().To(MatchError(context.Canceled))
+		Expect(client.Receive()).Error().To(MatchError(context.Canceled))
+	})
+
+	It("Should return the context error when the context ends while waiting", func(
+		ctx SpecContext,
+	) {
+		cancelCtx, cancel := context.WithCancel(ctx)
+		client, _ := testutil.NewStreams[rq, rs](cancelCtx)
+		errs := make(chan error, 1)
+		go func() {
+			_, err := client.Receive()
+			errs <- err
+		}()
+		Consistently(errs).WithTimeout(20 * time.Millisecond).ShouldNot(Receive())
+		cancel()
+		Eventually(errs).Should(Receive(MatchError(context.Canceled)))
+	})
+
+	It("Should return the same error on every Receive after the first", func(
+		ctx SpecContext,
+	) {
+		client, server := testutil.NewStreams[rq, rs](ctx)
+		Expect(client.CloseSend()).To(Succeed())
+		Expect(server.Receive()).Error().To(MatchError(io.EOF))
+		Expect(server.Receive()).Error().To(MatchError(io.EOF))
+	})
+
+	It("Should return ErrStreamClosed after the handler returns", func(
+		ctx SpecContext,
+	) {
+		server, client := testutil.NewStreamPair[rq, rs]()
+		handled := make(chan freighter.ServerStream[rq, rs], 1)
+		server.BindHandler(func(
+			_ context.Context,
+			stream freighter.ServerStream[rq, rs],
+		) error {
+			handled <- stream
+			return nil
+		})
+		stream := MustSucceed(client.Stream(ctx, "localhost:0"))
+		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		Expect((<-handled).Receive()).Error().
+			To(MatchError(freighter.ErrStreamClosed))
 	})
 })
