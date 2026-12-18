@@ -84,6 +84,7 @@ const derive = (
     alignment,
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
+    trusted: true,
   });
 
 /** A series in block alignment, with its stretch: the domain of its Core alignment. */

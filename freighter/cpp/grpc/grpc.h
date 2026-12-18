@@ -279,8 +279,12 @@ class UnaryClient final : public freighter::UnaryClient<RQ, RS>, Finalizer<RQ, R
     const x::url::URL base_target;
 
 public:
+    UnaryClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     UnaryClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        UnaryClient(pool, x::url::URL(base_target)) {}
 
     explicit UnaryClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -296,7 +300,9 @@ public:
         RQ &request,
         const SendOptions &opts
     ) override {
-        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        auto [url, err] = this->base_target.child(target);
+        if (err) return {RS(), err};
+        Context ctx(priv::PROTOCOL, url, UNARY);
         ctx.deadline = opts.deadline;
         ctx.canceler = opts.canceler != nullptr ? opts.canceler : this->pool->canceler;
         for (const auto &[k, v]: opts.params)
@@ -473,8 +479,12 @@ class StreamClient final
     MiddlewareCollector<std::nullptr_t, std::unique_ptr<freighter::Stream<RQ, RS>>> mw;
 
 public:
+    StreamClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     StreamClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        StreamClient(pool, x::url::URL(base_target)) {}
 
     explicit StreamClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -500,7 +510,9 @@ public:
         const std::string &target,
         const std::shared_ptr<Canceler> &canceler
     ) override {
-        auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
+        auto [url, url_err] = this->base_target.child(target);
+        if (url_err) return {nullptr, url_err};
+        auto ctx = Context(priv::PROTOCOL, url, STREAM);
         ctx.canceler = canceler != nullptr ? canceler : this->pool->canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);

@@ -46,6 +46,7 @@ jobs:
 
       - name: Report the review gate status
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GH_TOKEN: ${{ github.token }}
           QUEUE_REF: ${{ inputs.queue_ref }}
           SHA: ${{ inputs.sha }}
