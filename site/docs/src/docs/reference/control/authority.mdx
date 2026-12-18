@@ -281,7 +281,11 @@ channel then loses every write to it, because the automation keeps the index (se
 On a schematic, the [control chips](/reference/control/manual#control-chips) and the
 control legend show which writer controls each channel. In code:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "On a schematic, the control chips and the control legend show this.",
+  }}
+>
 
   <Fragment slot="python">
 

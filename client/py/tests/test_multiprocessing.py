@@ -388,8 +388,11 @@ class TestPickle:
             core.shutdown()
             core.server_close()
         ctx = multiprocessing.get_context("spawn")
+        # Not apply_async: its result wakes get() before the result thread writes to
+        # the pool's notifier, and on Windows that write can overlap the write of
+        # Pool.__exit__. map_async writes first.
         with ctx.Pool(1) as pool, pytest.raises(error):
-            pool.apply_async(_check_client, (client,)).get(_TIMEOUT)
+            pool.map_async(_check_client, [client]).get(_TIMEOUT)
         with (
             ProcessPoolExecutor(1, mp_context=ctx) as executor,
             pytest.raises(error),
