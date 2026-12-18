@@ -9,7 +9,6 @@
 
 import { array, id } from "@synnaxlabs/x";
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/ni/chassis/actions";
 import {
   type Action,
@@ -62,7 +61,7 @@ export interface ClientConfig extends statused.Config {}
  * delete also deletes the devices that the chassis hold. The devices leave the device
  * cache when their deletes stream in.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -70,16 +69,6 @@ export class Client extends statused.Client<
   New,
   "chassis"
 > {
-  /**
-   * Builds requests that move chassis between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "ni_chassis",
@@ -98,7 +87,6 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   /**
