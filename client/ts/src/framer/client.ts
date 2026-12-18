@@ -25,7 +25,11 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { ValidationError } from "@/errors";
-import { type ChannelRetriever, channelsOfWrite } from "@/framer/adapter";
+import {
+  type ChannelRetriever,
+  channelsOfWrite,
+  type CrudeSamples,
+} from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
@@ -145,34 +149,35 @@ export class Client {
   async write(
     start: CrudeTimeStamp,
     channel: channel.Key | channel.Name,
-    data: CrudeSeries,
+    data: CrudeSamples,
     opts?: WriteChannelOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
     channels: channel.Key[] | channel.Name[],
-    data: CrudeSeries[],
+    data: CrudeSamples[],
     opts?: WriteOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    data: Record<channel.Key | channel.Name, CrudeSeries>,
+    data: Record<channel.Key | channel.Name, CrudeSamples>,
     opts?: WriteOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
-    dataOrOpts?: CrudeSeries | CrudeSeries[] | WriteOptions,
+    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
     opts?: WriteChannelOptions,
   ): Promise<void>;
 
   /**
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
-   * and closes before it returns, so the samples land on disk. `time` in the data holds
-   * the time of the samples, never a channel of that name.
+   * and closes before it returns, so the samples land on disk. The data takes the same
+   * forms as in {@link Writer.write}. `time` in the data holds the time of the samples,
+   * never a channel of that name.
    *
    * @param start - The timestamp of the first sample.
    * @param channels - A channel or a list of channels, with the data after it, or a
@@ -187,14 +192,14 @@ export class Client {
    */
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
-    dataOrOpts?: CrudeSeries | CrudeSeries[] | WriteOptions,
+    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
     opts?: WriteChannelOptions,
   ): Promise<void> {
     const isRecord = !z.validate(channel.paramsZ, channels);
     const { time, arrivalTimed }: WriteChannelOptions =
       (isRecord ? (dataOrOpts as WriteChannelOptions | undefined) : opts) ?? {};
-    const data = dataOrOpts as CrudeSeries | CrudeSeries[] | undefined;
+    const data = dataOrOpts as CrudeSamples | CrudeSamples[] | undefined;
     if (time != null && (isRecord || Array.isArray(channels)))
       throw new ValidationError(
         'time is only for a write of one channel. Put "time" in the data.',
@@ -212,7 +217,7 @@ export class Client {
       else if (time != null)
         await w.write(["time", ...channel.lookups(channels)] as channel.Name[], [
           time,
-          data as CrudeSeries,
+          data as CrudeSamples,
         ]);
       else await w.write(channels, data);
     } catch (err) {

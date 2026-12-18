@@ -15,6 +15,7 @@ from pydantic import PrivateAttr
 
 from freighter import Empty, UnaryClient
 from synnax import framer, group as group_, node
+from synnax.channel.actions import Action
 from synnax.channel.payload import Key, Params
 from synnax.channel.retrieve import Retriever, list_where, lookup_request
 from synnax.channel.types_gen import (
@@ -41,7 +42,7 @@ from synnax.telem import (
     MultiSeries,
     TimeRange,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DispatchRequest, request_where, returns_one, sole
 from x import control, filter
 from x.lists import normalize
 
@@ -698,6 +699,18 @@ class Client:
         :param group: The key of the group to move the channels into.
         """
         self._creator.set_group(normalize(keys), group)
+
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to a channel, in order, in one transaction. Path actions
+        edit only the channel's group and description.
+
+        :param key: The key of the channel.
+        :param actions: The actions to apply, such as ``channel.rename``.
+        :raises NotFoundError: If no channel has the key.
+        :raises ValidationError: If the channel cannot hold an action.
+        """
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
+        self._client.send("/channel/dispatch", req, Empty)
 
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
         sugared: list[Channel] = []

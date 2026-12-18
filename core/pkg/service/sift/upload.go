@@ -92,7 +92,7 @@ func queueUpload(
 	if err != nil {
 		return "", err
 	}
-	if err = ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
+	if err := ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
 		return "", err
 	}
 	name, tr, err := uploadSpan(ctx, cfg, args)
@@ -113,7 +113,7 @@ func queueUpload(
 			Asset:     args.Asset,
 		},
 	}
-	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return cfg.Status.NewWriter(tx).Set(ctx, &s)
 	}); err != nil {
 		return "", err
@@ -464,7 +464,7 @@ func (u *uploader) sendRecovered(
 		}
 	}()
 	up.attach(e)
-	if err = e.Upload(
+	if err := e.Upload(
 		ctx,
 		s.Details.TimeRange,
 		fromPositions(s.Details.Positions),

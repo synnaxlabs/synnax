@@ -471,6 +471,7 @@ export class Joins {
       timeRange,
       alignment: HELD_ALIGNMENT + s.alignment,
       clock,
+      trusted: true,
     });
     this.copies.set(s, copy);
     return copy;
@@ -501,6 +502,7 @@ export class Joins {
         timeRange: s.timeRange.isZero ? s.timeRange : new TimeRange(start, end),
         alignment: s.alignment,
         clock: s.clock,
+        trusted: true,
       }),
     ];
   }
@@ -718,5 +720,6 @@ const piece = (
     timeRange: new TimeRange(start, end),
     alignment: cacheBlock.alignmentOf(block, offset),
     clock: s.clock,
+    trusted: true,
   });
 };

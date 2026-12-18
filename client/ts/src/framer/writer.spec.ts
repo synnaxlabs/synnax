@@ -14,6 +14,7 @@ import {
   type WebSocketClient,
 } from "@synnaxlabs/freighter";
 import {
+  type CrudeSeries,
   DataType,
   id,
   Series,
@@ -819,6 +820,39 @@ describe("Writer", () => {
       });
       const f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(2);
+    });
+
+    test("write back bytes samples read from a frame", async () => {
+      const [index, data] = await newIndexedPair(client, DataType.BYTES);
+      const samples = [
+        new Uint8Array([0xff, 0x00, 0xfe]),
+        new Uint8Array([1, 2, 3, 4, 5]),
+      ];
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 2),
+        [data.key]: samples,
+      });
+      const first = await client.read(TimeRange.MAX, [index.key, data.key]);
+      expect([...first.get(data.key)]).toEqual(samples);
+
+      const [index2, data2] = await newIndexedPair(client, DataType.BYTES);
+      const at = first.at(0, true);
+      const latest = first.latest();
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [index2.key, data2.key],
+      });
+      try {
+        await writer.write({ [index2.key]: at[index.key], [data2.key]: at[data.key] });
+        await writer.write([index2.key, data2.key], [
+          latest[index.key],
+          latest[data.key],
+        ] as CrudeSeries[]);
+        await writer.commit();
+      } finally {
+        await writer.close();
+      }
+      expect([...(await data2.read(TimeRange.MAX))]).toEqual(samples);
     });
 
     test("write and read JSON data with its keys unchanged", async () => {

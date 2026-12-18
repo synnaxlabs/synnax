@@ -249,7 +249,8 @@ export class Channel {
   }
 
   /**
-   * Writes telemetry to the channel starting at the given timestamp.
+   * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
+   * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
    * @param opts - see {@link framer.WriteChannelOptions}.
    */

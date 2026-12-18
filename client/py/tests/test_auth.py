@@ -35,6 +35,7 @@ from synnax.auth.oidc.invite.client import (
     _CreateResponse as _CreateInviteResponse,
     _RetrieveResponse as _InvitesResponse,
 )
+from synnax.auth.password import SetUsernamePayload
 from synnax.auth.password.client import _SetResponse
 from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
@@ -1047,6 +1048,21 @@ class TestPasswords:
         assert [(p.subject, p.username) for p in res] == [
             (sy.user.resource_id(user.key), new_username)
         ]
+
+
+class TestUsername:
+    def test_valid(self) -> None:
+        """Should accept 64 characters with one outside the BMP."""
+        SetUsernamePayload(username="\U00020000" + "a" * 63)
+
+    @pytest.mark.parametrize(
+        "username",
+        ["a" * 65, ""],
+    )
+    def test_invalid(self, username: str) -> None:
+        """Should refuse a username that breaks the rule."""
+        with pytest.raises(ValidationError):
+            SetUsernamePayload(username=username)
 
 
 _PROVIDER = "https://accounts.example.com"

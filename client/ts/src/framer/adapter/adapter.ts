@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeSeries, DataType, errors, Series } from "@synnaxlabs/x";
+import {
+  type CrudeSeries,
+  DataType,
+  errors,
+  Series,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
@@ -176,6 +183,46 @@ const timeOn = (clock: channel.Key, time: Series): Series => {
   return new Series({ data, dataType, clock });
 };
 
+/**
+ * The samples that a write takes for one channel: anything a Series can be built from,
+ * or one object for a json channel. A bare array holds many samples, so wrap a json
+ * sample that is an array in a list: `[[1, 2]]`.
+ */
+export type CrudeSamples = CrudeSeries | Record<string, unknown>;
+
+// True for an object that Series cannot read as samples. Series reads an iterable as
+// many samples, and a time value as one.
+const isBareObject = (data: unknown): boolean =>
+  typeof data === "object" &&
+  data !== null &&
+  !(Symbol.iterator in data) &&
+  !(data instanceof TimeStamp || data instanceof TimeSpan || data instanceof Date) &&
+  // An ArrayBuffer of another realm, as under jsdom, fails instanceof.
+  Object.prototype.toString.call(data) !== "[object ArrayBuffer]";
+
+// Builds the series that a user writes to a channel. Series reads a bare Uint8Array as
+// encoded samples and a bare object as no samples, but a user who writes one to a bytes
+// or a json channel means one sample.
+const seriesOf = (
+  data: CrudeSamples | null,
+  { name, dataType }: Pick<channel.Payload, "name" | "dataType">,
+): Series => {
+  // Most data is numbers and arrays, so the shape is checked before the data type.
+  let single = false;
+  // The value of a json sample can be null, which a read returns.
+  if (data === null) single = dataType.equals(DataType.JSON);
+  else if (data instanceof Uint8Array) single = dataType.equals(DataType.BYTES);
+  else if (isBareObject(data)) {
+    const isFrame = data instanceof Frame;
+    single = dataType.equals(DataType.JSON) && !isFrame && !ArrayBuffer.isView(data);
+    if (!single)
+      throw new ValidationError(
+        `cannot write ${isFrame ? "a Frame" : "an object"} as the samples of the ${dataType.toString()} channel ${name}`,
+      );
+  }
+  return new Series({ data: single ? [data] : (data as CrudeSeries | null), dataType });
+};
+
 export class WriteAdapter {
   private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
@@ -308,12 +355,12 @@ export class WriteAdapter {
   /** Builds the series of a column, and returns it with the key of its channel. */
   private async adaptColumn(
     col: channel.Lookup | channel.Payload,
-    data: CrudeSeries,
+    data: CrudeSamples | null,
   ): Promise<[Column, Series]> {
     if (typeof col !== "object" && this.isTime(col))
-      return [TIME, new Series({ data, dataType: DataType.TIMESTAMP })];
-    const { key, dataType } = await this.fetchChannel(col);
-    return [key, new Series({ data, dataType })];
+      return [TIME, seriesOf(data, { name: TIME, dataType: DataType.TIMESTAMP })];
+    const pld = await this.fetchChannel(col);
+    return [pld.key, seriesOf(data, pld)];
   }
 
   private async fetchChannel(
@@ -355,22 +402,27 @@ export class WriteAdapter {
 
   async adapt(
     columnsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSeries> | CrudeFrame,
-    series?: CrudeSeries | CrudeSeries[],
+      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+    series?: CrudeSamples | CrudeSamples[],
   ): Promise<Frame> {
     if (typeof columnsOrData === "string" || typeof columnsOrData === "number") {
       if (series == null)
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
+      const col = this.isTime(columnsOrData)
+        ? columnsOrData
+        : await this.fetchChannel(columnsOrData);
+      // A json sample can be an array.
+      const json = typeof col === "object" && col.dataType.equals(DataType.JSON);
       if (Array.isArray(series))
-        if (series.some((s) => s instanceof Series || Array.isArray(s)))
+        if (series.some((s) => s instanceof Series || (!json && Array.isArray(s))))
           throw new ValidationError(`
           Received a single channel name or key but multiple series.
           `);
 
-      const [col, s] = await this.adaptColumn(columnsOrData, series);
-      return this.expandTime([col], [s]);
+      const [key, s] = await this.adaptColumn(col, series);
+      return this.expandTime([key], [s]);
     }
 
     if (Array.isArray(columnsOrData)) {
@@ -391,7 +443,7 @@ export class WriteAdapter {
       for (let i = 0; i < columnsOrData.length; i++) {
         const [col, s] = await this.adaptColumn(
           columnsOrData[i],
-          series[i] as CrudeSeries,
+          series[i] as CrudeSamples,
         );
         cols.push(col);
         data.push(s);
