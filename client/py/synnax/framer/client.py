@@ -23,6 +23,7 @@ from freighter import (
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
 from synnax.framer.adapter import (
+    TIME,
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
@@ -417,7 +418,7 @@ class Client:
                 raise ValidationError(
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
-            timed = {"time": time, channels: series}
+            timed = {TIME: time, channels: series}
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
