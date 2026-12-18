@@ -691,6 +691,26 @@ func (t *tails) report(e *engine, records []log.Record) {
 	}
 }
 
+// regroup reads the clock group of r again, keeping only keys, since a delete may have
+// split a pointer while BeginDelete waited for its claim.
+func (e *engine) regroup(r *repair, keys []uint32) error {
+	current, err := e.state.Snapshot()
+	if err != nil {
+		return err
+	}
+	clock := r.clock.Key
+	if r.clock, r.keys, err = e.clockGroup(current, clock); err != nil {
+		return err
+	}
+	if r.clock == nil {
+		return errors.Newf("cannot repair missing clock %d", clock)
+	}
+	r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
+		return !slices.Contains(keys, ch.Key)
+	})
+	return nil
+}
+
 // repairHeld cuts the damaged ranges of t at a takeover by the writer st, whose claims
 // do not refuse the cut. It refuses a cut that reaches committed, the time range of the
 // commits of st, since the cut would take the stamps of those samples.
@@ -723,24 +743,9 @@ func (e *engine) repairHeld(
 		if err != nil {
 			return err
 		}
-		// A delete may have split a pointer while BeginDelete waited for its claim.
-		current, err := e.state.Snapshot()
-		if err != nil {
+		if err = e.regroup(&r, keys); err != nil {
 			return errors.Join(err, d.Release())
 		}
-		clock := r.clock.Key
-		if r.clock, r.keys, err = e.clockGroup(current, clock); err != nil {
-			return errors.Join(err, d.Release())
-		}
-		if r.clock == nil {
-			return errors.Join(
-				errors.Newf("cannot repair missing clock %d", clock),
-				d.Release(),
-			)
-		}
-		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
-			return !slices.Contains(keys, ch.Key)
-		})
 		var ts []*log.Tombstone
 		if err = e.readParts(&r); err == nil {
 			ts, err = e.repairRecords(r)
