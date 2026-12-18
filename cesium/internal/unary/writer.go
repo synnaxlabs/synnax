@@ -893,7 +893,10 @@ func (w *Writer) writeLocked(
 		a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
 	}
 	if !stored {
-		return a, w.noteUnstored(dw)
+		if err = w.noteUnstored(dw); err != nil {
+			return 0, err
+		}
+		return a, nil
 	}
 	// Publish where the next write lands before this one is on disk, so a channel
 	// resolving its alignment against this one reserves the slot after this write
