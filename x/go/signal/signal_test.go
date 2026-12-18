@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -245,8 +246,7 @@ var _ = Describe("Signal", func() {
 			defer cancel()
 			ctx.Go(func(ctx context.Context) error {
 				defer GinkgoRecover()
-				v, ok := pprof.Label(ctx, "routine")
-				Expect(ok).To(BeTrue())
+				v := MustBeOK(pprof.Label(ctx, "routine"))
 				Expect(v).To(Equal("routine-1"))
 				return nil
 			}, signal.WithKey("routine-1"))
