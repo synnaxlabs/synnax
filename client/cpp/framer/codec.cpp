@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <iterator>
 #include <limits>
@@ -288,10 +289,66 @@ x::errors::Error check_length(const channel::Key key, const x::telem::Series &se
             ", more than a frame length field holds"
     );
 }
+
+x::errors::Error invalid_time(const std::string &message) {
+    return x::errors::Error(x::errors::VALIDATION, message);
 }
 
+std::string group_name(const std::uint32_t group) {
+    return "time group " + std::to_string(group);
+}
+
+/// @brief returns an error when a time of frame has no clock in clocks, holds a type
+/// that a clock cannot hold, or shares its group with another time.
 x::errors::Error
-Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
+check_times(const x::telem::Frame &frame, const std::vector<std::uint32_t> &clocks) {
+    if (frame.times == nullptr || frame.times->empty()) return x::errors::NIL;
+    if (clocks.empty())
+        return invalid_time(
+            "the writer declares no time_groups, so a frame cannot hold time by group"
+        );
+    const auto &times = *frame.times;
+    for (std::size_t i = 0; i < times.size(); i++) {
+        const auto &t = times[i];
+        if (t.group == x::telem::NO_GROUP)
+            return invalid_time("the frame holds a time with no time group");
+        if (t.group >= clocks.size())
+            return invalid_time(
+                "the frame holds time for " + group_name(t.group) +
+                ", but the writer has " + std::to_string(clocks.size()) +
+                (clocks.size() == 1 ? " time group" : " time groups")
+            );
+        if (!is_int64_like(t.series.data_type()))
+            return invalid_time(
+                "the time of " + group_name(t.group) + " is " +
+                t.series.data_type().name() + ", but a time must be timestamp or int64"
+            );
+        for (std::size_t j = 0; j < i; j++)
+            if (times[j].group == t.group)
+                return invalid_time(
+                    "the frame holds time for " + group_name(t.group) + " twice"
+                );
+    }
+    return x::errors::NIL;
+}
+
+bool same_samples(const x::telem::Series &a, const x::telem::Series &b) {
+    return a.size() == b.size() && is_int64_like(a.data_type()) &&
+           is_int64_like(b.data_type()) &&
+           std::memcmp(a.data(), b.data(), a.byte_size()) == 0;
+}
+
+std::string source_name(const std::uint32_t group, const channel::Key key) {
+    if (group != x::telem::NO_GROUP) return group_name(group);
+    return "the series of channel " + std::to_string(key);
+}
+}
+
+x::errors::Error Codec::encode(
+    const x::telem::Frame &frame,
+    std::vector<uint8_t> &output,
+    const std::vector<std::uint32_t> &group_clocks
+) {
     std::lock_guard lock(*this->mu);
     this->throw_if_uninitialized();
     auto &state = this->states.at(this->seq_num);
@@ -299,30 +356,65 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
         throw std::runtime_error("codec cannot encode a frame of a decode-only state");
     auto &ag = state.enc;
 
+    if (auto err = check_times(frame, group_clocks)) return err;
     this->entries.clear();
+    const auto index_of = [&](const channel::Key k) -> std::int64_t {
+        const auto it = state.index.find(k);
+        return it != state.index.end() ? static_cast<std::int64_t>(it->second) : -1;
+    };
     for (std::size_t i = 0; i < frame.size(); i++) {
         const auto k = frame.channels->at(i);
         const auto &ser = frame.series->at(i);
-        if (const auto it = state.index.find(k); it != state.index.end())
-            this->entries.push_back({k, i, static_cast<std::int64_t>(it->second)});
-        else if (ser.clock == k && is_int64_like(ser.data_type()))
-            this->entries.push_back({k, i, -1});
-        else
+        const auto index = index_of(k);
+        if (index < 0 && (ser.clock != k || !is_int64_like(ser.data_type())))
             return x::errors::Error(
                 x::errors::VALIDATION,
                 "frame contains extra key " + std::to_string(k) +
                     " not provided when opening the writer"
             );
+        this->entries.push_back({k, i, index, &ser, x::telem::NO_GROUP});
     }
+    if (frame.times != nullptr)
+        for (std::size_t i = 0; i < frame.times->size(); i++) {
+            const auto &t = frame.times->at(i);
+            const auto k = group_clocks[t.group];
+            this->entries.push_back(
+                {k, frame.size() + i, index_of(k), &t.series, t.group}
+            );
+        }
     for (const auto &e: this->entries)
-        if (auto err = check_length(e.key, frame.series->at(e.raw))) return err;
+        if (auto err = check_length(e.key, *e.series)) return err;
     // Sorting by raw index within a key keeps frame order, as a stable sort would, and
     // needs no buffer.
     std::ranges::sort(this->entries, [](const Entry &a, const Entry &b) {
         return a.key != b.key ? a.key < b.key : a.raw < b.raw;
     });
-    const auto series_of = [&](const Entry &e) -> const x::telem::Series & {
-        return frame.series->at(e.raw);
+    // Groups that share an index channel get the same clock, and the Core takes one
+    // series for each key, so a time goes once when it equals the series beside it.
+    if (frame.times != nullptr && !frame.times->empty()) {
+        std::size_t kept = 0;
+        for (const Entry e: this->entries) {
+            if (kept > 0) {
+                const auto &prev = this->entries[kept - 1];
+                const bool timed = prev.group != x::telem::NO_GROUP ||
+                                   e.group != x::telem::NO_GROUP;
+                if (prev.key == e.key && timed) {
+                    if (!same_samples(*prev.series, *e.series))
+                        return invalid_time(
+                            source_name(prev.group, prev.key) + " and " +
+                            source_name(e.group, e.key) +
+                            " have the same index channel, so their times must be "
+                            "equal"
+                        );
+                    continue;
+                }
+            }
+            this->entries[kept++] = e;
+        }
+        this->entries.resize(kept);
+    }
+    const auto series_of = [](const Entry &e) -> const x::telem::Series & {
+        return *e.series;
     };
 
     Plan plan;

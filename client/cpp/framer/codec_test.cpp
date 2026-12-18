@@ -801,4 +801,206 @@ TEST(CodecTests, KeepsDeclaredClocksWhenOneIsInTheFrame) {
     );
     ASSERT_NIL_P(dec.decode(encoded));
 }
+
+/// @brief returns a timestamp series of the given stamps.
+x::telem::Series stamps(const std::vector<int64_t> &v) {
+    return x::telem::Series(v, x::telem::TIMESTAMP_T);
+}
+
+/// @brief returns a float32 series of v timed by clock.
+x::telem::Series timed(const float v, const std::uint32_t clock) {
+    auto s = x::telem::Series(std::vector<float>{v});
+    s.clock = clock;
+    return s;
+}
+
+/// @brief encodes frame with a new codec of one float32 channel, 10, and returns the
+/// bytes.
+std::vector<uint8_t> encode_one(
+    const x::telem::Frame &frame,
+    const std::vector<std::uint32_t> &clocks = {},
+    const std::vector<channel::Key> &keys = {10}
+) {
+    std::vector<x::telem::DataType> types(keys.size(), x::telem::FLOAT32_T);
+    for (std::size_t i = 0; i < keys.size(); i++)
+        if (keys[i] != 10) types[i] = x::telem::TIMESTAMP_T;
+    Codec codec(keys, types);
+    std::vector<uint8_t> out;
+    EXPECT_NIL(codec.encode(frame, out, clocks));
+    return out;
+}
+
+/// @brief returns the error of encoding frame with a codec of channel 10.
+x::errors::Error
+encode_err(const x::telem::Frame &frame, const std::vector<std::uint32_t> &clocks) {
+    Codec codec({10}, {x::telem::FLOAT32_T});
+    std::vector<uint8_t> out;
+    return codec.encode(frame, out, clocks);
+}
+
+/// @brief it should write a time under the clock of its group as a declared clock,
+/// in the same bytes as the time under its clock key.
+TEST(CodecTimes, WritesTimeAsDeclaredClock) {
+    x::telem::Frame by_group(1);
+    by_group.emplace(10, timed(1, 5));
+    by_group.emplace_time(0, stamps({7}));
+    x::telem::Frame by_key(2);
+    by_key.emplace(10, timed(1, 5));
+    auto clock = stamps({7});
+    clock.clock = 5;
+    by_key.emplace(5, std::move(clock));
+    EXPECT_EQ(encode_one(by_group, {5}), encode_one(by_key));
+}
+
+/// @brief it should write a time whose clock is an index channel of the open as that
+/// channel's series.
+TEST(CodecTimes, WritesTimeUnderIndexOfOpen) {
+    x::telem::Frame by_group(1);
+    by_group.emplace(10, timed(1, 0));
+    by_group.emplace_time(0, stamps({7, 8}));
+    x::telem::Frame by_key(2);
+    by_key.emplace(10, timed(1, 0));
+    by_key.emplace(4, stamps({7, 8}));
+    EXPECT_EQ(encode_one(by_group, {4}, {4, 10}), encode_one(by_key, {}, {4, 10}));
+}
+
+/// @brief it should decode a time sent by group as a series under its clock key.
+TEST(CodecTimes, RoundTrip) {
+    Codec enc({10}, {x::telem::FLOAT32_T});
+    Codec dec({10}, {x::telem::FLOAT32_T});
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, stamps({7}));
+    std::vector<uint8_t> out;
+    ASSERT_NIL(enc.encode(fr, out, {5}));
+    const auto got = ASSERT_NIL_P(dec.decode(out));
+    ASSERT_TRUE(got.contains(5));
+    EXPECT_EQ(got.at<int64_t>(5, 0), 7);
+    EXPECT_EQ(got.at<float>(10, 0), 1);
+}
+
+/// @brief it should send equal times of groups that share a clock once, in the same
+/// bytes as one time.
+TEST(CodecTimes, SendsEqualTimesOfSharedClockOnce) {
+    x::telem::Frame both(1);
+    both.emplace(10, timed(1, 5));
+    both.emplace_time(0, stamps({7}));
+    both.emplace_time(1, stamps({7}));
+    x::telem::Frame one(1);
+    one.emplace(10, timed(1, 5));
+    one.emplace_time(0, stamps({7}));
+    EXPECT_EQ(encode_one(both, {5, 5}), encode_one(one, {5, 5}));
+}
+
+/// @brief it should send a time once when it equals the series under its clock key.
+TEST(CodecTimes, SendsTimeBesideEqualSeriesOnce) {
+    x::telem::Frame both(2);
+    both.emplace(10, timed(1, 0));
+    both.emplace(4, stamps({7}));
+    both.emplace_time(0, stamps({7}));
+    x::telem::Frame one(2);
+    one.emplace(10, timed(1, 0));
+    one.emplace(4, stamps({7}));
+    EXPECT_EQ(encode_one(both, {4}, {4, 10}), encode_one(one, {4}, {4, 10}));
+}
+
+/// @brief it should refuse times of groups that share a clock when they differ.
+TEST(CodecTimes, RefusesDifferentTimesOfSharedClock) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, stamps({7}));
+    fr.emplace_time(1, stamps({8}));
+    const auto err = encode_err(fr, {5, 5});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "time group 0 and time group 1 have the same index channel, so their times "
+        "must be equal"
+    );
+}
+
+/// @brief it should refuse a time that differs from the series under its clock key.
+TEST(CodecTimes, RefusesTimeBesideDifferentSeries) {
+    Codec codec({4, 10}, {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T});
+    x::telem::Frame fr(2);
+    fr.emplace(10, timed(1, 0));
+    fr.emplace(4, stamps({7}));
+    fr.emplace_time(0, stamps({8}));
+    std::vector<uint8_t> out;
+    const auto err = codec.encode(fr, out, {4});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "the series of channel 4 and time group 0 have the same index channel, so "
+        "their times must be equal"
+    );
+}
+
+/// @brief it should refuse each time it cannot place, before it sends anything.
+TEST(CodecTimes, RefusesTimesItCannotPlace) {
+    const auto refused = [](const std::uint32_t group,
+                            x::telem::Series &&time,
+                            const std::vector<std::uint32_t> &clocks,
+                            const std::string &message) {
+        x::telem::Frame fr(1);
+        fr.emplace(10, timed(1, 0));
+        fr.emplace_time(group, std::move(time));
+        const auto err = encode_err(fr, clocks);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        EXPECT_EQ(err.data(), message);
+    };
+    refused(
+        0,
+        stamps({1}),
+        {},
+        "the writer declares no time_groups, so a frame cannot hold time by group"
+    );
+    refused(
+        2,
+        stamps({1}),
+        {5},
+        "the frame holds time for time group 2, but the writer has 1 time group"
+    );
+    refused(
+        3,
+        stamps({1}),
+        {5, 6},
+        "the frame holds time for time group 3, but the writer has 2 time groups"
+    );
+    refused(
+        x::telem::NO_GROUP,
+        stamps({1}),
+        {5},
+        "the frame holds a time with no time group"
+    );
+    refused(
+        0,
+        x::telem::Series(std::vector<float>{1}),
+        {5},
+        "the time of time group 0 is float32, but a time must be timestamp or int64"
+    );
+}
+
+/// @brief it should refuse a frame that holds the time of one group twice.
+TEST(CodecTimes, RefusesGroupTwice) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, stamps({7}));
+    fr.emplace_time(0, stamps({7}));
+    const auto err = encode_err(fr, {5});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "the frame holds time for time group 0 twice");
+}
+
+/// @brief it should accept an int64 time, and the clocks of a writer with no time in
+/// the frame.
+TEST(CodecTimes, AcceptsInt64TimeAndFrameWithoutTime) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, x::telem::Series(std::vector<int64_t>{7}));
+    EXPECT_FALSE(encode_one(fr, {5}).empty());
+    x::telem::Frame plain(1);
+    plain.emplace(10, timed(1, 0));
+    EXPECT_EQ(encode_one(plain, {5}), encode_one(plain));
+}
 }

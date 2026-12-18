@@ -181,10 +181,15 @@ class Codec {
     /// @brief one series of a frame being encoded.
     struct Entry {
         channel::Key key;
+        /// @brief the position of the series in the frame. The times follow the
+        /// channel series.
         std::size_t raw;
         /// @brief the position of key in the requested keys, or -1 for a declared
         /// clock.
         std::int64_t index;
+        const x::telem::Series *series;
+        /// @brief the time group of a time, or NO_GROUP for a channel series.
+        std::uint32_t group;
     };
     /// @brief the series of the frame being encoded, in key order.
     std::vector<Entry> entries;
@@ -247,8 +252,14 @@ public:
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
     /// @param output The byte array to encode the frame into.
-    /// @returns an error if the frame cannot be encoded.
-    x::errors::Error encode(const x::telem::Frame &frame, std::vector<uint8_t> &output);
+    /// @param group_clocks the clock of each time group of the writer, by position. The
+    /// codec writes each time of the frame under the clock of its group.
+    /// @returns an x::errors::VALIDATION error if the frame cannot be encoded.
+    x::errors::Error encode(
+        const x::telem::Frame &frame,
+        std::vector<uint8_t> &output,
+        const std::vector<std::uint32_t> &group_clocks = {}
+    );
 
     /// @brief Decodes a frame from a byte vector.
     /// @param data The byte vector to decode.
