@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -126,6 +127,70 @@ TEST(TestSampleClock, testHardwareTimedSampleClockReset) {
     now_v += x::telem::SECOND * 1;
     end = clock.end();
     ASSERT_EQ(end, x::telem::Timestamp(now_v));
+}
+
+/// @brief it should time the samples from the reset when the first read comes late,
+/// so the samples that the hardware buffered in the meantime keep their spacing.
+TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadLate) {
+    constexpr auto period = x::telem::MILLISECOND * 40;
+    constexpr auto first_read = x::telem::MILLISECOND * 100;
+    constexpr auto latency = x::telem::MILLISECOND;
+    constexpr auto origin = x::telem::SECOND * 5;
+    auto now_v = origin;
+    auto cfg = HardwareTimedSampleClockConfig::create_simple(
+        x::telem::HERTZ * 1000,
+        x::telem::HERTZ * 25
+    );
+    cfg.now = [&now_v] { return x::telem::Timestamp(now_v); };
+    auto clock = HardwareTimedSampleClock(cfg);
+    x::breaker::Breaker b;
+    clock.reset();
+    now_v = origin + first_read;
+    for (int f = 0; f < 100; f++) {
+        const auto start = clock.wait(b);
+        // A read returns once the hardware has the last sample of the frame, or at
+        // once while it holds samples from before the first read.
+        now_v = std::max(now_v, origin + period * (f + 1)) + latency;
+        const auto end = clock.end();
+        const auto want = x::telem::Timestamp(origin + period * f);
+        ASSERT_LE(std::abs((start - want).nanoseconds()), (latency * 2).nanoseconds())
+            << "frame " << f << " starts at " << start << ", not " << want;
+        ASSERT_GT(end, start);
+    }
+}
+
+/// @brief it should time a first read that comes later than the buffer of the hardware
+/// keeps samples from the oldest sample that the buffer still holds.
+TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadPastBuffer) {
+    constexpr auto period = x::telem::MILLISECOND * 40;
+    constexpr auto buffer = x::telem::MILLISECOND * 500;
+    constexpr auto latency = x::telem::MILLISECOND;
+    constexpr auto origin = x::telem::SECOND * 5;
+    constexpr auto first_read = origin + x::telem::SECOND * 10;
+    auto now_v = origin;
+    auto cfg = HardwareTimedSampleClockConfig::create_simple(
+        x::telem::HERTZ * 1000,
+        x::telem::HERTZ * 25
+    );
+    cfg.now = [&now_v] { return x::telem::Timestamp(now_v); };
+    cfg.buffer = buffer;
+    auto clock = HardwareTimedSampleClock(cfg);
+    x::breaker::Breaker b;
+    clock.reset();
+    now_v = first_read;
+    // The hardware overwrote every sample older than the buffer.
+    const auto oldest = first_read - buffer;
+    // The P term moves the frames by up to tens of milliseconds while the read drains
+    // the full buffer, so later frames get a wider bound than the first.
+    for (int f = 0; f < 100; f++) {
+        const auto start = clock.wait(b);
+        now_v = std::max(now_v, oldest + period * (f + 1)) + latency;
+        clock.end();
+        const auto want = x::telem::Timestamp(oldest + period * f);
+        const auto bound = f == 0 ? latency : buffer / 10;
+        ASSERT_LE(std::abs((start - want).nanoseconds()), bound.nanoseconds())
+            << "frame " << f << " starts at " << start << ", not " << want;
+    }
 }
 
 /// @brief it should apply PID correction when system runs slower than expected.

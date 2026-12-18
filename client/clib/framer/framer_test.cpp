@@ -1240,26 +1240,77 @@ TEST(ClibWriter, testSetTimeGroupsAgainReplacesThem) {
     synnax_client_close(client);
 }
 
-/// @brief it should send time_of to the Core, which refuses it until writers take it.
-TEST(ClibWriter, testTimeOfReachesTheCore) {
-    auto cpp_client = new_test_client();
-    auto [time, data] = create_indexed_pair(cpp_client);
-    auto other = ASSERT_NIL_P(cpp_client.channels.create(
+/// @returns a data channel on an index, and its source on the same index, which holds
+/// three samples a second apart from start.
+std::pair<synnax::channel::Channel, synnax::channel::Channel>
+create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
+    auto [time, source] = create_indexed_pair(client);
+    auto data = ASSERT_NIL_P(client.channels.create(
         make_unique_channel_name("data"),
         x::telem::FLOAT32_T,
         time.key,
         false
     ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({time.key, source.key}, start))
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(
+        time.key,
+        x::telem::Series(
+            std::vector{start, start + x::telem::SECOND, start + x::telem::SECOND * 2}
+        )
+    );
+    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    EXPECT_NIL(writer.write(fr));
+    EXPECT_NIL(writer.commit().second);
+    EXPECT_NIL(writer.close());
+    return {data, source};
+}
+
+/// @brief it should open a writer whose time_of is set at a sample of the source.
+TEST(ClibWriter, testTimeOfOpensAtASampleOfItsSource) {
+    auto cpp_client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    auto [data, source] = create_time_of_pair(cpp_client, start);
+
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+
+    const auto options = new_untimed_writer_options(start.nanoseconds(), {data.key});
+    ASSERT_EQ(
+        synnax_writer_options_set_time_of(options.get(), source.key, nullptr),
+        OK
+    );
+    SynnaxWriter *writer = nullptr;
+    ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
+        << err.message;
+    ASSERT_NE(writer, nullptr);
+    EXPECT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
+
+    synnax_client_close(client);
+}
+
+/// @brief it should refuse a writer whose time_of start is not a sample of the source,
+/// with a validation error on time_of.
+TEST(ClibWriter, testTimeOfRefusesAStartBetweenTheSamplesOfItsSource) {
+    auto cpp_client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    auto [data, source] = create_time_of_pair(cpp_client, start);
 
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
     ASSERT_NE(client, nullptr) << err.message;
 
     const auto options = new_untimed_writer_options(
-        x::telem::Timestamp::now().nanoseconds(),
+        (start + x::telem::MILLISECOND * 500).nanoseconds(),
         {data.key}
     );
-    ASSERT_EQ(synnax_writer_options_set_time_of(options.get(), other.key, nullptr), OK);
+    ASSERT_EQ(
+        synnax_writer_options_set_time_of(options.get(), source.key, nullptr),
+        OK
+    );
     SynnaxWriter *writer = nullptr;
     EXPECT_EQ(
         synnax_writer_open(client, options.get(), &writer, &err),
@@ -1267,13 +1318,7 @@ TEST(ClibWriter, testTimeOfReachesTheCore) {
     );
     EXPECT_EQ(writer, nullptr);
     EXPECT_NE(std::strstr(err.type, "sy.validation"), nullptr) << err.type;
-    EXPECT_NE(
-        std::strstr(
-            err.message,
-            "the Core cannot write channels that take the time of another channel yet"
-        ),
-        nullptr
-    ) << err.message;
+    EXPECT_NE(std::strstr(err.message, "time_of"), nullptr) << err.message;
 
     synnax_client_close(client);
 }

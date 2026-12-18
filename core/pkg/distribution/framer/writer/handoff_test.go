@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -680,6 +681,74 @@ var _ = Describe("Writes across a handoff", func() {
 		reopened := mustOpenLogDBOnFS(ctx, image)
 		Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10, 11, 12, 13}))
 	})
+
+	DescribeTable(
+		"Should leave the clock with its holder, and make the holder's samples durable "+
+			"at its sync, when another session takes a data channel and not the clock",
+		func(
+			ctx SpecContext,
+			concurrency control.Concurrency,
+			auths []control.Authority,
+			takerFrame func(channel.Keys) frame.Frame,
+			takerErr types.GomegaMatcher,
+		) {
+			fsys := MustSucceed(fault.New(fault.Config{}))
+			db := mustOpenLogDBOnFS(ctx, fsys)
+			keys := clockKeys()
+			createClock(ctx, db, keys, concurrency)
+			holder := DeferClose(MustSucceed(open(ctx, db, "holder", 2, keys)))
+			Expect(holder.Write(frameOf(keys, 10, 10))).To(BeTrue())
+			taker := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:   control.Subject{Key: "taker", Name: "taker"},
+				Keys:             keys,
+				Start:            10 * telem.SecondTS,
+				Authorities:      auths,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+			DeferCleanup(func() { Expect(taker.Close()).To(takerErr) })
+			Expect(taker.Write(takerFrame(keys))).Error().To(takerErr)
+			MustSucceed2(holder.Commit())
+			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
+			reopened := mustOpenLogDBOnFS(ctx, image)
+			Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10}))
+			// A move of the clock to the taker and back would start a new stretch.
+			MustSucceed(holder.Write(frameOf(keys, 12, 12)))
+			MustSucceed2(holder.Commit())
+			index := cesium.ChannelKey(keys[0])
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, index)).Get(index).
+				Series).To(HaveLen(1))
+		},
+		Entry(
+			"that lacks control of the clock",
+			control.ConcurrencyExclusive,
+			[]control.Authority{1, 3},
+			func(keys channel.Keys) frame.Frame { return frameOf(keys, 11, 11) },
+			Succeed(),
+		),
+		Entry(
+			"that does not lead the clock that it shares",
+			control.ConcurrencyShared,
+			[]control.Authority{2, 3},
+			func(keys channel.Keys) frame.Frame { return frameOf(keys, 11, 11) },
+			Succeed(),
+		),
+		Entry(
+			"whose frame holds only the data channel",
+			control.ConcurrencyExclusive,
+			[]control.Authority{3, 3},
+			func(keys channel.Keys) frame.Frame {
+				return frame.NewMulti(
+					keys[1:],
+					[]telem.Series{telem.NewSeriesV[int64](11)},
+				)
+			},
+			SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("received no data for index channel")),
+			),
+		),
+	)
 
 	It(
 		"Should finish two writes that each lost a channel that the other then reads",
