@@ -33,8 +33,9 @@ import (
 )
 
 // storeArgon2idUser stores a user named hari with an Argon2id password hash in the
-// data folder dir of a stopped Core.
-func storeArgon2idUser(ctx context.Context, dir string) {
+// data folder dir of a stopped Core. With unreadable, it also stores a password whose
+// hash does not decrypt.
+func storeArgon2idUser(ctx context.Context, dir string, unreadable bool) {
 	GinkgoHelper()
 	layer := MustSucceed(storage.OpenLayer(
 		ctx,
@@ -61,16 +62,29 @@ func storeArgon2idUser(ctx context.Context, dir string) {
 			Hash:     aead.Seal(nil, nil, hash, key[:]),
 		},
 	)).To(Succeed())
+	if unreadable {
+		Expect(gorp.WrapWriter[password.Key, *password.Password](layer.Gorp).Set(
+			ctx,
+			&password.Password{
+				Key:      uuid.New(),
+				Subject:  user.User{Key: uuid.New()}.ResourceID(),
+				Username: "unreadable",
+				Hash:     []byte("not sealed"),
+			},
+		)).To(Succeed())
+	}
 	Expect(layer.Close(ctx)).To(Succeed())
 }
 
 // runWithArgon2idUser starts and stops a Core to make its data, stores a user with an
-// Argon2id hash, then starts the Core again with --fips set to fips, when fips is not
+// Argon2id hash (and an unreadable password with unreadable), then starts the Core
+// again with --fips set to fips, when fips is not
 // nil, and with cfgs. Once the Core serves clients, it returns the logs of the second
 // start and a function that stops the Core, which the spec calls before it ends.
 func runWithArgon2idUser(
 	ctx SpecContext,
 	fips *bool,
+	unreadable bool,
 	cfgs ...start.CoreConfig,
 ) (*observer.ObservedLogs, func()) {
 	GinkgoHelper()
@@ -81,7 +95,7 @@ func runWithArgon2idUser(
 	Eventually(first.Ready()).WithTimeout(startTimeout).Should(BeClosed())
 	first.Stop()
 	Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-	storeArgon2idUser(ctx, data)
+	storeArgon2idUser(ctx, data, unreadable)
 	if fips != nil {
 		viper.Set(start.FlagFIPS, *fips)
 	}
@@ -108,7 +122,7 @@ var _ = Describe("Refusal warnings", func() {
 	It("Should start with --fips and name a user with an Argon2id hash", func(
 		ctx SpecContext,
 	) {
-		logs, stop := runWithArgon2idUser(ctx, new(true))
+		logs, stop := runWithArgon2idUser(ctx, new(true), false)
 		entries := logs.FilterMessage(userWarning).All()
 		stop()
 		Expect(entries).To(HaveLen(1))
@@ -116,9 +130,20 @@ var _ = Describe("Refusal warnings", func() {
 	})
 
 	It("Should not name the user in the normal mode", func(ctx SpecContext) {
-		logs, stop := runWithArgon2idUser(ctx, nil)
+		logs, stop := runWithArgon2idUser(ctx, nil, false)
 		stop()
 		Expect(logs.FilterMessage(userWarning).All()).To(BeEmpty())
 		Expect(logs.FilterMessageSnippet("--fips=false").All()).To(BeEmpty())
+	})
+
+	It("Should start and log a check that fails", func(ctx SpecContext) {
+		logs, stop := runWithArgon2idUser(ctx, new(true), true)
+		failed := logs.FilterMessage(
+			"failed to check what the next release will refuse",
+		).All()
+		users := logs.FilterMessage(userWarning).All()
+		stop()
+		Expect(failed).To(HaveLen(1))
+		Expect(users).To(HaveLen(1))
 	})
 })

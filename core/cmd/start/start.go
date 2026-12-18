@@ -669,20 +669,11 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 // operating system, that includes what FIPS mode refuses. It logs each error, so the
 // Core starts in every case.
 func (b *boot) warnRefusals(ctx context.Context) {
-	system, err := security.SystemFIPS()
-	if err != nil {
-		b.cfg.L.Warn(
-			"failed to read the FIPS mode of the operating system",
-			zap.Error(err),
-		)
-	}
-	fips, conflict := security.FIPSMode(b.cfg.fips, system)
-	if conflict {
-		b.cfg.L.Warn(
-			"the operating system is in FIPS mode, so the next release will not " +
-				"start with --fips=false. Remove the setting",
-		)
-	}
+	fips := security.ResolveFIPSMode(
+		b.cfg.Instrumentation,
+		b.cfg.fips,
+		security.SystemFIPS,
+	)
 	refusals, err := b.service.Refusals(ctx, b.distribution.DB, fips)
 	for _, r := range refusals {
 		msg := "the next release will refuse this " + r.Kind
