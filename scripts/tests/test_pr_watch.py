@@ -304,6 +304,26 @@ class TestWatcher:
         assert w.poll_logged() is False
         assert "No space left on device" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("method", ["_save", "_append"])
+    def test_a_failed_write_of_the_watcher_is_logged_as_a_failed_poll(
+        self,
+        method: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758])
+        conflicting = {**open_pr(), "conflicts": True}
+        w = Watcher(root=tmp_path, read=Reader([open_pr()], [conflicting]))
+        assert w.poll_logged() is True
+
+        def full(*_: Any) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(Watcher, method, full)
+        assert w.poll_logged() is False
+        assert "poll failed: [Errno 28] No space left" in capsys.readouterr().err
+
     def test_a_second_watcher_skips_the_poll(self, tmp_path: Path) -> None:
         import fcntl
 

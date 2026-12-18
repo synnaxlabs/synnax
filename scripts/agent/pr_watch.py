@@ -339,7 +339,12 @@ class Watcher:
                 return False
             try:
                 self.poll(only, max_age)
-            except (Transient, RuntimeError, subprocess.SubprocessError) as e:
+            except (
+                Transient,
+                RuntimeError,
+                subprocess.SubprocessError,
+                OSError,
+            ) as e:
                 print(f"{self._now()} poll failed: {e}", file=sys.stderr)
                 self.unread = set(only or ())
                 return False
