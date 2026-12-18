@@ -791,7 +791,7 @@ export class ChannelData
         if (generation !== this.generation) return;
         const deleted = this.failures.report(e, "Failed to read channel data");
         // Retries never hold loading, so a failure wakes observers of the status.
-        if (this.loading) {
+        if (this.loading || deleted) {
           this.loading = false;
           this.observer.notify();
         }
