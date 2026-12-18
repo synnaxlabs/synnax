@@ -426,18 +426,22 @@ export class GroupedClient<
   A extends { type: string },
   New,
   P extends string,
-> extends Client<Z, S, St, A, New, P> {
+> extends Client<Z, S, St, A | patch.Action, New, P> {
   /**
    * Builds requests that move records between groups. The group must sit under the
    * rack of each one.
    */
   readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts as Array<A & patch.Action>),
+    (key, acts) => this.dispatchRequest(key, acts),
   );
   /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
-  constructor(cfg: Config, schemas: Schemas<Z>, spec: Spec<Z, S, St, A, P>) {
+  constructor(
+    cfg: Config,
+    schemas: Schemas<Z>,
+    spec: Spec<Z, S, St, A | patch.Action, P>,
+  ) {
     super(cfg, schemas, spec);
     this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
