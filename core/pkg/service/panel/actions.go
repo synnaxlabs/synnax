@@ -164,10 +164,9 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 		}
 		changed = true
 	}
-	if !changed {
-		return state, nil
+	if changed {
+		collapseEmptyLeaves(&state.Root)
 	}
-	collapseEmptyLeaves(&state.Root)
 	return state, nil
 }
 
@@ -402,12 +401,12 @@ func (p SetTabResourcePayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil
@@ -420,12 +419,12 @@ func (p SetTabViewPayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ViewTab{Key: p.Key, View: p.View}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ViewTab{Key: p.Key, View: p.View}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil
