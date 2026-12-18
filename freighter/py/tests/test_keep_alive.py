@@ -128,36 +128,42 @@ def _async(
     )
 
 
-def _end_grace_wait_early(monkeypatch: pytest.MonkeyPatch, stream: Any) -> None:
+def _end_grace_wait_early(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> threading.Event:
     """Ends the first wait of the stall grace at once, as a timed wait on Windows can
-    end before its timeout."""
+    end before its timeout. The returned event sets once the wait ends early.
+    """
     recv = stream._internal.recv
-    woke = False
+    woke = threading.Event()
 
     def early(timeout: float | None = None) -> Any:
-        nonlocal woke
-        if not woke and stream._liveness.overdue():
-            woke = True
+        if not woke.is_set() and stream._liveness.overdue():
+            woke.set()
             raise TimeoutError
         return recv(timeout)
 
     monkeypatch.setattr(stream._internal, "recv", early)
+    return woke
 
 
-def _end_async_grace_wait_early(monkeypatch: pytest.MonkeyPatch, stream: Any) -> None:
+def _end_async_grace_wait_early(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> threading.Event:
     """Ends the first wait of the stall grace at once, as an asyncio timer on Windows
-    can fire before its timeout."""
+    can fire before its timeout. The returned event sets once the wait ends early.
+    """
     recv_within = websocket._recv_within
-    woke = False
+    woke = threading.Event()
 
     async def early(ws: Any, wait: float | None) -> Any:
-        nonlocal woke
-        if not woke and stream._liveness.overdue():
-            woke = True
+        if not woke.is_set() and stream._liveness.overdue():
+            woke.set()
             raise TimeoutError
         return await recv_within(ws, wait)
 
     monkeypatch.setattr(websocket, "_recv_within", early)
+    return woke
 
 
 class TestConfig:
@@ -278,10 +284,11 @@ class TestSyncStream:
         """Should wait out the whole grace when a wait in it ends early."""
         url, s = server
         stream = _sync(url).stream("/", Empty, Empty)
-        _end_grace_wait_early(monkeypatch, stream)
+        woke = _end_grace_wait_early(monkeypatch, stream)
         s.live.clear()
         with pytest.raises(Unreachable, match="no keep-alive"):
             stream.receive()
+        assert woke.is_set()
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
 
     def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
@@ -409,10 +416,11 @@ class TestAsyncStream:
         """Should wait out the whole grace when a wait in it ends early."""
         url, s = server
         stream = await _async(url).stream("/", Empty, Empty)
-        _end_async_grace_wait_early(monkeypatch, stream)
+        woke = _end_async_grace_wait_early(monkeypatch, stream)
         s.live.clear()
         with pytest.raises(Unreachable, match="no keep-alive"):
             await stream.receive()
+        assert woke.is_set()
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
 
     async def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
