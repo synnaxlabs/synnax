@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -141,10 +142,18 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
         );
     else if (result_code != CURLE_OK)
         err = parse_curl_error(result_code, tls);
+    std::map<std::string, std::string> headers;
+    for (const auto &name: t.response_headers) {
+        curl_header *h = nullptr;
+        if (curl_easy_header(handle, name.c_str(), 0, CURLH_HEADER, -1, &h) ==
+            CURLHE_OK)
+            headers.emplace(name, h->value);
+    }
     return {
         Response{
             .status_code = static_cast<int>(status_code),
             .body = std::move(t.response_body),
+            .headers = std::move(headers),
             .time_range = {t.start, t.start + elapsed},
             .sent = request_size > 0,
         },
@@ -233,6 +242,7 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     t.start = x::telem::Timestamp::now();
     t.promise = std::move(p.promise);
     t.base_url = p.request->base_url;
+    t.response_headers = p.request->response_headers;
     CURL *handle = create_handle(*p.request, t);
     if (handle == nullptr) {
         t.promise.set_value({

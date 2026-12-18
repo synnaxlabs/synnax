@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/http_server/v0"
 import "schemas/synnax/versions/icd/v1"
@@ -16,31 +17,65 @@ import "schemas/x/versions/telem/v0"
 
 ReadField = v4.ReadField
 
+ResponseHeader struct {
+    name    string       {
+        @doc value   "is the name of the header, matched without regard to case."
+        @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
+    }
+    channel channel.Key? {
+        @doc value     """
+            is the channel that the value of the header is written to. A string channel
+            takes the text of the value, and any other channel the number that the text
+            holds. Absent only in a draft, which the task refuses to run.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+        @validate min  1
+    }
+
+    @doc value  "is a response header that a read endpoint writes to a channel."
+    @go marshal
+}
+
 ReadEndpoint struct extends v4.ReadEndpoint {
     -fields
     -index
     key
-    disabled     bool = false {
+    disabled         bool = false {
         @doc value "is true when the endpoint is excluded from the task."
     }
-    method       http.Method = get {
+    method           http.Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    headers      http.Header[]     {
+    headers          http.Header[]     {
         @doc value "contains additional headers merged into the request."
     }
-    query_params http.QueryParam[] {
+    query_params     http.QueryParam[] {
         @doc value "contains query parameters appended to the request URL."
     }
     body
-    icd          icd.Key?          {
+    icd              icd.Key?          {
         @doc value """
             is the key of the ICD that holds the messages of the endpoint. Absent when
             the endpoint reads no messages.
         """
     }
-    messages     icd.ReadMessage[] = [] {
+    messages         icd.ReadMessage[] = [] {
         @doc value "are the messages that the response body is read as."
+    }
+    status_channel   channel.Key?      {
+        @doc value     """
+            is the channel that the status code of each response is written to, as a
+            number of the data type of the channel. Absent writes no status code.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+        @validate min  1
+    }
+    response_headers ResponseHeader[] = [] {
+        @doc value "are the response headers whose values are written to channels."
     }
 }
 

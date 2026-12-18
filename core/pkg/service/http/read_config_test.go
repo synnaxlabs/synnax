@@ -320,6 +320,240 @@ var _ = Describe("Read config", func() {
 		),
 	)
 
+	Describe("Response channels", func() {
+		// responseEndpoint returns an endpoint at path that reads no messages and
+		// writes the status code to status, when not zero, and header X-Mode to each
+		// of headers.
+		responseEndpoint := func(
+			path string,
+			status channel.Channel,
+			headers ...channel.Channel,
+		) map[string]any {
+			ep := map[string]any{"key": uuid.New().String(), "path": path}
+			if status.Key() != 0 {
+				ep["status_channel"] = status.Key()
+			}
+			list := make([]any, len(headers))
+			for i, h := range headers {
+				list[i] = map[string]any{"name": "X-Mode", "channel": h.Key()}
+			}
+			ep["response_headers"] = list
+			return ep
+		}
+
+		prepare := func(ctx context.Context, endpoints ...any) error {
+			_, err := svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": endpoints},
+			)
+			return err
+		}
+
+		It("Should save the status and header channels of an endpoint on one index",
+			func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				status := createChannel(ctx, telem.Uint16T, idx)
+				mode := createChannel(ctx, telem.StringT, idx)
+				count := createChannel(ctx, telem.Int64T, idx)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{
+						responseEndpoint("/health", status, mode, count),
+					},
+				}))
+				data := MustSucceed(svc.Read.Read(ctx, db, key))
+				Expect(data["endpoints"]).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue(
+						"status_channel",
+						BeNumerically("==", status.Key()),
+					),
+					HaveKeyWithValue("response_headers", HaveLen(2)),
+				)))
+			},
+		)
+
+		DescribeTable(
+			"Should reject a response channel with the path of the problem",
+			func(
+				ctx SpecContext,
+				endpoints func(ctx context.Context, idx channel.Channel) []any,
+				path string,
+				msg string,
+			) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				Expect(prepare(ctx, endpoints(ctx, idx)...)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(path+": ")),
+					MatchError(ContainSubstring(msg)),
+				))
+			},
+			Entry(
+				"a status channel that holds strings",
+				func(ctx context.Context, idx channel.Channel) []any {
+					return []any{responseEndpoint(
+						"/a", createChannel(ctx, telem.StringT, idx),
+					)}
+				},
+				"endpoints.0.status_channel",
+				"cannot hold a status code",
+			),
+			Entry(
+				"a status channel that holds timestamps",
+				func(ctx context.Context, idx channel.Channel) []any {
+					return []any{responseEndpoint(
+						"/a", createChannel(ctx, telem.TimestampT, idx),
+					)}
+				},
+				"endpoints.0.status_channel",
+				"cannot hold a status code",
+			),
+			Entry(
+				"a status channel that is an index",
+				func(ctx context.Context, idx channel.Channel) []any {
+					return []any{responseEndpoint("/a", idx)}
+				},
+				"endpoints.0.status_channel",
+				"is an index channel",
+			),
+			Entry(
+				"a header channel that holds uuids",
+				func(ctx context.Context, idx channel.Channel) []any {
+					return []any{responseEndpoint(
+						"/a",
+						channel.Channel{},
+						createChannel(ctx, telem.UUIDT, idx),
+					)}
+				},
+				"endpoints.0.response_headers.0.channel",
+				"cannot hold a header value",
+			),
+			Entry(
+				"a header channel that is an index",
+				func(ctx context.Context, idx channel.Channel) []any {
+					return []any{responseEndpoint("/a", channel.Channel{}, idx)}
+				},
+				"endpoints.0.response_headers.0.channel",
+				"is an index channel",
+			),
+			Entry("a header channel that two endpoints write", func(
+				ctx context.Context,
+				idx channel.Channel,
+			) []any {
+				mode := createChannel(ctx, telem.StringT, idx)
+				return []any{
+					responseEndpoint("/a", channel.Channel{}, mode),
+					responseEndpoint("/b", channel.Channel{}, mode),
+				}
+			},
+				"endpoints.1.response_headers.0.channel",
+				"is also written by endpoints.0.response_headers.0.channel",
+			),
+			Entry("two endpoints whose status channels share an index", func(
+				ctx context.Context,
+				idx channel.Channel,
+			) []any {
+				return []any{
+					responseEndpoint(
+						"/a", createChannel(ctx, telem.Int32T, idx),
+					),
+					responseEndpoint(
+						"/b", createChannel(ctx, telem.Int32T, idx),
+					),
+				}
+			}, "endpoints.1.status_channel", "is also written by endpoints.0"),
+		)
+
+		It("Should reject a status channel on the index of the message channels",
+			func(ctx SpecContext) {
+				f := createFormat(ctx)
+				ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+				ep["status_channel"] = createChannel(ctx, telem.Int32T, f.idx).Key()
+				Expect(prepare(ctx, ep)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(fmt.Sprintf(
+						"endpoints.0.status_channel: channel %d is also written by "+
+							"endpoints.0.messages.0",
+						f.idx.Key(),
+					)),
+				))
+			},
+		)
+
+		It("Should refuse deleting a status or header channel of an endpoint and list "+
+			"the task as its write use",
+			func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				status := createChannel(ctx, telem.Int32T, idx)
+				mode := createChannel(ctx, telem.StringT, idx)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{responseEndpoint("/a", status, mode)},
+				}))
+				holder := gorp.NewTarget("http_read_config", key)
+				for ref, ch := range map[string]channel.Channel{
+					"endpoints.status_channel":           status,
+					"endpoints.response_headers.channel": mode,
+				} {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+					})).To(MatchError(gorp.RestrictError{
+						Target:    gorp.NewTarget("channel", ch.Key()),
+						Holder:    holder,
+						Reference: ref,
+					}))
+				}
+				use := channel.Use{Holder: holder, Direction: channel.DirectionWrite}
+				Expect(channelSvc.Uses(
+					ctx, db, []channel.Key{status.Key(), mode.Key()},
+				)).To(HaveExactElements(
+					HaveExactElements(use),
+					HaveExactElements(use),
+				))
+			},
+		)
+
+		Describe("A header with no channel", func() {
+			var key task.Key
+			BeforeEach(func(ctx SpecContext) {
+				ep := responseEndpoint("/a", channel.Channel{})
+				ep["response_headers"] = []any{map[string]any{"name": "X-Mode"}}
+				key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{ep},
+				}))
+			})
+
+			It("Should save without a channel", func(ctx SpecContext) {
+				data := MustSucceed(svc.Read.Read(ctx, db, key))
+				Expect(data["endpoints"]).To(HaveExactElements(HaveKeyWithValue(
+					"response_headers",
+					HaveExactElements(SatisfyAll(
+						HaveKeyWithValue("name", "X-Mode"),
+						Not(HaveKey("channel")),
+					)),
+				)))
+			})
+
+			It("Should refuse to run with an error that names the header",
+				func(ctx SpecContext) {
+					Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							"endpoints.0.response_headers.0.channel: header "+
+								`"X-Mode" of endpoint GET /a has no channel`,
+						),
+					))
+					st := taskStatus(ctx, key)
+					Expect(st.Variant).To(Equal(status.VariantError))
+					Expect(
+						st.Description,
+					).To(Equal(`Header "X-Mode" of endpoint GET /a ` +
+						"has no channel. Change the config, then deploy the task."))
+				},
+			)
+		})
+	})
+
 	Describe("A save after an ICD edit removes the message of an endpoint", func() {
 		var (
 			f      format

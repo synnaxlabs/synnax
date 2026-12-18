@@ -11,10 +11,12 @@ package http
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -22,6 +24,8 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // readResolver resolves read configs against the ICDs and channels they read.
@@ -47,7 +51,7 @@ func (r readResolver) resolve(
 		stored,
 		cfg,
 		func(c *ReadConfig, keep config.Keep) error {
-			return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
+			return r.check(ctx, snap, c, nil, nil, keep)
 		},
 	)
 	if err != nil {
@@ -64,7 +68,7 @@ func (r readResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending(), keep)
+	err = r.check(ctx, snap, cfg, icds, in.Pending(), keep)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -90,17 +94,167 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the endpoint binds a field.
+// that each message of the endpoint binds a field and that each header names a channel.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	reads := readsOf(cfg)
-	if err := r.reads.Check(ctx, snap, reads, nil, nil, nil); err != nil {
+	if err := r.check(ctx, snap, cfg, nil, nil, nil); err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, reads)
+	if err := checkHeaderChannels(cfg); err != nil {
+		return err
+	}
+	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+}
+
+// checkHeaderChannels returns a validation error for the first header of an enabled
+// endpoint of cfg that names no channel. A save keeps such a header, so a person can
+// pick its channel later, but the task cannot run with it.
+func checkHeaderChannels(cfg *ReadConfig) error {
+	for i, ep := range cfg.Endpoints {
+		if ep.Disabled {
+			continue
+		}
+		for j, h := range ep.ResponseHeaders {
+			if h.Channel != nil {
+				continue
+			}
+			return validate.PathedError(
+				validate.Errorf(
+					"header %q of %s has no channel",
+					h.Name, endpointName(string(ep.Method), ep.Path),
+				),
+				"endpoints", strconv.Itoa(i),
+				"response_headers", strconv.Itoa(j), "channel",
+			)
+		}
+	}
+	return nil
+}
+
+// check checks each enabled endpoint of cfg against its ICD, from icds or else read
+// through snap, and its channels, as read.Resolver.Check does. It also checks that the
+// status and header channels of each endpoint can hold their values and that no other
+// endpoint writes them or their index channels. enumerations holds the enumerations
+// that a write has yet to create. It goes on past each error that keep, when not nil,
+// keeps.
+func (r readResolver) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
+	keep config.Keep,
+) error {
+	reads := readsOf(cfg)
+	c, err := r.reads.NewChecker(
+		ctx, snap, reads, responseChannelsOf(cfg), icds, enumerations,
+	)
+	if err != nil {
+		return err
+	}
+	if err = c.Check(reads, keep); err != nil {
+		return err
+	}
+	for i, ep := range cfg.Endpoints {
+		if ep.Disabled {
+			continue
+		}
+		prefix := []string{"endpoints", strconv.Itoa(i)}
+		if ep.StatusChannel != nil {
+			path := slices.Concat(prefix, []string{"status_channel"})
+			err = checkResponseChannel(c, *ep.StatusChannel, prefix, path, true)
+			if err != nil && (keep == nil || !keep(err)) {
+				return err
+			}
+		}
+		for j, h := range ep.ResponseHeaders {
+			if h.Channel == nil {
+				continue
+			}
+			path := slices.Concat(
+				prefix,
+				[]string{"response_headers", strconv.Itoa(j), "channel"},
+			)
+			err = checkResponseChannel(c, *h.Channel, prefix, path, false)
+			if err != nil && (keep == nil || !keep(err)) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkResponseChannel checks key, the status channel of the endpoint at prefix when
+// status is true and else one of its header channels, at path, and claims it and its
+// index channel in c. It returns a validation error when key is an index channel or
+// cannot hold the value, or when another endpoint or a message writes key or its index
+// channel.
+func checkResponseChannel(
+	c read.Checker,
+	key channel.Key,
+	prefix, path []string,
+	status bool,
+) error {
+	if ch, ok := c.Channel(key); ok && !ch.Index {
+		if status && !holdsNumber(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"channel %s holds %s values, so it cannot hold a status code",
+				ch.Name, ch.DataType,
+			), path...)
+		}
+		if !status && !holdsHeader(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"channel %s holds %s values, so it cannot hold a header value",
+				ch.Name, ch.DataType,
+			), path...)
+		}
+	}
+	if err := c.Tag(key, path, holdsAny); err != nil {
+		return err
+	}
+	return c.ClaimIndex(key, prefix, path)
+}
+
+// numberTypes holds the data types of channels that hold numbers.
+var numberTypes = []telem.DataType{
+	telem.Float64T, telem.Float32T,
+	telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
+	telem.Uint8T, telem.Uint16T, telem.Uint32T, telem.Uint64T,
+}
+
+// holdsNumber reports whether a channel of data type dt holds numbers.
+func holdsNumber(dt telem.DataType) bool { return slices.Contains(numberTypes, dt) }
+
+// holdsHeader reports whether a channel of data type dt can hold the value of a header:
+// text, a number, or a timestamp.
+func holdsHeader(dt telem.DataType) bool {
+	return holdsNumber(dt) || dt == telem.StringT || dt == telem.TimestampT
+}
+
+// holdsAny reports true for each data type.
+func holdsAny(telem.DataType) bool { return true }
+
+// responseChannelsOf returns the status and header channels of each enabled endpoint of
+// cfg.
+func responseChannelsOf(cfg *ReadConfig) []channel.Key {
+	var keys []channel.Key
+	for _, ep := range cfg.Endpoints {
+		if ep.Disabled {
+			continue
+		}
+		if ep.StatusChannel != nil {
+			keys = append(keys, *ep.StatusChannel)
+		}
+		for _, h := range ep.ResponseHeaders {
+			if h.Channel != nil {
+				keys = append(keys, *h.Channel)
+			}
+		}
+	}
+	return keys
 }
 
 // detachReferences removes from the endpoints of cfg each binding of a field that its

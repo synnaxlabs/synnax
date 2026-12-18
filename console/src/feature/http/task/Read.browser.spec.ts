@@ -46,7 +46,12 @@ import {
   type RenderTaskFormTabOptions,
   reportTaskRunning,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, findIconButton, getLabeledInput } from "@/testutil";
+import {
+  findDialogTriggerByText,
+  findIconButton,
+  getLabeledInput,
+  pickOption,
+} from "@/testutil";
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -1069,6 +1074,106 @@ describe("Read", () => {
     const endpoints = created.config.endpoints;
     expect(endpoints.find((e) => e.key === "ep1")?.body).toBe("");
     expect(endpoints.find((e) => e.key === "ep2")?.body).toBe('{"query": "kept"}');
+  });
+});
+
+describe("Read response", () => {
+  /** @returns an endpoint at /health that reads no messages. */
+  const createHealthEndpoint = (
+    params: Partial<HTTP.Task.ReadEndpoint> = {},
+  ): HTTP.Task.ReadEndpoint =>
+    http.readEndpointZ.parse({ key: "ep1", path: "/health", ...params });
+
+  /** Renders a task of ep and opens the details of ep. */
+  const renderEndpoint = async (ep: HTTP.Task.ReadEndpoint) => {
+    const rendered = await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/health/ }));
+    await screen.findByText("Status code channel");
+    return rendered;
+  };
+
+  /** @returns the dialog of the select that opens on a click of trigger. */
+  const openSelect = async (trigger: HTMLElement): Promise<HTMLElement> => {
+    fireEvent.click(trigger);
+    const search = await screen.findByPlaceholderText("Search channels...");
+    const dialog = search.closest<HTMLElement>('[role="dialog"]');
+    if (dialog == null) throw new Error("no dialog holds the channel search");
+    return dialog;
+  };
+
+  it("should save the status code channel that the user picks", async () => {
+    const status = await createIndexed("status");
+    const { draft } = await renderEndpoint(createHealthEndpoint());
+    await pickOption(
+      status.name,
+      "Search channels...",
+      await openSelect(screen.getByText("No channel")),
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].statusChannel).toBe(status.key),
+    );
+  });
+
+  it("should clear the status code channel with the pinned No channel option", async () => {
+    const status = await createIndexed("status");
+    const { draft } = await renderEndpoint(
+      createHealthEndpoint({ statusChannel: status.key }),
+    );
+    const dialog = await openSelect(await screen.findByText(status.name));
+    const options = within(dialog).getAllByRole("option");
+    expect(options.at(-1)?.textContent).toBe("No channel");
+    fireEvent.click(within(dialog).getByText("No channel"));
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].statusChannel).toBeUndefined(),
+    );
+  });
+
+  it("should save a header row that the user adds", async () => {
+    const mode = await createIndexed("mode");
+    const { draft } = await renderEndpoint(createHealthEndpoint());
+    fireEvent.click(screen.getByRole("button", { name: "Add response header" }));
+    fireEvent.change(await screen.findByPlaceholderText("X-Header"), {
+      target: { value: "X-Mode" },
+    });
+    const row = screen.getByRole("textbox", { name: "Header 1" }).closest("tr");
+    assertDefined(row, "the header has no row");
+    await pickOption(
+      mode.name,
+      "Search channels...",
+      await openSelect(within(row).getByRole("button", { name: "Channel" })),
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].responseHeaders).toEqual([
+        { name: "X-Mode", channel: mode.key },
+      ]),
+    );
+  });
+
+  it("should remove a header row", async () => {
+    const mode = await createIndexed("mode");
+    const { draft } = await renderEndpoint(
+      createHealthEndpoint({
+        responseHeaders: [{ name: "X-Mode", channel: mode.key }],
+      }),
+    );
+    await screen.findByDisplayValue("X-Mode");
+    fireEvent.click(screen.getByRole("button", { name: "Remove response header 1" }));
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].responseHeaders).toEqual([]),
+    );
+  });
+
+  it("should deploy an endpoint that reads no messages and writes a status code", async () => {
+    const status = await createIndexed("status");
+    const { container, draft } = await renderEndpoint(
+      createHealthEndpoint({ statusChannel: status.key }),
+    );
+    const created = await deploy(container, draft.key);
+    expect(created.config.endpoints[0].icd).toBeUndefined();
+    expect(created.config.endpoints[0]).toMatchObject({
+      messages: [],
+      statusChannel: status.key,
+    });
   });
 });
 

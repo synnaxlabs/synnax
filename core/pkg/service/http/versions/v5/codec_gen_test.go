@@ -17,7 +17,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channelv0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
@@ -63,12 +64,14 @@ var _ = Describe("Codec", func() {
 								Bindings: []icd.ReadBinding{
 									{
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-										Channel:  channel.Key(25),
+										Channel:  channelv0.Key(25),
 										DataType: new(telem.DataType("test_25")),
 									},
 								},
 							},
 						},
+						StatusChannel:   new(channel.Key(27)),
+						ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: new(channel.Key(30))}},
 					},
 				},
 				NaNFillEnabled: false,
@@ -124,35 +127,56 @@ var _ = Describe("Codec", func() {
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-								Channel:  channel.Key(19),
+								Channel:  channelv0.Key(19),
 								DataType: new(telem.DataType("test_19")),
 							},
 						},
 					},
 				},
+				StatusChannel:   new(channel.Key(21)),
+				ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: new(channel.Key(24))}},
 			}),
 			Entry("zero values", v5.ReadEndpoint{
-				Key:         "",
-				Disabled:    false,
-				Method:      http.Method(""),
-				Path:        "",
-				Headers:     []http.Header{},
-				QueryParams: []http.QueryParam{},
-				Body:        "",
-				ICD:         nil,
-				Messages:    []icd.ReadMessage{},
+				Key:             "",
+				Disabled:        false,
+				Method:          http.Method(""),
+				Path:            "",
+				Headers:         []http.Header{},
+				QueryParams:     []http.QueryParam{},
+				Body:            "",
+				ICD:             nil,
+				Messages:        []icd.ReadMessage{},
+				StatusChannel:   nil,
+				ResponseHeaders: []v5.ResponseHeader{},
 			}),
 			Entry("empty collections", v5.ReadEndpoint{
-				Key:         "test_1",
-				Disabled:    false,
-				Method:      http.Method("GET"),
-				Path:        "test_4",
-				Headers:     []http.Header{},
-				QueryParams: []http.QueryParam{},
-				Body:        "test_7",
-				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-				Messages:    []icd.ReadMessage{},
+				Key:             "test_1",
+				Disabled:        false,
+				Method:          http.Method("GET"),
+				Path:            "test_4",
+				Headers:         []http.Header{},
+				QueryParams:     []http.QueryParam{},
+				Body:            "test_7",
+				ICD:             new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Messages:        []icd.ReadMessage{},
+				StatusChannel:   new(channel.Key(11)),
+				ResponseHeaders: []v5.ResponseHeader{},
 			}),
+		)
+	})
+	Describe("ResponseHeader", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v5.ResponseHeader) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v5.ResponseHeader
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v5.ResponseHeader{Name: "test_1", Channel: new(channel.Key(3))}),
+			Entry("zero values", v5.ResponseHeader{Name: "", Channel: nil}),
 		)
 	})
 	Describe("WriteConfig", func() {
@@ -187,7 +211,7 @@ var _ = Describe("Codec", func() {
 									WriteBaseBinding: icd.WriteBaseBinding{
 										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 									},
-									Channel:  channel.Key(22),
+									Channel:  channelv0.Key(22),
 									DataType: new(telem.DataType("test_22")),
 								}},
 							},
@@ -240,7 +264,7 @@ var _ = Describe("Codec", func() {
 							WriteBaseBinding: icd.WriteBaseBinding{
 								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 							},
-							Channel:  channel.Key(18),
+							Channel:  channelv0.Key(18),
 							DataType: new(telem.DataType("test_18")),
 						}},
 					},
@@ -299,12 +323,14 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-								Channel:  channel.Key(25),
+								Channel:  channelv0.Key(25),
 								DataType: new(telem.DataType("test_25")),
 							},
 						},
 					},
 				},
+				StatusChannel:   new(channel.Key(27)),
+				ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: new(channel.Key(30))}},
 			},
 		},
 		NaNFillEnabled: false,
@@ -341,12 +367,14 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 				Bindings: []icd.ReadBinding{
 					{
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-						Channel:  channel.Key(19),
+						Channel:  channelv0.Key(19),
 						DataType: new(telem.DataType("test_19")),
 					},
 				},
 			},
 		},
+		StatusChannel:   new(channel.Key(21)),
+		ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: new(channel.Key(24))}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -356,6 +384,23 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v5.ReadEndpoint
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeResponseHeader(b *testing.B) {
+	seed := v5.ResponseHeader{Name: "test_1", Channel: new(channel.Key(3))}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v5.ResponseHeader
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -385,7 +430,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 							WriteBaseBinding: icd.WriteBaseBinding{
 								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 							},
-							Channel:  channel.Key(22),
+							Channel:  channelv0.Key(22),
 							DataType: new(telem.DataType("test_22")),
 						}},
 					},
@@ -425,7 +470,7 @@ func BenchmarkEncodeDecodeWriteEndpoint(b *testing.B) {
 					WriteBaseBinding: icd.WriteBaseBinding{
 						Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 					},
-					Channel:  channel.Key(18),
+					Channel:  channelv0.Key(18),
 					DataType: new(telem.DataType("test_18")),
 				}},
 			},
@@ -471,12 +516,14 @@ func FuzzDecodeReadConfig(f *testing.F) {
 							Bindings: []icd.ReadBinding{
 								{
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-									Channel:  channel.Key(25),
+									Channel:  channelv0.Key(25),
 									DataType: new(telem.DataType("test_25")),
 								},
 							},
 						},
 					},
+					StatusChannel:   new(channel.Key(27)),
+					ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: new(channel.Key(30))}},
 				},
 			},
 			NaNFillEnabled: false,
@@ -559,12 +606,14 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 					Bindings: []icd.ReadBinding{
 						{
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-							Channel:  channel.Key(19),
+							Channel:  channelv0.Key(19),
 							DataType: new(telem.DataType("test_19")),
 						},
 					},
 				},
 			},
+			StatusChannel:   new(channel.Key(21)),
+			ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: new(channel.Key(24))}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -574,15 +623,17 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 	}
 	{
 		seed := v5.ReadEndpoint{
-			Key:         "",
-			Disabled:    false,
-			Method:      http.Method(""),
-			Path:        "",
-			Headers:     []http.Header{},
-			QueryParams: []http.QueryParam{},
-			Body:        "",
-			ICD:         nil,
-			Messages:    []icd.ReadMessage{},
+			Key:             "",
+			Disabled:        false,
+			Method:          http.Method(""),
+			Path:            "",
+			Headers:         []http.Header{},
+			QueryParams:     []http.QueryParam{},
+			Body:            "",
+			ICD:             nil,
+			Messages:        []icd.ReadMessage{},
+			StatusChannel:   nil,
+			ResponseHeaders: []v5.ResponseHeader{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -592,15 +643,17 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 	}
 	{
 		seed := v5.ReadEndpoint{
-			Key:         "test_1",
-			Disabled:    false,
-			Method:      http.Method("GET"),
-			Path:        "test_4",
-			Headers:     []http.Header{},
-			QueryParams: []http.QueryParam{},
-			Body:        "test_7",
-			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-			Messages:    []icd.ReadMessage{},
+			Key:             "test_1",
+			Disabled:        false,
+			Method:          http.Method("GET"),
+			Path:            "test_4",
+			Headers:         []http.Header{},
+			QueryParams:     []http.QueryParam{},
+			Body:            "test_7",
+			ICD:             new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Messages:        []icd.ReadMessage{},
+			StatusChannel:   new(channel.Key(11)),
+			ResponseHeaders: []v5.ResponseHeader{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -620,6 +673,45 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v5.ReadEndpoint
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeResponseHeader(f *testing.F) {
+	{
+		seed := v5.ResponseHeader{Name: "test_1", Channel: new(channel.Key(3))}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v5.ResponseHeader{Name: "", Channel: nil}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v5.ResponseHeader
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v5.ResponseHeader
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -653,7 +745,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 								WriteBaseBinding: icd.WriteBaseBinding{
 									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 								},
-								Channel:  channel.Key(22),
+								Channel:  channelv0.Key(22),
 								DataType: new(telem.DataType("test_22")),
 							}},
 						},
@@ -733,7 +825,7 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 						WriteBaseBinding: icd.WriteBaseBinding{
 							Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 						},
-						Channel:  channel.Key(18),
+						Channel:  channelv0.Key(18),
 						DataType: new(telem.DataType("test_18")),
 					}},
 				},

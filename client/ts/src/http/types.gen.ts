@@ -12,37 +12,25 @@
 import { http, id, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { channel } from "@/channel";
 import { httpServer } from "@/http/server";
 import { icd } from "@/icd";
 import { task } from "@/task";
-const readEndpointZSchema = z.object({
-  /** key uniquely identifies the endpoint within the task. */
-  key: z.string().default(id.create),
-  /** disabled is true when the endpoint is excluded from the task. */
-  disabled: z.boolean().default(false),
-  /** method is the HTTP method used to poll the endpoint. */
-  method: http.methodZ.default("GET"),
-  /** path is the URL path appended to the device's base URL. */
-  path: http.pathZ.default(""),
-  /** headers contains additional headers merged into the request. */
-  headers: http.headerZ.array().default(() => []),
-  /** queryParams contains query parameters appended to the request URL. */
-  queryParams: http.queryParamZ.array().default(() => []),
-  /** body is a static body sent with each request. Empty sends no body. */
-  body: z.string().default(""),
+const responseHeaderZSchema = z.object({
+  /** name is the name of the header, matched without regard to case. */
+  name: z.string(),
   /**
-   * icd is the key of the ICD that holds the messages of the endpoint. Absent when the
-   * endpoint reads no messages.
+   * channel is the channel that the value of the header is written to. A string channel
+   * takes the text of the value, and any other channel the number that the text holds.
+   * Absent only in a draft, which the task refuses to run.
    */
-  icd: zod.nullToUndefined(icd.keyZ),
-  /** messages are the messages that the response body is read as. */
-  messages: icd.readMessageZ.array().default(() => []),
+  channel: zod.nullToUndefined(channel.keyZ.check(z.gte(1))),
 });
-type ReadEndpointZSchema = typeof readEndpointZSchema;
-export interface ReadEndpointZ extends ReadEndpointZSchema {}
-/** ReadEndpoint is a single HTTP endpoint polled by a read task. */
-export const readEndpointZ: ReadEndpointZ = readEndpointZSchema;
-export interface ReadEndpoint extends z.infer<typeof readEndpointZ> {}
+type ResponseHeaderZSchema = typeof responseHeaderZSchema;
+export interface ResponseHeaderZ extends ResponseHeaderZSchema {}
+/** ResponseHeader is a response header that a read endpoint writes to a channel. */
+export const responseHeaderZ: ResponseHeaderZ = responseHeaderZSchema;
+export interface ResponseHeader extends z.infer<typeof responseHeaderZ> {}
 const writeEndpointZSchema = z.object({
   /** key uniquely identifies the endpoint within the task. */
   key: z.string().default(id.create),
@@ -84,6 +72,50 @@ type ScanConfigZSchema = typeof scanConfigZSchema;
 export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
+const readEndpointZSchema = z.object({
+  /** key uniquely identifies the endpoint within the task. */
+  key: z.string().default(id.create),
+  /** disabled is true when the endpoint is excluded from the task. */
+  disabled: z.boolean().default(false),
+  /** method is the HTTP method used to poll the endpoint. */
+  method: http.methodZ.default("GET"),
+  /** path is the URL path appended to the device's base URL. */
+  path: http.pathZ.default(""),
+  /** headers contains additional headers merged into the request. */
+  headers: http.headerZ.array().default(() => []),
+  /** queryParams contains query parameters appended to the request URL. */
+  queryParams: http.queryParamZ.array().default(() => []),
+  /** body is a static body sent with each request. Empty sends no body. */
+  body: z.string().default(""),
+  /**
+   * icd is the key of the ICD that holds the messages of the endpoint. Absent when the
+   * endpoint reads no messages.
+   */
+  icd: zod.nullToUndefined(icd.keyZ),
+  /** messages are the messages that the response body is read as. */
+  messages: icd.readMessageZ.array().default(() => []),
+  /**
+   * statusChannel is the channel that the status code of each response is written to,
+   * as a number of the data type of the channel. Absent writes no status code.
+   */
+  statusChannel: zod.nullToUndefined(channel.keyZ.check(z.gte(1))),
+  /** responseHeaders are the response headers whose values are written to channels. */
+  responseHeaders: responseHeaderZ.array().default(() => []),
+});
+type ReadEndpointZSchema = typeof readEndpointZSchema;
+export interface ReadEndpointZ extends ReadEndpointZSchema {}
+/** ReadEndpoint is a single HTTP endpoint polled by a read task. */
+export const readEndpointZ: ReadEndpointZ = readEndpointZSchema;
+export interface ReadEndpoint extends z.infer<typeof readEndpointZ> {}
+
+const writeConfigZSchema = task.startConfigZ.extend({
+  device: zod.nullToUndefined(httpServer.keyZ),
+  endpoints: writeEndpointZ.array().default(() => []),
+});
+type WriteConfigZSchema = typeof writeConfigZSchema;
+export interface WriteConfigZ extends WriteConfigZSchema {}
+export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
+export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 const readConfigZSchema = task.persistConfigZ.extend({
   device: zod.nullToUndefined(httpServer.keyZ),
@@ -95,12 +127,3 @@ type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
-
-const writeConfigZSchema = task.startConfigZ.extend({
-  device: zod.nullToUndefined(httpServer.keyZ),
-  endpoints: writeEndpointZ.array().default(() => []),
-});
-type WriteConfigZSchema = typeof writeConfigZSchema;
-export interface WriteConfigZ extends WriteConfigZSchema {}
-export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
-export interface WriteConfig extends z.infer<typeof writeConfigZ> {}

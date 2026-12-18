@@ -190,6 +190,10 @@ func (re *ReadEndpoint) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&re.ICD, c.Next())
 	case "messages":
 		return patch.Value(&re.Messages, c.Next())
+	case "status_channel":
+		return patch.OptionalValue(&re.StatusChannel, c.Next())
+	case "response_headers":
+		return patch.Value(&re.ResponseHeaders, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -221,6 +225,27 @@ func (re *ReadEndpoint) HashContent(h *content.Hash) {
 	h.Len(len(re.Messages))
 	for i0 := range re.Messages {
 		re.Messages[i0].HashContent(h)
+	}
+	if re.StatusChannel == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*re.StatusChannel))
+	}
+	h.Len(len(re.ResponseHeaders))
+	for i0 := range re.ResponseHeaders {
+		re.ResponseHeaders[i0].HashContent(h)
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (rh *ResponseHeader) HashContent(h *content.Hash) {
+	h.String(rh.Name)
+	if rh.Channel == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*rh.Channel))
 	}
 }
 

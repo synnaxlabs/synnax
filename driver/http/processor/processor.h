@@ -67,6 +67,8 @@ private:
     struct ActiveTransfer {
         std::promise<std::pair<Response, x::errors::Error>> promise;
         std::string response_body;
+        /// @brief the names of the response headers that the response holds.
+        std::vector<std::string> response_headers;
         struct curl_slist *headers = nullptr;
         Method method;
         std::string base_url;

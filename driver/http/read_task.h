@@ -9,13 +9,16 @@
 
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/http/types.gen.h"
+#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/read_task.h"
@@ -40,10 +43,30 @@ struct ReadTaskConfig : ::synnax::http::ReadConfig {
     parse(const synnax::task::Task &task);
 };
 
+/// @brief ResponseChannels holds the channels that an endpoint writes from the status
+/// code and the headers of each of its responses.
+struct ResponseChannels {
+    /// @brief status holds the channel of the status code, if the endpoint has one.
+    std::optional<synnax::channel::Channel> status;
+    /// @brief headers holds the name of each header and the channel of its value.
+    std::vector<std::pair<std::string, synnax::channel::Channel>> headers;
+    /// @brief indexes holds the index channel of status and headers once each.
+    std::vector<synnax::channel::Key> indexes;
+
+    /// @returns true when the endpoint writes no status code and no header.
+    [[nodiscard]] bool empty() const {
+        return !this->status.has_value() && this->headers.empty();
+    }
+};
+
 /// @brief Readers reads the responses of the endpoints of a read task.
 struct Readers {
-    /// @brief endpoints holds the reader of each endpoint, in endpoint order.
+    /// @brief endpoints holds the reader of each endpoint, in endpoint order. The
+    /// reader of an endpoint that reads no messages is empty.
     std::vector<driver::icd::Reader> endpoints;
+    /// @brief responses holds the response channels of each endpoint, in endpoint
+    /// order.
+    std::vector<ResponseChannels> responses;
     /// @brief channels holds the channel of each binding, by key.
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     /// @brief fields holds how warnings name the field of each binding, by the key of
@@ -84,8 +107,11 @@ public:
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
-    /// @brief reads data from the task. An index field and the channels it indexes
-    /// take no sample when it is at or before the last timestamp the task wrote.
+    /// @brief reads data from the task. When every request fails, returns
+    /// TEMPORARY_ERROR, or UNREACHABLE_ERROR when no request reached the device, so the
+    /// pipeline backs off. The frame then holds only the samples of the response
+    /// channels. An index field and the channels it indexes take no sample when it is
+    /// at or before the last timestamp the task wrote.
     /// @param breaker the breaker used to stop the read.
     /// @param frame the frame to write the data to.
     /// @returns the read result.
@@ -107,10 +133,14 @@ public:
 /// @brief builds the message reader of each read endpoint from the messages of its ICD.
 /// @param client the client that retrieves the ICDs and the channels of the endpoints.
 /// @param endpoints the endpoints to build readers for.
-/// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages, when
-/// its ICD does not exist, or when driver::icd::Reader rejects its messages, and that
-/// names both endpoints when two of them write to one channel (an index channel
-/// included). Returns the error of a failed retrieve as is.
+/// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages and
+/// writes no status code or header, when its ICD does not exist, when
+/// driver::icd::Reader rejects its messages, or when its status or header channel does
+/// not exist, is an index channel, or cannot hold the value. Returns
+/// CONFIGURATION_ERROR that names both endpoints when two of them write to one channel
+/// (an index channel included). The status and header channels of one endpoint may
+/// share an index channel, but not with its message channels. Returns the error of a
+/// failed retrieve as is.
 [[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints

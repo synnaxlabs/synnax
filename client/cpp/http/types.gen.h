@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
@@ -24,35 +25,23 @@
 
 namespace synnax::http {
 
-struct ReadEndpoint;
+struct ResponseHeader;
 struct WriteEndpoint;
 struct ScanConfig;
-struct ReadConfig;
+struct ReadEndpoint;
 struct WriteConfig;
+struct ReadConfig;
 
-/// @brief ReadEndpoint is a single HTTP endpoint polled by a read task.
-struct ReadEndpoint {
-    /// @brief key uniquely identifies the endpoint within the task.
-    std::string key;
-    /// @brief disabled is true when the endpoint is excluded from the task.
-    bool disabled = false;
-    /// @brief method is the HTTP method used to poll the endpoint.
-    std::string method = ::x::http::METHOD_GET;
-    /// @brief path is the URL path appended to the device's base URL.
-    ::x::http::Path path = "";
-    /// @brief headers contains additional headers merged into the request.
-    std::vector<::x::http::Header> headers;
-    /// @brief query_params contains query parameters appended to the request URL.
-    std::vector<::x::http::QueryParam> query_params;
-    /// @brief body is a static body sent with each request. Empty sends no body.
-    std::string body = "";
-    /// @brief icd is the key of the ICD that holds the messages of the endpoint. Absent
-    /// when the endpoint reads no messages.
-    std::optional<::synnax::icd::Key> icd;
-    /// @brief messages are the messages that the response body is read as.
-    std::vector<::synnax::icd::ReadMessage> messages = {};
+/// @brief ResponseHeader is a response header that a read endpoint writes to a channel.
+struct ResponseHeader {
+    /// @brief name is the name of the header, matched without regard to case.
+    std::string name;
+    /// @brief channel is the channel that the value of the header is written to. A
+    /// string channel takes the text of the value, and any other channel the number
+    /// that the text holds. Absent only in a draft, which the task refuses to run.
+    std::optional<::synnax::channel::Key> channel;
 
-    static ReadEndpoint parse(x::json::Parser parser);
+    static ResponseHeader parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -92,6 +81,51 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ReadEndpoint is a single HTTP endpoint polled by a read task.
+struct ReadEndpoint {
+    /// @brief key uniquely identifies the endpoint within the task.
+    std::string key;
+    /// @brief disabled is true when the endpoint is excluded from the task.
+    bool disabled = false;
+    /// @brief method is the HTTP method used to poll the endpoint.
+    std::string method = ::x::http::METHOD_GET;
+    /// @brief path is the URL path appended to the device's base URL.
+    ::x::http::Path path = "";
+    /// @brief headers contains additional headers merged into the request.
+    std::vector<::x::http::Header> headers;
+    /// @brief query_params contains query parameters appended to the request URL.
+    std::vector<::x::http::QueryParam> query_params;
+    /// @brief body is a static body sent with each request. Empty sends no body.
+    std::string body = "";
+    /// @brief icd is the key of the ICD that holds the messages of the endpoint. Absent
+    /// when the endpoint reads no messages.
+    std::optional<::synnax::icd::Key> icd;
+    /// @brief messages are the messages that the response body is read as.
+    std::vector<::synnax::icd::ReadMessage> messages = {};
+    /// @brief status_channel is the channel that the status code of each response is
+    /// written to, as a number of the data type of the channel. Absent writes no status
+    /// code.
+    std::optional<::synnax::channel::Key> status_channel;
+    /// @brief response_headers are the response headers whose values are written to
+    /// channels.
+    std::vector<ResponseHeader> response_headers = {};
+
+    static ReadEndpoint parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief WriteConfig configures an HTTP write task, which sends an HTTP request
+/// whenever a value is written to an endpoint's command channel.
+struct WriteConfig : public ::synnax::task::StartConfig {
+    /// @brief device is the key of the HTTP server the task writes to, if any.
+    std::optional<::synnax::http::server::Key> device;
+    /// @brief endpoints contains the endpoints to write to.
+    std::vector<WriteEndpoint> endpoints;
+
+    static WriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief ReadConfig configures an HTTP read task, which polls one or more endpoints on
 /// an HTTP server device and writes extracted JSON values to Synnax channels.
 struct ReadConfig : public ::synnax::task::PersistConfig {
@@ -107,18 +141,6 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
     bool nan_fill_enabled = false;
 
     static ReadConfig parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief WriteConfig configures an HTTP write task, which sends an HTTP request
-/// whenever a value is written to an endpoint's command channel.
-struct WriteConfig : public ::synnax::task::StartConfig {
-    /// @brief device is the key of the HTTP server the task writes to, if any.
-    std::optional<::synnax::http::server::Key> device;
-    /// @brief endpoints contains the endpoints to write to.
-    std::vector<WriteEndpoint> endpoints;
-
-    static WriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

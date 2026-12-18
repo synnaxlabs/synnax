@@ -12,6 +12,7 @@
 package v5
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -140,6 +141,21 @@ func (re ReadEndpoint) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	if re.StatusChannel != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*re.StatusChannel))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(re.ResponseHeaders != nil)
+	if re.ResponseHeaders != nil {
+		w.Uint32(uint32(len(re.ResponseHeaders)))
+		for i := range re.ResponseHeaders {
+			if err := re.ResponseHeaders[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -230,6 +246,79 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			re.StatusChannel = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			re.ResponseHeaders = make([]ResponseHeader, n)
+			for i := range re.ResponseHeaders {
+				if err = re.ResponseHeaders[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rh ResponseHeader) EncodeOrc(w *orc.Writer) error {
+	w.String(rh.Name)
+	if rh.Channel != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*rh.Channel))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rh *ResponseHeader) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if rh.Name, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			rh.Channel = &hv
 		}
 	}
 	return nil

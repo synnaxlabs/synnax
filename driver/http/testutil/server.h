@@ -33,6 +33,8 @@ struct Route {
     std::string response_body;
     /// @brief Content-Type header.
     std::string content_type = "application/json";
+    /// @brief the other headers of the response, by name.
+    std::map<std::string, std::string> headers;
     /// @brief delay before responding.
     x::telem::TimeSpan delay;
     /// @brief delay after the headers are sent and before the body.

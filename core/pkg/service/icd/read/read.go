@@ -185,9 +185,15 @@ func (r Resolver) Check(
 	if err != nil {
 		return err
 	}
+	return c.Check(reads, keep)
+}
+
+// Check checks each of reads as Resolver.Check does, with the ICDs and channels that c
+// holds.
+func (c Checker) Check(reads []Read, keep func(err error) bool) error {
 	stream := make([]Read, 0, len(reads))
 	for _, rd := range reads {
-		if err = c.Read(rd, keep); err != nil {
+		if err := c.Read(rd, keep); err != nil {
 			return err
 		}
 		if _, held := c.icds[rd.ICD]; rd.Framed && held {
@@ -195,7 +201,7 @@ func (r Resolver) Check(
 		}
 	}
 	for _, rd := range reads {
-		if err = c.claimIndexes(rd, keep); err != nil {
+		if err := c.claimIndexes(rd, keep); err != nil {
 			return err
 		}
 	}
@@ -432,6 +438,32 @@ func (c Checker) claimIndexes(rd Read, keep func(error) bool) error {
 			}
 		}
 	}
+	return nil
+}
+
+// Channel returns the channel of key, or false when c does not hold it.
+func (c Checker) Channel(key channel.Key) (icdv0.Channel, bool) {
+	ch, ok := c.channels[key]
+	return ch, ok
+}
+
+// ClaimIndex claims the index channel of key, a channel of the tag at path whose
+// timestamps the task writes. Tags whose paths share prefix may share one index
+// channel. ClaimIndex does nothing for a channel that does not exist or has no index
+// channel. It returns a validation error at path when a binding or a tag outside
+// prefix already writes to the index channel.
+func (c Checker) ClaimIndex(key channel.Key, prefix, path []string) error {
+	ch, ok := c.channels[key]
+	if !ok || ch.IndexKey == 0 {
+		return nil
+	}
+	if other, ok := c.written[ch.IndexKey]; ok && other == strings.Join(prefix, ".") {
+		return nil
+	}
+	if err := c.claim(ch.IndexKey, path); err != nil {
+		return err
+	}
+	c.written[ch.IndexKey] = strings.Join(prefix, ".")
 	return nil
 }
 

@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
@@ -26,8 +27,26 @@
 
 namespace synnax::http {
 
+inline ResponseHeader ResponseHeader::parse(x::json::Parser parser) {
+    ResponseHeader result{
+        .name = parser.field<std::string>("name"),
+        .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
+    };
+    if (result.channel.has_value() && !parser.field_has_err("channel") &&
+        *result.channel < 1)
+        parser.field_err("channel", "must be greater than or equal to 1");
+    return result;
+}
+
+inline x::json::json ResponseHeader::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["name"] = this->name;
+    if (this->channel.has_value()) j["channel"] = *this->channel;
+    return j;
+}
+
 inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
-    return ReadEndpoint{
+    ReadEndpoint result{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "GET"),
@@ -46,7 +65,18 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
             "messages",
             std::vector<::synnax::icd::ReadMessage>{}
         ),
+        .status_channel = parser.field<std::optional<::synnax::channel::Key>>(
+            "status_channel"
+        ),
+        .response_headers = parser.field<std::vector<ResponseHeader>>(
+            "response_headers",
+            std::vector<ResponseHeader>{}
+        ),
     };
+    if (result.status_channel.has_value() && !parser.field_has_err("status_channel") &&
+        *result.status_channel < 1)
+        parser.field_err("status_channel", "must be greater than or equal to 1");
+    return result;
 }
 
 inline x::json::json ReadEndpoint::to_json() const {
@@ -60,6 +90,8 @@ inline x::json::json ReadEndpoint::to_json() const {
     j["body"] = this->body;
     if (this->icd.has_value()) j["icd"] = this->icd->to_json();
     j["messages"] = x::json::to_array(this->messages);
+    if (this->status_channel.has_value()) j["status_channel"] = *this->status_channel;
+    j["response_headers"] = x::json::to_array(this->response_headers);
     return j;
 }
 

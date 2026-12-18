@@ -16,40 +16,23 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import icd as icd_, task
+from synnax import channel as channel_, icd as icd_, task
 from synnax.http import server
 from x import http, telem
 
 
-class ReadEndpoint(BaseModel):
-    """Is a single HTTP endpoint polled by a read task.
+class ResponseHeader(BaseModel):
+    """Is a response header that a read endpoint writes to a channel.
 
     Attributes:
-        key: Uniquely identifies the endpoint within the task.
-        disabled: Is true when the endpoint is excluded from the task.
-        method: Is the HTTP method used to poll the endpoint.
-        path: Is the URL path appended to the device's base URL.
-        headers: Contains additional headers merged into the request.
-        query_params: Contains query parameters appended to the request URL.
-        body: Is a static body sent with each request. Empty sends no body.
-        icd: Is the key of the ICD that holds the messages of the endpoint. Absent when
-            the endpoint reads no messages.
-        messages: Are the messages that the response body is read as.
+        name: Is the name of the header, matched without regard to case.
+        channel: Is the channel that the value of the header is written to. A string
+            channel takes the text of the value, and any other channel the number that
+            the text holds. Absent only in a draft, which the task refuses to run.
     """
 
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    disabled: bool = False
-    method: http.Method = "GET"
-    path: http.Path = ""
-    headers: list[http.Header] = Field(default_factory=list)
-    query_params: list[http.QueryParam] = Field(default_factory=list)
-    body: str = ""
-    icd: icd_.Key | None = None
-    messages: list[icd_.ReadMessage] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+    name: str
+    channel: channel_.Key | None = Field(default=None, ge=1, le=4294967295)
 
 
 class WriteEndpoint(BaseModel):
@@ -94,23 +77,37 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class ReadConfig(task.PersistConfig):
-    """Configures an HTTP read task, which polls one or more endpoints on an HTTP server
-    device and writes extracted JSON values to Synnax channels.
+class ReadEndpoint(BaseModel):
+    """Is a single HTTP endpoint polled by a read task.
 
     Attributes:
-        device: Is the key of the HTTP server the task polls, if any.
-        rate: Is the polling rate applied to all endpoints, in Hertz.
-        endpoints: Contains the endpoints to poll.
-        nan_fill_enabled: Is true when a float field that is missing or fails to convert
-            is written as NaN. When false, the task skips every field that shares the
-            endpoint and index channel with it.
+        key: Uniquely identifies the endpoint within the task.
+        disabled: Is true when the endpoint is excluded from the task.
+        method: Is the HTTP method used to poll the endpoint.
+        path: Is the URL path appended to the device's base URL.
+        headers: Contains additional headers merged into the request.
+        query_params: Contains query parameters appended to the request URL.
+        body: Is a static body sent with each request. Empty sends no body.
+        icd: Is the key of the ICD that holds the messages of the endpoint. Absent when
+            the endpoint reads no messages.
+        messages: Are the messages that the response body is read as.
+        status_channel: Is the channel that the status code of each response is written
+            to, as a number of the data type of the channel. Absent writes no status
+            code.
+        response_headers: Are the response headers whose values are written to channels.
     """
 
-    device: server.Key | None = None
-    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, le=10000, allow_inf_nan=False)
-    endpoints: list[ReadEndpoint] = Field(default_factory=list)
-    nan_fill_enabled: bool = False
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    method: http.Method = "GET"
+    path: http.Path = ""
+    headers: list[http.Header] = Field(default_factory=list)
+    query_params: list[http.QueryParam] = Field(default_factory=list)
+    body: str = ""
+    icd: icd_.Key | None = None
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
+    status_channel: channel_.Key | None = Field(default=None, ge=1, le=4294967295)
+    response_headers: list[ResponseHeader] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -128,6 +125,29 @@ class WriteConfig(task.StartConfig):
 
     device: server.Key | None = None
     endpoints: list[WriteEndpoint] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class ReadConfig(task.PersistConfig):
+    """Configures an HTTP read task, which polls one or more endpoints on an HTTP server
+    device and writes extracted JSON values to Synnax channels.
+
+    Attributes:
+        device: Is the key of the HTTP server the task polls, if any.
+        rate: Is the polling rate applied to all endpoints, in Hertz.
+        endpoints: Contains the endpoints to poll.
+        nan_fill_enabled: Is true when a float field that is missing or fails to convert
+            is written as NaN. When false, the task skips every field that shares the
+            endpoint and index channel with it.
+    """
+
+    device: server.Key | None = None
+    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, le=10000, allow_inf_nan=False)
+    endpoints: list[ReadEndpoint] = Field(default_factory=list)
+    nan_fill_enabled: bool = False
 
     @_override
     def __hash__(self) -> int:

@@ -188,6 +188,130 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "endpoints.status_channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Endpoints {
+					if v1.StatusChannel != nil {
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Endpoints))
+						}
+						targets = append(targets, *v1.StatusChannel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i4, v5 := range e.Endpoints {
+					if v5.StatusChannel != nil && *v5.StatusChannel == t {
+						return []string{"endpoints", strconv.Itoa(i4), "status_channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i2 := range e.Endpoints {
+					if e.Endpoints[i2].StatusChannel != nil && *e.Endpoints[i2].StatusChannel == t {
+						e.Endpoints[i2].StatusChannel = nil
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Endpoints = slices.DeleteFunc(e.Endpoints, func(v6 ReadEndpoint) bool {
+					if v6.StatusChannel != nil && *v6.StatusChannel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Endpoints {
+					if e.Endpoints[i3].StatusChannel != nil {
+						if t, ok := to[*e.Endpoints[i3].StatusChannel]; ok {
+							*e.Endpoints[i3].StatusChannel = t
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "endpoints.response_headers.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Endpoints {
+					for _, v2 := range v1.ResponseHeaders {
+						if v2.Channel != nil {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Endpoints))
+							}
+							targets = append(targets, *v2.Channel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Endpoints {
+					for i9, v10 := range v8.ResponseHeaders {
+						if v10.Channel != nil && *v10.Channel == t {
+							return []string{"endpoints", strconv.Itoa(i7), "response_headers", strconv.Itoa(i9), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i3 := range e.Endpoints {
+					for i4 := range e.Endpoints[i3].ResponseHeaders {
+						if e.Endpoints[i3].ResponseHeaders[i4].Channel != nil && *e.Endpoints[i3].ResponseHeaders[i4].Channel == t {
+							e.Endpoints[i3].ResponseHeaders[i4].Channel = nil
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i11 := range e.Endpoints {
+					e.Endpoints[i11].ResponseHeaders = slices.DeleteFunc(e.Endpoints[i11].ResponseHeaders, func(v12 ResponseHeader) bool {
+						if v12.Channel != nil && *v12.Channel == t {
+							return true
+						}
+						return false
+					})
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Endpoints {
+					for i6 := range e.Endpoints[i5].ResponseHeaders {
+						if e.Endpoints[i5].ResponseHeaders[i6].Channel != nil {
+							if t, ok := to[*e.Endpoints[i5].ResponseHeaders[i6].Channel]; ok {
+								*e.Endpoints[i5].ResponseHeaders[i6].Channel = t
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 

@@ -70,30 +70,50 @@ ReadField struct {
     @ts omit
 }
 
+ResponseHeader struct {
+    name    string       {
+        @doc value   "is the name of the header, matched without regard to case."
+        @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
+    }
+    channel channel.Key? {
+        @doc value     """
+            is the channel that the value of the header is written to. A string channel
+            takes the text of the value, and any other channel the number that the text
+            holds. Absent only in a draft, which the task refuses to run.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is a response header that a read endpoint writes to a channel."
+    @go marshal
+}
+
 ReadEndpoint struct {
-    key          string = create {
+    key              string = create {
         @doc value "uniquely identifies the endpoint within the task."
         @key
     }
-    disabled     bool = false {
+    disabled         bool = false {
         @doc value "is true when the endpoint is excluded from the task."
     }
-    method       http.Method = get {
+    method           http.Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    path         http.Path = "" {
+    path             http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
-    headers      http.Header[]     {
+    headers          http.Header[]     {
         @doc value "contains additional headers merged into the request."
     }
-    query_params http.QueryParam[] {
+    query_params     http.QueryParam[] {
         @doc value "contains query parameters appended to the request URL."
     }
-    body         string = "" {
+    body             string = "" {
         @doc value "is a static body sent with each request. Empty sends no body."
     }
-    icd          icd.Key?          {
+    icd              icd.Key?          {
         @doc value     """
             is the key of the ICD that holds the messages of the endpoint. Absent when
             the endpoint reads no messages.
@@ -101,8 +121,20 @@ ReadEndpoint struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    messages     icd.ReadMessage[] = [] {
+    messages         icd.ReadMessage[] = [] {
         @doc value "are the messages that the response body is read as."
+    }
+    status_channel   channel.Key?      {
+        @doc value     """
+            is the channel that the status code of each response is written to, as a
+            number of the data type of the channel. Absent writes no status code.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    response_headers ResponseHeader[] = [] {
+        @doc value "are the response headers whose values are written to channels."
     }
 
     @doc value  "is a single HTTP endpoint polled by a read task."

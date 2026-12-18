@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
@@ -28,10 +29,33 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^?#[:space:]]*$")
+var validatePattern0 = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+var validatePattern1 = regexp.MustCompile("^[^?#[:space:]]*$")
 
 // ReadField is a single value extracted from an endpoint's JSON response.
 type ReadField = v4.ReadField
+
+// ResponseHeader is a response header that a read endpoint writes to a channel.
+type ResponseHeader struct {
+	// Name is the name of the header, matched without regard to case.
+	Name string `json:"name" msgpack:"name"`
+	// Channel is the channel that the value of the header is written to. A string
+	// channel takes the text of the value, and any other channel the number that the
+	// text holds. Absent only in a draft, which the task refuses to run.
+	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ResponseHeader) Validate() error {
+	v := validate.New()
+	v.Ternary("name", !validatePattern0.MatchString(string(r.Name)), "Header name must be a token, with no spaces or separators")
+	if r.Channel != nil {
+		v.GreaterThanEq("channel", *r.Channel, 1)
+	}
+	return v.Error()
+}
 
 // ReadEndpoint is a single HTTP endpoint polled by a read task.
 type ReadEndpoint struct {
@@ -54,6 +78,11 @@ type ReadEndpoint struct {
 	ICD *icd.Key `json:"icd,omitzero" msgpack:"icd,omitempty"`
 	// Messages are the messages that the response body is read as.
 	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+	// StatusChannel is the channel that the status code of each response is written to,
+	// as a number of the data type of the channel. Absent writes no status code.
+	StatusChannel *channel.Key `json:"status_channel,omitzero" msgpack:"status_channel,omitempty"`
+	// ResponseHeaders are the response headers whose values are written to channels.
+	ResponseHeaders []ResponseHeader `json:"response_headers" msgpack:"response_headers"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -85,13 +114,21 @@ func (r *ReadEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (r ReadEndpoint) Validate() error {
 	v := validate.New()
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
-	v.Ternary("path", !validatePattern0.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
+	v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
+	if r.StatusChannel != nil {
+		v.GreaterThanEq("status_channel", *r.StatusChannel, 1)
+	}
 	for i := range r.Headers {
 		v.Exec(func() error { return validate.PathedError(r.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
 	}
 	for i := range r.QueryParams {
 		v.Exec(func() error {
 			return validate.PathedError(r.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
+		})
+	}
+	for i := range r.ResponseHeaders {
+		v.Exec(func() error {
+			return validate.PathedError(r.ResponseHeaders[i].Validate(), "response_headers", strconv.Itoa(i))
 		})
 	}
 	return v.Error()
@@ -277,7 +314,7 @@ func (w *WriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (w WriteEndpoint) Validate() error {
 	v := validate.New()
 	v.Ternaryf("method", !w.Method.IsValid(), "invalid method: %v", w.Method)
-	v.Ternary("path", !validatePattern0.MatchString(string(w.Path)), "Path must not hold a query, a fragment, or whitespace")
+	v.Ternary("path", !validatePattern1.MatchString(string(w.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range w.Headers {
 		v.Exec(func() error { return validate.PathedError(w.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
 	}

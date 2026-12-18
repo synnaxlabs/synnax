@@ -108,6 +108,8 @@ struct Server::Impl {
                         route,
                         counter](const httplib::Request &req, httplib::Response &res) {
             log_request(req);
+            for (const auto &[name, value]: route.headers)
+                res.set_header(name, value);
             if (route.delay > x::telem::TimeSpan::ZERO()) {
                 // Wakes on stop so tests never wait out a long route.
                 std::unique_lock lock(this->stop_mu);
