@@ -42,6 +42,9 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   static readonly TYPE: string = "theming.Provider";
   static readonly z = providerStateZ;
   override schema = Provider.z;
+  // The font set outlives the provider, so the provider deletes the faces it added. A
+  // reload with the same specs reuses their faces and fetches nothing.
+  private readonly faces = new Map<string, LoadedFace>();
 
   override afterUpdate(ctx: aether.Context): void {
     if (
@@ -61,25 +64,65 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     // A throw reports an error that re-renders consumers, looping any that suspend.
     if (typeof FontFace === "undefined" || this.state.fontURLs.length === 0) return;
     const fonts = fontSet();
-    await Promise.all(
-      this.state.fontURLs.map(async ({ name, url, tabular, weight }) => {
-        let descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
-        if (weight != null) descriptors = { ...descriptors, weight: weight.toString() };
-        const face = new FontFace(name, `url(${url})`, descriptors);
-        try {
-          await face.load();
-        } catch (e) {
-          console.error(e);
-          return;
-        }
-        fonts.add(face);
-      }),
-    );
+    const keys = new Set<string>();
+    const loads = this.state.fontURLs.map((spec) => {
+      const key = JSON.stringify(spec);
+      keys.add(key);
+      return (this.faces.get(key) ?? this.loadFace(fonts, key, spec)).load;
+    });
+    for (const [key, loaded] of this.faces)
+      if (!keys.has(key)) this.deleteFace(fonts, key, loaded);
+    await Promise.all(loads);
+    if (this.deleted) return;
     // Text drawn before the fonts loaded has fallback glyphs. A new theme value makes
     // its consumers draw again.
     ctx.set(CONTEXT_KEY, { ...this.state.theme });
     this.propagate();
   }
+
+  private loadFace(
+    fonts: FontFaceSet,
+    key: string,
+    { name, url, tabular, weight }: z.infer<typeof fontSpecZ>,
+  ): LoadedFace {
+    let descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
+    if (weight != null) descriptors = { ...descriptors, weight: weight.toString() };
+    const face = new FontFace(name, `url(${url})`, descriptors);
+    const loaded: LoadedFace = { face: null, load: Promise.resolve() };
+    loaded.load = (async () => {
+      try {
+        await face.load();
+      } catch (e) {
+        console.error(e);
+        // The next reload tries the face again.
+        if (this.faces.get(key) === loaded) this.faces.delete(key);
+        return;
+      }
+      // The provider dropped the face while it loaded.
+      if (this.faces.get(key) !== loaded) return;
+      loaded.face = face;
+      fonts.add(face);
+    })();
+    this.faces.set(key, loaded);
+    return loaded;
+  }
+
+  private deleteFace(fonts: FontFaceSet, key: string, loaded: LoadedFace): void {
+    if (loaded.face != null) fonts.delete(loaded.face);
+    this.faces.delete(key);
+  }
+
+  override afterDelete(): void {
+    if (this.faces.size === 0) return;
+    const fonts = fontSet();
+    for (const [key, loaded] of this.faces) this.deleteFace(fonts, key, loaded);
+  }
+}
+
+interface LoadedFace {
+  /** Null until the face loads. */
+  face: FontFace | null;
+  load: Promise<void>;
 }
 
 // The provider runs in a worker, or on the main thread with in-process comms. A canvas
