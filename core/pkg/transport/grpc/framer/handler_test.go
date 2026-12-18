@@ -323,6 +323,38 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 		})
 
+		It("Should translate the time fields of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:         keys.Uint32(),
+						AutoIndex:    true,
+						ArrivalTimed: true,
+						TimeOf:       7,
+						TimeGroups: []*grpcframer.TimeGroup{
+							{Keys: []uint32{3, 4}},
+							{Keys: []uint32{5}},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.AutoIndex).To(BeTrue())
+			Expect(open.Config.ArrivalTimed).To(BeTrue())
+			Expect(open.Config.TimeOf).To(Equal(channel.Key(7)))
+			Expect(open.Config.TimeGroups).To(Equal(
+				[]channel.Keys{{3, 4}, {5}},
+			))
+		})
+
 		DescribeTable(
 			"Should send the command, end, and authorization of a response",
 			func(ctx SpecContext, authorized bool) {

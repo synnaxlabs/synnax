@@ -245,6 +245,7 @@ func (cs *controls) openGates(
 			g.group(key).written = true
 		}
 	}
+	g.shareSets(cfg.TimeGroups, byKey)
 	for i, key := range cfg.Keys {
 		ch := byKey[key]
 		if ch.Virtual || ch.IsIndex || ch.Index == 0 {
@@ -295,6 +296,28 @@ func (g *gates) open(
 	}
 	g.byKey[key] = gt
 	return append(transfers, t), nil
+}
+
+// shareSets gives the indexes of each set of groups one map of data authorities, so
+// that each index of a set takes the highest authority of the data channels of the
+// set, and a change of authority of one of them moves every index of the set.
+func (g *gates) shareSets(
+	groups []channel.Keys,
+	byKey map[channel.Key]cesium.Channel,
+) {
+	if len(groups) == 0 {
+		return
+	}
+	indexOf := func(k channel.Key) channel.Key { return channel.Key(byKey[k].Index) }
+	for _, ts := range newTimeSets(groups, indexOf) {
+		if len(ts.indexes) < 2 {
+			continue
+		}
+		auths := make(map[channel.Key]control.Authority)
+		for _, index := range ts.indexes {
+			g.group(index).dataAuth = auths
+		}
+	}
 }
 
 func (g *gates) group(index channel.Key) *group {

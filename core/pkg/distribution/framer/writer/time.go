@@ -1,0 +1,414 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// declaresTime reports whether c declares time groups or a kind of time.
+func (c Config) declaresTime() bool {
+	return len(c.TimeGroups) > 0 || c.TimeOf != 0 || c.arrivalTimed()
+}
+
+func (c Config) arrivalTimed() bool { return c.ArrivalTimed != nil && *c.ArrivalTimed }
+
+// timeField returns the field of the kind of time that c declares, for the path of an
+// error that concerns the kind.
+func (c Config) timeField() string {
+	switch {
+	case c.TimeOf != 0:
+		return "time_of"
+	case c.arrivalTimed():
+		return "arrival_timed"
+	default:
+		return "time_groups"
+	}
+}
+
+func invalid(msg string) error { return errors.Wrap(validate.ErrValidation, msg) }
+
+func channelInvalid(key channel.Key, msg string) error {
+	return channel.Error{Key: key, Err: invalid(msg)}
+}
+
+// validateTime checks the time that c declares with keys alone.
+func (c Config) validateTime() error {
+	if !c.declaresTime() {
+		return nil
+	}
+	if (c.AutoIndex != nil && *c.AutoIndex) ||
+		(c.arrivalTimed() && c.TimeOf != 0) ||
+		(c.TimeOf != 0 && len(c.TimeGroups) > 0) {
+		return validate.PathedError(
+			invalid(
+				"a writer takes one kind of time: supplied, arrival_timed, or time_of",
+			),
+			c.timeField(),
+		)
+	}
+	if c.TimeOf != 0 {
+		if c.Start.IsZero() {
+			return validate.PathedError(
+				invalid("a writer with time_of needs a start"),
+				"time_of",
+			)
+		}
+		if c.Keys.Contains(c.TimeOf) {
+			return validate.PathedError(channelInvalid(
+				c.TimeOf,
+				"times itself, so it cannot be the time_of source",
+			), "time_of")
+		}
+		return nil
+	}
+	return c.validateGroups()
+}
+
+// validateGroups checks the time groups of c with keys alone.
+func (c Config) validateGroups() error {
+	var (
+		opened  = set.New(c.Keys...)
+		grouped = set.New[channel.Key]()
+	)
+	for i, group := range c.TimeGroups {
+		var (
+			path = []string{"time_groups", strconv.Itoa(i)}
+			own  = set.New[channel.Key]()
+		)
+		if len(group) == 0 {
+			return validate.PathedError(
+				errors.Wrapf(
+					validate.ErrValidation,
+					"time group %d has no channels",
+					i,
+				),
+				path...,
+			)
+		}
+		for _, key := range group {
+			var err error
+			switch {
+			case own.Contains(key):
+				err = channel.Error{Key: key, Err: errors.Wrapf(
+					validate.ErrValidation,
+					"is twice in time group %d",
+					i,
+				)}
+			case grouped.Contains(key):
+				err = channelInvalid(key, "is in two time groups")
+			case !opened.Contains(key):
+				err = channelInvalid(
+					key,
+					"is in a time group, but the writer does not open it",
+				)
+			}
+			if err != nil {
+				return validate.PathedError(err, path...)
+			}
+			own.Add(key)
+			grouped.Add(key)
+		}
+	}
+	return nil
+}
+
+// checkTime checks the time that cfg declares against the records of its channels.
+// stored holds the Cesium channels of the stored keys of cfg, and virtual the leased
+// virtual keys.
+func (s *Service) checkTime(
+	ctx context.Context,
+	cfg Config,
+	stored []cesium.Channel,
+	virtual set.Set[channel.Key],
+) error {
+	if !cfg.declaresTime() {
+		return nil
+	}
+	if !*s.cfg.PointerLogEnabled {
+		return validate.PathedError(
+			invalid("the Core's storage layout does not take time groups"),
+			cfg.timeField(),
+		)
+	}
+	if (cfg.TimeOf != 0 || cfg.arrivalTimed()) && len(stored) == 0 {
+		return validate.PathedError(
+			invalid("no channel of the writer has stored time"),
+			cfg.timeField(),
+		)
+	}
+	byKey := make(map[channel.Key]cesium.Channel, len(stored))
+	for _, ch := range stored {
+		byKey[channel.Key(ch.Key)] = ch
+	}
+	if cfg.TimeOf != 0 {
+		return validate.PathedError(s.checkTimeOf(ctx, cfg, stored), "time_of")
+	}
+	if len(cfg.TimeGroups) == 0 {
+		return nil
+	}
+	if err := checkGroupRecords(cfg, stored, byKey, virtual); err != nil {
+		return err
+	}
+	return s.checkUnwrittenClocks(ctx, cfg, byKey)
+}
+
+// checkGroupRecords checks the time groups of cfg against the records of their
+// channels. byKey maps each channel of stored to its key.
+func checkGroupRecords(
+	cfg Config,
+	stored []cesium.Channel,
+	byKey map[channel.Key]cesium.Channel,
+	virtual set.Set[channel.Key],
+) error {
+	grouped := set.New[channel.Key]()
+	for i, group := range cfg.TimeGroups {
+		for _, key := range group {
+			ch, ok := byKey[key]
+			var err error
+			switch {
+			case !ok || virtual.Contains(key):
+				err = channelInvalid(
+					key,
+					"is virtual and has no stored time, so it is in no time group",
+				)
+			case ch.IsIndex:
+				err = channelInvalid(
+					key,
+					"is an index channel. It times its group, so it is in no time "+
+						"group. An index channel in keys and in no group is valid",
+				)
+			}
+			if err != nil {
+				return validate.PathedError(err, "time_groups", strconv.Itoa(i))
+			}
+			grouped.Add(key)
+		}
+	}
+	for _, ch := range stored {
+		if key := channel.Key(ch.Key); !ch.IsIndex && !grouped.Contains(key) {
+			return validate.PathedError(channelInvalid(
+				key,
+				"is in no time group. Each channel of the writer is in exactly one "+
+					"time group",
+			), "time_groups")
+		}
+	}
+	return nil
+}
+
+// checkUnwrittenClocks fails when an index of a set of cfg that cfg does not write
+// holds samples at or after the start of cfg, since no write of the set could then
+// take its time there. A writer with no start claims no time, so it skips the check.
+func (s *Service) checkUnwrittenClocks(
+	ctx context.Context,
+	cfg Config,
+	byKey map[channel.Key]cesium.Channel,
+) error {
+	if cfg.Start.IsZero() || cfg.arrivalTimed() {
+		return nil
+	}
+	sets := newTimeSets(cfg.TimeGroups, func(k channel.Key) channel.Key {
+		return channel.Key(byKey[k].Index)
+	})
+	for i, ts := range sets {
+		for _, index := range ts.indexes {
+			if _, written := byKey[index]; written {
+				continue
+			}
+			sampled, err := s.sampledFrom(ctx, index, cfg.Start)
+			if err != nil {
+				return err
+			}
+			if sampled {
+				return validate.PathedError(channelInvalid(
+					ts.groups[0][0],
+					"already has samples at or after the start",
+				), "time_groups", strconv.Itoa(ts.first(i)))
+			}
+		}
+	}
+	return nil
+}
+
+// sampledFrom reports whether index holds a sample at or after start.
+func (s *Service) sampledFrom(
+	ctx context.Context,
+	index channel.Key,
+	start telem.TimeStamp,
+) (bool, error) {
+	it, err := s.cfg.TS.OpenIterator(cesium.IteratorConfig{
+		Channels: []cesium.ChannelKey{uint32(index)},
+		Bounds:   start.Range(telem.TimeStampMax),
+	})
+	if err != nil {
+		return false, err
+	}
+	sampled := it.SeekFirst(ctx)
+	return sampled, errors.Combine(it.Error(), it.Close())
+}
+
+// checkTimeOf checks the time_of source of cfg and the channels that take its time.
+// Cesium cannot write a channel against the stamps of another channel yet, so it fails
+// once the checks pass.
+func (s *Service) checkTimeOf(
+	ctx context.Context,
+	cfg Config,
+	stored []cesium.Channel,
+) error {
+	if cfg.Mode == ModeStreamOnly {
+		return invalid(
+			"a writer with time_of stores its channels, so it cannot only stream",
+		)
+	}
+	var source cesium.Channel
+	if !cfg.TimeOf.Free() {
+		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(cfg.TimeOf))
+		if err != nil && !errors.Is(err, cesium.ErrChannelNotFound) {
+			return err
+		}
+		source = ch
+	}
+	if source.Key == 0 || source.Virtual {
+		return channel.Error{Key: cfg.TimeOf, Err: invalid(
+			"is the time_of source, and has no stored time",
+		)}
+	}
+	if source.IsIndex {
+		return channelInvalid(
+			cfg.TimeOf,
+			"times itself, so it cannot be the time_of source. Name a channel that "+
+				"it times",
+		)
+	}
+	for _, ch := range stored {
+		key := channel.Key(ch.Key)
+		if ch.IsIndex {
+			return channelInvalid(
+				key,
+				"is an index channel, so it cannot take the time of another channel",
+			)
+		}
+		if ch.Index != source.Index {
+			return channel.Error{Key: key, Err: errors.Wrap(
+				channel.Error{Key: channel.Key(ch.Index), Err: errors.Wrap(
+					channelInvalid(
+						channel.Key(source.Index),
+						"is the index channel of the time_of source. Both need the "+
+							"same index channel",
+					),
+					"is its index channel",
+				)},
+				"has another index channel than the time_of source",
+			)}
+		}
+	}
+	return invalid("the Core cannot write channels that take the time of another " +
+		"channel yet")
+}
+
+// timeSet is a connected set of the time groups of a writer over shared indexes. Its
+// groups take one time, under its clock.
+type timeSet struct {
+	// indexes holds the indexes of the channels of the set, its clock first.
+	indexes channel.Keys
+	// groups holds the time groups of the set, in the order of the writer.
+	groups []channel.Keys
+	// positions holds the position of each group of groups in the writer.
+	positions []int
+}
+
+// first returns the position in the writer of the first group of ts, or fallback when
+// ts holds none.
+func (ts timeSet) first(fallback int) int {
+	if len(ts.positions) == 0 {
+		return fallback
+	}
+	return ts.positions[0]
+}
+
+// newTimeSets returns the connected sets of groups over shared indexes, in the order of
+// their first groups. indexOf returns the index of a channel of groups.
+func newTimeSets(
+	groups []channel.Keys,
+	indexOf func(channel.Key) channel.Key,
+) []timeSet {
+	parent := make([]int, len(groups))
+	for i := range parent {
+		parent[i] = i
+	}
+	find := func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	owner := make(map[channel.Key]int)
+	for i, group := range groups {
+		for _, key := range group {
+			index := indexOf(key)
+			j, ok := owner[index]
+			if !ok {
+				owner[index] = i
+				continue
+			}
+			if a, b := find(i), find(j); a != b {
+				parent[max(a, b)] = min(a, b)
+			}
+		}
+	}
+	var (
+		sets  []timeSet
+		setOf = make(map[int]int, len(groups))
+		seen  = set.New[channel.Key]()
+	)
+	for i, group := range groups {
+		root := find(i)
+		at, ok := setOf[root]
+		if !ok {
+			at = len(sets)
+			setOf[root] = at
+			sets = append(sets, timeSet{})
+		}
+		ts := &sets[at]
+		ts.groups = append(ts.groups, group)
+		ts.positions = append(ts.positions, i)
+		for _, key := range group {
+			if index := indexOf(key); !seen.Contains(index) {
+				seen.Add(index)
+				ts.indexes = append(ts.indexes, index)
+			}
+		}
+	}
+	return sets
+}
+
+// GroupClocks returns the clock of each group of c.TimeGroups, in the order of the
+// groups: the clock of its set, which is the index of the first channel of the first
+// group of the set. Groups of one set share its clock. indexOf returns the index of a
+// channel of the groups.
+func (c Config) GroupClocks(indexOf func(channel.Key) channel.Key) channel.Keys {
+	clocks := make(channel.Keys, len(c.TimeGroups))
+	for _, ts := range newTimeSets(c.TimeGroups, indexOf) {
+		for _, at := range ts.positions {
+			clocks[at] = ts.indexes[0]
+		}
+	}
+	return clocks
+}

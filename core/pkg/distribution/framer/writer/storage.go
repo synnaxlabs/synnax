@@ -42,15 +42,11 @@ func (s *Service) newStorage(
 	leased leasedChannels,
 ) (StreamWriter, error) {
 	indexes := channel.StampedIndexes(channels)
-	var (
-		autoIndex *indexStamper
-		err       error
-	)
-	if *cfg.AutoIndex {
+	if *cfg.AutoIndex || cfg.arrivalTimed() {
 		cfg = withIndexes(cfg, indexes)
 		gated = withIndexes(gated, indexes)
-		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 	}
+	autoIndex := newIndexStamper(cfg, indexes)
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, err
