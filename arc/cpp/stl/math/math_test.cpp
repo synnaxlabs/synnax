@@ -3103,8 +3103,8 @@ TEST(MathFilterTest, WarnsOnceWhenTheCutoffIsNearTheNyquistFrequency) {
     ASSERT_MATCHES(errors[0], runtime::errors::WARNING);
     EXPECT_EQ(
         errors[0].data(),
-        "low_pass cutoff of 50 Hz is near the Nyquist frequency of the 100 Hz sample "
-        "rate"
+        "The low_pass cutoff of 50 Hz is 0.49 or more times the 100 Hz sample rate, "
+        "so the filter has almost no effect. Lower the cutoff or sample faster."
     );
     node->reset(ctx);
     write_source_f64(source, {1, 2}, {40 * ms, 50 * ms});

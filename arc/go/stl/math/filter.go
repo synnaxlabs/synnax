@@ -10,6 +10,7 @@
 package math
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -39,6 +40,12 @@ const (
 	// nyquistRatio is the product of a cutoff and a sample period at and above which
 	// the cutoff is near the Nyquist frequency.
 	nyquistRatio = 0.49
+	// nyquistMessage and nyquistDescription are the text of the warning for a cutoff
+	// near the Nyquist frequency.
+	nyquistMessage     = "Cutoff is near the Nyquist limit"
+	nyquistDescription = "The %s cutoff of %.6g Hz is 0.49 or more times the %.6g Hz " +
+		"sample rate, so the filter has almost no effect. Lower the cutoff or sample " +
+		"faster."
 )
 
 // hertz is the type of a cutoff: an f64 in Hz.
@@ -415,11 +422,8 @@ func (f *filterNode) warnNearNyquist(ctx node.Context, c cutoffs, dt float64) {
 		return
 	}
 	f.nyquistReported = true
-	ctx.ReportError(errors.Newf(
-		"%s cutoff of %.6g Hz is near the Nyquist frequency of the %.6g Hz "+
-			"sample rate",
-		f.kind,
-		fc,
-		1/dt,
-	))
+	ctx.ReportError(node.Warning{
+		Message:     nyquistMessage,
+		Description: fmt.Sprintf(nyquistDescription, f.kind, fc, 1/dt),
+	})
 }

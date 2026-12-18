@@ -1087,12 +1087,12 @@ private:
         const double fc = c.top(this->filter);
         if (this->nyquist_reported || dt <= 0 || fc * dt < NYQUIST_RATIO) return;
         this->nyquist_reported = true;
-        std::array<char, 160> msg{};
+        std::array<char, 256> msg{};
         std::snprintf(
             msg.data(),
             msg.size(),
-            "%s cutoff of %.6g Hz is near the Nyquist frequency of the %.6g Hz "
-            "sample rate",
+            "The %s cutoff of %.6g Hz is 0.49 or more times the %.6g Hz sample rate, so "
+            "the filter has almost no effect. Lower the cutoff or sample faster.",
             filter_name(this->filter).c_str(),
             fc,
             1 / dt
