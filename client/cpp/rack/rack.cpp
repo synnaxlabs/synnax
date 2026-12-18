@@ -7,11 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
+
+#include "core/pkg/api/rack/pb/rack.pb.h"
+#include "core/pkg/transport/grpc/rack/rack.pb.h"
 
 namespace synnax::rack {
 Client::Client(

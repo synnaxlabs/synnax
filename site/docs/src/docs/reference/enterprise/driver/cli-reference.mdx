@@ -204,6 +204,11 @@ or `false`.
   The number of threads that run task operations, from 1 to 64.
 </Field.Item>
 
+<Field.Item name="--calculation-reload-delay" default="0.1">
+  The time, or number of seconds, that an Arc task waits after a calculated channel
+  changes before it loads its calculations again. Changes in that time load once.
+</Field.Item>
+
 <Field.Item name="--startup-timeout" default="10800">
   The time, or number of seconds, that the Driver retries before its first run when it
   cannot use the Core. It then exits. Set it to `0` to retry with no limit. After its

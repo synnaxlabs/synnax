@@ -964,42 +964,7 @@ func (c *collector) addMovedField(
 	isOptional bool,
 ) {
 	if oldRef.Name == "Array" && len(oldRef.TypeArgs) == 1 {
-		oldElem, newElem := oldRef.TypeArgs[0], newRef.TypeArgs[0]
-		oldT, _, _ := resolution.Dealias(oldElem, c.oldTable)
-		newT, _, _ := resolution.Dealias(newElem, c.newTable)
-		varName := fn.varName(goName)
-		oldName := c.resolveTypeName(oldT, c.oldTable)
-		newName := c.resolveTypeName(newT, c.newTable)
-		_, isEnum := oldT.Form.(resolution.EnumForm)
-		switch {
-		case oldRef.ArraySize != nil:
-			s := step{
-				Kind: "arrayMigrate", VarName: varName, Accessor: accessor,
-				Type:     fmt.Sprintf("[%d]%s", *oldRef.ArraySize, newName),
-				ElemExpr: newName + "(v)", Optional: isOptional,
-			}
-			if !isEnum {
-				s.ElemExpr = c.requireMovedFunc(oldT, newT) + "(ctx, v)"
-				s.ElemErr = true
-				fn.UsesCtx = true
-			}
-			fn.Preamble = append(fn.Preamble, s)
-		case isEnum:
-			c.usesLo = true
-			fn.Preamble = append(fn.Preamble, step{
-				Kind: "sliceCast", VarName: varName, Accessor: accessor,
-				ElemExpr: newName + "(v)", OldElem: oldName, NewElem: newName,
-			})
-		default:
-			c.usesLo = true
-			fn.Preamble = append(fn.Preamble, step{
-				Kind: "sliceMigrate", VarName: varName, Accessor: accessor,
-				ElemExpr: c.requireMovedFunc(oldT, newT) + "(ctx, v)",
-				OldElem:  oldName, NewElem: newName,
-			})
-			fn.UsesCtx = true
-		}
-		fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
+		c.addMovedArrayField(fn, oldRef, newRef, accessor, goName, isOptional)
 		return
 	}
 	oldT, _, _ := resolution.Dealias(oldRef, c.oldTable)
@@ -1031,6 +996,52 @@ func (c *collector) addMovedField(
 			Kind: "migrate", VarName: varName,
 			Call: fmt.Sprintf("%s(ctx, %s)", call, accessor),
 		})
+	}
+	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
+}
+
+// addMovedArrayField copies an array field whose element type moved to another
+// resource with the same shape.
+func (c *collector) addMovedArrayField(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+	isOptional bool,
+) {
+	oldElem, newElem := oldRef.TypeArgs[0], newRef.TypeArgs[0]
+	oldT, _, _ := resolution.Dealias(oldElem, c.oldTable)
+	newT, _, _ := resolution.Dealias(newElem, c.newTable)
+	varName := fn.varName(goName)
+	oldName := c.resolveTypeName(oldT, c.oldTable)
+	newName := c.resolveTypeName(newT, c.newTable)
+	_, isEnum := oldT.Form.(resolution.EnumForm)
+	switch {
+	case oldRef.ArraySize != nil:
+		s := step{
+			Kind: "arrayMigrate", VarName: varName, Accessor: accessor,
+			Type:     fmt.Sprintf("[%d]%s", *oldRef.ArraySize, newName),
+			ElemExpr: newName + "(v)", Optional: isOptional,
+		}
+		if !isEnum {
+			s.ElemExpr = c.requireMovedFunc(oldT, newT) + "(ctx, v)"
+			s.ElemErr = true
+			fn.UsesCtx = true
+		}
+		fn.Preamble = append(fn.Preamble, s)
+	case isEnum:
+		c.usesLo = true
+		fn.Preamble = append(fn.Preamble, step{
+			Kind: "sliceCast", VarName: varName, Accessor: accessor,
+			ElemExpr: newName + "(v)", OldElem: oldName, NewElem: newName,
+		})
+	default:
+		c.usesLo = true
+		fn.Preamble = append(fn.Preamble, step{
+			Kind: "sliceMigrate", VarName: varName, Accessor: accessor,
+			ElemExpr: c.requireMovedFunc(oldT, newT) + "(ctx, v)",
+			OldElem:  oldName, NewElem: newName,
+		})
+		fn.UsesCtx = true
 	}
 	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
 }
@@ -1212,63 +1223,41 @@ func (c *collector) sliceFunc(
 	// Go cannot convert a fixed-size array to another size or to a slice, and a
 	// conversion from a slice to an array panics on a short slice and drops the items
 	// of a long one, so a hand-written step that the build requires carries it.
-	if !equalSize(oldSize, newSize) {
-		call := "migrate" + goName
-		return funcData{
-			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "hand", HandCall: call, HandValue: c.valueSteps.Contains(call),
-		}
-	}
-	elemResolved, ok := c.resolveRef(elemRef)
-	if !ok {
-		elemResolved, ok = c.oldTable.Lookup(typ.Namespace, elemRef.Name)
-	}
-	if !ok {
-		return funcData{
-			GoName:      goName,
-			OldTypeName: oldTypeName,
-			NewTypeName: newTypeName,
-			Kind:        "cast",
-		}
-	}
-	if c.isSameType(elemResolved) {
-		return funcData{
-			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "cast",
-		}
-	}
-	td, hasDiff := c.diff[elemResolved.QualifiedName]
-	needsMigration := hasDiff && td.Kind != schemadiff.TypeUnchanged
-	fixed := oldSize != nil
-	if needsMigration || c.hasOracleDefinedFields(elemResolved) {
-		c.usesLo = c.usesLo || !fixed
-		return funcData{
-			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "slice", UsesCtx: true, SliceHasErr: true, SliceFixed: fixed,
-			SliceElemExpr: c.requireFunc(elemResolved) + "(ctx, v)",
-			SliceOldElem:  c.resolveTypeName(elemResolved, c.oldTable),
-			SliceNewElem:  c.resolveNewTypeName(elemResolved),
-		}
-	}
-	if c.isOracleDefined(elemResolved) {
-		c.usesLo = c.usesLo || !fixed
-		return funcData{
-			GoName:        goName,
-			OldTypeName:   oldTypeName,
-			NewTypeName:   newTypeName,
-			Kind:          "slice",
-			SliceFixed:    fixed,
-			SliceElemExpr: c.resolveNewTypeName(elemResolved) + "(v)",
-			SliceOldElem:  c.resolveTypeName(elemResolved, c.oldTable),
-			SliceNewElem:  c.resolveNewTypeName(elemResolved),
-		}
-	}
-	return funcData{
+	fd := funcData{
 		GoName:      goName,
 		OldTypeName: oldTypeName,
 		NewTypeName: newTypeName,
 		Kind:        "cast",
 	}
+	if !equalSize(oldSize, newSize) {
+		call := "migrate" + goName
+		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
+		return fd
+	}
+	elemResolved, ok := c.resolveRef(elemRef)
+	if !ok {
+		elemResolved, ok = c.oldTable.Lookup(typ.Namespace, elemRef.Name)
+	}
+	if !ok || c.isSameType(elemResolved) {
+		return fd
+	}
+	td, hasDiff := c.diff[elemResolved.QualifiedName]
+	needsMigration := hasDiff && td.Kind != schemadiff.TypeUnchanged
+	switch {
+	case needsMigration || c.hasOracleDefinedFields(elemResolved):
+		fd.UsesCtx, fd.SliceHasErr = true, true
+		fd.SliceElemExpr = c.requireFunc(elemResolved) + "(ctx, v)"
+	case c.isOracleDefined(elemResolved):
+		fd.SliceElemExpr = c.resolveNewTypeName(elemResolved) + "(v)"
+	default:
+		return fd
+	}
+	fd.SliceFixed = oldSize != nil
+	c.usesLo = c.usesLo || !fd.SliceFixed
+	fd.Kind = "slice"
+	fd.SliceOldElem = c.resolveTypeName(elemResolved, c.oldTable)
+	fd.SliceNewElem = c.resolveNewTypeName(elemResolved)
+	return fd
 }
 
 func (c *collector) classifyField(

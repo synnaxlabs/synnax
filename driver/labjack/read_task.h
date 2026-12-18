@@ -745,6 +745,7 @@ public:
                 res.error) {
                 if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR))
                     this->dev.reset();
+                fr.clear();
                 return res;
             }
             const auto end = x::telem::Timestamp::now();
@@ -753,8 +754,10 @@ public:
                     this->values.data(),
                     res.warning
                 );
-                res.error)
+                res.error) {
+                fr.clear();
                 return res;
+            }
             for (size_t j = 0; j < n_channels; ++j)
                 fr.series->at(j).write_casted(&this->values[j], 1);
             const auto time = x::telem::Timestamp(end - (end - start) / 2);
@@ -763,7 +766,7 @@ public:
         }
         if (res.warning.empty() && this->dev->calibration_invalid())
             res.warning = DEFAULT_CALIBRATION_WARNING;
-        res.error = this->cfg.transform.transform(fr);
+        if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }
 
@@ -972,6 +975,7 @@ public:
             );
             res.error) {
             if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR)) this->stop();
+            fr.clear();
             return res;
         }
         if (this->dev->calibration_invalid()) res.warning = DEFAULT_CALIBRATION_WARNING;
@@ -991,11 +995,13 @@ public:
             fr.clear();
             return res;
         }
-        if (res.error = this->convert_thermocouples(n_scans, res.warning); res.error)
+        if (res.error = this->convert_thermocouples(n_scans, res.warning); res.error) {
+            fr.clear();
             return res;
+        }
         common::transfer_buf(this->deinterleave(n_scans), fr, n_channels, n_scans);
         this->write_index(fr, start, end);
-        res.error = this->cfg.transform.transform(fr);
+        if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }
 };

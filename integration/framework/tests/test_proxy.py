@@ -153,9 +153,11 @@ class TestSeverableProxy:
             assert target.received == [b"ping"]
 
     def test_should_drop_a_link_whose_target_refuses(self) -> None:
+        # The proxy takes its port before the target port is freed, so the OS cannot
+        # give the proxy the target port. A proxy that dials itself never drops a link.
+        proxy = SeverableProxy(target_host="127.0.0.1", target_port=0)
         with socket.create_server(("127.0.0.1", 0)) as closed:
-            port = int(closed.getsockname()[1])
-        proxy = SeverableProxy(target_host="127.0.0.1", target_port=port)
+            proxy.target_port = int(closed.getsockname()[1])
         try:
             with _connect(proxy) as conn:
                 _expect_closed(conn)

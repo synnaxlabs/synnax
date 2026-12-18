@@ -147,6 +147,10 @@ struct Request {
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+    /// @brief true when sending the request twice has the same effect as once, even
+    /// though its method is not idempotent. The processor then follows a 301 or 302
+    /// with the same method and body.
+    bool idempotent = false;
 
     /// @returns the method and public URL of the request, to name it in a status.
     [[nodiscard]] std::string describe() const {

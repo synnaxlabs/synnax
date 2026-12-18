@@ -500,6 +500,9 @@ class Task final : public task::Task {
         /// open of the control pipeline retries it.
         bool failed = false;
         bool requested = false;
+        /// @brief true once a reload found a deleted calculated channel that the Arc
+        /// reads, until a reload finds them all. Used only on the reload thread.
+        bool deferred = false;
         bool running = false;
         std::thread thread;
         /// @brief the calculations last loaded.
@@ -626,11 +629,37 @@ class Task final : public task::Task {
             );
         }
 
+        /// @returns a NOT_FOUND error if a calculated channel that the Arc reads was
+        /// deleted.
+        [[nodiscard]] x::errors::Error check_reads() const {
+            std::vector<synnax::channel::Key> keys;
+            for (const auto key: this->task.runtime->read_channels)
+                if (std::ranges::any_of(this->dependencies, [&](const auto &dep) {
+                        return dep.first == key;
+                    }))
+                    keys.push_back(key);
+            if (keys.empty()) return x::errors::NIL;
+            return this->client->channels.retrieve(keys).second;
+        }
+
         x::errors::Error reload() {
             auto [compiled, err] = retrieve_automation(*this->client, this->arc_key);
             if (err) return err;
             auto loaded = x::json::to_array(compiled.calculations);
             if (loaded == this->loaded) return x::errors::NIL;
+            const auto reads_err = this->check_reads();
+            if (!reads_err.matches(x::errors::NOT_FOUND))
+                this->deferred = false;
+            else if (!this->deferred) {
+                // The Core compiled the Arc before the delete of a channel that it
+                // reads, so its calculations leave that channel out. The next reload
+                // finds the Core's answer once it settles.
+                this->deferred = true;
+                std::lock_guard lock(this->mu);
+                this->requested = true;
+                return x::errors::NIL;
+            }
+            if (reads_err) return reads_err;
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,

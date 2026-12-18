@@ -179,7 +179,7 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(applied.Token).To(Equal(planned.Token))
 		Expect(applied.Entries).To(ContainElement(noted))
 		Expect(exists(ctx, ch.Key())).To(BeFalse())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should plan a delete while a transaction waits for the write lock", func(
 		ctx SpecContext,

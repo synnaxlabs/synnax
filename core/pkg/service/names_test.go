@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -483,7 +484,7 @@ var _ = Describe("Name upgrade", func() {
 				Effect: impact.EffectKeep,
 				Notes:  []impact.Note{impact.NoteBareRebind},
 			}))
-		})
+		}, SpecTimeout(time.Minute))
 
 	It("Should fail on a staged rename of a resource that is not a channel or a folder",
 		func(ctx SpecContext) {

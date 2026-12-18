@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -243,7 +244,7 @@ var _ = Describe("AnalyzeCallSite", func() {
 		"Should record a call edge binding a positional channel argument",
 		func(bCtx SpecContext) {
 			ctx := call(bCtx, symbol.Argument{Index: 0})
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(*ctx.CallEdges).To(HaveLen(1))
 			edge := (*ctx.CallEdges)[0]
 			Expect(edge.Caller).To(BeIdenticalTo(caller))
@@ -256,7 +257,7 @@ var _ = Describe("AnalyzeCallSite", func() {
 		"Should bind a named channel argument by its parameter position",
 		func(bCtx SpecContext) {
 			ctx := call(bCtx, symbol.Argument{Name: "c"})
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect((*ctx.CallEdges)[0].ArgChannels).To(HaveKeyWithValue(0, mapping))
 		},
 	)
@@ -342,7 +343,7 @@ var _ = Describe("Computed arguments", func() {
 			"",
 			"",
 		)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(ctx.Constraints.Unify()).To(Succeed())
 		Expect(ctx.Constraints.ApplySubstitutions(out)).To(Equal(types.F32()))
 	})

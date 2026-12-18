@@ -254,6 +254,10 @@ namespace details {
 /// invalid TLS configuration fails every call with the reason.
 std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 
+/// @brief returns the auth middleware that logs in to the Core with the credentials in
+/// cfg, using the session and API key transports of t.
+std::shared_ptr<auth::Middleware> new_auth(Transport &t, const Config &cfg);
+
 /// @brief names the cause and the fix in each freighter::NO_TLS error of a call to the
 /// Core at address.
 class NoTLSMiddleware final : public freighter::Middleware {
@@ -398,13 +402,7 @@ public:
                 this->t.use(login);
                 return login;
             }
-            auto mw = std::make_shared<auth::Middleware>(
-                std::move(this->t.auth_session_create),
-                std::move(this->t.auth_session_delete),
-                cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key),
-                std::move(this->t.auth_api_key_rotate)
-            );
+            auto mw = details::new_auth(this->t, cfg);
             this->t.use(mw);
             return mw;
         }()),

@@ -1,8 +1,0 @@
-[
-  {
-    "module": "x/go",
-    "package": "github.com/synnaxlabs/x/io/fs",
-    "name": "CreatePrivateDir",
-    "caller": "core-log-to-terminal"
-  }
-]
