@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stratifier"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 // edge builds a continuous dataflow edge between two node keys on default
@@ -67,7 +68,7 @@ func collectNodes(members []ir.Member, out *[]ir.Node) {
 func run(prog ir.IR) ir.Scope {
 	diag := &diagnostics.Diagnostics{}
 	diag = stratifier.Stratify(&prog, diag)
-	ExpectWithOffset(1, diag.Ok()).To(BeTrue(), diag.String())
+	ExpectWithOffset(1, diag).To(HaveNoDiagnostics())
 	return prog.Root
 }
 
