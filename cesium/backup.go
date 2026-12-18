@@ -64,8 +64,7 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 
 // HoldsHead reports whether fs holds a head of the pointer log, also an incomplete one.
 // A root with no head is on the old layout: a backup of a root with a head holds no
-// file
-// of fs, and its restore leaves fs as it is. No DB may be open on fs.
+// file of fs, and its restore leaves fs as it is. No DB may be open on fs.
 func HoldsHead(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
