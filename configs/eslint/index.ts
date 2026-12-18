@@ -311,8 +311,6 @@ const config: Linter.Config[] = [
       "@eslint-react/static-components": "off",
       // Off: our nested components are memoized on purpose.
       "@eslint-react/no-nested-component-definitions": "off",
-      // Off: false hits on Select.useMemo, which takes a selector.
-      "@eslint-react/use-memo": "off",
       // Off: false hits on hook slots (useVisible) and Aether use functions.
       "@eslint-react/no-unnecessary-use-prefix": "off",
       // Off: our index keys are on static lists with no stable ID.
