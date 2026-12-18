@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
@@ -291,6 +292,42 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Consistently(reported).Should(HaveLen(1))
 		Expect(files(data)).To(HaveKey(old))
 		Expect(files(data)).To(HaveLen(2))
+	})
+
+	Context("With a file that fails a read", func() {
+		var faulty *FaultyFS
+		BeforeEach(func() {
+			faulty = WrapFaultyFS(xfs.NewMem())
+			fs = faulty
+		})
+
+		It("Should keep the segment, report it once, and rewrite the later "+
+			"candidates", func(ctx SpecContext) {
+			const n = 20_000
+			old := sealed(ctx, data, telem.NewSeries(count(n)), last)
+			write(ctx, text, telem.NewSeries([]string{"a", "b", "c"}), 2<<22)
+			write(ctx, text, telem.NewSeries([]string{"z"}), 3<<22)
+			oldText := slices.Sorted(maps.Keys(files(text)))[0]
+			dir := strconv.FormatUint(uint64(data), 10)
+			faulty.SetOptions(WithFailReadAt(dir + "/" + old))
+			done := replaced(text, oldText)
+			deleteRange(ctx, data, 0, n/2)
+			deleteRange(ctx, text, 2<<22+1, 2<<22+2)
+			Eventually(done).Should(BeTrue())
+			Eventually(reported).Should(ConsistOf(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring(
+					"failed a read, so it is not rewritten until the next open",
+				)),
+			)))
+			deleteRange(ctx, data, n/2, n/2+10)
+			Consistently(reported).Should(HaveLen(1))
+			Expect(files(data)).To(HaveKey(old))
+			faulty.SetOptions()
+			Expect(samples(ctx, text)).To(Equal([][]byte{
+				[]byte("a"), []byte("c"), []byte("z"),
+			}))
+		})
 	})
 
 	Describe("Rate", func() {

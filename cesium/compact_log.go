@@ -112,6 +112,10 @@ func (c *compactor) run(ctx context.Context) {
 	}
 }
 
+// errSourceFailed marks a failure of the file of the segment that a rewrite copies.
+// The next candidate does not meet it.
+var errSourceFailed = errors.New("failed to read the file of the segment")
+
 // pass rewrites each candidate of the state. It ends at the first failure that the next
 // candidate would meet too, such as a refused log write, and at the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
@@ -132,9 +136,10 @@ func (c *compactor) pass(ctx context.Context) error {
 
 // rewrite copies the live bytes of cand into a new segment, then replaces cand with it,
 // and asks for the removal of the old file. It does nothing when the state no longer
-// holds cand. A stale Replace removes the new file and returns nil. A segment that
-// fails a block check goes to the error handler once and stays out of the rewrites
-// until the next open. Any other error ends the pass. A Replace that the log refused
+// holds cand. A stale Replace removes the new file and returns nil. A segment whose
+// file fails a read or a block check goes to the error handler once and stays out of
+// the rewrites until the next open. Any other error ends the pass. A Replace that the
+// log refused
 // and does not hold removes the new file too. After any other failure of a Replace the
 // file stays, since the log can hold the Replace, and the next open removes it when the
 // log does not.
@@ -149,12 +154,17 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
 	r, err := c.copyLive(ctx, cand, id)
-	if errors.Is(err, place.ErrCorrupt) {
+	if errors.Is(err, errSourceFailed) {
 		c.failed.Add(cand.Segment.ID)
+		failure := "a read"
+		if errors.Is(err, place.ErrCorrupt) {
+			failure = "a block check"
+		}
 		c.e.errorHandler(errors.Wrapf(
 			err,
-			"segment %d failed a block check, so it is not rewritten until the next open",
+			"segment %d failed %s, so it is not rewritten until the next open",
 			cand.Segment.ID,
+			failure,
 		))
 		return nil
 	}
@@ -199,7 +209,7 @@ func (c *compactor) copyLive(
 	defer hs.give(h)
 	file, err := h.Hold()
 	if err != nil {
-		return nil, err
+		return nil, errors.Mark(err, errSourceFailed)
 	}
 	defer h.Release()
 	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(cand.Key, id))
@@ -279,7 +289,7 @@ func (c *compactor) copyChunk() error {
 		buf := c.buf[:min(int64(p.Length)-j.done, int64(rewriteChunk-used))]
 		at := int64(p.Offset) + j.done
 		if err := c.rd.Read(j.file, j.src, buf, at); err != nil {
-			return err
+			return errors.Mark(err, errSourceFailed)
 		}
 		j.read += int64(len(buf))
 		full := true
@@ -294,7 +304,7 @@ func (c *compactor) copyChunk() error {
 					c.buf = make([]byte, n)
 				}
 				if err := c.rd.Read(j.file, j.src, c.buf[:n], at); err != nil {
-					return err
+					return errors.Mark(err, errSourceFailed)
 				}
 				j.read += int64(n)
 			}
