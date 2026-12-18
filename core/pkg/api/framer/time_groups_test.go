@@ -120,6 +120,7 @@ var _ = Describe("Writer time groups", func() {
 		))
 		// The namer names the channels whose records the subject may retrieve.
 		grant := func(action access.Action, chs []channel.Channel) {
+			GinkgoHelper()
 			if len(chs) == 0 {
 				return
 			}
