@@ -950,6 +950,66 @@ var _ = Describe("Read", func() {
 				))
 			})
 		})
+
+		Describe("Channel", func() {
+			It("Should return a channel that the lookup finds", func(ctx SpecContext) {
+				tags := []channel.Key{valueKey}
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
+				ch, ok := c.Channel(valueKey)
+				Expect(ok).To(BeTrue())
+				Expect(ch).To(Equal(held[valueKey]))
+			})
+
+			It("Should return false for a channel that the lookup does not find",
+				func(ctx SpecContext) {
+					c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
+					_, ok := c.Channel(99)
+					Expect(ok).To(BeFalse())
+				},
+			)
+		})
+
+		Describe("ClaimIndex", func() {
+			It("Should let tags that share a prefix share one index channel", func(
+				ctx SpecContext,
+			) {
+				tags := []channel.Key{valueKey, levelKey}
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
+				prefix := []string{"a"}
+				Expect(c.ClaimIndex(valueKey, prefix, []string{"a", "x"})).To(Succeed())
+				Expect(c.ClaimIndex(levelKey, prefix, []string{"a", "y"})).To(Succeed())
+			})
+
+			It("Should reject a tag whose index channel a tag of another prefix "+
+				"writes", func(ctx SpecContext) {
+				tags := []channel.Key{valueKey, levelKey}
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
+				Expect(c.ClaimIndex(valueKey, []string{"a"}, []string{"a", "x"})).
+					To(Succeed())
+				Expect(c.ClaimIndex(levelKey, []string{"b"}, []string{"b", "y"})).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError("b.y: channel 1 is also written by a"),
+					))
+			})
+
+			It("Should do nothing for a channel that the lookup does not find", func(
+				ctx SpecContext,
+			) {
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
+				Expect(c.ClaimIndex(99, []string{"a"}, []string{"a", "x"})).
+					To(Succeed())
+			})
+
+			It("Should do nothing for a channel with no index channel", func(
+				ctx SpecContext,
+			) {
+				tags := []channel.Key{stampKey}
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
+				Expect(c.ClaimIndex(stampKey, []string{"a"}, []string{"a", "x"})).
+					To(Succeed())
+			})
+		})
 	})
 
 	Describe("NewChecker", func() {

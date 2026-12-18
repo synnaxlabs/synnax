@@ -1937,6 +1937,38 @@ TEST(HTTPReadTask, NonNumericResponseHeaderWarns) {
     EXPECT_FALSE(fr.contains(temp.key));
 }
 
+/// @brief it should warn about a status code that its channel cannot hold, and write no
+/// sample to the channels that share its index.
+TEST(HTTPReadTask, StatusCodeOutOfRangeWarns) {
+    testutil::Server server(testutil::ServerConfig{.routes = {value_route("/a", {})}});
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    auto ep = create_float_endpoint(client, "/a");
+    const auto [status, idx] = create_indexed_channel(client, x::telem::INT8_T);
+    ep.endpoint.status_channel = status.key;
+    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_NE(
+        res.warning.description.find(
+            "Failed to convert the value for channel " + status.name
+        ),
+        std::string::npos
+    ) << res.warning.description;
+    EXPECT_FALSE(fr.contains(status.key));
+    EXPECT_FALSE(fr.contains(idx.key));
+}
+
+/// @brief it should reject an endpoint that reads messages but names no ICD.
+TEST(HTTPReadTask, BuildReadersRejectsMessagesWithoutICD) {
+    const auto client = new_test_client();
+    auto ep = create_float_endpoint(client, "/a");
+    ep.endpoint.icd = std::nullopt;
+    const auto err = build_readers(client, {ep.endpoint}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), "endpoint GET /a reads messages but has no ICD");
+}
+
 /// @brief it should hold each status and header channel and its index channel in the
 /// writer config.
 TEST(HTTPReadTask, WriterConfigHoldsResponseChannels) {

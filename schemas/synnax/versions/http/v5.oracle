@@ -18,7 +18,7 @@ import "schemas/x/versions/telem/v0"
 ReadField = v4.ReadField
 
 ResponseHeader struct {
-    name    string      {
+    name    string       {
         @doc value   "is the name of the header, matched without regard to case."
         @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
     }
