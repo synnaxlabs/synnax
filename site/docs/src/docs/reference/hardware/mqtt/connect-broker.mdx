@@ -139,7 +139,11 @@ Set **Authentication** to **Username** when the broker needs a login, then enter
 Synnax keeps the password as a secret, and the broker holds the key of the secret. In
 code, create the secret first, then set `auth`:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The first paragraph of "Authentication" gives the Console steps.',
+  }}
+>
   <Fragment slot="python">
 
 ```python
