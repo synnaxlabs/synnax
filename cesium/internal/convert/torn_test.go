@@ -169,6 +169,50 @@ func (r tornRoot) write(
 	return offs
 }
 
+// root writes r to a new file system, and returns it with the offset of each data
+// sample.
+func (r tornRoot) root() (xfs.FS, []int) {
+	GinkgoHelper()
+	fs := xfs.NewMem()
+	root := oldRoot{fs: fs}
+	root.channel(idx(1))
+	r.write(root, 1, r.stamps, r.indexRolls, false, r.index)
+	dt := telem.Int64T
+	if r.text {
+		dt = telem.StringT
+	}
+	root.channel(data(dt))
+	return fs, r.write(root, 2, r.values, r.dataRolls, r.text, r.data)
+}
+
+// overlap is a root where a user deleted 50 to 70 and wrote it again with one sample.
+var overlap = tornRoot{
+	index:  []record{{10, 50, 0, 4}, {50, 80, 10, 1}, {80, 101, 7, 3}},
+	data:   []record{{10, 101, 0, 10}, {50, 80, 10, 1}},
+	stamps: append(every(10, 100), 55),
+	values: append(every(10, 100), 55),
+}
+
+// tornFirst returns r with the first record of key split by a sector edge after tear of
+// its bytes.
+func tornFirst(r tornRoot, key, tear int) tornRoot {
+	moved, _ := r.torn(key, 0, tear)
+	return moved
+}
+
+// readFailing converts r with read at of the index file failing, and counts the reads
+// of that file in reads.
+func (r tornRoot) readFailing(at int, reads *int) error {
+	GinkgoHelper()
+	fs, _ := r.root()
+	_, err := convert.Read(convert.Config{
+		FS:       failFS{FS: fs, name: "1/1.domain", at: at, reads: reads},
+		Codec:    codec,
+		Pointers: pointers,
+	})
+	return err
+}
+
 // convert converts r, and returns the position of each data sample that it keeps, in
 // the order of the data file. It fails when a sample is not at its own stamp, and when
 // one of a record goes and no log line names its key.
@@ -181,18 +225,9 @@ func (r tornRoot) convert() []int {
 // convertLogs is convert, and also returns the warnings of the conversion.
 func (r tornRoot) convertLogs() ([]int, *observer.ObservedLogs) {
 	GinkgoHelper()
-	fs := xfs.NewMem()
-	root := oldRoot{fs: fs}
-	root.channel(idx(1))
-	r.write(root, 1, r.stamps, r.indexRolls, false, r.index)
-	dt := telem.Int64T
-	if r.text {
-		dt = telem.StringT
-	}
-	root.channel(data(dt))
-	doffs := r.write(root, 2, r.values, r.dataRolls, r.text, r.data)
+	fs, doffs := r.root()
 	ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
-	var readFS xfs.FS = fs
+	readFS := fs
 	if r.unsteady != "" {
 		readFS = unsteadyFS{FS: fs, name: r.unsteady}
 	}
@@ -555,6 +590,43 @@ var _ = Describe("Torn records", func() {
 			},
 			upTo(0, 6),
 		),
+	)
+
+	DescribeTable("Should return a failed read of the index from any step of a repair",
+		func(r tornRoot) {
+			reads := 0
+			Expect(r.readFailing(-1, &reads)).To(Succeed())
+			Expect(reads).To(BeNumerically(">", 0))
+			for at := range reads {
+				Expect(
+					r.readFailing(at, new(int)),
+				).To(MatchError(errRead), "read %d", at)
+			}
+		},
+		Entry("records that claim the same time", overlap),
+		Entry("an index record with a start of zero", tornRoot{
+			index:  []record{{0, 81, 0, 8}},
+			data:   []record{{10, 81, 0, 8}},
+			stamps: every(10, 80),
+			values: every(10, 80),
+		}),
+		Entry("a torn start of a record that claims time of another",
+			tornFirst(overlap, 2, 2)),
+		Entry("a torn record that claims time of another", tornFirst(overlap, 2, 12)),
+		Entry("a torn index record that claims time of another",
+			tornFirst(overlap, 1, 12)),
+		Entry("a torn index record with a start of zero", tornFirst(tornRoot{
+			index:  []record{{0, 81, 0, 8}},
+			data:   []record{{10, 81, 0, 8}},
+			stamps: every(10, 80),
+			values: every(10, 80),
+		}, 1, 4)),
+		Entry("a hole in the index", tornRoot{
+			index:  []record{{10, 21, 0, 2}, {50, 61, 2, 2}},
+			data:   []record{{10, 61, 0, 4}},
+			stamps: []telem.TimeStamp{10, 20, 50, 60},
+			values: []telem.TimeStamp{10, 20, 50, 60},
+		}),
 	)
 
 	Describe("Overlaps", func() {

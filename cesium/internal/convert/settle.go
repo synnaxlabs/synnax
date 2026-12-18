@@ -323,14 +323,20 @@ func (s *splitter) sides(
 		return parts, nil
 	}
 	ok, err := s.endsAt(p.end)
-	if err != nil || !ok {
-		return parts, err
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return parts, nil
 	}
 	b, ok, err := s.after(p, low, off)
+	if err != nil {
+		return nil, err
+	}
 	if ok {
 		parts = append(parts, b)
 	}
-	return parts, err
+	return parts, nil
 }
 
 // replace puts the pointers of parts in the place of the ones at their positions in

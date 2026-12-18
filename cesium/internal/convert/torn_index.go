@@ -211,11 +211,14 @@ func (h *handle) fromFirst(key uint32, x stretch) (stretch, error) {
 	}
 	c := &clock{key: key, ptrs: []pointer{x.pointer}}
 	_, s, ok, err := h.firstGood(c, 0, 1, c.count(0), 1, x.end-1)
+	if err != nil {
+		return stretch{}, err
+	}
 	if !ok {
 		s = x.end
 	}
 	x.start, x.loose = s, true
-	return x, err
+	return x, nil
 }
 
 // unclash returns whole, pointers of index key in rising order of start, with the ones

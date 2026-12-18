@@ -44,8 +44,11 @@ const (
 // compare returns the number of samples of d, which starts at from, and compares the
 // stamps in its time range with them.
 func (s *splitter) compare(d pointer, from spot) (n uint32, _ balance, err error) {
-	if n, err = s.samples(d); err != nil || n == 0 {
-		return 0, more, err
+	if n, err = s.samples(d); err != nil {
+		return 0, fewer, err
+	}
+	if n == 0 {
+		return 0, more, nil
 	}
 	if from.lost > 0 && from.first != d.start {
 		return n, fewer, nil
@@ -57,10 +60,13 @@ func (s *splitter) compare(d pointer, from spot) (n uint32, _ balance, err error
 	last, err := s.stampAt(k, pos)
 	switch {
 	case err != nil:
-		return n, fewer, err
+		return 0, fewer, err
 	case last == 0:
 		how, err := s.compareLost(d, k, pos)
-		return n, how, err
+		if err != nil {
+			return 0, fewer, err
+		}
+		return n, how, nil
 	case last >= d.end:
 		return n, fewer, nil
 	case last == d.end-1:
@@ -70,8 +76,11 @@ func (s *splitter) compare(d pointer, from spot) (n uint32, _ balance, err error
 		return n, equal, nil
 	}
 	next, err := s.stampAt(k, pos)
-	if err != nil || next == 0 || next >= d.end {
-		return n, equal, err
+	if err != nil {
+		return 0, fewer, err
+	}
+	if next == 0 || next >= d.end {
+		return n, equal, nil
 	}
 	return n, more, nil
 }
@@ -99,8 +108,12 @@ func (s *splitter) compareLost(d pointer, k int, pos uint32) (balance, error) {
 	if !ok {
 		return more, nil
 	}
-	if next, err := s.stampAt(nk, npos); err != nil || next < d.end {
-		return more, err
+	next, err := s.stampAt(nk, npos)
+	if err != nil {
+		return fewer, err
+	}
+	if next < d.end {
+		return more, nil
 	}
 	return equal, nil
 }
@@ -125,7 +138,10 @@ func (s *splitter) below(t telem.TimeStamp) (k int, pos uint32, ok bool, err err
 		return k, c.end(k) - 1, ok, nil
 	}
 	g, err := s.h.search(c, k, c.cut[k], c.first[k], t)
-	return k, g.before, g.lost() == 0, err
+	if err != nil {
+		return 0, 0, false, err
+	}
+	return k, g.before, g.lost() == 0, nil
 }
 
 // before returns d with only its samples before time t and before offset end of its old
@@ -254,7 +270,10 @@ func (s *splitter) endsAt(t telem.TimeStamp) (bool, error) {
 		return false, err
 	}
 	last, err := s.stampAt(k, pos)
-	return last == t-1, err
+	if err != nil {
+		return false, err
+	}
+	return last == t-1, nil
 }
 
 // reaches reports whether t, the end of a data pointer, is 1 ns after a stamp, a stamp,
