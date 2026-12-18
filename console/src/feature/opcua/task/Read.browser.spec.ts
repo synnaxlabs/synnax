@@ -647,7 +647,7 @@ describe("Read", () => {
     const { scan, draft, statuses, device } = await renderWithNode(folder, [held]);
     const pressure = `${folder.nodeId}.Tank.Pressure`;
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [
           {
@@ -720,7 +720,7 @@ describe("Read", () => {
       path,
     });
     await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [variable(["Tank", "Pressure"]), variable(["Tank_Pressure"])],
         truncated: false,
@@ -783,11 +783,7 @@ describe("Read", () => {
     let search: task.Command;
     try {
       await dragNode(folder.name, held);
-      search = await awaitCommand(
-        streamer,
-        first.scan.key,
-        OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
-      );
+      search = await awaitCommand(streamer, first.scan.key, "browse_variables");
     } finally {
       streamer.close();
     }
@@ -834,7 +830,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan, draft, statuses } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: { channels: [], truncated: false, skipped: [] },
     });
     await dragNode(folder.name, held);
@@ -857,7 +853,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: true,
@@ -879,7 +875,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: false,
@@ -901,7 +897,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan, draft, statuses } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       variant: "error",
       message: "Failed to browse",
     });
