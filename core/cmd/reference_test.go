@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/synnaxlabs/synnax/cmd"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,51 +51,48 @@ func otherPlatformFlags(goos string) []string {
 // page lists but that are not in flags. A flag named only in prose counts as
 // documented, but it is not checked as a listed flag, since prose can name the flags of
 // other programs.
-func compareFlags(flags []string, page string) (missing, extra []string) {
-	named := make(map[string]bool)
+func compareFlags(flags set.Set[string], page string) (missing, extra []string) {
+	named := make(set.Set[string])
 	for _, m := range namedFlag.FindAllStringSubmatch(page, -1) {
-		named[m[1]] = true
+		named.Add(m[1])
 	}
-	for _, f := range flags {
-		if !named[f] && !slices.Contains(missing, f) {
+	for f := range flags {
+		if !named.Contains(f) {
 			missing = append(missing, f)
 		}
 	}
+	slices.Sort(missing)
 	for _, m := range listedFlag.FindAllStringSubmatch(page, -1) {
 		f := m[1] + m[2] + m[3]
-		if !slices.Contains(flags, f) && !slices.Contains(extra, f) {
+		if !flags.Contains(f) && !slices.Contains(extra, f) {
 			extra = append(extra, f)
 		}
 	}
 	return missing, extra
 }
 
-func commandFlags(c *cobra.Command) []string {
-	var flags []string
+func addCommandFlags(c *cobra.Command, flags set.Set[string]) {
+	// Cobra adds the help flag only when the command runs.
+	c.InitDefaultHelpFlag()
 	visit := func(f *pflag.Flag) {
-		if !f.Hidden && f.Name != "help" && !slices.Contains(flags, f.Name) {
-			flags = append(flags, f.Name)
+		if !f.Hidden {
+			flags.Add(f.Name)
 		}
 	}
 	c.Flags().VisitAll(visit)
 	c.PersistentFlags().VisitAll(visit)
 	for _, sub := range c.Commands() {
 		if !sub.Hidden {
-			for _, f := range commandFlags(sub) {
-				if !slices.Contains(flags, f) {
-					flags = append(flags, f)
-				}
-			}
+			addCommandFlags(sub, flags)
 		}
 	}
-	return flags
 }
 
 var _ = Describe("Reference page", func() {
 	Describe("compareFlags", func() {
 		It("Should return a flag that the page does not name", func() {
 			missing, extra := compareFlags(
-				[]string{"listen", "data"},
+				set.New("listen", "data"),
 				"<Field.Item name=\"--listen\" short=\"-l\">\n",
 			)
 			Expect(missing).To(Equal([]string{"data"}))
@@ -103,7 +101,7 @@ var _ = Describe("Reference page", func() {
 
 		It("Should count a flag named in prose as documented", func() {
 			missing, _ := compareFlags(
-				[]string{"version"},
+				set.New("version"),
 				"The `version` command, or `synnax --version`, prints the version.\n",
 			)
 			Expect(missing).To(BeEmpty())
@@ -111,7 +109,7 @@ var _ = Describe("Reference page", func() {
 
 		It("Should return each listed flag that does not exist", func() {
 			missing, extra := compareFlags(
-				[]string{"file"},
+				set.New("file"),
 				"<Field.Item name=\"--old\">\n\n"+
 					"- `--file` -> the binary.\n"+
 					"- `--gone` -> a removed flag.\n\n"+
@@ -122,17 +120,18 @@ var _ = Describe("Reference page", func() {
 		})
 
 		It("Should not return a flag that the page names only in prose", func() {
-			_, extra := compareFlags(nil, "A Driver that reads `--api-key` works.\n")
+			_, extra := compareFlags(
+				set.New[string](),
+				"A Driver that reads `--api-key` works.\n",
+			)
 			Expect(extra).To(BeEmpty())
 		})
 	})
 
 	It("Should name every flag of the synnax command and list no other", func() {
 		page := string(MustSucceed(os.ReadFile(referencePage)))
-		flags := append(
-			commandFlags(cmd.NewCmd(start.Options{})),
-			otherPlatformFlags(runtime.GOOS)...,
-		)
+		flags := set.New(otherPlatformFlags(runtime.GOOS)...)
+		addCommandFlags(cmd.NewCmd(start.Options{}), flags)
 		missing, extra := compareFlags(flags, page)
 		Expect(missing).To(BeEmpty(), "flags missing from %s", referencePage)
 		Expect(extra).To(BeEmpty(), "flags in %s that do not exist", referencePage)
