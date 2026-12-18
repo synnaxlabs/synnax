@@ -127,7 +127,7 @@ var _ = Describe("Compile", func() {
 			DataType:   telem.Int64T,
 			Expression: "return base2 + 1",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -138,6 +138,40 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Channel.Key()).To(Equal(calc.Key()))
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 	})
+
+	It("Should compile an operation with no window duration that a channel resets",
+		func(ctx SpecContext) {
+			channels := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+				{Name: UniqueChannelName(), DataType: telem.BooleanT, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+			})).To(Succeed())
+			base, reset := channels[0], channels[1]
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base.Name,
+				Operations: []calculation.Operation{{
+					Variant: calculation.MaxOperation{
+						Window: calculation.Window{Reset: new(reset.Key())},
+					},
+				}},
+			}))
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			Expect(mod.Dependencies.Reads.Slice()).
+				To(ContainElements(base.Key(), reset.Key()))
+			Expect(mod.Nodes).To(ContainElement(HaveField(
+				"Key",
+				"on_reset_"+reset.Key().String(),
+			)))
+		},
+	)
 
 	It("Should compile with multiple dependencies", func(ctx SpecContext) {
 		channels := []channel.Channel{
@@ -235,7 +269,7 @@ var _ = Describe("Compile", func() {
 			DataType:   telem.Int64T,
 			Expression: "return op_0 * 2",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -499,7 +533,7 @@ var _ = Describe("Check", func() {
 		Expect(check(ctx, out, calculation.Calculation{
 			Expression: "return " + base.Name + " * 2.0",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		})).To(Succeed())
 	})
@@ -514,7 +548,7 @@ var _ = Describe("Check", func() {
 		Expect(check(ctx, out, calculation.Calculation{
 			Expression: `return "a"`,
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		})).To(MatchError(ContainSubstring(
 			"type mismatch: str is not compatible with numeric in edge from " +
@@ -559,7 +593,7 @@ var _ = Describe("Check", func() {
 })
 
 var _ = Describe("HasDerivative", func() {
-	window := calculation.Window{Duration: telem.Second}
+	window := calculation.Window{Duration: new(telem.Second)}
 	DescribeTable("Should report whether the operations hold a derivative", func(
 		ops []calculation.Operation,
 		expected bool,

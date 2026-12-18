@@ -336,7 +336,7 @@ func apply[A patch.Action](state Table, a A) (Table, error) {
 	if err != nil {
 		return Table{}, err
 	}
-	if err = state.Patch(c); err != nil {
+	if err := state.Patch(c); err != nil {
 		return Table{}, err
 	}
 	return state, nil

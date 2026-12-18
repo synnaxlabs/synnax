@@ -129,11 +129,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Indexes: s.indexes.all(),
 		References: append(
 			s.indexes.references(),
-			channelsReference(),
+			s.channelsReference(),
 		),
 		Migrations: newMigrations(),
-		// A channel or named color delete, or a retarget, rewrites the line plot
-		// outside any line plot write, so the service sends it as a create.
+		// A named color delete, or a retarget, rewrites the line plot outside any line
+		// plot write, so the service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, p *LinePlot) error {
 			s.state.Dispatcher().
 				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: *p}))

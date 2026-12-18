@@ -22,6 +22,7 @@ import {
   DataType,
   type destructor,
   MultiSeries,
+  narrow,
   primitive,
   resolveWindow,
   type Series,
@@ -59,7 +60,9 @@ export interface Client {
   feed: Pick<framer.Feed, "subscribe" | "firstTime">;
   channels: {
     retrieve: (ch: channel.Key | string) => Promise<channel.Channel>;
-    watch: (key: channel.Key) => Pick<query.Live<channel.Channel>, "onChange">;
+    watch: (
+      key: channel.Key,
+    ) => Pick<query.Live<channel.Channel>, "getCached" | "onChange">;
   };
   /** @returns the current time on the Core's clock, which stamps every sample. */
   now: () => TimeStamp;
@@ -99,10 +102,26 @@ export class FailureReporter {
     this.status = DELETED_STATUS;
   }
 
-  /** Posts a subscription's status when it is an error, and resets on any other. */
-  observe(s: cstatus.Status): void {
-    if (s.variant === "error") this.post(s);
-    else this.reset();
+  /**
+   * Posts a subscription's status when it is an error, and resets on any other. A read
+   * of a channel the Core does not hold reports it as deleted, as report does.
+   * @returns true when the channel is deleted.
+   */
+  observe(s: cstatus.Status): boolean {
+    if (s.variant !== "error") {
+      this.reset();
+      return false;
+    }
+    if (
+      "details" in s &&
+      narrow.isObject(s.details) &&
+      NotFoundError.matches(s.details.error)
+    ) {
+      this.delete();
+      return true;
+    }
+    this.post(s);
+    return false;
   }
 
   reset(): void {
@@ -303,7 +322,7 @@ class ChannelValue<V>
     });
     subscription.onChange(() => {
       const snapshot = subscription.value(key);
-      this.failures.observe(snapshot.status);
+      if (this.failures.observe(snapshot.status)) return this.delete();
       this.convert(snapshot);
       // A history change that rewrites the newest sample notifies too, so the value
       // redraws. Consumers that count arrivals compare its appended count.
@@ -418,6 +437,7 @@ export class ChannelData
   private readonly failures: FailureReporter;
   private readonly retryNotifier = new sync.Notifier();
   private readonly breaker: breaker.Breaker;
+  private unwatch: destructor.Destructor | null = null;
 
   constructor(
     client: Client | null,
@@ -481,7 +501,14 @@ export class ChannelData
     const { end, streaming, stretches } = snapshot;
     this.streaming = streaming === true;
     const status = this.status();
-    this.failures.observe(status);
+    if (this.failures.observe(status)) {
+      this.drop();
+      return {
+        data: [bounds.INVALID, new MultiSeries()],
+        status: DELETED_STATUS,
+        aggregation: this.aggregation(),
+      };
+    }
     const { time } = this.props;
     const series = this.served(snapshot);
     const timestamps = (time || ch.dataType.equals(DataType.TIMESTAMP)) && !this.xy;
@@ -750,6 +777,12 @@ export class ChannelData
         [this.channel, this.xy] = [{ key, dataType, isIndex }, xy];
         this.breaker.reset();
         this.failures.reset();
+        const live = client.channels.watch(key);
+        this.unwatch = live.onChange((r) => {
+          if (query.Deleted.matches(r)) this.delete();
+        });
+        // The Core can delete the channel between its retrieval and the watch.
+        if (query.Deleted.matches(live.getCached())) return this.delete();
         return this.observer.notify();
       } catch (e) {
         if (generation !== this.generation) return;
@@ -764,9 +797,22 @@ export class ChannelData
       }
   }
 
-  override cleanup(): void {
-    this.generation++;
-    this.retryNotifier.notify();
+  // Stops reading a channel the Core deleted, and drops its samples. The source stays
+  // valid, so it never retrieves the channel again.
+  private delete(): void {
+    this.drop();
+    this.observer.notify();
+  }
+
+  private drop(): void {
+    this.unwatch?.();
+    this.unwatch = null;
+    this.release();
+    this.loading = false;
+    this.failures.delete();
+  }
+
+  private release(): void {
     this.draw?.close();
     this.draw = null;
     this.drawStatus = undefined;
@@ -776,8 +822,16 @@ export class ChannelData
     this.backAsked = false;
     this.streaming = false;
     this.hold(new MultiSeries(), undefined);
-    this.valid = false;
     this.channel = null;
+  }
+
+  override cleanup(): void {
+    this.generation++;
+    this.retryNotifier.notify();
+    this.unwatch?.();
+    this.unwatch = null;
+    this.release();
+    this.valid = false;
     this.loading = true;
     this.failures.reset();
   }

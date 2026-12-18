@@ -10,7 +10,11 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
-import { type Action, dispatchReqZ } from "@/auth/password/actions.gen";
+import {
+  type Action,
+  dispatchReqZ,
+  setUsernamePayloadZ,
+} from "@/auth/password/actions.gen";
 import { type Key, type Password, passwordZ } from "@/auth/password/types.gen";
 import { type Credentials, type Session, sessionZ } from "@/auth/types.gen";
 import { resource } from "@/resource";
@@ -24,9 +28,8 @@ export interface CreateParams {
   password: string;
 }
 
-const createReqZ = z.object({
+const createReqZ = setUsernamePayloadZ.extend({
   subject: resource.idZ.optional(),
-  username: z.string(),
   password: z.string(),
 });
 
@@ -115,7 +118,10 @@ export class Client {
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
    * @throws {PasswordExistsError} when the user already has a password.
-   * @throws {ValidationError} when the username or password is empty.
+   * @throws {ValidationError} when the password is empty.
+   * @throws {ValidationError} when the username breaks the username rule of the Core.
+   * @throws {Error} when the username is empty or has more than 64 characters. The
+   * client checks it before it sends the request.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -175,7 +181,10 @@ export class Client {
    * @throws {AuthError} when another user holds the username that the actions set.
    * @throws {AccessDeniedError} when the caller may not update the password's user.
    * @throws {NotFoundError} when no password has the key.
-   * @throws {ValidationError} when an action sets an empty username.
+   * @throws {ValidationError} when an action sets a username that breaks the
+   * username rule of the Core.
+   * @throws {Error} when an action sets a username that is empty or has more than 64
+   * characters. The client checks it before it sends the request.
    */
   async dispatch(key: Key, ...actions: Action[]): Promise<void> {
     const generation = this.config.generation();
