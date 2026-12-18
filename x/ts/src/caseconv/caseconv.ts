@@ -235,6 +235,17 @@ const getSchemaShape = (
   return null;
 };
 
+/** @returns the schema of the field that a shape declares as key or as alt. */
+const getField = (
+  shape: Record<string, z.ZodType>,
+  key: string,
+  alt: string,
+): z.ZodType | undefined => {
+  if (Object.hasOwn(shape, key)) return shape[key];
+  if (Object.hasOwn(shape, alt)) return shape[alt];
+  return undefined;
+};
+
 const snakeToCamelStr = (str: string): string => {
   if (str.length === 0) return str;
   const hasUnderscore = str.indexOf("_") !== -1;
@@ -341,7 +352,7 @@ const createConverter = (
       // The schema keys are camelCase, so key matches in camelToSnake and nkey matches
       // in snakeToCamel.
       const propSchema: z.ZodType | undefined =
-        shape != null ? (shape[key] ?? shape[nkey] ?? undefined) : undefined;
+        shape != null ? getField(shape, key, nkey) : undefined;
       const decode = decoderOf(
         shape != null ? propSchema : getRecordValueSchema(schema),
       );
@@ -511,7 +522,7 @@ const createPathConverter =
       if (keysKept) s = getRecordValueSchema(s);
       else {
         const shape = getSchemaShape(s, selector(discriminators, src) ?? d);
-        s = shape != null ? (shape[seg] ?? shape[next]) : getRecordValueSchema(s);
+        s = shape != null ? getField(shape, seg, next) : getRecordValueSchema(s);
       }
       const obj = narrow.isObject(d) ? d : undefined;
       d = obj?.[seg] ?? obj?.[next];
