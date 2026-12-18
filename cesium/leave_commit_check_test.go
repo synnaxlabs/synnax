@@ -197,7 +197,7 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()
-		return DeferCloseContext(openDBOnFS(ctx, fs, opts...))
+		return mustOpenDBOnFS(ctx, fs, opts...)
 	}
 	channels := func(ctx SpecContext, db *cesium.DB) (idx, data cesium.ChannelKey) {
 		GinkgoHelper()
@@ -239,6 +239,7 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 			for batch := range slices.Chunk(leaveSteps(n, again), 1024) {
 				fs = xfs.NewMem()
 				db = openDBOnFS(ctx, fs, opts...)
+				stopRun := StartRun(db.Run)
 				outcomes := make([]outcome, 0, len(batch))
 				for _, steps := range batch {
 					idx, data := channels(ctx, db)
@@ -291,12 +292,15 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 					Expect(held).To(Equal(wrote[:len(held)]), fmt.Sprint(steps))
 					outcomes = append(outcomes, outcome{idx, data, steps, held})
 				}
+				stopRun()
 				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fs, opts...)
+				stopRun = StartRun(db.Run)
 				for _, o := range outcomes {
 					Expect(readLeave(ctx, db, o.idx, o.data)).
 						To(Equal(o.held), fmt.Sprint(o.steps))
 				}
+				stopRun()
 				Expect(db.Close(ctx)).To(Succeed())
 			}
 		},

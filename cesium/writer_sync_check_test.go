@@ -170,6 +170,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				disk := MustSucceed(fault.New(fault.Config{}))
 				count := &stopCount{at: at}
 				db := openDBOnFS(ctx, stopFS{FS: disk, count: count})
+				stopRun := StartRun(db.Run)
 				Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 				persist, writers := scenario(ctx, db, keys)
 				count.armed = true
@@ -206,6 +207,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				for _, w := range writers {
 					Expect(w.Close(ctx)).To(Or(Succeed(), MatchError(errStopped)))
 				}
+				stopRun()
 				Expect(db.Close(ctx)).To(Succeed())
 				if persisted {
 					break
