@@ -61,9 +61,8 @@ type RunBufGenerateResult struct {
 // since the previous successful run, the run is scoped via `--path` so protoc only
 // runs over the slice that changed.
 //
-// After a run, formatters rewrite the outputs as FormatBufOutputs does. The output
-// stamp covers the formatted bytes, so a failed format leaves it stale and forces a
-// full run next time.
+// After a run, formatters rewrite the outputs. The output stamp covers the formatted
+// bytes, so a failed format leaves it stale and forces a full run next time.
 func RunBufGenerate(
 	ctx context.Context,
 	repoRoot string,
@@ -101,7 +100,7 @@ func RunBufGenerate(
 		)
 	}
 	cache.PutStamp(bufGenerateStampKey, inStamp)
-	if _, err := FormatBufOutputs(ctx, repoRoot, formatters, 0); err != nil {
+	if err := formatBufOutputs(ctx, repoRoot, formatters); err != nil {
 		return RunBufGenerateResult{}, err
 	}
 	postOut, err := bufOutputStamp(ctx, repoRoot)
@@ -252,58 +251,55 @@ func walkExtensions(
 	return out, nil
 }
 
-// FormatBufOutputs runs the configured formatter chain over every .pb.go and
+// formatBufOutputs runs the configured formatter chain over every .pb.go and
 // _grpc.pb.go file `buf generate` produced in the repo, writing back any whose
 // canonical bytes differ. This restores the license header (and re-applies gofmt) to
 // protoc's raw output, which otherwise lands on disk header-less.
 //
-// Returns the count of files actually rewritten. The walk is bounded by the same
-// skip-list as findProtoFiles, so vendor / .oracle / build directories are not touched.
+// The walk is bounded by the same skip-list as findProtoFiles, so vendor / .oracle /
+// build directories are not touched.
 //
 // Idempotent: re-running over already-canonical files is a no-op because the license
 // formatter detects an existing header (any year) and returns the content unchanged,
 // and gofmt is stable.
-func FormatBufOutputs(
+func formatBufOutputs(
 	ctx context.Context,
 	repoRoot string,
 	formatters *format.Registry,
-	workers int,
-) (int, error) {
+) error {
 	files, err := FindPbGoFiles(repoRoot)
 	if err != nil {
-		return 0, errors.Wrap(err, "scan .pb.go files")
+		return errors.Wrap(err, "scan .pb.go files")
 	}
 	if len(files) == 0 {
-		return 0, nil
+		return nil
 	}
 
 	batch := make([]format.File, len(files))
 	for i, path := range files {
 		raw, err := paths.ReadFile(path, repoRoot)
 		if err != nil {
-			return 0, errors.Wrapf(err, "read %s", path)
+			return errors.Wrapf(err, "read %s", path)
 		}
 		batch[i] = format.File{Path: path, Content: raw}
 	}
 
-	formatted := formatters.FormatBatch(ctx, batch, workers)
+	formatted := formatters.FormatBatch(ctx, batch, 0)
 	for _, f := range formatted {
 		if f.Err != nil {
-			return 0, errors.Wrap(f.Err, "format buf outputs")
+			return errors.Wrap(f.Err, "format buf outputs")
 		}
 	}
 
-	var written int
 	for i, f := range formatted {
 		if string(batch[i].Content) == string(f.Content) {
 			continue
 		}
 		if err := os.WriteFile(files[i], f.Content, 0o644); err != nil {
-			return written, errors.Wrapf(err, "write %s", files[i])
+			return errors.Wrapf(err, "write %s", files[i])
 		}
-		written++
 	}
-	return written, nil
+	return nil
 }
 
 // hashFiles sorts files and returns one "path:sha256" entry for each, with the path

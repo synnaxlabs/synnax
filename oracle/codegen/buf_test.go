@@ -308,20 +308,19 @@ var _ = Describe("RunBufGenerate scoping", func() {
 	)
 })
 
-var _ = Describe("FormatBufOutputs", func() {
+var _ = Describe("RunBufGenerate formatting", func() {
 	var (
 		root string
 		dir  *os.Root
-		r    *format.Registry
 	)
 
 	BeforeEach(func() {
-		root = GinkgoT().TempDir()
+		if _, err := exec.LookPath("buf"); err != nil {
+			Skip("buf not on PATH")
+		}
+		root = fixture()
 		dir = MustSucceed(os.OpenRoot(root))
 		DeferCleanup(dir.Close)
-		Expect(dir.Mkdir("x", 0o755)).To(Succeed())
-		r = format.NewRegistry()
-		r.Register(".go", format.NewGo())
 	})
 
 	write := func(rel, content string) {
@@ -329,17 +328,21 @@ var _ = Describe("FormatBufOutputs", func() {
 		Expect(dir.WriteFile(rel, []byte(content), 0o644)).To(Succeed())
 	}
 
-	It("Should rewrite only the outputs that change", func(ctx SpecContext) {
+	It("Should format the buf outputs", func(ctx SpecContext) {
 		write("x/a.pb.go", "package x\n\nvar  A = 1\n")
 		write("x/b.pb.go", "package x\n\nvar B = 1\n")
-		Expect(codegen.FormatBufOutputs(ctx, root, r, 1)).To(Equal(1))
+		cache := format.LoadCache(root)
+		MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
 		Expect(dir.ReadFile("x/a.pb.go")).To(Equal([]byte("package x\n\nvar A = 1\n")))
 		Expect(dir.ReadFile("x/b.pb.go")).To(Equal([]byte("package x\n\nvar B = 1\n")))
 	})
 
 	It("Should return an error when an output does not format", func(ctx SpecContext) {
 		write("x/a.pb.go", "package x\n\nvar = \n")
-		Expect(codegen.FormatBufOutputs(ctx, root, r, 1)).Error().To(MatchError(And(
+		cache := format.LoadCache(root)
+		Expect(codegen.RunBufGenerate(
+			ctx, root, nil, goFormatters(), cache,
+		)).Error().To(MatchError(And(
 			ContainSubstring("format buf outputs"),
 			ContainSubstring(filepath.Join(root, "x", "a.pb.go")),
 		)))
