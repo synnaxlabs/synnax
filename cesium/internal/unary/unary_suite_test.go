@@ -62,6 +62,6 @@ func writeIndexed(
 	index, data telem.Series,
 ) {
 	GinkgoHelper()
-	Expect(unary.Write(ctx, indexDB, start, index)).To(Succeed())
-	Expect(unary.Write(ctx, db, start, data)).To(Succeed())
+	Expect(testutil.WriteUnary(ctx, indexDB, start, index)).To(Succeed())
+	Expect(testutil.WriteUnary(ctx, db, start, data)).To(Succeed())
 }

@@ -118,8 +118,7 @@
     "https://bcr.bazel.build/modules/boringssl/0.20241024.0/MODULE.bazel": "b540cff73d948cb79cb0bc108d7cef391d2098a25adabfda5043e4ef548dbc87",
     "https://bcr.bazel.build/modules/boringssl/0.20260413.0/MODULE.bazel": "f10930bd8ebc5f571be21f6c3503b8bec48bae852fda7958b1181c2ff7cb4fa0",
     "https://bcr.bazel.build/modules/boringssl/0.20260616.0/MODULE.bazel": "ce7110330099b915f8ee2645df8fe456cd5a07948865a85cbd6cc49c97205dcf",
-    "https://bcr.bazel.build/modules/boringssl/0.20260929.0/MODULE.bazel": "6e1f31b52510f9cb78a6ac24035617a091664ea3b086af5a2d50057e98619e04",
-    "https://bcr.bazel.build/modules/boringssl/0.20260929.0/source.json": "fac11c1605b2d83da089d954ff10faf1b3db92715de819e032e9265d2a3b2018",
+    "https://bcr.bazel.build/modules/boringssl/0.20260616.0/source.json": "ac651101c24fe33ded00d5a2a94975db77ff53eda09e7b6b6befc83e4881eaea",
     "https://bcr.bazel.build/modules/buildozer/8.5.1/MODULE.bazel": "a35d9561b3fc5b18797c330793e99e3b834a473d5fbd3d7d7634aafc9bdb6f8f",
     "https://bcr.bazel.build/modules/buildozer/8.5.1/source.json": "e3386e6ff4529f2442800dee47ad28d3e6487f36a1f75ae39ae56c70f0cd2fbd",
     "https://bcr.bazel.build/modules/c-ares/1.15.0/MODULE.bazel": "ba0a78360fdc83f02f437a9e7df0532ad1fbaa59b722f6e715c11effebaa0166",
@@ -232,8 +231,7 @@
     "https://bcr.bazel.build/modules/libpfm/4.11.0/MODULE.bazel": "45061ff025b301940f1e30d2c16bea596c25b176c8b6b3087e92615adbd52902",
     "https://bcr.bazel.build/modules/mbedtls/3.6.0/MODULE.bazel": "8e380e4698107c5f8766264d4df92e36766248447858db28187151d884995a09",
     "https://bcr.bazel.build/modules/mbedtls/3.6.7/MODULE.bazel": "93022414b1cbf149efc1c904a16d6b18b03a73ee0e01518404cceeb780d22a41",
-    "https://bcr.bazel.build/modules/mbedtls/3.6.8/MODULE.bazel": "d60aa335dcb394781b8a50fa4a8c5095004c1805bf3a3b2f4560565fc4c972d0",
-    "https://bcr.bazel.build/modules/mbedtls/3.6.8/source.json": "8ded9fca8ffbae45770da176fde385390552c6b189b8049dc6fe52cd4fb2b04e",
+    "https://bcr.bazel.build/modules/mbedtls/3.6.7/source.json": "6f805859f925f191394ee7a773a7e76c16bf53ebf011f1bbff5e03834dc3e5af",
     "https://bcr.bazel.build/modules/nghttp2/1.65.0.bcr.1/MODULE.bazel": "aab6e3f47326cd049cbef4a8defbe2f2a5c6e49ab59405bb70fb995927293ff5",
     "https://bcr.bazel.build/modules/nghttp2/1.65.0.bcr.1/source.json": "ba8ec6555e45e52f8a7025325d486c31497c3f1e1059ddc0efb9fb42ecba5128",
     "https://bcr.bazel.build/modules/nlohmann_json/3.11.3/MODULE.bazel": "87023db2f55fc3a9949c7b08dc711fae4d4be339a80a99d04453c4bb3998eefc",
@@ -633,7 +631,7 @@
     "@@grpc+//bazel:extensions.bzl%exec_properties": {
       "general": {
         "bzlTransitiveDigest": "C9g6ijTS6Lje+XG5c5mDmAaZaTlui4lk3BEeg1bUjFA=",
-        "usagesDigest": "DnFkcYnykYwCIKpoMG+5yF+24o5Nfa6VB0neLtDhDiA=",
+        "usagesDigest": "aj+fchWEw9CuRvSzte9GNmz1uJ6EMtDjMXwSbDT46EE=",
         "recordedInputs": [
           "REPO_MAPPING:grpc+,bazel_toolchains grpc++http_archive+bazel_toolchains"
         ],

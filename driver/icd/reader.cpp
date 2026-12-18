@@ -25,6 +25,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -247,7 +248,10 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         }
         auto idx = std::ranges::find(m.indexes, key, &Index::key);
         if (idx == m.indexes.end()) idx = m.indexes.insert(idx, Index{.key = key});
-        if (index_field) idx->field = i;
+        if (index_field) {
+            idx->field = i;
+            idx->name = ch.name;
+        }
         m.groups.emplace_back(idx - m.indexes.begin());
     }
     if (rm.index.has_value() && !m.index_field.has_value())
@@ -427,6 +431,7 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
         this->decoder
     );
     this->failed.clear();
+    this->dropped.clear();
     if (err || !i.has_value()) return {i, err};
     this->add(*i, received, fr, cap, nan_filled);
     return {i, x::errors::NIL};
@@ -442,6 +447,7 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     const bool nan_filled
 ) {
     this->failed.clear();
+    this->dropped.clear();
     auto *binary = std::get_if<codec::Binary>(&this->decoder);
     if (binary == nullptr)
         return {
@@ -493,12 +499,20 @@ void Reader::add(
             this->present[*group] = false;
     for (std::size_t g = 0; g < m.indexes.size(); g++) {
         if (!this->present[g]) continue;
-        const auto &[key, field] = m.indexes[g];
-        series(fr, key, x::telem::TIMESTAMP_T, cap, m.index_positions[g])
-            .write(
-                field.has_value() ? samples[*field].at<x::telem::Timestamp>(0)
-                                  : received
+        auto &idx = m.indexes[g];
+        const auto ts = idx.field.has_value()
+                          ? samples[*idx.field].at<x::telem::Timestamp>(0)
+                          : received;
+        if (idx.field.has_value() && idx.last.has_value() && ts <= *idx.last) {
+            this->present[g] = false;
+            this->dropped.push_back(
+                {.channel = idx.key, .stalled = received - idx.written}
             );
+            continue;
+        }
+        idx.last = ts;
+        idx.written = received;
+        series(fr, idx.key, x::telem::TIMESTAMP_T, cap, m.index_positions[g]).write(ts);
     }
     for (std::size_t k = 0; k < samples.size(); k++) {
         if (k == m.index_field) continue;
@@ -511,5 +525,26 @@ void Reader::add(
         else if (!samples[k].empty())
             series(fr, m.channels[k], dt, cap, m.positions[k]).write(samples[k]);
     }
+}
+
+std::string Reader::stall_warning(const x::telem::TimeSpan delay) const {
+    std::vector<std::string> names;
+    for (const auto &d: this->dropped) {
+        if (d.stalled < delay) continue;
+        for (const auto &m: this->messages)
+            for (const auto &idx: m.indexes)
+                if (idx.key == d.channel) names.push_back(idx.name);
+    }
+    if (names.empty()) return "";
+    return "The timestamps of " + x::strings::join(names, ", ") +
+           " have not increased for " + delay.to_string() +
+           " or more, so the Driver drops their samples. Check that the device "
+           "updates its clock";
+}
+
+void Reader::reset() {
+    for (auto &m: this->messages)
+        for (auto &idx: m.indexes)
+            idx.last.reset();
 }
 }

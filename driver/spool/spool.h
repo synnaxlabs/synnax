@@ -149,6 +149,21 @@ first_timestamp(const Header &header, const x::telem::Frame &fr);
 std::optional<x::telem::Timestamp>
 end_timestamp(const Header &header, const x::telem::Frame &fr);
 
+/// @returns the channels of header that a writer opens on while the authority filter
+/// drops dropped: each channel that is not dropped and whose index is not dropped.
+/// @param dropped sorted, as from Reader::dropped after a sort.
+Header present(const Header &header, const std::vector<std::uint32_t> &dropped);
+
+/// @returns the channels of header that the authority filter kept while it dropped
+/// their index.
+/// @param dropped sorted, as from Reader::dropped after a sort.
+std::set<std::uint32_t>
+orphans(const Header &header, const std::vector<std::uint32_t> &dropped);
+
+/// @brief removes the series of orphaned from fr.
+/// @returns the samples it removed.
+std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr);
+
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {
     /// @brief the path of the file after the spool renamed it.
@@ -206,7 +221,8 @@ class Writer {
     /// @brief marks the channels of frame that the segment does not mark yet.
     void mark(const x::telem::Frame &frame);
 
-    x::errors::Error put(const x::telem::Frame &frame);
+    x::errors::Error
+    put(const x::telem::Frame &frame, const std::vector<std::uint32_t> &dropped);
     x::errors::Error
     fail(const x::errors::Error &err, std::uint64_t reserved, std::uint64_t marker);
     x::errors::Error synced(const x::errors::Error &err);
@@ -225,14 +241,18 @@ public:
     /// writer refuses every later frame, so the segment has no gaps.
     /// @param frame the frame to append. Each of its channels must be in the header,
     /// with the data type of the header.
+    /// @param dropped the channels of the header that the authority filter dropped
+    /// from the frame, which Reader::dropped gives back.
     /// @returns FULL when the spool has no room for the frame now. TOO_LARGE when the
     /// encoded frame is larger than Config::max_payload or Config::cap. MISMATCH when
-    /// the frame does not match the header. BASE_ERROR when the writer is closed or the
+    /// the frame does not match the header, or a dropped channel is not in the header
+    /// or is in the frame. BASE_ERROR when the writer is closed or the
     /// disk fails. After a write fails to store a valid frame, the writer returns the
     /// same error for every later frame. Spool::refused counts each of these frames.
     /// When only the sync after the frame fails, the frame stays in the segment, and
     /// readers can read it.
-    x::errors::Error write(const x::telem::Frame &frame);
+    x::errors::Error
+    write(const x::telem::Frame &frame, const std::vector<std::uint32_t> &dropped = {});
 
     /// @returns true when the last write put its frame in the segment, also when it
     /// returned the error of the sync after the frame.
@@ -280,6 +300,7 @@ class Reader {
     std::unique_ptr<journal::Reader> file;
     std::uint64_t pos = 0;
     x::errors::Error failed;
+    std::vector<std::uint32_t> dropped_keys;
     /// @brief true when a claim skips the segment while the reader is open.
     bool counted = true;
 
@@ -302,6 +323,11 @@ public:
     /// read returns it, so the reader never skips a record. Open a new reader to try
     /// again.
     std::pair<std::optional<x::telem::Frame>, x::errors::Error> read();
+
+    /// @returns the channels that the authority filter dropped from the last frame
+    /// read, as Writer::write got them. A segment from before the Driver recorded them
+    /// has none.
+    [[nodiscard]] const std::vector<std::uint32_t> &dropped() const;
 
     /// @brief persists the read offset after the last frame read, so a reader opened
     /// later starts from it.

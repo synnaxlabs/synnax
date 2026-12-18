@@ -293,6 +293,17 @@ describe("OPCUA.Device bindings", async () => {
     );
   });
 
+  it("should reject a read of a node whose namespace URI is not UTF-8", async () => {
+    const server = await create();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
+    const ch = await createChannel(false, await createChannel(true));
+    const after = deep.copy(bindings);
+    after.reads.push({ node: "nsu=urn:%FF;s=Tag", field: "", channel: ch });
+    await expect(
+      OPCUA.Device.writeBindings(client, server.key, bindings, after),
+    ).rejects.toThrow("malformed namespace URI");
+  });
+
   it("should find the command of a node in the form the Core stores", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);

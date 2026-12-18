@@ -446,7 +446,7 @@ func (f *Factory) configureStreamTask(
 		return nil, err
 	}
 	if cfg.AutoStart && cmdKey == driver.NoCommand {
-		if err = st.Start(ctx, cmdKey); err != nil {
+		if err := st.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}

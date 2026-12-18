@@ -507,11 +507,9 @@ func (p SetLinePayload) Handle(state LinePlot) (LinePlot, error) {
 // Handle inserts the rule if no rule with the same key exists, otherwise
 // replaces the existing entry in place.
 func (p SetRulePayload) Handle(state LinePlot) (LinePlot, error) {
-	for i := range state.Rules {
-		if state.Rules[i].Key == p.Rule.Key {
-			state.Rules[i] = p.Rule
-			return state, nil
-		}
+	if r := rulePointer(&state, p.Rule.Key); r != nil {
+		*r = p.Rule
+		return state, nil
 	}
 	state.Rules = append(state.Rules, p.Rule)
 	return state, nil

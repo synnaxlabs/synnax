@@ -90,8 +90,10 @@ Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
 
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
-Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
-stops. Use it for tests and development, not for production.
+Keeps all data in memory. The Core loses all data when it stops. It writes no data to
+disk, but it still writes a log file when you set `--log-file-path`. Use it for tests
+and development, not for production. Without `--password`, the Core prints a random root
+password to standard error at each start.
 
 </Field.Item>
 
@@ -179,10 +181,13 @@ The username of the root user. The Core applies it at every start. See
 
 </Field.Item>
 
-<Field.Item name="--password" type="string" default='"seldon"' env="SYNNAX_PASSWORD">
+<Field.Item name="--password" type="string" env="SYNNAX_PASSWORD">
 
-The password of the root user. At every start, the Core sets the root password to this
-value. See [the root user](/reference/enterprise/users#the-root-user).
+The password of the root user. When you set it, the Core sets the root password to this
+value at every start. Without it, a new Core writes a random password to the
+`root-password` file in its data directory, and an existing Core keeps its root
+password. A Core with `--mem` prints the random password to standard error and writes no
+file. See [the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 
@@ -363,9 +368,20 @@ The number of worker threads for task operations in the embedded Driver, from 1 
 
 </Field.Item>
 
-<Field.Item name="--log-file-path" type="path" default='"./synnax-logs/synnax.log"' env="SYNNAX_LOG_FILE_PATH">
+<Field.Item name="--log-file-path" type="path" default='""' env="SYNNAX_LOG_FILE_PATH">
 
-The file where the Core writes its logs.
+The file where the Core writes its logs, as JSON. When it is empty, the Core writes logs
+only to standard output. When the folder of the file does not exist, the Core creates
+it. Only the user that runs the Core can open that folder and its files. On Windows,
+SYSTEM and the local Administrators group can too. On Linux and macOS, the folder has
+mode `0700` and each file has mode `0600`.
+
+In the Docker image, the Core runs as the `nonroot` user. The entrypoint creates the
+folder of a path that `--log-file-path` or `SYNNAX_LOG_FILE_PATH` sets, but not of a
+path that a config file sets. Put that path in a folder that `nonroot` can write.
+
+A log file and its old files use up to `--log-file-max-size` ×
+(`--log-file-max-backups` + 1) MB of disk, which is 300 MB with the defaults.
 
 </Field.Item>
 
@@ -434,7 +450,6 @@ Example files:
   "node-cert": "node.crt",
   "node-key": "node.key",
   "username": "synnax",
-  "password": "seldon",
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
@@ -447,7 +462,7 @@ Example files:
   "task-poll-interval": "1s",
   "task-shutdown-timeout": "30s",
   "task-worker-count": 4,
-  "log-file-path": "./synnax-logs/synnax.log",
+  "log-file-path": "",
   "log-file-max-size": 50,
   "log-file-max-backups": 5,
   "log-file-max-age": 30,
@@ -470,7 +485,7 @@ ca-cert: ca.crt
 node-cert: node.crt
 node-key: node.key
 username: synnax
-password: seldon
+# password: your-password
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
@@ -483,7 +498,7 @@ task-op-timeout: 60s
 task-poll-interval: 1s
 task-shutdown-timeout: 30s
 task-worker-count: 4
-log-file-path: ./synnax-logs/synnax.log
+log-file-path: ""
 log-file-max-size: 50
 log-file-max-backups: 5
 log-file-max-age: 30
@@ -505,7 +520,7 @@ ca-cert = "ca.crt"
 node-cert = "node.crt"
 node-key = "node.key"
 username = "synnax"
-password = "seldon"
+# password = "your-password"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
@@ -518,7 +533,7 @@ task-op-timeout = "60s"
 task-poll-interval = "1s"
 task-shutdown-timeout = "30s"
 task-worker-count = 4
-log-file-path = "./synnax-logs/synnax.log"
+log-file-path = ""
 log-file-max-size = 50
 log-file-max-backups = 5
 log-file-max-age = 30
@@ -831,12 +846,12 @@ synnax service install --listen=synnax.example.com:9090 --auto-cert
 
 These flags have different defaults for a service:
 
-| Flag              | Linux                             | Windows                                 |
-| ----------------- | --------------------------------- | --------------------------------------- |
-| Config file       | `/etc/synnax/config.yaml`         | `C:\ProgramData\Synnax\config.yaml`     |
-| `--data`          | `/var/lib/synnax/data`            | `C:\ProgramData\Synnax\data`            |
-| `--certs-dir`     | `/var/lib/synnax/certs`           | `C:\ProgramData\Synnax\certs`           |
-| `--log-file-path` | `/var/lib/synnax/logs/synnax.log` | `C:\ProgramData\Synnax\logs\synnax.log` |
+| Flag              | Linux                         | Windows                                 |
+| ----------------- | ----------------------------- | --------------------------------------- |
+| Config file       | `/etc/synnax/config.yaml`     | `C:\ProgramData\Synnax\config.yaml`     |
+| `--data`          | `/var/lib/synnax/data`        | `C:\ProgramData\Synnax\data`            |
+| `--certs-dir`     | `/var/lib/synnax/certs`       | `C:\ProgramData\Synnax\certs`           |
+| `--log-file-path` | `""` (journald keeps the log) | `C:\ProgramData\Synnax\logs\synnax.log` |
 
 Two flags are only for `install`:
 

@@ -236,10 +236,12 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 		}))
 		m.stamp(ctx, 1, true)
 		m.data = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:     m.idx,
-			Channels:  []cesium.ChannelKey{m.fixed, m.str},
-			Start:     10 * telem.SecondTS,
-			SyncClock: m.clock.Sync,
+			Groups: []cesium.Group{{
+				Index:     m.idx,
+				Keys:      []cesium.ChannelKey{m.fixed, m.str},
+				SyncClock: m.clock.Sync,
+			}},
+			Start: 10 * telem.SecondTS,
 		}))
 		for range 80 {
 			m.step(ctx)

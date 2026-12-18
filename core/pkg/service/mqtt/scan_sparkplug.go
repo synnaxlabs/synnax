@@ -97,7 +97,7 @@ func (s *scanner) browseSparkplug(
 	duration := browseDuration(args.Duration)
 	if args.EdgeNode == "" {
 		if args.Group != "" {
-			if err = sparkplug.ValidateID("group", args.Group); err != nil {
+			if err := sparkplug.ValidateID("group", args.Group); err != nil {
 				return browseSparkplugResult{}, err
 			}
 		}
@@ -114,7 +114,7 @@ func (s *scanner) browseSparkplug(
 		return res, nil
 	}
 	node := sparkplug.NodeID{Group: args.Group, EdgeNode: args.EdgeNode}
-	if err = node.Validate(); err != nil {
+	if err := node.Validate(); err != nil {
 		return browseSparkplugResult{}, err
 	}
 	if res.Tags, err = browseTags(
@@ -173,7 +173,7 @@ func browseNodes(
 		subs[f] = 0
 	}
 	token := client.SubscribeMultiple(subs, nil)
-	if err = waitSubscribe(ctx, token, operationTimeout); err != nil {
+	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(duration)
@@ -254,14 +254,14 @@ func browseTags(
 		filters[filter] = 0
 	}
 	token := client.SubscribeMultiple(filters, nil)
-	if err = waitSubscribe(ctx, token, operationTimeout); err != nil {
+	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
 		return nil, err
 	}
 	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
 	if err != nil {
 		return nil, err
 	}
-	if err = wait(ctx, client.Publish(
+	if err := wait(ctx, client.Publish(
 		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
 	), operationTimeout); err != nil {
 		return nil, err

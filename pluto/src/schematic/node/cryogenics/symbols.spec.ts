@@ -12,11 +12,18 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
-import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import {
+  expectHandlesInBox,
+  expectMediaInNodeColor,
+  lookOf,
+  OFF,
+  ON,
+  PUMP_ENUMERATION,
+  specOf,
+  switchCommands,
+  switchState,
+} from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
-
-const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
-const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
 
 type Sides = Array<[key: string, side: string]>;
 
@@ -140,46 +147,9 @@ const VACUUM = [
   "leak_detector",
 ];
 
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
-const switchState = (enumeration: string): schematic.symbol.State => ({
-  type: "enumeration",
-  key: "active",
-  name: "State",
-  enumeration,
-  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-  default: 0,
-});
-
-const commands = (deactivate: string, activate: string): schematic.symbol.Command[] => [
-  {
-    key: "deactivate",
-    name: deactivate,
-    state: "active",
-    value: { type: "fixed", value: 0 },
-  },
-  {
-    key: "activate",
-    name: activate,
-    state: "active",
-    value: { type: "fixed", value: 1 },
-  },
-];
-
 const CLICK: schematic.symbol.Interaction[] = [
   { type: "next", key: "click", commands: ["deactivate", "activate"] },
 ];
-
-const OFF: schematic.symbol.Condition = {
-  type: "equals",
-  state: "active",
-  values: [0],
-};
-const ON: schematic.symbol.Condition = { type: "equals", state: "active", values: [1] };
 
 const LIT = {
   type: "color",
@@ -288,7 +258,7 @@ describe("Vacuum and cryogenics", () => {
 
     it("should start and stop as a pump does, with a click", () => {
       expect(spec.states).toEqual([switchState(PUMP_ENUMERATION)]);
-      expect(spec.commands).toEqual(commands("Stop", "Start"));
+      expect(spec.commands).toEqual(switchCommands("Stop", "Start"));
       expect(spec.interactions).toEqual(CLICK);
     });
   });
@@ -308,8 +278,8 @@ describe("Vacuum and cryogenics", () => {
     const spec = specOf(name);
 
     it("should turn on and off through the switch enumeration, with a click", () => {
-      expect(spec.states).toEqual([switchState(SWITCH_ENUMERATION)]);
-      expect(spec.commands).toEqual(commands("Turn off", "Turn on"));
+      expect(spec.states).toEqual([switchState()]);
+      expect(spec.commands).toEqual(switchCommands("Turn off", "Turn on"));
       expect(spec.interactions).toEqual(CLICK);
     });
   });
@@ -393,7 +363,7 @@ describe("Vacuum and cryogenics", () => {
   describe("superconducting_magnet", () => {
     it("should report while it carries current through the switch enumeration", () => {
       const spec = specOf("superconducting_magnet");
-      expect(spec.states).toEqual([switchState(SWITCH_ENUMERATION)]);
+      expect(spec.states).toEqual([switchState()]);
       expect(spec.commands).toEqual([]);
       expect(spec.interactions).toEqual([]);
     });
@@ -419,21 +389,7 @@ describe("Vacuum and cryogenics", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    for (const name of Cryogenics.GROUP.symbols) {
-      const spec = specOf(name);
-      const solid = spec.looks.find((l) => l.key === "solid");
-      if (solid != null)
-        expect({ name, solid }).toEqual({
-          name,
-          solid: { key: "solid", part: "solid", fill: { type: "node" } },
-        });
-      const wall = spec.looks.find((l) => l.key === "wall");
-      if (wall != null)
-        expect({ name, wall }).toEqual({
-          name,
-          wall: { key: "wall", part: "wall", stroke: { type: "node" } },
-        });
-    }
+    expectMediaInNodeColor(Cryogenics.GROUP.symbols);
   });
 
   it("should draw no clip path or mask", () => {

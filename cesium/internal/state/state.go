@@ -50,6 +50,9 @@ type Segment struct {
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
 	Pointers Pointers
+	// Kept is true for a clock segment whose stamps a try did not encode as
+	// progressions in half of its live bytes. It is then no candidate of encoding.
+	Kept bool
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
@@ -274,4 +277,7 @@ type Snapshot struct {
 	Channels []*Channel
 	// Intents are the keys of the live delete intents, in rising order.
 	Intents []uint32
+	// Candidates are the segments that pass the candidate test of a rewrite, in rising
+	// order. The head holds each one.
+	Candidates []uint64
 }

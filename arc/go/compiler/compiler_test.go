@@ -2116,6 +2116,54 @@ var _ = Describe("Compiler", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should convert an exponent of another type to the type of the base",
+			func(ctx SpecContext, base, exponent string) {
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+			func power() {base %s, exp %s} i64 {
+				return i64(base ^ exp)
+			}
+
+			func main() i64 {
+				return power(2, 3)
+			}
+			`, base, exponent), nil))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(int64(8)))
+			},
+			Entry("an f64 base and an i64 exponent", "f64", "i64"),
+			Entry("an i64 base and an f64 exponent", "i64", "f64"),
+			Entry("an f32 base and an f64 exponent", "f32", "f64"),
+			Entry("an i64 base and a u8 exponent", "i64", "u8"),
+			Entry("an i32 base and an i64 exponent", "i32", "i64"),
+		)
+
+		DescribeTable(
+			"Should truncate, saturate, or wrap a converted exponent",
+			func(ctx SpecContext, base, exponent, args string, expected int64) {
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+			func power() {base %s, exp %s} i64 {
+				return i64(base ^ exp)
+			}
+
+			func main() i64 {
+				return power(%s)
+			}
+			`, base, exponent, args), nil))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a fractional exponent below one", "i64", "f64", "2, 0.5", int64(1)),
+			Entry("a fractional exponent above two", "i64", "f64", "2, 2.9", int64(4)),
+			Entry("a NaN exponent", "i64", "f64", "2, 0.0 / 0.0", int64(1)),
+			Entry(
+				"a negative exponent for an unsigned base",
+				"u64", "f64", "2, -1.0", int64(1),
+			),
+			Entry(
+				"an exponent out of the range of the base",
+				"i32", "i64", "2, 4294967299", int64(8),
+			),
+		)
+
 		It("Should execute power with zero exponent: 5^0 = 1", func(ctx SpecContext) {
 			output := MustSucceed(compileWithHostImports(ctx, `
 			func power() i32 {
@@ -3908,6 +3956,40 @@ var _ = Describe("Compiler", func() {
 			Entry("in a smaller unit", "f64 ns", "300ms", 300e6),
 			Entry("in a larger unit", "f64 km", "5000m", 5.0),
 			Entry("a pressure", "f64 psi", "100psi", 100.0),
+		)
+	})
+
+	Describe("Unit Casts", func() {
+		DescribeTable(
+			"Should convert the unit before it narrows the type",
+			func(ctx SpecContext, from, to, value string, expected int64) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(`
+				func conv() {x %s = %s} %s {
+					return %s(x)
+				}
+
+				func main() i64 {
+					return i64(conv())
+				}
+				`, from, value, to, to)))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a 32-bit integer to an 8-bit integer",
+				"i32 ms", "i8 s", "1500ms", int64(1)),
+			Entry("a 32-bit integer to a 16-bit integer",
+				"i32 ms", "i16 s", "100000ms", int64(100)),
+			Entry("an unsigned integer to a signed integer",
+				"u32 ms", "i32 s", "3000000000ms", int64(3000000)),
+			Entry("a signed integer to a wider unsigned integer",
+				"i16 ms", "u32 s", "-2000ms", int64(4294967294)),
+			Entry("an 8-bit signed integer to a 16-bit unsigned integer",
+				"i8 ms", "u16 s", "-100ms", int64(0)),
+			Entry("a 32-bit signed integer to a 64-bit unsigned integer",
+				"i32 ms", "u64 s", "-2000ms", int64(-2)),
+			Entry("a 16-bit signed integer to a 16-bit unsigned integer",
+				"i16 torr", "u16 Pa", "250torr", int64(33330)),
+			Entry("a 32-bit signed integer to a 32-bit unsigned integer",
+				"i32 torr", "u32 Pa", "20000000torr", int64(2666447368)),
 		)
 	})
 
