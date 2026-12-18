@@ -141,6 +141,9 @@ await task.start();
 
 ## Find nodes
 
+<Client.Tabs>
+  <Fragment slot="console">
+
 The **Browser** loads the children of a node when you expand it. It stops at 10,000
 children, or after 7 seconds on a slow server, and the Console warns you when it stops
 early. To find a node:
@@ -155,6 +158,49 @@ interval, with its current value, status, and timestamps. Click <Icon.Refresh />
 again**) to read the value again. You can drag a node by its name in the details into
 **Channels**. A node that fails to browse shows <Icon.Warning />, with the reason when
 you hover over it. The rest of the tree stays.
+
+  </Fragment>
+  <Fragment slot="python">
+
+`browse` lists the children of a node. With no node ID, it lists the Objects folder of
+the server. The scan task on the rack of the server must run.
+
+```python
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
+root = client.opcua.servers.browse(server)
+for node in root.nodes:
+    print(node.name, node.node_id, node.node_class)
+
+tank = client.opcua.servers.browse(server, node_id="ns=2;s=Tank1")
+for node in tank.nodes:
+    print(node.name, node.data_type)
+if tank.truncated:
+    print("The Driver stopped before it found every child.")
+```
+
+`data_type` is `None` for a node whose values no Synnax type holds, such as a folder.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+`browse` lists the children of a node. With no node ID, it lists the Objects folder of
+the server. The scan task on the rack of the server must run.
+
+```typescript
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
+const root = await client.opcua.servers.browse(server);
+for (const node of root.nodes) console.log(node.name, node.nodeId, node.nodeClass);
+
+const tank = await client.opcua.servers.browse(server, { nodeId: "ns=2;s=Tank1" });
+for (const node of tank.nodes) console.log(node.name, node.dataType?.toString());
+if (tank.truncated) console.log("The Driver stopped before it found every child.");
+```
+
+`dataType` is `undefined` for a node whose values no Synnax type holds, such as a
+folder.
+
+  </Fragment>
+</Client.Tabs>
 
 ### Add a folder
 
