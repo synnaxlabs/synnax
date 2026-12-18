@@ -17,6 +17,12 @@ leak:UA_Client_*
 leak:UA_String_fromChars
 
 
+# OpenSSL frees the error state of a thread only when that thread exits or calls
+# OPENSSL_thread_stop. gRPC's pool threads still run when OpenSSL's exit handler deletes
+# its thread-local keys, so their error state has no reference left at exit.
+leak:OSSL_ERR_STATE_new
+
+
 # ===== Standard Library / System =====
 
 

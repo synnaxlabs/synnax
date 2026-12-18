@@ -103,6 +103,26 @@ func (p Pending) String() string {
 	return fmt.Sprintf("%s.%s (caller %s)", p.Package, name, p.Caller)
 }
 
+func validateGates(gates []Gate, known set.Set[string]) error {
+	for _, g := range gates {
+		if g.Usage != unused && g.Usage != testsOnly {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"exports: gate usage %q must be %q or %q",
+				g.Usage, unused, testsOnly,
+			)
+		}
+		if !known.Contains(g.Module) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"exports: gate module %s must be one of the modules or workspace",
+				g.Module,
+			)
+		}
+	}
+	return nil
+}
+
 func validatePending(pending []Pending, known set.Set[string]) error {
 	for _, p := range pending {
 		if !known.Contains(p.Module) {
@@ -267,21 +287,8 @@ func Check(ctx context.Context, cfg Config) ([]Finding, error) {
 		)
 	}
 	known := set.New(slices.Concat(cfg.Modules, cfg.Workspace)...)
-	for _, g := range cfg.Gated {
-		if g.Usage != unused && g.Usage != testsOnly {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"exports: gate usage %q must be %q or %q",
-				g.Usage, unused, testsOnly,
-			)
-		}
-		if !known.Contains(g.Module) {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"exports: gate module %s must be one of the modules or workspace",
-				g.Module,
-			)
-		}
+	if err := validateGates(cfg.Gated, known); err != nil {
+		return nil, err
 	}
 	if err := validatePending(cfg.Pending, known); err != nil {
 		return nil, err
@@ -529,20 +536,8 @@ func load(
 	if err != nil {
 		return nil, errors.Wrapf(err, "exports: load packages for %s", goos)
 	}
-	var loadErrs []string
-	packages.Visit(pkgs, nil, func(p *packages.Package) {
-		for _, e := range p.Errors {
-			// The bodies that parseFile drops leave imports unused.
-			if e.Kind == packages.TypeError && inRoot(root, e.Pos) {
-				continue
-			}
-			loadErrs = append(loadErrs, e.Error())
-		}
-	})
-	if len(loadErrs) > 0 {
-		return nil, errors.Newf(
-			"exports: load packages for %s: %s", goos, strings.Join(loadErrs, "; "),
-		)
+	if err := loadErrors(pkgs, goos, root); err != nil {
+		return nil, err
 	}
 	syms := map[string]*symbol{}
 	generated := set.Set[string]{}
@@ -567,6 +562,27 @@ func load(
 		keepRest(pkgs[0].Fset, pkgs, syms)
 	}
 	return syms, nil
+}
+
+// loadErrors joins the errors of pkgs and their dependencies, less the type errors in
+// files under root.
+func loadErrors(pkgs []*packages.Package, goos, root string) error {
+	var errs []string
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		for _, e := range p.Errors {
+			// The bodies that parseFile drops leave imports unused.
+			if e.Kind == packages.TypeError && inRoot(root, e.Pos) {
+				continue
+			}
+			errs = append(errs, e.Error())
+		}
+	})
+	if len(errs) == 0 {
+		return nil
+	}
+	return errors.Newf(
+		"exports: load packages for %s: %s", goos, strings.Join(errs, "; "),
+	)
 }
 
 // goroot returns the root of the Go toolchain that loads the packages of work.

@@ -19,27 +19,6 @@ import { project } from "@/project";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 
-export const AXIS_KEYS = ["x1", "x2", "y1", "y2", "y3", "y4"] as const;
-const axisKeyZSchema = z.enum(AXIS_KEYS);
-type AxisKeyZSchema = typeof axisKeyZSchema;
-export interface AxisKeyZ extends AxisKeyZSchema {}
-export const axisKeyZ: AxisKeyZ = axisKeyZSchema;
-export type AxisKey = z.infer<typeof axisKeyZ>;
-
-export const TICK_TYPES = ["linear", "time"] as const;
-const tickTypeZSchema = z.enum(TICK_TYPES);
-type TickTypeZSchema = typeof tickTypeZSchema;
-export interface TickTypeZ extends TickTypeZSchema {}
-export const tickTypeZ: TickTypeZ = tickTypeZSchema;
-export type TickType = z.infer<typeof tickTypeZ>;
-
-export const TIME_MODES = ["absolute", "relative"] as const;
-const timeModeZSchema = z.enum(TIME_MODES);
-type TimeModeZSchema = typeof timeModeZSchema;
-export interface TimeModeZ extends TimeModeZSchema {}
-export const timeModeZ: TimeModeZ = timeModeZSchema;
-export type TimeMode = z.infer<typeof timeModeZ>;
-
 export const Y_AXIS_KEYS = ["y1", "y2", "y3", "y4"] as const;
 const yAxisKeyZSchema = z.enum(Y_AXIS_KEYS);
 type YAxisKeyZSchema = typeof yAxisKeyZSchema;
@@ -61,6 +40,20 @@ export interface DetailZ extends DetailZSchema {}
 export const detailZ: DetailZ = detailZSchema;
 export type Detail = z.infer<typeof detailZ>;
 
+export const AXIS_KEYS = ["x1", "y1", "y2", "y3", "y4"] as const;
+const axisKeyZSchema = z.enum(AXIS_KEYS);
+type AxisKeyZSchema = typeof axisKeyZSchema;
+export interface AxisKeyZ extends AxisKeyZSchema {}
+export const axisKeyZ: AxisKeyZ = axisKeyZSchema;
+export type AxisKey = z.infer<typeof axisKeyZ>;
+
+export const X_AXIS_KEYS = ["x1"] as const;
+const xAxisKeyZSchema = z.enum(X_AXIS_KEYS);
+type XAxisKeyZSchema = typeof xAxisKeyZSchema;
+export interface XAxisKeyZ extends XAxisKeyZSchema {}
+export const xAxisKeyZ: XAxisKeyZ = xAxisKeyZSchema;
+export type XAxisKey = z.infer<typeof xAxisKeyZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -68,12 +61,12 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-export const X_AXIS_KEYS = ["x1", "x2"] as const;
-const xAxisKeyZSchema = z.enum(X_AXIS_KEYS);
-type XAxisKeyZSchema = typeof xAxisKeyZSchema;
-export interface XAxisKeyZ extends XAxisKeyZSchema {}
-export const xAxisKeyZ: XAxisKeyZ = xAxisKeyZSchema;
-export type XAxisKey = z.infer<typeof xAxisKeyZ>;
+export const TIME_MODES = ["absolute", "relative"] as const;
+const timeModeZSchema = z.enum(TIME_MODES);
+type TimeModeZSchema = typeof timeModeZSchema;
+export interface TimeModeZ extends TimeModeZSchema {}
+export const timeModeZ: TimeModeZ = timeModeZSchema;
+export type TimeMode = z.infer<typeof timeModeZ>;
 const titleZSchema = z.object({
   /** level is the typography level of the title text. */
   level: text.levelZ.default("h4"),
@@ -105,10 +98,10 @@ export interface LegendZ extends LegendZSchema {}
 export const legendZ: LegendZ = legendZSchema;
 export interface Legend extends z.infer<typeof legendZ> {}
 const channelsZSchema = z.object({
-  /** x1 is the channel rendered on the x1 axis. */
-  x1: channel.keyZ.default(0),
-  /** x2 is the channel rendered on the x2 axis. */
-  x2: channel.keyZ.default(0),
+  /**
+   * x1 is the channel rendered on the x1 axis. Absent to plot the lines against time.
+   */
+  x1: channel.keyZ.check(z.gte(1)).optional(),
   /** y1 are the channels rendered on the y1 axis. */
   y1: channel.keyZ.array().default(() => []),
   /** y2 are the channels rendered on the y2 axis. */
@@ -121,7 +114,7 @@ const channelsZSchema = z.object({
 type ChannelsZSchema = typeof channelsZSchema;
 export interface ChannelsZ extends ChannelsZSchema {}
 /**
- * Channels binds channel keys to each axis. x1 and x2 are single-channel; y1 through y4
+ * Channels binds channel keys to each axis. x1 holds a single channel; y1 through y4
  * carry zero or more channels each.
  */
 export const channelsZ: ChannelsZ = channelsZSchema;
@@ -149,16 +142,14 @@ export interface ManualBounds extends z.infer<typeof manualBoundsZ> {}
 const lineZSchema = z.object({
   /**
    * key is the line's stable identity, a UUID string. It is a function of the plot's
-   * key and the line's y-axis, y-channel, and x-channel, so the Core and the Console
-   * derive the same key for the same line.
+   * key, the line's y-axis and y-channel, and the x1 channel, so the Core and the
+   * Console derive the same key for the same line.
    */
   key: z.string(),
   /** yAxis is the y-axis the line is drawn against. */
   yAxis: yAxisKeyZ,
   /** yChannel is the channel plotted on the y-axis. */
   yChannel: channel.keyZ,
-  /** xChannel is the channel plotted on the x-axis, or 0 to plot against time. */
-  xChannel: channel.keyZ.default(0),
   /**
    * label is the user-specified line label. Null means derive from the channel name at
    * render time; non-null is an override.
@@ -217,13 +208,66 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-const axisZSchema = z.object({
-  /** key identifies which of the six axes this configuration applies to. */
-  key: axisKeyZ,
+
+const timeXAxisKindZSchema = z.object({
+  type: z.literal("time"),
+  /** mode selects where the axis draws the ranges. */
+  mode: timeModeZ.default("absolute"),
+});
+type TimeXAxisKindZSchema = typeof timeXAxisKindZSchema;
+export interface TimeXAxisKindZ extends TimeXAxisKindZSchema {}
+/**
+ * TimeXAxisKind plots the lines against time. The x channel is absent or a timestamp
+ * channel.
+ */
+export const timeXAxisKindZ: TimeXAxisKindZ = timeXAxisKindZSchema;
+export interface TimeXAxisKind extends z.infer<typeof timeXAxisKindZ> {}
+
+const valueXAxisKindZSchema = z.object({
+  type: z.literal("value"),
+});
+type ValueXAxisKindZSchema = typeof valueXAxisKindZSchema;
+export interface ValueXAxisKindZ extends ValueXAxisKindZSchema {}
+/**
+ * ValueXAxisKind plots the lines against the values of the x channel, which is not a
+ * timestamp channel.
+ */
+export const valueXAxisKindZ: ValueXAxisKindZ = valueXAxisKindZSchema;
+export interface ValueXAxisKind extends z.infer<typeof valueXAxisKindZ> {}
+
+export const X_AXIS_KIND_TYPES = ["time", "value"] as const;
+const xAxisKindTypeZSchema = z.enum(X_AXIS_KIND_TYPES);
+type XAxisKindTypeZSchema = typeof xAxisKindTypeZSchema;
+export interface XAxisKindTypeZ extends XAxisKindTypeZSchema {}
+export const xAxisKindTypeZ: XAxisKindTypeZ = xAxisKindTypeZSchema;
+export type XAxisKindType = z.infer<typeof xAxisKindTypeZ>;
+
+const xAxisKindZSchema = z.discriminatedUnion("type", [
+  timeXAxisKindZ,
+  valueXAxisKindZ,
+]);
+type XAxisKindZSchema = typeof xAxisKindZSchema;
+export interface XAxisKindZ extends XAxisKindZSchema {}
+/**
+ * XAxisKind is what the x-axis plots against. The Core keeps it in step with the data
+ * type of the x channel.
+ */
+export const xAxisKindZ: XAxisKindZ = xAxisKindZSchema;
+export type XAxisKind = TimeXAxisKind | ValueXAxisKind;
+
+export const X_AXIS_KIND_SCHEMAS: {
+  [K in XAxisKindType]: z.ZodType<Extract<XAxisKind, { type: K }>>;
+} = {
+  time: timeXAxisKindZ,
+  value: valueXAxisKindZ,
+};
+const yAxisZSchema = z.object({
+  /** key identifies which of the four y-axes this configuration applies to. */
+  key: yAxisKeyZ,
   /** label is the human-readable label rendered along the axis. */
   label: z.string().default(""),
   /** labelDirection is the orientation in which the label text is laid out. */
-  labelDirection: spatial.directionZ.default("x"),
+  labelDirection: spatial.directionZ.default("y"),
   /** labelLevel is the typography level of the label. */
   labelLevel: text.levelZ.default("small"),
   /**
@@ -236,19 +280,12 @@ const axisZSchema = z.object({
   manualBounds: manualBoundsZ.prefault({}),
   /** tickSpacing is the target pixel distance between adjacent tick marks. */
   tickSpacing: z.number().default(75),
-  /**
-   * type selects the tick label style. Null means default (linear). X-axes typically
-   * carry "time" when bound to a timestamp channel.
-   */
-  type: tickTypeZ.optional(),
-  /** timeMode selects where an x axis draws the ranges. Null is absolute. */
-  timeMode: timeModeZ.optional(),
 });
-type AxisZSchema = typeof axisZSchema;
-export interface AxisZ extends AxisZSchema {}
-/** Axis is the configuration for a single plot axis. */
-export const axisZ: AxisZ = axisZSchema;
-export interface Axis extends z.infer<typeof axisZ> {}
+type YAxisZSchema = typeof yAxisZSchema;
+export interface YAxisZ extends YAxisZSchema {}
+/** YAxis is the configuration of one y-axis. */
+export const yAxisZ: YAxisZ = yAxisZSchema;
+export interface YAxis extends z.infer<typeof yAxisZ> {}
 
 /** Where is a filter that selects line plots. */
 export type Where = {
@@ -287,25 +324,33 @@ export interface CursorZ extends CursorZSchema {}
  */
 export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-const axesZSchema = z.object({
-  /** x1 is the x1 axis configuration. */
-  x1: axisZ.prefault({ key: "x1" }),
-  /** x2 is the x2 axis configuration. */
-  x2: axisZ.prefault({ key: "x2" }),
-  /** y1 is the y1 axis configuration. */
-  y1: axisZ.prefault({ key: "y1", labelDirection: "y" }),
-  /** y2 is the y2 axis configuration. */
-  y2: axisZ.prefault({ key: "y2", labelDirection: "y" }),
-  /** y3 is the y3 axis configuration. */
-  y3: axisZ.prefault({ key: "y3", labelDirection: "y" }),
-  /** y4 is the y4 axis configuration. */
-  y4: axisZ.prefault({ key: "y4", labelDirection: "y" }),
+const xAxisZSchema = z.object({
+  /** key identifies the x-axis. */
+  key: xAxisKeyZ,
+  /** label is the human-readable label rendered along the axis. */
+  label: z.string().default(""),
+  /** labelDirection is the orientation in which the label text is laid out. */
+  labelDirection: spatial.directionZ.default("x"),
+  /** labelLevel is the typography level of the label. */
+  labelLevel: text.levelZ.default("small"),
+  /**
+   * bounds is the value-space window of the axis. Absent while both edges are auto. An
+   * edge whose matching entry in manual_bounds is false is overwritten locally on every
+   * render; a manual edge is the user-set bound.
+   */
+  bounds: spatial.closedBoundsZ().optional(),
+  /** manualBounds controls per-edge manual bound override. */
+  manualBounds: manualBoundsZ.prefault({}),
+  /** tickSpacing is the target pixel distance between adjacent tick marks. */
+  tickSpacing: z.number().default(75),
+  /** kind is what the axis plots against. */
+  kind: xAxisKindZ.prefault({ type: "time" }),
 });
-type AxesZSchema = typeof axesZSchema;
-export interface AxesZ extends AxesZSchema {}
-/** Axes bundles configuration for all six fixed plot axes. */
-export const axesZ: AxesZ = axesZSchema;
-export interface Axes extends z.infer<typeof axesZ> {}
+type XAxisZSchema = typeof xAxisZSchema;
+export interface XAxisZ extends XAxisZSchema {}
+/** XAxis is the configuration of the x-axis. */
+export const xAxisZ: XAxisZ = xAxisZSchema;
+export interface XAxis extends z.infer<typeof xAxisZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the line plots that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -319,6 +364,23 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve line plots. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
+const axesZSchema = z.object({
+  /** x1 is the x1 axis configuration. */
+  x1: xAxisZ.prefault({ key: "x1" }),
+  /** y1 is the y1 axis configuration. */
+  y1: yAxisZ.prefault({ key: "y1" }),
+  /** y2 is the y2 axis configuration. */
+  y2: yAxisZ.prefault({ key: "y2" }),
+  /** y3 is the y3 axis configuration. */
+  y3: yAxisZ.prefault({ key: "y3" }),
+  /** y4 is the y4 axis configuration. */
+  y4: yAxisZ.prefault({ key: "y4" }),
+});
+type AxesZSchema = typeof axesZSchema;
+export interface AxesZ extends AxesZSchema {}
+/** Axes bundles configuration for all five fixed plot axes. */
+export const axesZ: AxesZ = axesZSchema;
+export interface Axes extends z.infer<typeof axesZ> {}
 const linePlotZSchema = z.object({
   /** key is the unique identifier for this line plot. */
   key: keyZ.default(uuid.create),

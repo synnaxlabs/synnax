@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -25,12 +26,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// countFS counts the reads of the segment files in the directory counted. dir is the
-// path of the FS from the root.
+// countFS counts the reads of the segment files in the directory counted, and with
+// creates set, how many it creates. dir is the path of the FS from the root.
 type countFS struct {
 	xfs.FS
 	dir, counted string
 	reads        *atomic.Int64
+	creates      *atomic.Int64
 }
 
 func (f countFS) Open(name string, flag int) (xfs.File, error) {
@@ -38,6 +40,9 @@ func (f countFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil || !strings.HasSuffix(name, ".seg") ||
 		path.Dir(path.Join(f.dir, name)) != f.counted {
 		return file, err
+	}
+	if f.creates != nil && flag&os.O_CREATE != 0 {
+		f.creates.Add(1)
 	}
 	return countFile{File: file, reads: f.reads}, nil
 }

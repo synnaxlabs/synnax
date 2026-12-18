@@ -12,6 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status as LyraStatus } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
@@ -71,6 +72,7 @@ const createTaskItem = ({
   multiDevice,
 }: TaskItemConfig): TaskItem => {
   const Item: TaskItem = ({ deviceKeys, beforeCreate }) => {
+    const handleError = LyraStatus.useErrorHandler();
     const createTask = useCreate();
     const { updateAsync: configureMany } = Device.useConfigureMany();
     const handleClick = () => {
@@ -79,9 +81,9 @@ const createTaskItem = ({
         createTask({ deviceKey: deviceKeys[0] });
         return;
       }
-      void (async () => {
+      handleError(async () => {
         if (await configureMany(deviceKeys)) createTask({ deviceKeys });
-      })();
+      }, "Failed to create task");
     };
     return (
       <PlatformTask.CreateMenuItem itemKey={itemKey} onClick={handleClick}>

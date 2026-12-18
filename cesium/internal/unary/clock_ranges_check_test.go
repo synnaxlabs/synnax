@@ -124,6 +124,10 @@ func (b ckReader) ReadAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
+func (b ckReader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {
+	return domain.SearchStamps(b, b.Size(), stamp)
+}
+
 func (b ckReader) Size() telem.Size { return telem.Size(len(b)) }
 
 func (ckReader) Close() error { return nil }

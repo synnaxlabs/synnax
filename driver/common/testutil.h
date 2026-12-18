@@ -46,6 +46,7 @@ public:
     }
 };
 
+using InfoSink = SeveritySink<absl::LogSeverity::kInfo>;
 using WarningSink = SeveritySink<absl::LogSeverity::kWarning>;
 using ErrorSink = SeveritySink<absl::LogSeverity::kError>;
 }
