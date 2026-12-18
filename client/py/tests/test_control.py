@@ -1019,11 +1019,7 @@ class TestControllerAcquireFailure:
                 role=role.key,
             )
         )
-        username = str(uuid4())
-        create_user(client, username, "control", role.key)
-        user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password="control", insecure=True
-        )
+        _, user_client = create_user_client(client, role.key)
         with pytest.raises(sy.AccessDenied):
             user_client.control.acquire(name="no_index", read=None, write=[data.key])
         assert client.control.retrieve(key=data.key) is None
