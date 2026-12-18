@@ -10,26 +10,27 @@
 package server_test
 
 import (
+	"context"
 	"net"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Server", func() {
 	Describe("Addresses", func() {
 		It("Should keep the configured host and resolve a port bound on 0", func() {
-			s := MustOpen(server.Serve(server.Config{
+			s := run(server.Config{
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{{Address: "localhost:0"}},
 				Branches: []server.Branch{
 					&server.SecureHTTPBranch{},
 				},
-			}))
+			})
 			Expect(s.Addresses()).To(HaveLen(1))
 			addr := s.Addresses()[0]
 			Expect(addr.Host()).To(Equal("localhost"))
@@ -37,33 +38,71 @@ var _ = Describe("Server", func() {
 			Expect(MustSucceed(net.Dial("tcp", addr.String())).Close()).To(Succeed())
 		})
 	})
-	It("Should stop a branch that Stop does not unblock", func() {
-		s := MustSucceed(server.Serve(server.Config{
+	It("Should end a Branch that parks in Accept when the run ends", func(
+		ctx SpecContext,
+	) {
+		_, stop := start(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Branches:  []server.Branch{&stuckBranch{}},
-		}))
-		closed := make(chan error, 1)
-		go func() {
-			defer GinkgoRecover()
-			closed <- s.Close()
-		}()
-		Eventually(closed, 10*time.Second).Should(Receive(BeNil()))
+		})
+		stop(ctx)
 	})
-	It("Should let each Branch close the listener that the Branches share", func() {
+	It("Should let each Branch close the listener that the Branches share", func(
+		ctx SpecContext,
+	) {
 		branches := []*closingBranch{newClosingBranch("a"), newClosingBranch("b")}
-		s := MustSucceed(server.Serve(server.Config{
+		_, stop := start(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Branches:  []server.Branch{branches[0], branches[1]},
-		}))
+		})
 		for _, b := range branches {
 			Eventually(b.serving).Should(BeClosed())
 		}
-		Expect(s.Close()).To(Succeed())
+		stop(ctx)
 		for _, b := range branches {
 			Expect(b.closeErr).ToNot(HaveOccurred())
 		}
+	})
+	It("Should end the run when a Branch fails", func(ctx SpecContext) {
+		s := MustOpenContext(server.Open(server.Config{
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Branches:  []server.Branch{&stuckBranch{}, failingBranch{}},
+		}))
+		Expect(s.Run(ctx)).To(MatchError(errBranchFailed))
+	})
+	Describe("Lifetime", func() {
+		var cfg server.Config
+		BeforeEach(func() {
+			cfg = server.Config{
+				Security:  server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{Address: "localhost:0"}},
+				Branches:  []server.Branch{&server.SecureHTTPBranch{}},
+			}
+		})
+		It("Should not open without a listener", func() {
+			Expect(server.Open(server.Config{})).Error().
+				To(MatchError(ContainSubstring("listeners")))
+		})
+		It("Should not close while it runs", func(ctx SpecContext) {
+			s := run(cfg)
+			Expect(s.Close(ctx)).To(MatchError(ContainSubstring("while Run runs")))
+		})
+		It("Should not run twice", func(ctx SpecContext) {
+			s := run(cfg)
+			Expect(s.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should release the sockets of a Server that never ran", func(
+			ctx SpecContext,
+		) {
+			s := MustSucceed(server.Open(cfg))
+			Expect(s.Close(ctx)).To(Succeed())
+			Expect(s.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+			lis := MustSucceed(net.Listen("tcp", s.Addresses()[0].String()))
+			Expect(lis.Close()).To(Succeed())
+		})
 	})
 })
 
@@ -92,17 +131,17 @@ func (*closingBranch) Routing() server.BranchRouting {
 
 func (*closingBranch) Init(server.BranchContext) {}
 
-func (b *closingBranch) Serve(ctx server.BranchContext) error {
-	b.lis = ctx.Lis
+func (b *closingBranch) Serve(_ context.Context, bc server.BranchContext) error {
+	b.lis = bc.Lis
 	close(b.serving)
-	_, err := ctx.Lis.Accept()
+	_, err := bc.Lis.Accept()
 	return err
 }
 
-func (b *closingBranch) Stop() { b.closeErr = b.lis.Close() }
+func (b *closingBranch) Stop(context.Context) { b.closeErr = b.lis.Close() }
 
-// stuckBranch parks in Accept and keeps its listener out of Stop's reach, which is the
-// state a Branch is in until it reaches Serve. Only the Server can free it.
+// stuckBranch parks in Accept and never closes its listener. Only the Server can free
+// it.
 type stuckBranch struct{}
 
 var _ server.Branch = (*stuckBranch)(nil)
@@ -118,9 +157,9 @@ func (*stuckBranch) Routing() server.BranchRouting {
 
 func (*stuckBranch) Init(server.BranchContext) {}
 
-func (*stuckBranch) Serve(ctx server.BranchContext) error {
+func (*stuckBranch) Serve(_ context.Context, bc server.BranchContext) error {
 	for {
-		conn, err := ctx.Lis.Accept()
+		conn, err := bc.Lis.Accept()
 		if err != nil {
 			return err
 		}
@@ -130,4 +169,28 @@ func (*stuckBranch) Serve(ctx server.BranchContext) error {
 	}
 }
 
-func (*stuckBranch) Stop() {}
+func (*stuckBranch) Stop(context.Context) {}
+
+var errBranchFailed = errors.New("branch failed")
+
+// failingBranch fails as soon as it serves.
+type failingBranch struct{}
+
+var _ server.Branch = failingBranch{}
+
+func (failingBranch) Key() string { return "failing" }
+
+func (failingBranch) Routing() server.BranchRouting {
+	return server.BranchRouting{
+		Policy:   server.RoutingPolicyServeAlwaysPreferSecure,
+		Matchers: []cmux.Matcher{cmux.Any()},
+	}
+}
+
+func (failingBranch) Init(server.BranchContext) {}
+
+func (failingBranch) Serve(context.Context, server.BranchContext) error {
+	return errBranchFailed
+}
+
+func (failingBranch) Stop(context.Context) {}

@@ -16,15 +16,12 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
-	"go.uber.org/zap"
 )
 
 // SecureHTTPBranch is a Branch that serves HTTP requests behind a TLS multiplexer in
@@ -48,10 +45,9 @@ type SecureHTTPBranch struct {
 	// [OPTIONAL] - Defaults to 10 seconds.
 	ShutdownTimeout time.Duration
 	ins             alamos.Instrumentation
-	server          *http.Server
-	// endRequests cancels the context of each request in flight when the branch stops.
-	endRequests context.CancelFunc
-	stopOnce    sync.Once
+	handler         http.Handler
+	protocols       http.Protocols
+	servers         httpServers
 }
 
 var _ Branch = (*SecureHTTPBranch)(nil)
@@ -92,16 +88,18 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	if ctx.Debug {
 		bindPprof(mux)
 	}
-	base, cancel := context.WithCancel(context.Background())
-	b.endRequests = cancel
+	b.handler = allowAnyOrigin(mux)
 	// The TLS multiplexer hands net/http a decrypted connection, so it serves HTTP/2 on
 	// TLS as unencrypted HTTP/2.
-	var protocols http.Protocols
-	protocols.SetHTTP1(true)
-	protocols.SetUnencryptedHTTP2(ctx.TLS != nil)
-	b.server = &http.Server{
-		Protocols: &protocols,
-		Handler:   allowAnyOrigin(mux),
+	b.protocols.SetHTTP1(true)
+	b.protocols.SetUnencryptedHTTP2(ctx.TLS != nil)
+}
+
+// Serve implements Branch.
+func (b *SecureHTTPBranch) Serve(ctx context.Context, bc BranchContext) error {
+	srv := &http.Server{
+		Protocols: &b.protocols,
+		Handler:   b.handler,
 		// net/http clears the read deadline of an HTTP/1.1 connection once the body
 		// reaches EOF, and an HTTP/2 read timer that fires after the body ends does
 		// nothing, so the timeout never cancels a long handler.
@@ -109,40 +107,20 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
-		BaseContext:       func(net.Listener) context.Context { return base },
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ConnContext:       fhttp.ConnContext,
 	}
+	b.servers.add(srv)
+	return srv.Serve(bc.Lis)
 }
 
-// Serve implements Branch.
-func (b *SecureHTTPBranch) Serve(ctx BranchContext) error {
-	return errors.Skip(b.server.Serve(ctx.Lis), http.ErrServerClosed)
-}
-
-// Stop implements Branch. It cancels the requests in flight and waits up to
-// ShutdownTimeout for them to finish. The caller ends the Run of Router after Stop, so
-// that the streams drain first.
-func (b *SecureHTTPBranch) Stop() {
-	if b.server == nil {
-		return
-	}
-	b.stopOnce.Do(func() {
-		b.endRequests()
-		ctx, cancel := context.WithTimeout(
-			context.Background(),
-			cmp.Or(b.ShutdownTimeout, shutdownTimeout),
-		)
-		defer cancel()
-		if err := b.server.Shutdown(ctx); err != nil {
-			b.ins.L.Warn(
-				"closing http connections that did not finish in time",
-				zap.Error(err),
-			)
-			if err := b.server.Close(); err != nil {
-				b.ins.L.Error("failed to close http server", zap.Error(err))
-			}
-		}
-	})
+// Stop implements Branch. It waits up to ShutdownTimeout for the requests in flight to
+// finish, and then closes their connections. The caller ends the Run of Router after
+// Stop, so that the streams drain first.
+func (b *SecureHTTPBranch) Stop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(b.ShutdownTimeout, shutdownTimeout))
+	defer cancel()
+	b.servers.shutdown(ctx, b.ins)
 }
 
 func bindPprof(mux *http.ServeMux) {

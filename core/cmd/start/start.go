@@ -63,8 +63,14 @@ type CoreConfig struct {
 	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
-	Version  string
-	insecure *bool
+	Version string
+	// ServiceReady returns the channels that close once the service layer can take
+	// clients. The Core opens its server after each one closes. Run fails when it
+	// returns no channels.
+	//
+	// [OPTIONAL] - Defaults to the readiness of the Driver and the signals writer.
+	ServiceReady func(*service.Layer) []<-chan struct{}
+	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -104,6 +110,7 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		Version:            version.Get(),
+		ServiceReady:       serviceReady,
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
@@ -138,6 +145,7 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 func (c CoreConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("insecure", c.insecure)
+	v.NotNil("service_ready", c.ServiceReady)
 	v.Ternaryf(
 		"key_exchange",
 		!c.keyExchange.IsValid(),
@@ -216,7 +224,12 @@ func checkIntegrations(v *validate.Validator, field string, values []string) {
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
-		Version:         override.String(c.Version, other.Version),
+		Version: override.String(c.Version, other.Version),
+		ServiceReady: override.If(
+			c.ServiceReady,
+			other.ServiceReady,
+			other.ServiceReady != nil,
+		),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -444,10 +457,25 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	// The server opens after the router runs, and the closer drains it before the
-	// lifetimes stop, so the streams end after the server drains.
-	b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	ready := b.cfg.ServiceReady(b.service)
+	if len(ready) == 0 {
+		return errors.New("service_ready returned no channels to wait on")
+	}
+	if !b.lifetimes.Await(runCtx, ready...) {
+		return nil
+	}
+	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {
+		return err
+	}
 	return b.serve(runCtx, c.ready)
+}
+
+// serviceReady returns the readiness of the Driver and of the signals writer of l.
+func serviceReady(l *service.Layer) []<-chan struct{} {
+	return []<-chan struct{}{l.Driver.Ready(), l.Signals.Ready()}
 }
 
 // boot holds what one Run of a Core opens.
@@ -641,17 +669,9 @@ func (b *boot) openService(ctx context.Context) (err error) {
 	return err
 }
 
-// serve serves clients until ctx ends or a component fails. It closes ready once
-// clients can connect.
+// serve opens the Driver and closes ready, as clients can then connect. It returns
+// once ctx ends or a component fails.
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
-	// The framer drops a command sent before the Driver takes commands, and a change
-	// committed before the signals writer opens publishes nothing.
-	if !b.lifetimes.Await(ctx, b.service.Driver.Ready(), b.service.Signals.Ready()) {
-		return nil
-	}
-	if err := b.listen(); err != nil || ctx.Err() != nil {
-		return err
-	}
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -730,8 +750,10 @@ func (b *boot) openAPI() (*http.Router, error) {
 	return r, nil
 }
 
-func (b *boot) listen() error {
-	rootServer, err := server.Serve(server.Config{
+// listen opens the server and runs it on a child of ctx. The server is newer than the
+// router, so it stops and drains before the streams of the router end.
+func (b *boot) listen(ctx context.Context) error {
+	rootServer, err := server.Open(server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
@@ -741,7 +763,7 @@ func (b *boot) listen() error {
 	if err != nil {
 		return err
 	}
-	b.closer = append(b.closer, rootServer)
+	b.lifetimes.Go(ctx, "server", rootServer.Run, rootServer.Close)
 	b.advertised = rootServer.Addresses()[b.cfg.listeners.AdvertiseIndex()]
 	return nil
 }

@@ -10,6 +10,7 @@
 package start_test
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,8 +18,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -56,6 +60,32 @@ var _ = Describe("Core", func() {
 		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
 	})
 
+	It("Should not start when its listener does not bind", func(ctx SpecContext) {
+		occupier := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		DeferCleanup(occupier.Close)
+		viper.Set(start.FlagMem, true)
+		viper.Set(listener.FlagListen, []any{map[string]any{
+			"address":  occupier.Addr().String(),
+			"loopback": true,
+		}})
+		Expect(newCore().Run(ctx)).To(MatchError(ContainSubstring("bind")))
+	})
+
+	It("Should not be valid without a service readiness", func() {
+		Expect(start.CoreConfig{}.Validate()).
+			To(MatchError(ContainSubstring("service_ready")))
+	})
+
+	It("Should not start when its services name no readiness", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, true)
+		core := newCore(start.CoreConfig{
+			ServiceReady: func(*service.Layer) []<-chan struct{} { return nil },
+		})
+		Expect(core.Run(ctx)).
+			To(MatchError(ContainSubstring("service_ready returned no channels")))
+		Expect(core.Ready()).ToNot(BeClosed())
+	})
+
 	It("Should commit an update before it serves clients", func(ctx SpecContext) {
 		viper.Set(start.FlagMem, false)
 		createData(ctx, data)
@@ -77,6 +107,22 @@ var _ = Describe("Core", func() {
 			Expect(core.Ready()).ToNot(BeClosed())
 			Expect(filepath.Join(data, "VERSION")).ToNot(BeAnExistingFile())
 			Expect(filepath.Join(data, "cesium")).ToNot(BeAnExistingFile())
+		})
+
+		It("Should end a Core that waits for its services", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, true)
+			awaiting := make(chan struct{})
+			core := newCore(start.CoreConfig{
+				ServiceReady: func(*service.Layer) []<-chan struct{} {
+					close(awaiting)
+					return []<-chan struct{}{make(chan struct{})}
+				},
+			})
+			errs := runCore(ctx, core)
+			Eventually(awaiting).WithTimeout(startTimeout).Should(BeClosed())
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Expect(core.Ready()).ToNot(BeClosed())
 		})
 
 		It("Should end a Core that serves clients, and do nothing after", func(

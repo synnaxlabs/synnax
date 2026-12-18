@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -157,47 +158,49 @@ func (c Config) Validate() error {
 // requests. A Server can be configured to multiplex multiple Branches on the same port.
 // It can also serve secure branches behind a TLS listener.
 type Server struct {
-	shutdown io.Closer
-	// listeners holds every bound socket. A Listener can bind more than one.
-	listeners []net.Listener
+	Config
+	guard lifetime.Guard
+	// bound holds every bound socket with the Listener it serves. A Listener can bind
+	// more than one.
+	bound []boundListener
 	// addresses holds the resolved address of each Listener, in configuration order.
 	addresses []address.Address
-	Config
 }
 
-// Serve starts a new server using the provided configuration. If the configuration
-// is invalid, an error is returned. To stop the server, call the Close method.
-func Serve(cfgs ...Config) (*Server, error) {
+// boundListener is a socket that a Listener bound.
+type boundListener struct {
+	Listener
+	lis net.Listener
+}
+
+// Open binds each Listener and initializes the Branches. It returns an error when the
+// configuration is not valid or a Listener does not bind. Run serves the Branches, and
+// Close releases the Server.
+func Open(cfgs ...Config) (*Server, error) {
 	cfg, err := config.New(defaultConfig(), cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{Config: cfg}
-	if err := s.start(); err != nil {
-		return nil, err
+	if err := s.bind(); err != nil {
+		return nil, errors.Combine(err, s.closeListeners())
 	}
 	return s, nil
 }
 
-func (s *Server) start() (err error) {
+func (s *Server) bind() error {
 	s.L.Info("starting server", zap.Int("listeners", len(s.Listeners)))
 	s.L.Debug("config", s.Report().ZapFields()...)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(s.Instrumentation))
-	s.shutdown = signal.NewGracefulShutdown(sCtx, cancel)
 	s.initBranches()
-	s.listeners = make([]net.Listener, 0, len(s.Listeners))
+	s.bound = make([]boundListener, 0, len(s.Listeners))
 	s.addresses = make([]address.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
 		bound, err := net.Listen("tcp", l.bindAddress())
 		if err != nil {
-			// Closing the opened listeners unblocks their serve goroutines; cancel then
-			// tears down the signal context so a partial bind leaves nothing running.
-			err = errors.Combine(err, s.closeListeners())
-			cancel()
 			return err
 		}
 		lis := &sharedListener{Listener: bound}
-		s.listeners = append(s.listeners, lis)
+		s.bound = append(s.bound, boundListener{Listener: l, lis: lis})
 		tcpAddr, ok := lis.Addr().(*net.TCPAddr)
 		if !ok {
 			panic(fmt.Sprintf("listener address is a %T", lis.Addr()))
@@ -208,9 +211,8 @@ func (s *Server) start() (err error) {
 				net.JoinHostPort(l.Address.Host(), strconv.Itoa(tcpAddr.Port)),
 			),
 		)
-		s.serve(sCtx, l, lis)
 		if l.bindsIPv6Loopback() {
-			s.bindIPv6Loopback(sCtx, l, tcpAddr.Port)
+			s.bindIPv6Loopback(l, tcpAddr.Port)
 		}
 	}
 	return nil
@@ -219,7 +221,7 @@ func (s *Server) start() (err error) {
 // bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
 // over IPv4. A machine without IPv6 cannot bind it, and the Listener still serves
 // IPv4, so a failed bind is only logged.
-func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
+func (s *Server) bindIPv6Loopback(l Listener, port int) {
 	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
 	bound, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -230,19 +232,50 @@ func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
 		)
 		return
 	}
-	lis := &sharedListener{Listener: bound}
-	s.listeners = append(s.listeners, lis)
-	s.serve(sCtx, l, lis)
+	s.bound = append(s.bound, boundListener{
+		Listener: l,
+		lis:      &sharedListener{Listener: bound},
+	})
+}
+
+// Run serves the Branches on every bound socket until ctx ends or a socket fails. Each
+// request runs on a child of ctx. When ctx ends, Run stops accepting connections and
+// returns, and Close drains the connections left open. Run returns an error when it
+// runs a second time or after Close.
+func (s *Server) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.Instrumentation),
+	)
+	defer cancel()
+	for _, b := range s.bound {
+		s.serve(sCtx, b.Listener, b.lis)
+	}
+	// Closing the sockets unblocks the multiplexers, which close each branch listener
+	// in turn.
+	sCtx.Go(func(ctx context.Context) error {
+		<-ctx.Done()
+		return s.closeListeners()
+	}, signal.WithKey("close_listeners"))
+	return sCtx.Wait()
 }
 
 func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
-	sCtx.Go(func(ctx context.Context) error {
+	sCtx.Go(func(context.Context) error {
 		mux := newMux(lis)
 		if *s.Security.Insecure {
 			return s.serveInsecure(sCtx, l, mux)
 		}
 		return s.serveSecure(sCtx, l, mux)
-	}, signal.WithKey("server_"+lis.Addr().String()), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("server_"+lis.Addr().String()),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
 }
 
 // Addresses returns the address each Listener bound to, in configuration order. A
@@ -250,22 +283,24 @@ func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
 // resolved address is only available here.
 func (s *Server) Addresses() []address.Address { return s.addresses }
 
-// Close stops the server gracefully, waiting for all branches to stop serving requests.
-// If the server exits abnormally, the error can be discovered through the return value
-// if the Serve method.
-func (s *Server) Close() error {
-	for _, b := range s.Branches {
-		b.Stop()
+// Close ends the connections that the Branches still serve, and releases the bound
+// sockets. ctx bounds the graceful end of the connections. Call Close after Run
+// returns: while Run runs, Close returns an error and closes nothing. Calls after the
+// first do nothing.
+func (s *Server) Close(ctx context.Context) error {
+	first, err := s.guard.Close()
+	if err != nil || !first {
+		return err
 	}
-	// A Branch registers its listener only once it reaches Serve, so Stop does nothing
-	// to a Branch that has not started yet. Closing the listeners unblocks the
-	// multiplexers unconditionally, which closes every branch listener in turn.
-	return errors.Combine(s.closeListeners(), s.shutdown.Close())
+	for _, b := range s.Branches {
+		b.Stop(ctx)
+	}
+	return s.closeListeners()
 }
 
 func (s *Server) closeListeners() (err error) {
-	for _, l := range s.listeners {
-		err = errors.Combine(err, l.Close())
+	for _, b := range s.bound {
+		err = errors.Combine(err, b.lis.Close())
 	}
 	return err
 }
@@ -308,11 +343,19 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
-	}, signal.WithKey("secure_mux_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("secure_mux_"+l.Address.String()),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(insecure.Serve())
-	}, signal.WithKey("insecure_mux_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+	},
+		signal.WithKey("insecure_mux_"+l.Address.String()),
+		signal.RecoverWithErrOnPanic(),
+		signal.CancelOnFail(),
+	)
 
 	return filterCloserError(root.Serve())
 }
@@ -372,9 +415,9 @@ func (s *Server) startBranches(
 	for i, b := range branches {
 		bc := bc
 		bc.Lis = listeners[i]
-		sCtx.Go(func(context.Context) error {
-			return filterCloserError(b.Serve(bc))
-		}, signal.WithKey(b.Key()+"_"+l.Address.String()))
+		sCtx.Go(func(ctx context.Context) error {
+			return filterCloserError(b.Serve(ctx, bc))
+		}, signal.WithKey(b.Key()+"_"+l.Address.String()), signal.CancelOnFail())
 	}
 }
 

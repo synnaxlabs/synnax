@@ -11,6 +11,7 @@ package server
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -27,11 +28,7 @@ type SimpleHTTPBranch struct {
 	handler func(BranchContext) (http.Handler, error)
 	policy  RoutingPolicy
 	ins     alamos.Instrumentation
-	mu      struct {
-		sync.Mutex
-		servers []*http.Server
-		stopped bool
-	}
+	servers httpServers
 }
 
 func NewSimpleHTTPBranch(
@@ -60,37 +57,46 @@ func (h *SimpleHTTPBranch) Routing() (i BranchRouting) {
 func (h *SimpleHTTPBranch) Init(ctx BranchContext) { h.ins = ctx.Instrumentation }
 
 // Serve implements Branch.
-func (h *SimpleHTTPBranch) Serve(ctx BranchContext) error {
-	handler, err := h.handler(ctx)
+func (h *SimpleHTTPBranch) Serve(ctx context.Context, bc BranchContext) error {
+	handler, err := h.handler(bc)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           guardHandler(ctx.FaultGuard, handler),
+		Handler:           guardHandler(bc.FaultGuard, handler),
 		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
-	h.mu.Lock()
-	if h.mu.stopped {
-		h.mu.Unlock()
-		return nil
-	}
-	h.mu.servers = append(h.mu.servers, srv)
-	h.mu.Unlock()
-	if err := srv.Serve(ctx.Lis); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+	h.servers.add(srv)
+	return srv.Serve(bc.Lis)
 }
 
 // Stop implements Branch.
-func (h *SimpleHTTPBranch) Stop() {
-	h.mu.Lock()
-	h.mu.stopped = true
-	servers := h.mu.servers
-	h.mu.Unlock()
-	for _, srv := range servers {
-		if err := srv.Shutdown(context.TODO()); err != nil {
-			h.ins.L.Error("failed to shut down http redirect server", zap.Error(err))
+func (h *SimpleHTTPBranch) Stop(ctx context.Context) { h.servers.shutdown(ctx, h.ins) }
+
+// httpServers holds the http.Server that each Serve of a Branch starts.
+type httpServers struct {
+	mu      sync.Mutex
+	servers []*http.Server
+}
+
+func (s *httpServers) add(srv *http.Server) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.servers = append(s.servers, srv)
+}
+
+// shutdown waits until ctx ends for the requests in flight on each server to finish,
+// and then closes the connections left open.
+func (s *httpServers) shutdown(ctx context.Context, ins alamos.Instrumentation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, srv := range s.servers {
+		if err := srv.Shutdown(ctx); err != nil {
+			ins.L.Warn(
+				"closed http connections that did not finish in time",
+				zap.Error(errors.Combine(err, srv.Close())),
+			)
 		}
 	}
 }

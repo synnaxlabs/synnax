@@ -11,10 +11,10 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"time"
 
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -101,19 +101,17 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 }
 
 // Serve implements Branch.
-func (g *GRPCBranch) Serve(ctx BranchContext) error {
-	lis := ctx.Lis
-	if *ctx.Security.Insecure {
+func (g *GRPCBranch) Serve(_ context.Context, bc BranchContext) error {
+	lis := bc.Lis
+	if *bc.Security.Insecure {
 		// The secure credentials need the connection of the multiplexer itself.
 		lis = handshakeDrainListener{Listener: lis}
 	}
-	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
-	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(lis), grpc.ErrServerStopped)
+	return g.server.Serve(lis)
 }
 
 // Stop implements Branch.
-func (g *GRPCBranch) Stop() {
+func (g *GRPCBranch) Stop(context.Context) {
 	if g.server != nil {
 		g.server.Stop()
 	}

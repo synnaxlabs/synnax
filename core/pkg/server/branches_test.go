@@ -86,12 +86,11 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		// serve serves the branches on an insecure Core and returns its address.
 		serve := func() string {
 			GinkgoHelper()
-			srv := MustSucceed(server.Serve(server.Config{
+			srv := run(server.Config{
 				Listeners: []server.Listener{{Address: "localhost:0"}},
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Branches:  branches(),
-			}))
-			DeferCleanup(srv.Close)
+			})
 			return srv.Addresses()[0].String()
 		}
 
