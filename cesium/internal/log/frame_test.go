@@ -125,7 +125,8 @@ var _ = Describe("Frame", func() {
 		f := log.Frame{Count: 1, Sequence: 9, Entries: entries}
 		b := f.Append(nil, db, generation, 8_192)
 		b[40] ^= 0xFF
-		size := MustBeOK(log.FrameSize(b[:log.FrameHeaderSize]))
+		size, ok := log.FrameSize(b[:log.FrameHeaderSize])
+		Expect(ok).To(BeTrue())
 		Expect(size).To(Equal(f.Size()))
 	})
 

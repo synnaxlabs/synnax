@@ -2835,9 +2835,8 @@ var _ = Describe("Writer", func() {
 
 		It("Should give the kept stretch to the next session only", func() {
 			keep(kept)
-			st, ok := next(130)
+			st := MustBeOK(next(130))
 			Expect(st).To(Equal(kept))
-			Expect(ok).To(BeTrue())
 			st, ok = next(130)
 			Expect(st).To(BeZero())
 			Expect(ok).To(BeFalse())
