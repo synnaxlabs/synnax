@@ -134,7 +134,8 @@ var _ = Describe(
 						Dirname:              "data",
 						Version:              "0.63.0",
 						UpdateBackupDisabled: new(true),
-						LogFileSize:          8 << 20,
+						LogFileSize:          512 << 10,
+						LogDeleteReserve:     64 << 10,
 						KVFS:                 pebblefs.New(fs),
 						TSFS:                 fs,
 					}
