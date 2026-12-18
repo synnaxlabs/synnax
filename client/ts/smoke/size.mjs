@@ -21,9 +21,9 @@ import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 
 // About 10% above the bundle on 2026-12-09 and the declaration cost on 2026-12-14. The
-// bundle budget moved up on 2026-12-17 for bytes samples and encoded buffer checks.
-// Raise a budget only for growth that is worth it.
-const BUNDLE_BUDGET = 259_200;
+// bundle budget moved up on 2026-12-17 for bytes samples, encoded buffer checks, and
+// the ordered status label edits. Raise a budget only for growth that is worth it.
+const BUNDLE_BUDGET = 260_000;
 const DECLARATION_BYTES_BUDGET = 3_800_000;
 // The memory that the consumer check uses, in KB. The value is for CONSUMER_TYPESCRIPT.
 const CHECK_MEMORY_BUDGET = 770_000;
