@@ -29,6 +29,7 @@ cc_library(
     name = "outbox",
     srcs = ["outbox.cpp"],
     hdrs = ["outbox.h"],
+    implementation_deps = ["//core/pkg/transport/grpc:status_grpc"],
     visibility = ["//visibility:public"],
     deps = [
         ":call_grpc",
@@ -36,7 +37,6 @@ cc_library(
         "//client/cpp/errors",
         "//client/cpp/ranger",
         "//client/cpp/status",
-        "//core/pkg/transport/grpc:api_grpc",
         "//driver/journal",
         "//x/cpp/breaker",
         "//x/cpp/color",
