@@ -272,7 +272,7 @@ describe("Label.Settings", () => {
       const release = client.labels.watch(l.key).onChange(() => {
         if (!query.Deleted.matches(client.labels.watch(l.key).getCached())) return;
         release();
-        act(() => fireEvent.click(screen.getByRole("button", { name: "Create" })));
+        void act(() => fireEvent.click(screen.getByRole("button", { name: "Create" })));
         resolve();
       });
     });
