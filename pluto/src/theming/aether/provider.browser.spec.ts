@@ -55,4 +55,22 @@ describe("theming.Provider", () => {
     h.unmount();
     expect(hasFamily()).toBe(false);
   });
+
+  it("drops a font that loads after the provider is deleted", async () => {
+    const family = "Late Inter";
+    const loads = recordFontLoads();
+    const h = renderAether(aetherTest.Leaf, {
+      state: {},
+      theming: {
+        theme: theme.SYNNAX_LIGHT,
+        fontURLs: [{ name: family, url: inter }],
+      },
+    });
+    await expect.poll(() => loads.length).toBe(1);
+    h.unmount();
+    await Promise.allSettled(loads);
+    expect(Array.from(document.fonts).some((f) => f.family.includes(family))).toBe(
+      false,
+    );
+  });
 });
