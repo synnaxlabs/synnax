@@ -40,8 +40,8 @@ dictionaries:
   - docker
 ignoreRegExpList:
   - Base64
-  # Short Base64 values, such as stored keys.
-  - "[A-Za-z0-9+/]{8,}={1,2}"
+  # Short Base64 values in quotes, such as stored keys.
+  - '(?<=["''`])[A-Za-z0-9+/]{8,}={1,2}(?=["''`])'
   # Data URIs, such as inline SVG backgrounds.
   - "data:[\\w/+.-]+[;,][^\\s\"')]*"
   # Compiler warning flags, such as -Wmaybe-uninitialized.
@@ -56,7 +56,6 @@ ignorePaths:
   - "**/*_pb2.py"
   - "**/*_pb2.pyi"
   - "**/pb/*.proto"
-  - "**/versions/v[0-9]*/**"
   - "arc/go/parser/arc_*.go"
   - "arc/go/parser/arcparser_*.go"
   - "oracle/parser/oracle_*.go"
@@ -85,7 +84,9 @@ ignorePaths:
   - "**/bazel-*/**"
   # Test fixtures and recorded data.
   - "**/testdata/**"
-  - "**/fixtures/**"
+  - "integration/tests/fixtures/**"
+  - "scripts/tests/fixtures/**"
+  - ".github/scripts/tests/fixtures/**"
   - "**/__snapshots__/**"
   # Binary and data files.
   - "**/*.{png,jpg,jpeg,gif,ico,icns,webp,svg,woff,woff2,ttf,otf,pdf,mp4,mov,webm}"
