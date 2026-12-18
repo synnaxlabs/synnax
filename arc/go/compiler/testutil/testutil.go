@@ -380,6 +380,13 @@ func assemble(instructions ...any) []byte {
 // Opcodes is a sequence of WASM opcodes, which MatchOpcodes compares.
 type Opcodes []wasm.Opcode
 
+// String returns the name of each opcode, joined by spaces.
+func (o Opcodes) String() string {
+	return strings.Join(lo.Map(o, func(op wasm.Opcode, _ int) string {
+		return op.String()
+	}), " ")
+}
+
 // opcodeMatcher is a custom Gomega matcher for comparing opcode sequences.
 type opcodeMatcher struct {
 	expected Opcodes
