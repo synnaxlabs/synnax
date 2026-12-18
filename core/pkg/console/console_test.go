@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,8 +116,15 @@ var _ = Describe("Console", func() {
 	Describe("New", func() {
 		It("Should use the embedded files when no file system is provided", func() {
 			cons := MustSucceed(console.New(console.Config{Insecure: new(false)}))
-			report := cons.Report()
-			Expect(report["console"]).To(Or(Equal("enabled"), Equal("disabled")))
+			_, err := os.Stat("dist/index.html")
+			Expect(cons.Report()["console"] == "enabled").To(Equal(err == nil))
+		})
+		It("Should serve the Console when its FS refuses to open files", func() {
+			cons := MustSucceed(console.New(console.Config{
+				FS:       deniedFS{},
+				Insecure: new(false),
+			}))
+			Expect(cons.Report()["console"]).To(Equal("enabled"))
 		})
 		It("Should fail when Insecure is nil", func() {
 			Expect(console.New()).Error().To(MatchError("insecure: must be non-nil"))
@@ -504,3 +512,8 @@ var _ = Describe("File faults", func() {
 		Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal(vendorScript))
 	})
 })
+
+// deniedFS refuses to open any file.
+type deniedFS struct{}
+
+func (deniedFS) Open(string) (fs.File, error) { return nil, fs.ErrPermission }
