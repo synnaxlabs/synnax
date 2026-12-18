@@ -1041,25 +1041,49 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					))).To(BeTrue())
 				}
-				var last telem.TimeStamp
-				receive := func(g Gomega) telem.Series {
-					var res framer.StreamerResponse
-					g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
-						Should(Receive(&res))
-					stamps := res.Frame.Get(calc.Index()).Series[0]
-					g.Expect(res.Frame.Get(calc.Key()).Series[0]).
-						To(MatchSeriesDataV[float32](3))
-					return stamps
+				// writeBehind writes one sample of the second input at stamp.
+				writeBehind := func(stamp telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{indexes[1].Key(), bases[1].Key()},
+						[]telem.Series{
+							telem.NewSeriesV(stamp),
+							telem.NewSeriesV[float32](2),
+						},
+					))).To(BeTrue())
+				}
+				// stampsOf returns the output stamps of res, whose samples are all 3.
+				stampsOf := func(res framer.StreamerResponse) telem.Series {
+					GinkgoHelper()
+					values := res.Frame.Get(calc.Key()).Series[0]
+					for i := range int(values.Len()) {
+						Expect(values.ValueAt[float32](i)).To(Equal(float32(3)))
+					}
+					return res.Frame.Get(calc.Index()).Series[0]
+				}
+				// await receives outputs until one ends at stamp.
+				await := func(stamp telem.TimeStamp) {
+					GinkgoHelper()
+					for {
+						var res framer.StreamerResponse
+						Eventually(sOutlet.Outlet()).Should(Receive(&res))
+						stamps := stampsOf(res)
+						newest := stamps.ValueAt[telem.TimeStamp](int(stamps.Len()) - 1)
+						Expect(newest).To(BeNumerically("<=", stamp))
+						if newest == stamp {
+							return
+						}
+					}
 				}
 				second := telem.TimeStamp(10)
-				write(second)
-				second++
 				Eventually(func(g Gomega) {
 					write(second)
 					second++
-					last = receive(g).ValueAt[telem.TimeStamp](0)
+					g.Expect(sOutlet.Outlet()).To(Receive())
 				}).Should(Succeed())
-				Expect(last % telem.SecondTS).To(BeZero())
+				write(second)
+				last := second * telem.SecondTS
+				await(last)
 				Expect(creator.Apply(
 					ctx,
 					calc.Key(),
@@ -1068,27 +1092,34 @@ var _ = Describe("Calculation", Ordered, func() {
 						Value: bases[1].Key(),
 					}),
 				)).To(Succeed())
-				// The output takes the stamps of the second input once the calculation
-				// runs again, and the first of them is before the last output stamp.
-				var behind telem.TimeStamp
-				Eventually(func(g Gomega) {
-					write(second)
-					second++
-					stamp := receive(g).ValueAt[telem.TimeStamp](0)
-					if stamp%telem.SecondTS == 0 {
-						last = stamp
+				// Only the second input writes until the restarted calculation, now
+				// timed by it, outputs a sample. The old calculation outputs nothing
+				// for
+				// these writes, so the first output comes from the new one.
+				probe := last - 1500*telem.MillisecondTS
+				var behind, newest telem.TimeStamp
+				for behind == 0 {
+					probe += telem.MillisecondTS
+					Expect(probe).To(BeNumerically("<", last-500*telem.MillisecondTS))
+					writeBehind(probe)
+					select {
+					case res := <-sOutlet.Outlet():
+						stamps := stampsOf(res)
+						behind = stamps.ValueAt[telem.TimeStamp](0)
+						newest = stamps.ValueAt[telem.TimeStamp](int(stamps.Len()) - 1)
+					case <-time.After(50 * time.Millisecond):
 					}
-					g.Expect(stamp % telem.SecondTS).ToNot(BeZero())
-					behind = stamp
-				}, 5*time.Second).Should(Succeed())
+				}
 				Expect(behind).To(BeNumerically("<", last))
+				if newest < probe {
+					await(probe)
+				}
 				Expect(MustSucceed(channelGraph.Failed(ctx, calc.Key()))).To(BeFalse())
 				// The output keeps running on the new primary.
 				for range 3 {
-					write(second)
 					second++
-					stamp := receive(Default).ValueAt[telem.TimeStamp](0)
-					Expect(stamp % telem.SecondTS).To(Equal(500 * telem.MillisecondTS))
+					write(second)
+					await(second*telem.SecondTS - 1500*telem.MillisecondTS)
 				}
 			})
 		})
