@@ -440,6 +440,9 @@ func (e *engine) deleteRange(
 		if ce, ok := errors.AsType[state.ClockError](err); ok {
 			return nil, indexInUse(ce.Clock, ce.Key, tr)
 		}
+		if fe, ok := errors.AsType[state.FallError](err); ok {
+			return nil, uncheckedFall(fe.Key, tr)
+		}
 		return nil, err
 	}
 	return deleted, nil
@@ -480,7 +483,9 @@ func (e *engine) tombstone(
 
 // cutPointer returns the cut of the pointer of edge, a pointer of ch, at the first
 // sample whose stamp is at or after at: a left cut, which keeps the samples before it,
-// or a right cut, which keeps it and the samples after it. It reads through rd.
+// or a right cut, which keeps it and the samples after it. The stamp of a left cut is
+// at least the first stamp of the pointer, which an unchecked stamp of a converted
+// clock can fall below. It reads through rd.
 func (e *engine) cutPointer(
 	rd *segment.Reader,
 	buf []byte,
@@ -494,6 +499,9 @@ func (e *engine) cutPointer(
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
+	}
+	if left {
+		stamp = max(stamp, p.First)
 	}
 	var offset uint32
 	if ch.DataType.IsVariable() {
@@ -642,7 +650,8 @@ func (r *stampReader) close() error {
 
 // variableOffset returns the stream offset of sample k of the pointer of edge, whose
 // samples each hold a uint32 length and then that many bytes, through rd, with buf as
-// scratch space. It reads the trailers of a few blocks, not the whole pointer.
+// scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
+// which has none, the pointer from its start to the sample.
 func (e *engine) variableOffset(
 	rd *segment.Reader,
 	buf []byte,

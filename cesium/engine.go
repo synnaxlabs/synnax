@@ -139,11 +139,17 @@ type engine struct {
 	// logStopped closes once the log stops in the stop of run. The checkpointer stops
 	// after it.
 	logStopped chan struct{}
+	// check gives each unchecked version 0 segment its check file and its checks.
+	check *checker
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
-// root or from the old layout in the root, and returns the recovered state.
-func openEngine(o *options) (*engine, *state.Snapshot, error) {
+// root or from the old layout in the root, and returns the recovered state. history
+// receives each change that the engine makes to stored data in the background.
+func openEngine(
+	o *options,
+	history func(context.Context, HistoryChange),
+) (*engine, *state.Snapshot, error) {
 	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
 	old, err := r.list()
 	if err != nil {
@@ -223,6 +229,13 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
+	e.check = newChecker(
+		e,
+		o.L,
+		newLimiter(o.clock, o.gcCfg.Rate),
+		o.gcCfg.TryInterval,
+		history,
+	)
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
@@ -717,13 +730,15 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 }
 
 // run runs the owners until ctx is done or an owner fails, then stops them in order. It
-// runs the orphan pass first, and calls removeDeleted for each ask of askDelete.
+// runs the orphan pass first, then starts the check pass, and calls removeDeleted for
+// each ask of askDelete.
 //
-// The stop waits for the writer syncs, writer closes, and range deletes in progress,
-// then stops the state, so no Seal reaches the log after it stops, then the log, so
-// that its queued entries and its mark reach the file, then the checkpointer. It then
-// stops cover from removing files, and waits for the unlinks in flight, so no file goes
-// after run returns. The next Open removes the files that a read still held.
+// The stop first stops the check pass. It then waits for the writer syncs, writer
+// closes, and range deletes in progress, then stops the state, so no Seal reaches the
+// log after it stops, then the log, so that its queued entries and its mark reach the
+// file, then the checkpointer. It then stops cover from removing files, and waits for
+// the unlinks in flight, so no file goes after run returns. The next Open removes the
+// files that a read still held.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
 	count := e.register()
 	if e.pending.Load() != nil {
@@ -762,8 +777,24 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		e.ckpt.Run(ctx)
 		return nil
 	})
+	// A failed state also fails each owner, so the check pass only reports its error.
+	g.Go(func() error {
+		if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
+			e.errorHandler(
+				errors.Wrap(err, "the check of the converted segments stopped"),
+			)
+		}
+		return nil
+	})
+	var targets []target
 	orphaned := make(chan error, 1)
-	e.exec(func() { orphaned <- e.orphans(e.orphanHead) })
+	e.exec(func() {
+		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
+			if t, ok := targetOf(key, seg); ok {
+				targets = append(targets, t)
+			}
+		})
+	})
 	if err := <-orphaned; err != nil {
 		e.errorHandler(errors.Mark(errors.Wrap(
 			err,
@@ -773,7 +804,9 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	e.orphanHead = nil
 	e.unregister(count)
 	close(e.ready)
+	e.check.start(targets)
 	e.serve(ctx, removeDeleted)
+	e.check.close()
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -806,7 +839,9 @@ func (e *engine) serve(ctx context.Context, removeDeleted func(context.Context))
 }
 
 // replay applies the records of one recovered entry to the state, and keeps stored
-// current.
+// current. It skips an entry of Checks whose part records it cannot read, and sends the
+// error to the error handler: their segments stay unchecked, and a later pass checks
+// them.
 func (e *engine) replay(sequence uint64, records []log.Record) error {
 	for _, r := range records {
 		switch r := r.(type) {
@@ -817,7 +852,20 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		}
 		e.links.replay(r)
 	}
-	return e.state.Replay(sequence, records)
+	err := e.state.Replay(sequence, records)
+	if !errors.Is(err, ErrPartReadFailed) ||
+		slices.ContainsFunc(records, func(r log.Record) bool {
+			_, ok := r.(*log.Check)
+			return !ok
+		}) {
+		return err
+	}
+	e.errorHandler(errors.Wrapf(
+		err,
+		"the replay skipped the Checks of entry %d, whose segments stay unchecked",
+		sequence,
+	))
+	return e.state.Replay(sequence, nil)
 }
 
 // closeHandles closes the read handles of every segment of key. It waits for the reads
@@ -892,10 +940,14 @@ func segmentFile(name string) bool {
 
 // orphans removes each segment file of a channel directory that neither snapshot nor a
 // live record in a part names, and each check file of a segment that neither names as
-// checked, and cuts each named segment file to its committed length. It leaves the
-// directory of a key that a part it cannot read can hold, and sends the error of each
-// such part to the error handler. The checkpointer cleans the root.
-func (e *engine) orphans(snapshot *state.Snapshot) error {
+// checked, and cuts each named segment file to its committed length. It calls each with
+// every live segment that it names, once or more. It leaves the directory of a key that
+// a part it cannot read can hold, and sends the error of each such part to the error
+// handler. The checkpointer cleans the root.
+func (e *engine) orphans(
+	snapshot *state.Snapshot,
+	each func(key ChannelKey, seg state.Segment),
+) error {
 	named := make(map[uint64]int64)
 	checked := set.New[uint64]()
 	keep := func(key ChannelKey, seg state.Segment) {
@@ -904,6 +956,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	}
 	files := make(map[oldFile]int)
 	name := func(key ChannelKey, seg state.Segment) {
+		each(key, seg)
 		if seg.Checked {
 			checked.Add(seg.ID)
 		}

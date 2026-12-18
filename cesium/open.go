@@ -115,14 +115,15 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
-	e, recovered, err := openEngine(o)
+	changes := observe.New[HistoryChange]()
+	e, recovered, err := openEngine(o, changes.Notify)
 	if err != nil {
 		return nil, err
 	}
 	db := &DB{
 		options:        o,
 		closed:         &atomic.Bool{},
-		historyChanges: observe.New[HistoryChange](),
+		historyChanges: changes,
 		engine:         e,
 	}
 	db.mu.creating = make(set.Set[channel.Key])
