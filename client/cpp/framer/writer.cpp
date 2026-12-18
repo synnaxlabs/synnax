@@ -46,9 +46,24 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (const auto cfg_err = cfg.to_proto(req.mutable_config()))
         return {Writer(), cfg_err};
     if (!net_writer->send(req).ok()) net_writer->close_send();
-    auto [_, res_exc] = net_writer->receive();
+    auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
-    return {std::move(writer), res_exc};
+    if (res_exc || cfg.time_groups.empty()) return {std::move(writer), res_exc};
+    const auto groups = cfg.time_groups.size();
+    const auto clocks = static_cast<std::size_t>(res.clocks_size());
+    if (clocks != groups) {
+        auto err = writer.close(
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "the writer declares " + std::to_string(groups) +
+                    " time groups, but the Core sent " + std::to_string(clocks) +
+                    " clocks. A Core older than this client cannot take time groups"
+            )
+        );
+        return {std::move(writer), err};
+    }
+    writer.group_clocks.assign(res.clocks().begin(), res.clocks().end());
+    return {std::move(writer), x::errors::NIL};
 }
 
 struct Writer::Ack {
@@ -104,6 +119,10 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     f->set_auto_index_persist_interval(this->auto_index_persist_interval.nanoseconds());
     f->set_err_on_unauthorized(this->err_on_unauthorized);
     f->set_auto_index(this->auto_index);
+    f->set_arrival_timed(this->arrival_timed);
+    f->set_time_of(this->time_of);
+    for (const auto &group: this->time_groups)
+        f->add_time_groups()->mutable_keys()->Add(group.begin(), group.end());
     return x::errors::NIL;
 }
 
@@ -171,7 +190,8 @@ x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
     if (this->cached_write_req == nullptr)
         this->cached_write_req = std::make_unique<grpc::framer::WriterRequest>();
     this->cached_write_req->set_command(command(WriterCommand::Write));
-    if (const auto err = this->codec.encode(fr, this->codec_data)) return err;
+    if (const auto err = this->codec.encode(fr, this->codec_data, this->group_clocks))
+        return err;
     this->cached_write_req->set_buffer(
         this->codec_data.data(),
         this->codec_data.size()

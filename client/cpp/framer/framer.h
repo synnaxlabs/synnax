@@ -545,6 +545,19 @@ struct WriterConfig {
     /// implicitly.
     bool auto_index = false;
 
+    /// @brief splits the channels of the writer into groups that each take one time.
+    /// A frame holds the time of a group with x::telem::Frame::emplace_time, by the
+    /// position of the group in this list.
+    std::vector<std::vector<channel::Key>> time_groups;
+
+    /// @brief the channel whose stored stamps the channels of the writer take. Zero
+    /// names no channel.
+    channel::Key time_of = 0;
+
+    /// @brief when true, the Core stamps each frame when it arrives, and a frame that
+    /// holds time fails.
+    bool arrival_timed = false;
+
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
     [[nodiscard]] x::errors::Error to_proto(grpc::framer::WriterConfig *f) const;
@@ -685,6 +698,9 @@ private:
     Codec codec;
     /// @brief the data buffer for storing encoded frames.
     std::vector<std::uint8_t> codec_data;
+    /// @brief the clock of each time group of cfg, by position, from the reply to the
+    /// open. Empty when cfg declares no time groups.
+    std::vector<std::uint32_t> group_clocks;
 
     /// @brief the stream transport for the writer.
     std::unique_ptr<WriterStream> stream;
