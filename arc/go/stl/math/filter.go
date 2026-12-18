@@ -130,10 +130,13 @@ func (k filterKind) cutoffParams() []string {
 
 func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 	kind := filterKinds[name]
-	inputs := types.Params{
-		{Name: ir.DefaultInputParam, Type: types.Variable("T", &numConstraint)},
+	params := kind.cutoffParams()
+	inputs := make(types.Params, 1, 1+len(params))
+	inputs[0] = types.Param{
+		Name: ir.DefaultInputParam,
+		Type: types.Variable("T", &numConstraint),
 	}
-	for _, p := range kind.cutoffParams() {
+	for _, p := range params {
 		inputs = append(inputs, types.Param{Name: p, Type: hertz()})
 	}
 	return &symbol.Symbol{
@@ -420,7 +423,7 @@ func (f *filterNode) step(
 		f.out = f.first.next(x, c.Cutoff, dt)
 	case highPassKind:
 		f.out = x - f.first.next(x, c.Cutoff, dt)
-	default:
+	case bandPassKind:
 		f.out = f.second.next(x-f.first.next(x, c.Low, dt), c.High, dt)
 	}
 	return f.out
