@@ -279,6 +279,31 @@ class TestWatcher:
         err = capsys.readouterr().err
         assert "poll failed: no PR was read: could not read: connection reset" in err
 
+    def test_a_failed_cache_write_is_logged_as_a_failed_poll(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758])
+        page = json.loads(FIXTURE.read_text())[0]["repository"]["p10758"]
+        page["mergeable"] = "MERGEABLE"
+        for c in pr_board.CONNECTIONS:
+            conn = pr_board._get(page, c.path)
+            if conn:
+                conn["pageInfo"]["hasNextPage"] = False
+
+        def full(_: Any, __: dict[str, Any]) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(pr_board.Cache, "put", full)
+        w = Watcher(root=tmp_path, sleep=lambda _: None)
+        monkeypatch.setattr(
+            pr_watch, "gh_query", lambda _: {"repository": {"p10758": page}}
+        )
+        assert w.poll_logged() is False
+        assert "No space left on device" in capsys.readouterr().err
+
     def test_a_second_watcher_skips_the_poll(self, tmp_path: Path) -> None:
         import fcntl
 

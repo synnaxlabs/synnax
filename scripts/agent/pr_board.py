@@ -588,7 +588,8 @@ def board(
     """Returns one row per pull request, in number order, and never drops one. A
     row comes from the cache when it is newer than max_age seconds. When a batch
     fails, each of its pull requests gets its cached summary marked stale, or an
-    error row: {"number", "url", "error"}."""
+    error row: {"number", "url", "error"}. A summary that cannot be written to the
+    cache also gives an error row."""
     wanted = sorted(set(numbers))
     out = {n: s for n in wanted if (s := cache.get(n, max_age)) is not None}
     missing = [n for n in wanted if n not in out]
@@ -606,7 +607,10 @@ def board(
         for n in chunk:
             if n in raw:
                 out[n] = summarize(raw[n])
-                cache.put(out[n])
+                try:
+                    cache.put(out[n])
+                except OSError as e:
+                    out[n] = error_row(n, f"could not cache: {e}")
             else:
                 out[n] = error_row(n, "no such pull request")
     return [out[n] for n in wanted]

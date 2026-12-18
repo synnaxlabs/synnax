@@ -428,6 +428,21 @@ class TestBoard:
             "error": "could not read: API rate limit exceeded",
         }
 
+    def test_a_failed_cache_write_gives_an_error_row(self, tmp_path: Path) -> None:
+        class Full(Cache):
+            def put(self, summary: dict[str, Any]) -> None:
+                raise OSError(28, "No space left on device")
+
+        rows = pr_board.board(
+            [10746, 10731, 4335, 10758],
+            query=FakeGitHub(recorded()),
+            cache=Full(tmp_path),
+            sleep=no_sleep,
+        )
+        assert [r["error"] for r in rows] == [
+            "could not cache: [Errno 28] No space left on device"
+        ] * 4
+
     def test_more_prs_than_one_batch_keep_every_row(self, tmp_path: Path) -> None:
         template = recorded()[0]["repository"]["p10758"]
         _rollup(template)["pageInfo"]["hasNextPage"] = False
