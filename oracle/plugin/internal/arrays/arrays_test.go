@@ -177,7 +177,7 @@ var _ = Describe("Arrays", func() {
 	Describe("ElementType", func() {
 		DescribeTable("should return the element for array references",
 			func(ref resolution.TypeRef, expected string) {
-				elem := MustBeOk(arrays.ElementType(ref, table))
+				elem := MustBeOK(arrays.ElementType(ref, table))
 				Expect(elem.Name).To(Equal(expected))
 			},
 			Entry("direct Array reference", arrayOf("string", nil), "string"),
@@ -268,7 +268,7 @@ var _ = Describe("Arrays", func() {
 	Describe("Wrapped", func() {
 		DescribeTable("should return the array a distinct type wraps",
 			func(base resolution.TypeRef, elem string, size *int64) {
-				wrapped := MustBeOk(
+				wrapped := MustBeOK(
 					arrays.Wrapped(resolution.DistinctForm{Base: base}, table),
 				)
 				Expect(wrapped.TypeArgs[0].Name).To(Equal(elem))

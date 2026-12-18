@@ -180,7 +180,7 @@ sequence main() {
 					counter("sk_low", "sk_sink", slot),
 				)
 				fns := MustSucceed(svc.CompileProgram(ctx, key)).Program.Functions
-				Expect(MustBeOk(fns.Find("count"))).To(HaveField(
+				Expect(MustBeOK(fns.Find("count"))).To(HaveField(
 					"Channels.Write",
 					HaveKey(uint32(slot)),
 				))
@@ -196,7 +196,7 @@ sequence main() {
 			func(ctx SpecContext, raw, fn string, reads, writes []*channel.Channel) {
 				key := create(ctx, arc.TypeAutomation, raw)
 				fns := MustSucceed(svc.CompileProgram(ctx, key)).Program.Functions
-				Expect(MustBeOk(fns.Find(fn))).
+				Expect(MustBeOK(fns.Find(fn))).
 					To(HaveField("Channels.Read", HaveKey(uint32(0))))
 				want := [2][]channel.Key{listed(reads...), listed(writes...)}
 				Eventually(lists(ctx, key)).Should(Equal(want))

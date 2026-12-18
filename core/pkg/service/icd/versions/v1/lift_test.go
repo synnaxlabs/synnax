@@ -30,14 +30,14 @@ import (
 func variantOf[T icd.JSONFieldVariant](f icd.JSONField) T {
 	GinkgoHelper()
 	v, ok := f.Variant.(T)
-	return MustBeOk(v, ok)
+	return MustBeOK(v, ok)
 }
 
 // liftedFields returns the fields of the JSON message msg.
 func liftedFields(msg icd.Message) []icd.JSONField {
 	GinkgoHelper()
 	p, ok := msg.Payload.Variant.(icd.JSONPayload)
-	return MustBeOk(p, ok).Fields
+	return MustBeOK(p, ok).Fields
 }
 
 // valueChannel returns a channel field at /value and path targets.0.channel that sends

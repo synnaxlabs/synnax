@@ -200,7 +200,7 @@ var _ = Describe("Symbol Suggestions", func() {
 			Expect(root.Resolve(bCtx, "temperatur")).Error().
 				To(MatchError(ContainSubstring("undefined symbol: temperatur")))
 
-			undefinedErr := MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+			undefinedErr := MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, root, "temperatur"),
 			))
 			Expect(
@@ -219,7 +219,7 @@ var _ = Describe("Symbol Suggestions", func() {
 				Expect(root.Resolve(bCtx, "unknownSymbol")).Error().
 					To(MatchError("undefined symbol: unknownSymbol"))
 
-				undefinedErr := MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+				undefinedErr := MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 					resolveErr(bCtx, root, "unknownSymbol"),
 				))
 				Expect(undefinedErr.GetHint()).To(BeEmpty())
@@ -240,7 +240,7 @@ var _ = Describe("Symbol Suggestions", func() {
 				resolver[i] = symbol.Symbol{Name: ch, Kind: symbol.KindChannel}
 			}
 			root := symbol.NewRoot(resolver, nil, options...)
-			return MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+			return MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, root, name),
 			)).GetHint()
 		}
@@ -341,7 +341,7 @@ var _ = Describe("Symbol Suggestions", func() {
 				bCtx,
 				symbol.Symbol{Name: "temperature", Kind: symbol.KindVariable},
 			))
-			Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+			Expect(MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, root, "temperatur"),
 			)).GetHint()).To(Equal("did you mean: temperature?"))
 		})

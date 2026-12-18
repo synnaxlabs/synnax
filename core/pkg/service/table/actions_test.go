@@ -48,7 +48,7 @@ func cell(key string, cfg table.CellConfig) table.Cell {
 func asText(cfg table.CellConfig) table.TextCellConfig {
 	GinkgoHelper()
 	text, ok := cfg.Variant.(table.TextCellConfig)
-	return MustBeOk(text, ok)
+	return MustBeOK(text, ok)
 }
 
 // row constructs a row with the given key, size, and cells, each holding cfg.

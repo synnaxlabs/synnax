@@ -1425,7 +1425,7 @@ var _ = Describe("Reference", func() {
 						"validation error",
 				))
 				Expect(
-					MustBeOk(errors.AsType[gorp.RestrictError](err)),
+					MustBeOK(errors.AsType[gorp.RestrictError](err)),
 				).To(Equal(gorp.RestrictError{
 					Target:    gorp.NewTarget("rack", uint32(1)),
 					Holder:    gorp.NewTarget("device", "d1"),

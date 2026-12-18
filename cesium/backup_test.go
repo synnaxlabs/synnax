@@ -769,7 +769,7 @@ var _ = Describe("Meta backup", func() {
 				convert(ctx, fs, rand.NewPCG(3, 4), 20)
 				dir := strconv.Itoa(int(metaDataCh.Key))
 				inDir := func(file string) bool { return path.Dir(file) == dir }
-				seg := MustBeOk(lo.Find(logFiles(fs), func(file string) bool {
+				seg := MustBeOK(lo.Find(logFiles(fs), func(file string) bool {
 					return inDir(file) && strings.HasSuffix(file, ".seg")
 				}))
 				kept := lo.Filter(first, func(file string, _ int) bool {

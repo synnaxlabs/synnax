@@ -186,7 +186,7 @@ var _ = Describe("Writer CommitHeld", func() {
 							"the writer does not write the channel",
 						)),
 					))
-					Expect(MustBeOk(errors.AsType[cesium.ChannelError](err)).Key).
+					Expect(MustBeOK(errors.AsType[cesium.ChannelError](err)).Key).
 						To(Equal(other))
 					Expect(stamps(ctx)).To(BeZero())
 					Expect(stored(ctx, data)).To(BeEmpty())

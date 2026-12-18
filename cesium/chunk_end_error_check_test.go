@@ -53,7 +53,7 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 	// channelOf returns the key of the channel that err is an error of.
 	channelOf := func(err error) cesium.ChannelKey {
 		GinkgoHelper()
-		return MustBeOk(xerrors.AsType[cesium.ChannelError](err)).Key
+		return MustBeOK(xerrors.AsType[cesium.ChannelError](err)).Key
 	}
 
 	It("Should name one channel in the error of a NextChunks", func(ctx SpecContext) {
@@ -69,7 +69,7 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		faulty.SetOptions()
 		Expect(ok).To(BeFalse())
 		Expect(err).To(MatchError(ErrFault))
-		named := MustBeOk(xerrors.AsType[cesium.ChannelError](err))
+		named := MustBeOK(xerrors.AsType[cesium.ChannelError](err))
 		Expect(named.Key).To(Equal(keys[1]))
 		_, nested := xerrors.AsType[cesium.ChannelError](named.Err)
 		Expect(nested).To(BeFalse(), "a second channel error under the first")

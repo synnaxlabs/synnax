@@ -80,7 +80,7 @@ func plantOf(fields ...v0.JSONFieldVariant) v0.ICD {
 func fieldsOf(ic v1.ICD, i int) []v1.JSONField {
 	GinkgoHelper()
 	p, ok := ic.Messages[i].Payload.Variant.(v1.JSONPayload)
-	return MustBeOk(p, ok).Fields
+	return MustBeOK(p, ok).Fields
 }
 
 func entry(value float64, name string) enumerationv0.Entry {
@@ -447,7 +447,7 @@ var _ = Describe("InternStates", func() {
 				EnumValues:    []payload.FloatEntry{{Label: "LOW", Value: 1}},
 			})
 			p, ok := old.Messages[0].Payload.Variant.(v0.JSONPayload)
-			field := MustBeOk(p, ok).Fields[0]
+			field := MustBeOK(p, ok).Fields[0]
 			ic := MustSucceed(v1.MigrateICD(ctx, old))
 			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(SatisfyAll(
 				MatchError(refusal),
@@ -485,7 +485,7 @@ var _ = Describe("InternStates", func() {
 				JSONBaseField: jsonBaseOf("temp"),
 			})))
 			p, ok := old.Messages[0].Payload.Variant.(v0.JSONPayload)
-			field := MustBeOk(p, ok).Fields[0]
+			field := MustBeOK(p, ok).Fields[0]
 			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(MatchError(
 				"ICD " + ic.Key.String() + " field " + field.Base().Key.String() +
 					": field is string, but its v0 shape is float",
@@ -529,7 +529,7 @@ var _ = Describe("Migrated states", func() {
 		f, ok := lo.Find(fieldsOf(ic, 0), func(f v1.JSONField) bool {
 			return f.Base().Name == name
 		})
-		return MustBeOk(f, ok)
+		return MustBeOK(f, ok)
 	}
 	enumerationOf := func(
 		ctx SpecContext,
@@ -556,7 +556,7 @@ var _ = Describe("Migrated states", func() {
 		out := make(map[string]float64, len(st.Words))
 		for _, w := range st.Words {
 			v, ok := values[w.Entry]
-			out[w.Text] = MustBeOk(v, ok)
+			out[w.Text] = MustBeOK(v, ok)
 		}
 		return out
 	}
@@ -630,7 +630,7 @@ var _ = Describe("Migrated states", func() {
 						e.ContextMap(),
 					).To(HaveKeyWithValue("icd", stored.Key.String()))
 					change, ok := e.ContextMap()["change"].(string)
-					return MustBeOk(change, ok)
+					return MustBeOK(change, ok)
 				},
 			)
 			Expect(changed).To(ConsistOf(

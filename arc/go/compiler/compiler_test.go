@@ -1264,11 +1264,11 @@ var _ = Describe("Compiler", func() {
 			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
-			dirtyFlags := MustBeOk(mem.ReadUint64Le(0x1000))
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(3))) // Both outputs set (bits 0,1)
-			quotient := MustBeOk(mem.ReadUint64Le(0x1008))
+			quotient := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(quotient).To(Equal(uint64(3)))
-			remainder := MustBeOk(mem.ReadUint64Le(0x1010))
+			remainder := MustBeOK(mem.ReadUint64Le(0x1010))
 			Expect(remainder).To(Equal(uint64(2)))
 		})
 		It(
@@ -2991,11 +2991,11 @@ var _ = Describe("Compiler", func() {
 				)
 				switch outType {
 				case "u8":
-					actual = int64(MustBeOk(mem.ReadByte(offset)))
+					actual = int64(MustBeOK(mem.ReadByte(offset)))
 				case "u16":
-					actual = int64(MustBeOk(mem.ReadUint16Le(offset)))
+					actual = int64(MustBeOK(mem.ReadUint16Le(offset)))
 				default:
-					actual = int64(MustBeOk(mem.ReadUint64Le(offset)))
+					actual = int64(MustBeOK(mem.ReadUint64Le(offset)))
 				}
 				Expect(actual).To(Equal(expected))
 			},
@@ -5782,7 +5782,7 @@ var _ = Describe("Compiler", func() {
 		strOf := func(results []uint64) string {
 			GinkgoHelper()
 			Expect(results).To(HaveLen(1))
-			return MustBeOk(strState.Get(uint32(results[0])))
+			return MustBeOK(strState.Get(uint32(results[0])))
 		}
 
 		It("Should format the cycle timestamp into a str local", func(ctx SpecContext) {

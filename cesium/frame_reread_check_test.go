@@ -205,7 +205,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 		f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
 		MustSucceed(f.WriteAt(header, tail))
 		Expect(f.Close()).To(Succeed())
-		Expect(MustBeOk(log.FrameSize(header))).To(BeNumerically(">", len(b)))
+		Expect(MustBeOK(log.FrameSize(header))).To(BeNumerically(">", len(b)))
 		Expect(opened(ctx, fs)).To(samples)
 	})
 

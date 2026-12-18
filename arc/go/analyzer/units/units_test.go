@@ -35,7 +35,7 @@ func makeType(unitName string) types.Type {
 	if unitName == "" {
 		return types.Type{Kind: types.KindF64}
 	}
-	return types.Type{Kind: types.KindF64, Unit: MustBeOk(units.Resolve(unitName))}
+	return types.Type{Kind: types.KindF64, Unit: MustBeOK(units.Resolve(unitName))}
 }
 
 var _ = Describe("Analysis", func() {
@@ -144,8 +144,8 @@ var _ = Describe("Analysis", func() {
 	Describe("ScaleFactor", func() {
 		DescribeTable("valid conversions",
 			func(fromUnit, toUnit string, expected float64, approx bool) {
-				from := MustBeOk(units.Resolve(fromUnit))
-				to := MustBeOk(units.Resolve(toUnit))
+				from := MustBeOK(units.Resolve(fromUnit))
+				to := MustBeOK(units.Resolve(toUnit))
 				factor := MustSucceed(units.ScaleFactor(from, to))
 				if approx {
 					Expect(factor).To(BeNumerically("~", expected, 0.01))
@@ -174,18 +174,18 @@ var _ = Describe("Analysis", func() {
 				))
 			},
 			Entry("incompatible dimensions",
-				MustBeOk(units.Resolve("psi")), MustBeOk(units.Resolve("s")),
+				MustBeOK(units.Resolve("psi")), MustBeOK(units.Resolve("s")),
 				units.ErrIncompatibleDimensions, "cannot convert"),
 			Entry(
 				"nil to dimensioned",
 				nil,
-				MustBeOk(units.Resolve("psi")),
+				MustBeOK(units.Resolve("psi")),
 				units.ErrDimensions,
 				"cannot convert between dimensioned and dimensionless",
 			),
 			Entry(
 				"dimensioned to nil",
-				MustBeOk(units.Resolve("psi")),
+				MustBeOK(units.Resolve("psi")),
 				nil,
 				units.ErrDimensions,
 				"cannot convert between dimensioned and dimensionless",
@@ -203,7 +203,7 @@ var _ = Describe("Analysis", func() {
 		})
 
 		It("Should put the detail of a conversion error after the headline", func() {
-			hz, ns := MustBeOk(units.Resolve("hz")), MustBeOk(units.Resolve("ns"))
+			hz, ns := MustBeOK(units.Resolve("hz")), MustBeOK(units.Resolve("ns"))
 			_, err := units.ScaleFactor(hz, ns)
 			Expect(diagnostics.Error(err, nil).Message).To(Equal(
 				"incompatible dimensions: cannot convert time^-1 to time^1: " +

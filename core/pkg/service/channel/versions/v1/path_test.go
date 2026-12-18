@@ -194,7 +194,7 @@ var _ = Describe("Path rename", func() {
 		)
 
 		It("Should return the channel that a name reads", func() {
-			Expect(MustBeOk(renames.Bound("pt"))).To(Equal(v1.Key(2)))
+			Expect(MustBeOK(renames.Bound("pt"))).To(Equal(v1.Key(2)))
 		})
 
 		It("Should return false for a name that no channel holds", func() {
@@ -203,7 +203,7 @@ var _ = Describe("Path rename", func() {
 		})
 
 		It("Should return the path of a channel in a folder", func() {
-			Expect(MustBeOk(renames.Path(1))).To(Equal("plant.pt"))
+			Expect(MustBeOK(renames.Path(1))).To(Equal("plant.pt"))
 		})
 
 		It("Should return false for a channel that is not in a folder", func() {

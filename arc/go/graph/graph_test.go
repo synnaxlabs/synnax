@@ -599,14 +599,14 @@ var _ = Describe("Graph", func() {
 					)
 
 					// The adder node should have concrete F32 types resolved from edges
-					aParam := MustBeOk(adderNode.Inputs.Get("a"))
+					aParam := MustBeOK(adderNode.Inputs.Get("a"))
 					Expect(aParam.Type).To(Equal(types.F32()))
 
-					bParam := MustBeOk(adderNode.Inputs.Get("b"))
+					bParam := MustBeOK(adderNode.Inputs.Get("b"))
 					Expect(bParam.Type).To(Equal(types.F32()))
 
 					// Return type should also be concrete
-					returnParam := MustBeOk(
+					returnParam := MustBeOK(
 						adderNode.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(returnParam.Type).To(Equal(types.F32()))
@@ -674,13 +674,13 @@ var _ = Describe("Graph", func() {
 						func(n ir.Node) bool { return n.Key == "multiplier" },
 					)
 
-					xParam := MustBeOk(multiplierNode.Inputs.Get("x"))
+					xParam := MustBeOK(multiplierNode.Inputs.Get("x"))
 					Expect(xParam.Type).To(Equal(types.I64()))
 
-					yParam := MustBeOk(multiplierNode.Inputs.Get("y"))
+					yParam := MustBeOK(multiplierNode.Inputs.Get("y"))
 					Expect(yParam.Type).To(Equal(types.I64()))
 
-					returnParam := MustBeOk(
+					returnParam := MustBeOK(
 						multiplierNode.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(returnParam.Type).To(Equal(types.I64()))
@@ -781,14 +781,14 @@ var _ = Describe("Graph", func() {
 					inter.Nodes,
 					func(n ir.Node) bool { return n.Key == "add1" },
 				)
-				addReturnParam := MustBeOk(add1Node.Outputs.Get(ir.DefaultOutputParam))
+				addReturnParam := MustBeOK(add1Node.Outputs.Get(ir.DefaultOutputParam))
 				Expect(addReturnParam.Type).To(Equal(types.F64()))
 
 				scale1Node, _ := lo.Find(
 					inter.Nodes,
 					func(n ir.Node) bool { return n.Key == "scale1" },
 				)
-				inputParam := MustBeOk(scale1Node.Inputs.Get(ir.DefaultInputParam))
+				inputParam := MustBeOK(scale1Node.Inputs.Get(ir.DefaultInputParam))
 				Expect(inputParam.Type).To(Equal(types.F64()))
 			})
 
@@ -1335,7 +1335,7 @@ var _ = Describe("Graph", func() {
 						inter.Nodes,
 						func(n ir.Node) bool { return n.Key == "constant" },
 					)
-					constantReturnType := MustBeOk(
+					constantReturnType := MustBeOK(
 						constantIRNode.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(constantReturnType.Type).To(Equal(types.F64()))
@@ -1346,9 +1346,9 @@ var _ = Describe("Graph", func() {
 						inter.Nodes,
 						func(n ir.Node) bool { return n.Key == "ge" },
 					)
-					aParam := MustBeOk(geIRNode.Inputs.Get("a"))
+					aParam := MustBeOK(geIRNode.Inputs.Get("a"))
 					Expect(aParam.Type).To(Equal(types.F64()))
-					bParam := MustBeOk(geIRNode.Inputs.Get("b"))
+					bParam := MustBeOK(geIRNode.Inputs.Get("b"))
 					Expect(bParam.Type).To(Equal(types.F64()))
 
 					// The stable_for node should have concrete U8 types
@@ -1357,11 +1357,11 @@ var _ = Describe("Graph", func() {
 						inter.Nodes,
 						func(n ir.Node) bool { return n.Key == "stable_for" },
 					)
-					inputParam := MustBeOk(
+					inputParam := MustBeOK(
 						stableIRNode.Inputs.Get(ir.DefaultInputParam),
 					)
 					Expect(inputParam.Type).To(Equal(types.U8()))
-					stableReturnParam := MustBeOk(
+					stableReturnParam := MustBeOK(
 						stableIRNode.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(stableReturnParam.Type).To(Equal(types.U8()))

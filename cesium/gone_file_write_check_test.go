@@ -113,7 +113,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 				Expect(errs).To(Receive(&err))
 				Expect(err).To(beMarked(cesium.ErrFileMissing))
 				Expect(
-					MustBeOk(errors.AsType[cesium.ChannelError](err)).Key,
+					MustBeOK(errors.AsType[cesium.ChannelError](err)).Key,
 				).To(Equal(key))
 				Expect(errs).ToNot(Receive())
 			}

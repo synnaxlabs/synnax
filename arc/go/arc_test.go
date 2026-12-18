@@ -272,13 +272,13 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 			})
 
 		Expect(mod.Functions).To(HaveLen(1))
-		calcFunc := MustBeOk(mod.Functions.Find("calc"))
+		calcFunc := MustBeOK(mod.Functions.Find("calc"))
 		Expect(calcFunc.Key).To(Equal("calc"))
 		Expect(calcFunc.Inputs).To(HaveLen(1))
-		valParam := MustBeOk(calcFunc.Inputs.Get("val"))
+		valParam := MustBeOK(calcFunc.Inputs.Get("val"))
 		Expect(valParam.Type.Kind).To(Equal(types.KindF32))
 		Expect(calcFunc.Outputs).To(HaveLen(1))
-		outputParam := MustBeOk(calcFunc.Outputs.Get("output"))
+		outputParam := MustBeOK(calcFunc.Outputs.Get("output"))
 		Expect(outputParam.Type.Kind).To(Equal(types.KindF32))
 
 		Expect(mod.Nodes).To(HaveLen(3))
@@ -300,14 +300,14 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 
 		Expect(mod.Edges).To(HaveLen(2))
 
-		edge1 := MustBeOk(
+		edge1 := MustBeOK(
 			mod.Edges.FindByTarget(ir.Handle{Node: calcNode.Key, Param: "val"}),
 		)
 		Expect(edge1.Source.Node).To(Equal(onNode.Key))
 		Expect(edge1.Source.Param).To(Equal("output"))
 		Expect(edge1.Kind).To(Equal(ir.EdgeKindContinuous))
 
-		edge2 := MustBeOk(lo.Find(mod.Edges, func(e ir.Edge) bool {
+		edge2 := MustBeOK(lo.Find(mod.Edges, func(e ir.Edge) bool {
 			return e.Source == ir.Handle{Node: calcNode.Key, Param: "output"}
 		}))
 		Expect(edge2.Target.Node).To(Equal(writeNode.Key))
@@ -363,7 +363,7 @@ inline stage {
 		Expect(writeNode.Channels.Write).To(HaveKey(uint32(1)))
 
 		Expect(mod.Edges).To(HaveLen(1))
-		edge := MustBeOk(
+		edge := MustBeOK(
 			mod.Edges.FindByTarget(ir.Handle{Node: writeNode.Key, Param: "input"}),
 		)
 		Expect(edge.Source.Node).To(Equal(constNode.Key))
@@ -561,8 +561,8 @@ sequence main() {
 			})
 
 		Expect(mod.Functions).To(HaveLen(2))
-		MustBeOk(mod.Functions.Find("expr"))
-		MustBeOk(mod.Functions.Find("expr2"))
+		MustBeOK(mod.Functions.Find("expr"))
+		MustBeOK(mod.Functions.Find("expr2"))
 
 		main := findTopLevelScope(mod, "main")
 		Expect(main.Steps).To(HaveLen(2))

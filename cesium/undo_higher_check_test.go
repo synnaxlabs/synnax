@@ -298,7 +298,7 @@ func switchedTo(fs xfs.FS, generation uint64) bool {
 	defer func() { Expect(f.Close()).To(Succeed()) }()
 	header := make([]byte, log.HeaderSize)
 	MustSucceed(f.ReadAt(header, 0))
-	return MustBeOk(log.HeaderDB(header)) != 0
+	return MustBeOK(log.HeaderDB(header)) != 0
 }
 
 var errHigherCrash = errors.New("crash")

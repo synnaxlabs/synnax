@@ -36,7 +36,7 @@ var _ = Describe("Pointers", func() {
 		func(want []state.Pointer) {
 			ps := state.NewPointers(want...)
 			Expect(ps.Len()).To(Equal(len(want)))
-			Expect(MustBeOk(ps.Last())).To(Equal(want[len(want)-1]))
+			Expect(MustBeOK(ps.Last())).To(Equal(want[len(want)-1]))
 			var all []state.Pointer
 			for i, p := range ps.All() {
 				Expect(i).To(Equal(len(all)))

@@ -111,7 +111,7 @@ var _ = Describe("Time", func() {
 		format := func(ctx context.Context, ns int64, layout, zone string) string {
 			GinkgoHelper()
 			out := call(ctx, ns, stringState.Create(layout), stringState.Create(zone))
-			return MustBeOk(stringState.Get(out))
+			return MustBeOK(stringState.Get(out))
 		}
 		// Tuesday, January 17, 2012 at 08:32:05.25 UTC, in ISO week 3.
 		stamp := stdtime.Date(2012, stdtime.January, 17, 8, 32, 5, 250_000_000, stdtime.UTC).
@@ -149,7 +149,7 @@ var _ = Describe("Time", func() {
 		)
 		It("Should format valid handles without a warning", func(ctx SpecContext) {
 			Expect(format(ctx, 0, "%Y", "")).To(Equal("1970"))
-			Expect(MustBeOk(stringState.Get(call(ctx, 0, 0, 0)))).
+			Expect(MustBeOK(stringState.Get(call(ctx, 0, 0, 0)))).
 				To(Equal("1970-01-01T00:00:00Z"))
 			Expect(format(ctx, 0, "", "America/Denver")).
 				To(Equal("1969-12-31T17:00:00-07:00"))
@@ -457,7 +457,7 @@ var _ = Describe("Time", func() {
 					day.Format(stdtime.ANSIC),
 				)
 				out := call(ctx, day.UnixNano(), layout, 0)
-				Expect(MustBeOk(stringState.Get(out))).
+				Expect(MustBeOK(stringState.Get(out))).
 					To(Equal(expected), day.Format(stdtime.RFC3339))
 			}
 		})
@@ -613,7 +613,7 @@ var _ = Describe("Time", func() {
 							local.Format(stdtime.ANSIC),
 						)
 						out := call(ctx, day.UnixNano(), layout, zone)
-						Expect(MustBeOk(stringState.Get(out))).
+						Expect(MustBeOK(stringState.Get(out))).
 							To(Equal(expected), day.Format(stdtime.RFC3339))
 					}
 				},

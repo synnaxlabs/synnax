@@ -220,7 +220,7 @@ var _ = Describe("Replace", func() {
 				pointer(1, 2, 30, 30, 4, 4, 1),
 			),
 		}}))
-		r := MustBeOk(ch.At(1))
+		r := MustBeOK(ch.At(1))
 		Expect(r.Segment.ID).To(Equal(uint64(9)))
 		Expect(r.Pointer).To(Equal(pointer(1, 2, 30, 30, 4, 4, 1)))
 		Expect(ch.At(2)).To(BeZero())

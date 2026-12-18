@@ -269,7 +269,7 @@ var _ = Describe("Deliver", func() {
 		}))
 		fctx := requestCtx(ctx)
 		Expect(apiauth.Deliver(fctx, svc, token, true)).To(BeEmpty())
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
 			apiauth.SessionCookie{Token: token, Lifetime: time.Hour},
 		))
 	})

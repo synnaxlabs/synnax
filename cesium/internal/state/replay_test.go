@@ -319,7 +319,7 @@ var _ = Describe("Replay", func() {
 		want := pointerList(segments(old)[0].Pointers)
 		Expect(want).To(HaveLen(6))
 		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(120, false, 9)))
-		held := MustBeOk(MustSucceed2(w.Held(9)))
+		held := MustBeOK(MustSucceed2(w.Held(9)))
 		Expect(held.ID).To(Equal(uint64(7)))
 		n := MustSucceed(w.NewAlignment())
 		Expect(

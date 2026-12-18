@@ -130,7 +130,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 	) {
 		g := createFolder(ctx)
 		ch := deleteHeld(ctx, channel.Channel{Group: &g.Key})
-		t := MustBeOk(tombstoneOf(ctx, ch.Key()))
+		t := MustBeOK(tombstoneOf(ctx, ch.Key()))
 		Expect(t.Name).To(Equal(ch.Name))
 		Expect(t.Group).To(Equal(&g.Key))
 	})
@@ -149,7 +149,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
 			create(ctx, channel.Channel{Name: dead.Name, Group: &g.Key})
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It("Should leave the tombstone waiting on a rename", func(ctx SpecContext) {
@@ -158,7 +158,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Rename(ctx, ch.Key(), dead.Name, false)
 			})).To(Succeed())
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It("Should leave the tombstone waiting on a move", func(ctx SpecContext) {
@@ -168,7 +168,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
 			})).To(Succeed())
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It(
@@ -181,7 +181,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				live := deleteHeld(ctx, channel.Channel{Name: dead.Name, Group: &g.Key})
 				_, ok := tombstoneOf(ctx, dead.Key())
 				Expect(ok).To(BeFalse())
-				t := MustBeOk(tombstoneOf(ctx, live.Key()))
+				t := MustBeOK(tombstoneOf(ctx, live.Key()))
 				Expect(t.Name).To(Equal(dead.Name))
 				Expect(t.Group).To(Equal(&g.Key))
 			},
@@ -193,7 +193,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			dead := deleteHeld(ctx, channel.Channel{})
 			live := create(ctx, channel.Channel{Name: dead.Name})
 			del(ctx, live.Key())
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 			_, ok := tombstoneOf(ctx, live.Key())
 			Expect(ok).To(BeFalse())
 		})
@@ -218,7 +218,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			})).To(Succeed())
 			_, ok := tombstoneOf(ctx, dead.Key())
 			Expect(ok).To(BeFalse())
-			MustBeOk(tombstoneOf(ctx, kept.Key()))
+			MustBeOK(tombstoneOf(ctx, kept.Key()))
 		})
 	})
 
@@ -289,8 +289,8 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(keysOf(MustSucceed(svc.DroppedTombstones(ctx, db, moves)))).
 				To(ConsistOf(byChannel.Key(), byTombstone.Key()))
 			move(ctx, moves)
-			Expect(MustBeOk(tombstoneOf(ctx, moved.Key())).Group).To(Equal(&to.Key))
-			Expect(MustBeOk(tombstoneOf(ctx, kept.Key())).Group).To(Equal(&to.Key))
+			Expect(MustBeOK(tombstoneOf(ctx, moved.Key())).Group).To(Equal(&to.Key))
+			Expect(MustBeOK(tombstoneOf(ctx, kept.Key())).Group).To(Equal(&to.Key))
 			_, ok := tombstoneOf(ctx, byChannel.Key())
 			Expect(ok).To(BeFalse())
 			_, ok = tombstoneOf(ctx, byTombstone.Key())
@@ -301,7 +301,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			from := createFolder(ctx)
 			dead := deleteHeld(ctx, channel.Channel{Group: &from.Key})
 			move(ctx, map[group.Key]*group.Key{from.Key: nil})
-			Expect(MustBeOk(tombstoneOf(ctx, dead.Key())).Group).To(BeNil())
+			Expect(MustBeOK(tombstoneOf(ctx, dead.Key())).Group).To(BeNil())
 		})
 
 		It("Should count a channel in a moved folder at the folder it moves to", func(
@@ -329,7 +329,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(keysOf(MustSucceed(svc.DroppedTombstones(ctx, db, moves)))).
 				To(ConsistOf(later.Key()))
 			move(ctx, moves)
-			Expect(MustBeOk(tombstoneOf(ctx, earlier.Key())).Group).To(Equal(&to.Key))
+			Expect(MustBeOK(tombstoneOf(ctx, earlier.Key())).Group).To(Equal(&to.Key))
 			_, ok := tombstoneOf(ctx, later.Key())
 			Expect(ok).To(BeFalse())
 		})
@@ -443,7 +443,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				Entry(&renamed).
 				Exec(ctx, db)).To(Succeed())
 			Expect(renamed.Name).To(Equal(name + "_3"))
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It("Should skip only the channels and tombstone paths of the channel's folder",

@@ -2636,7 +2636,7 @@ var _ = Describe("TruthyCondition", func() {
 	DescribeTable("Should warn with the bool to write as the fix",
 		func(condition string, t types.Type, fix string) {
 			expr := MustSucceed(parser.ParseExpression(condition))
-			d := MustBeOk(expression.TruthyCondition(expr, expr, t))
+			d := MustBeOK(expression.TruthyCondition(expr, expr, t))
 			Expect(d.Code).To(Equal(codes.TruthyCondition.Code))
 			Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityWarning))
 			Expect(d.Message).To(Equal(
@@ -2665,7 +2665,7 @@ var _ = Describe("TruthyCondition", func() {
 
 	It("Should compare a condition that is not an expression with zero", func() {
 		condition := MustSucceed(parser.ParseExpression("gate"))
-		d := MustBeOk(expression.TruthyCondition(condition, nil, types.U8()))
+		d := MustBeOK(expression.TruthyCondition(condition, nil, types.U8()))
 		Expect(d.Fixes).To(HaveLen(1))
 		Expect(d.Fixes[0].Edits[0].NewText).To(Equal("gate != 0"))
 	})

@@ -91,7 +91,7 @@ var _ = Describe("Series", func() {
 						testutil.U32(1),
 					)
 					Expect(rh).ToNot(BeZero())
-					ser := MustBeOk(ss.Get(rh))
+					ser := MustBeOK(ss.Get(rh))
 					Expect(ser.DataType).To(Equal(dt))
 
 					_ = callU32(
@@ -231,7 +231,7 @@ var _ = Describe("Series", func() {
 				} {
 					rh := callU32(ctx, name+suffix, testutil.U32(h1), testutil.U32(h2))
 					Expect(rh).ToNot(BeZero())
-					cmpSer := MustBeOk(ss.Get(rh))
+					cmpSer := MustBeOK(ss.Get(rh))
 					Expect(cmpSer.DataType).To(Equal(telem.BooleanT))
 				}
 
@@ -309,7 +309,7 @@ var _ = Describe("Series", func() {
 						testutil.U64(1),
 					)
 					Expect(rh).ToNot(BeZero())
-					ser := MustBeOk(ss.Get(rh))
+					ser := MustBeOK(ss.Get(rh))
 					Expect(ser.DataType).To(Equal(dt))
 
 					_ = callU32(
@@ -449,7 +449,7 @@ var _ = Describe("Series", func() {
 				} {
 					rh := callU32(ctx, name+suffix, testutil.U32(h1), testutil.U32(h2))
 					Expect(rh).ToNot(BeZero())
-					cmpSer := MustBeOk(ss.Get(rh))
+					cmpSer := MustBeOK(ss.Get(rh))
 					Expect(cmpSer.DataType).To(Equal(telem.BooleanT))
 				}
 
@@ -512,7 +512,7 @@ var _ = Describe("Series", func() {
 						testutil.F32(1.0),
 					)
 					Expect(rh).ToNot(BeZero())
-					ser := MustBeOk(ss.Get(rh))
+					ser := MustBeOK(ss.Get(rh))
 					Expect(ser.DataType).To(Equal(telem.Float32T))
 
 					_ = callU32(
@@ -652,7 +652,7 @@ var _ = Describe("Series", func() {
 				} {
 					rh := callU32(ctx, name+"f32", testutil.U32(h1), testutil.U32(h2))
 					Expect(rh).ToNot(BeZero())
-					cmpSer := MustBeOk(ss.Get(rh))
+					cmpSer := MustBeOK(ss.Get(rh))
 					Expect(cmpSer.DataType).To(Equal(telem.BooleanT))
 				}
 
@@ -715,7 +715,7 @@ var _ = Describe("Series", func() {
 						testutil.F64(1.0),
 					)
 					Expect(rh).ToNot(BeZero())
-					ser := MustBeOk(ss.Get(rh))
+					ser := MustBeOK(ss.Get(rh))
 					Expect(ser.DataType).To(Equal(telem.Float64T))
 
 					_ = callU32(
@@ -855,7 +855,7 @@ var _ = Describe("Series", func() {
 				} {
 					rh := callU32(ctx, name+"f64", testutil.U32(h1), testutil.U32(h2))
 					Expect(rh).ToNot(BeZero())
-					cmpSer := MustBeOk(ss.Get(rh))
+					cmpSer := MustBeOK(ss.Get(rh))
 					Expect(cmpSer.DataType).To(Equal(telem.BooleanT))
 				}
 
@@ -930,7 +930,7 @@ var _ = Describe("Series", func() {
 			)
 			rh := callU32(ctx, "negate_f32", testutil.U32(h))
 			Expect(rh).ToNot(BeZero())
-			ser := MustBeOk(ss.Get(rh))
+			ser := MustBeOK(ss.Get(rh))
 			Expect(ser.ValueAt[float32](0)).To(BeNumerically("~", -3.14, 0.001))
 		})
 
@@ -945,7 +945,7 @@ var _ = Describe("Series", func() {
 			)
 			rh := callU32(ctx, "negate_f64", testutil.U32(h))
 			Expect(rh).ToNot(BeZero())
-			ser := MustBeOk(ss.Get(rh))
+			ser := MustBeOK(ss.Get(rh))
 			Expect(ser.ValueAt[float64](0)).To(BeNumerically("~", -3.14, 0.001))
 		})
 	})
@@ -1014,7 +1014,7 @@ var _ = Describe("Series", func() {
 			)
 			rh := callU32(ctx, "not", testutil.U32(h))
 			Expect(rh).ToNot(BeZero())
-			ser := MustBeOk(ss.Get(rh))
+			ser := MustBeOK(ss.Get(rh))
 			Expect(ser.ValueAt[bool](0)).To(BeTrue())
 			Expect(ser.ValueAt[bool](1)).To(BeFalse())
 		})
@@ -1043,7 +1043,7 @@ var _ = Describe("Series", func() {
 					testutil.U32(mkBool(ctx, lhs...)),
 					testutil.U32(mkBool(ctx, rhs...)),
 				)
-				ser := MustBeOk(ss.Get(out))
+				ser := MustBeOK(ss.Get(out))
 				for i, e := range expected {
 					Expect(ser.ValueAt[bool](i)).To(Equal(e != 0), "index %d", i)
 				}
@@ -1063,7 +1063,7 @@ var _ = Describe("Series", func() {
 					testutil.U32(mkBool(ctx, series...)),
 					testutil.U32(scalar),
 				)
-				ser := MustBeOk(ss.Get(out))
+				ser := MustBeOK(ss.Get(out))
 				for i, e := range expected {
 					Expect(ser.ValueAt[bool](i)).To(Equal(e != 0), "index %d", i)
 				}
@@ -1165,7 +1165,7 @@ var _ = Describe("Series", func() {
 		It("Should create an empty string series", func(ctx SpecContext) {
 			h := callU32(ctx, "create_empty_str", testutil.U32(0))
 			Expect(h).ToNot(BeZero())
-			ser := MustBeOk(ss.Get(h))
+			ser := MustBeOK(ss.Get(h))
 			Expect(ser.DataType).To(Equal(telem.StringT))
 			Expect(ser.Len()).To(BeZero())
 		})
@@ -1193,7 +1193,7 @@ var _ = Describe("Series", func() {
 					testutil.U32(0),
 					testutil.U32(1),
 				)
-				ser := MustBeOk(ss.Get(rh))
+				ser := MustBeOK(ss.Get(rh))
 				Expect(ser.Len()).To(BeZero())
 				Expect(ser.DataType).To(Equal(telem.StringT))
 			},
@@ -1307,7 +1307,7 @@ var _ = Describe("Series", func() {
 				testutil.U32(0),
 				testutil.U32(9),
 			)
-			parent := MustBeOk(ss.Get(h))
+			parent := MustBeOK(ss.Get(h))
 			Expect(parent.ValueAt[int32](1)).To(BeZero())
 		})
 
@@ -1327,7 +1327,7 @@ var _ = Describe("Series", func() {
 				testutil.U32(2),
 				testutil.U32(7),
 			)
-			sliced := MustBeOk(ss.Get(rh))
+			sliced := MustBeOK(ss.Get(rh))
 			Expect(sliced.ValueAt[int32](1)).To(BeZero())
 		})
 
@@ -1370,7 +1370,7 @@ var _ = Describe("Series", func() {
 				testutil.U32(3),
 			)
 			Expect(rh).ToNot(BeZero())
-			ser := MustBeOk(ss.Get(rh))
+			ser := MustBeOK(ss.Get(rh))
 			Expect(ser.Len()).To(Equal(int64(2)))
 			Expect(ser.ValueAt[int32](0)).To(Equal(int32(20)))
 			Expect(ser.ValueAt[int32](1)).To(Equal(int32(30)))
@@ -1397,7 +1397,7 @@ var _ = Describe("Series", func() {
 				testutil.U32(2),
 				testutil.U32(2),
 			)
-			ser := MustBeOk(ss.Get(rh))
+			ser := MustBeOK(ss.Get(rh))
 			Expect(ser.Len()).To(BeZero())
 			Expect(ser.DataType).To(Equal(telem.Int32T))
 		})
@@ -1421,7 +1421,7 @@ var _ = Describe("Series", func() {
 					testutil.U32(uint32(int32(start))),
 					testutil.U32(uint32(int32(end))),
 				)
-				ser := MustBeOk(ss.Get(rh))
+				ser := MustBeOK(ss.Get(rh))
 				Expect(ser.Len()).To(Equal(int64(len(expected))))
 				for i, v := range expected {
 					Expect(ser.ValueAt[int32](i)).To(Equal(v))

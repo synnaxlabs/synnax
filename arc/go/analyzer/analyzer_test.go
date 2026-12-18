@@ -1771,7 +1771,7 @@ sequence main() {
 				}
 			}
 			Expect(fn).ToNot(BeNil())
-			Expect(MustBeOk(fn.Type.Inputs.Get("s")).Type).To(Equal(types.String()))
+			Expect(MustBeOK(fn.Type.Inputs.Get("s")).Type).To(Equal(types.String()))
 			Expect(fn.FindChild("s").Internal).To(BeTrue())
 		},
 	)

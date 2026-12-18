@@ -313,7 +313,7 @@ var _ = Describe("Service", Ordered, func() {
 				_, err := svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, planned.Token)
 				return err
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				entryOf(later, g.Name+"."+later.Name),
 			))
@@ -333,7 +333,7 @@ var _ = Describe("Service", Ordered, func() {
 					_, err := svc.ApplyDelete(ctx, tx, keys, planned.Token)
 					return err
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(
 					changed.Plan,
@@ -804,7 +804,7 @@ var _ = Describe("Service", Ordered, func() {
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
 				create(ctx, dead.Name, p)
 				_, err := ungroup(ctx, planned.Token, g.Key)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
 					dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
 				}))
@@ -822,7 +822,7 @@ var _ = Describe("Service", Ordered, func() {
 					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
 					renameFolder(ctx, renamed(g, parent))
 					_, err := ungroup(ctx, planned.Token, g.Key)
-					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+					changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 					Expect(
 						changed.Plan,

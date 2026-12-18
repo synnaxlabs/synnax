@@ -398,7 +398,7 @@ var _ = Describe("Function Analyzer", func() {
 					Expect(funcScope.ID).To(Equal(0))
 					Expect(funcScope.Name).To(Equal("add"))
 
-					output := MustBeOk(
+					output := MustBeOK(
 						funcScope.Type.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(output.Type).To(Equal(types.F64()))
@@ -439,7 +439,7 @@ var _ = Describe("Function Analyzer", func() {
 					Expect(fScope.Name).To(Equal("controller"))
 
 					By("binding output type")
-					output := MustBeOk(fScope.Type.Outputs.Get(ir.DefaultOutputParam))
+					output := MustBeOK(fScope.Type.Outputs.Get(ir.DefaultOutputParam))
 					Expect(output.Type).To(Equal(types.F64()))
 
 					By("binding all inputs in declaration order")

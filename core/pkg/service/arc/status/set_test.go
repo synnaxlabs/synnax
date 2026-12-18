@@ -749,7 +749,7 @@ var _ = Describe("WASM host functions", func() {
 					U32(keyH), U32(msgH), U32(varH))
 				out := AsU32(res[0])
 				Expect(out).ToNot(BeZero())
-				newKey := MustBeOk(strs.Get(out))
+				newKey := MustBeOK(strs.Get(out))
 				MustSucceed(uuid.Parse(newKey))
 				Expect(newKey).ToNot(Equal(name))
 

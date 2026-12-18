@@ -3599,7 +3599,7 @@ var _ = Describe("Computed initializers", func() {
 				!strings.HasPrefix(c.Name, "expression_") {
 				continue
 			}
-			out := MustBeOk(c.Type.Outputs.Get(ir.DefaultOutputParam))
+			out := MustBeOK(c.Type.Outputs.Get(ir.DefaultOutputParam))
 			outputs = append(outputs, ctx.Constraints.ApplySubstitutions(out.Type))
 		}
 		Expect(outputs).To(ConsistOf(types.U8(), types.F32()))

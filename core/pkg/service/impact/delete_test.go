@@ -599,7 +599,7 @@ var _ = Describe("Delete", Ordered, func() {
 				ch.Key(),
 			)
 			Expect(applied).To(BeZero())
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(Equal(picked.Entries))
 			Expect(changed.Plan.Token).ToNot(Equal(picked.Token))
 			Expect(exists(ctx, ch.Key())).To(BeTrue())
@@ -675,7 +675,7 @@ var _ = Describe("Delete", Ordered, func() {
 					impact.ApplyOptions{Token: stale.Token},
 				)
 				Expect(applied).To(BeZero())
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(stale.Token))
 				Expect(changed.Plan).To(Equal(planOf(ctx, id)))
 				Expect(MustSucceed(layer.Resource.Names(ctx, db, []resource.ID{id}))).

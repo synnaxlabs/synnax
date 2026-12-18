@@ -27,8 +27,8 @@ var _ = Describe("MustPinRequest", func() {
 
 	It("Should analyze the live log and color schemas", func() {
 		req := MustPinRequest(false)
-		MustBeOk(req.Resolutions.Get("log.Log"))
-		MustBeOk(req.Resolutions.Get("color.Band"))
+		MustBeOK(req.Resolutions.Get("log.Log"))
+		MustBeOK(req.Resolutions.Get("color.Band"))
 		Expect(req.RepoRoot).To(BeADirectory())
 	})
 

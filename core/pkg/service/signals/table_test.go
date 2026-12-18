@@ -466,8 +466,8 @@ var _ = Describe("Table", func() {
 			sample := receiveSamples(sets)[0]
 			record := sigs.Records()[set.Key()]
 			admit := func(id resource.ID) bool { return id == marker }
-			Expect(MustBeOk(record.Check(sample))(admit)).To(BeTrue())
-			Expect(MustBeOk(record.Check(sample))(
+			Expect(MustBeOK(record.Check(sample))(admit)).To(BeTrue())
+			Expect(MustBeOK(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))

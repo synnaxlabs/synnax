@@ -233,7 +233,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				)
 				return err
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ConsistOf(
 				HaveField("Record", channel.ResourceID(dead.Key())),
 			))

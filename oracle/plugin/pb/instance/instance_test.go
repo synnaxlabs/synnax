@@ -77,17 +77,17 @@ Direction enum {
 	})
 	fieldOf := func(typeName, fieldName string) resolution.Field {
 		GinkgoHelper()
-		typ := MustBeOk(table.Get(typeName))
+		typ := MustBeOK(table.Get(typeName))
 		form, ok := typ.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		return MustBeOk(lo.Find(
+		return MustBeOK(lo.Find(
 			form.Fields,
 			func(f resolution.Field) bool { return f.Name == fieldName },
 		))
 	}
 
 	It("Should name a use over a local type after the type and the struct", func() {
-		inst := MustBeOk(
+		inst := MustBeOK(
 			instance.Of(fieldOf("thing.Thing", "key").Type, "thing", table),
 		)
 		Expect(inst.Name).To(Equal("KeySet"))
@@ -95,7 +95,7 @@ Direction enum {
 	})
 
 	It("Should substitute the type arguments into the fields", func() {
-		inst := MustBeOk(
+		inst := MustBeOK(
 			instance.Of(fieldOf("thing.Thing", "key").Type, "thing", table),
 		)
 		Expect(inst.Fields).To(HaveLen(2))
@@ -107,14 +107,14 @@ Direction enum {
 	})
 
 	It("Should name a use over a primitive after the primitive", func() {
-		inst := MustBeOk(
+		inst := MustBeOK(
 			instance.Of(fieldOf("thing.Thing", "raw").Type, "thing", table),
 		)
 		Expect(inst.Name).To(Equal("UuidSet"))
 	})
 
 	It("Should name a use through an alias after the alias's target", func() {
-		inst := MustBeOk(
+		inst := MustBeOK(
 			instance.Of(fieldOf("thing.Thing", "aliased").Type, "thing", table),
 		)
 		Expect(inst.Name).To(Equal("UuidSet"))
@@ -122,7 +122,7 @@ Direction enum {
 	})
 
 	It("Should qualify a type argument from another namespace", func() {
-		inst := MustBeOk(instance.Of(
+		inst := MustBeOK(instance.Of(
 			fieldOf("thing.Thing", "direction").Type,
 			"thing",
 			table,
@@ -131,7 +131,7 @@ Direction enum {
 	})
 
 	It("Should name a use over a map after the map's type arguments", func() {
-		inst := MustBeOk(
+		inst := MustBeOK(
 			instance.Of(fieldOf("thing.Thing", "labels").Type, "thing", table),
 		)
 		Expect(inst.Name).To(Equal("StringDetailMapSet"))
@@ -161,7 +161,7 @@ Direction enum {
 	)
 
 	It("Should give a defaulted type parameter its default", func() {
-		inst := MustBeOk(
+		inst := MustBeOK(
 			instance.Of(fieldOf("thing.Thing", "pair").Type, "thing", table),
 		)
 		Expect(inst.Name).To(Equal("Int32Pair"))

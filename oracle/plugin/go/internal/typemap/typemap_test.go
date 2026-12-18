@@ -21,7 +21,7 @@ import (
 var _ = Describe("PrimitiveGoType", func() {
 	DescribeTable("should map supported primitives",
 		func(input, expected string) {
-			goType := MustBeOk(typemap.PrimitiveGoType(input))
+			goType := MustBeOK(typemap.PrimitiveGoType(input))
 			Expect(goType).To(Equal(expected))
 		},
 		Entry("string", "string", "string"),

@@ -90,8 +90,8 @@ var _ = Describe("Registry", func() {
 		"Exact conversion factors",
 		func(from, to string, expected float64) {
 			f := MustSucceed(units.ScaleFactor(
-				MustBeOk(units.Resolve(from)),
-				MustBeOk(units.Resolve(to)),
+				MustBeOK(units.Resolve(from)),
+				MustBeOK(units.Resolve(to)),
 			))
 			Expect(f).To(BeNumerically("~", expected, math.Abs(expected)*1e-12))
 		},
@@ -105,9 +105,9 @@ var _ = Describe("Registry", func() {
 	)
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
-		u := MustBeOk(units.Resolve("m"))
+		u := MustBeOK(units.Resolve("m"))
 		u.Scale = 12
-		u2 := MustBeOk(units.Resolve("m"))
+		u2 := MustBeOK(units.Resolve("m"))
 		Expect(u2.Scale).To(Equal(1.0))
 	})
 })

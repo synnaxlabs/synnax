@@ -480,7 +480,7 @@ var _ = Describe("Completion", func() {
 					completions := Completion(server, ctx, docURI, 0, 12)
 					Expect(HasCompletion(completions.Items, "lib.m")).To(BeFalse())
 					Expect(HasCompletion(completions.Items, "other")).To(BeFalse())
-					item := MustBeOk(FindCompletion(completions.Items, "lib.sub.n"))
+					item := MustBeOK(FindCompletion(completions.Items, "lib.sub.n"))
 					Expect(item.TextEdit).To(Equal(&protocol.TextEdit{
 						Range: protocol.Range{
 							Start: protocol.Position{Line: 0, Character: 7},
@@ -519,7 +519,7 @@ var _ = Describe("Completion", func() {
 						"import (lib.sub.n)\n\nfunc test() {\n    g\n}",
 					)
 					completions := Completion(server, ctx, docURI, 3, 5)
-					item := MustBeOk(FindCompletion(completions.Items, "n.g"))
+					item := MustBeOK(FindCompletion(completions.Items, "n.g"))
 					Expect(ItemTextEdit(item).NewText).To(Equal("n.g($0)"))
 					Expect(item.AdditionalTextEdits).To(BeEmpty())
 					Expect(
@@ -1307,7 +1307,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, docURI, `"°" + math.a`)
 				completions := Completion(server, ctx, docURI, 0, 12)
-				item := MustBeOk(FindCompletion(completions.Items, "avg"))
+				item := MustBeOK(FindCompletion(completions.Items, "avg"))
 				edit, ok := item.TextEdit.(*protocol.TextEdit)
 				Expect(ok).To(BeTrue())
 				Expect(edit.Range.Start).To(Equal(protocol.Position{Character: 6}))
@@ -1373,7 +1373,7 @@ var _ = Describe("Completion", func() {
 					uint32(line),
 					uint32(col),
 				)
-				item := MustBeOk(FindCompletion(completions.Items, "abs"))
+				item := MustBeOK(FindCompletion(completions.Items, "abs"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("math.abs($0)"))
 			},
 			Entry("in a flow", "math.", 0, 5),
@@ -2085,7 +2085,7 @@ var _ = Describe("Completion", func() {
 					"import (time as t)\n\nfunc test() {\n    no\n}",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
-				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				item := MustBeOK(FindCompletion(completions.Items, "t.now"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
@@ -2102,7 +2102,7 @@ var _ = Describe("Completion", func() {
 					"import (time as t)\n\nfunc test() {\n    no\n",
 				)
 				completions := Completion(server, ctx, docURI, 3, 6)
-				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				item := MustBeOK(FindCompletion(completions.Items, "t.now"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
@@ -2133,7 +2133,7 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext, content string, line, char uint32) {
 				OpenArcDocument(server, ctx, docURI, content)
 				completions := Completion(server, ctx, docURI, line, char)
-				item := MustBeOk(FindCompletion(completions.Items, "now"))
+				item := MustBeOK(FindCompletion(completions.Items, "now"))
 				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
 				Expect(item.AdditionalTextEdits).To(BeEmpty())
 			},
@@ -2380,9 +2380,9 @@ var _ = Describe("Completion", func() {
 		) {
 			OpenArcDocument(server, ctx, docURI, declarations+"trig => ma")
 			items := Completion(server, ctx, docURI, 11, 10).Items
-			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "main")))).
+			Expect(ItemInsertText(MustBeOK(FindCompletion(items, "main")))).
 				To(Equal("main($0)"))
-			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "manual")))).
+			Expect(ItemInsertText(MustBeOK(FindCompletion(items, "manual")))).
 				To(Equal("manual($0)"))
 		})
 
@@ -2393,7 +2393,7 @@ var _ = Describe("Completion", func() {
 				"sequence main() {\n    stage first {\n        trig => sec\n    }\n"+
 					"    stage second {}\n}\n")
 			items := Completion(server, ctx, docURI, 2, 19).Items
-			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "second")))).
+			Expect(ItemInsertText(MustBeOK(FindCompletion(items, "second")))).
 				To(BeEmpty())
 		})
 	})

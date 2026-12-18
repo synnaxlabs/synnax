@@ -70,12 +70,12 @@ var _ = Describe("RetrieveKey", func() {
 	})
 
 	It("Should qualify an unqualified name with the type's namespace", func() {
-		Expect(MustBeOk(resolution.RetrieveKey(withKey("Key")))).
+		Expect(MustBeOK(resolution.RetrieveKey(withKey("Key")))).
 			To(Equal(resolution.TypeRef{Name: "rack.Key"}))
 	})
 
 	It("Should keep a qualified name as written", func() {
-		Expect(MustBeOk(resolution.RetrieveKey(withKey("channel.Key")))).
+		Expect(MustBeOK(resolution.RetrieveKey(withKey("channel.Key")))).
 			To(Equal(resolution.TypeRef{Name: "channel.Key"}))
 	})
 })
@@ -125,7 +125,7 @@ var _ = Describe("RetrieveNoun", func() {
 	}
 
 	It("Should return the declared noun", func() {
-		Expect(MustBeOk(resolution.RetrieveNoun(withNoun(resolution.ExpressionValue{
+		Expect(MustBeOK(resolution.RetrieveNoun(withNoun(resolution.ExpressionValue{
 			Kind:        resolution.ValueKindString,
 			StringValue: "named color",
 		})))).To(Equal("named color"))
@@ -169,7 +169,7 @@ var _ = Describe("InFilterRequest", func() {
 
 	DescribeTable("Should report whether a type is part of a filter request",
 		func(name string, in bool) {
-			typ := MustBeOk(table.Get(name))
+			typ := MustBeOK(table.Get(name))
 			Expect(resolution.InFilterRequest(typ, table)).To(Equal(in))
 		},
 		Entry("a filter", "t.Where", true),
@@ -184,7 +184,7 @@ var _ = Describe("OperatorMembers", func() {
 	DescribeTable(
 		"Should return the members of an operator type",
 		func(op string, members []string) {
-			Expect(MustBeOk(resolution.OperatorMembers(op))).To(Equal(members))
+			Expect(MustBeOK(resolution.OperatorMembers(op))).To(Equal(members))
 		},
 		Entry("a set", resolution.OperatorSet, []string{"eq", "in"}),
 		Entry(
@@ -351,7 +351,7 @@ var _ = Describe("ArrayElement", func() {
 
 	DescribeTable("Should return the element type of an array",
 		func(in resolution.TypeRef, want string) {
-			Expect(MustBeOk(resolution.ArrayElement(in, table)).Name).To(Equal(want))
+			Expect(MustBeOK(resolution.ArrayElement(in, table)).Name).To(Equal(want))
 		},
 		Entry("an array", ref("Array", ref("string")), "string"),
 		Entry("an alias of an array", ref("t.Levels"), "t.Level"),
@@ -404,7 +404,7 @@ var _ = Describe("ArraySize", func() {
 	DescribeTable(
 		"Should return the size of a fixed-size array",
 		func(makeRef func() resolution.TypeRef, want int64) {
-			Expect(MustBeOk(resolution.ArraySize(makeRef(), table))).To(Equal(want))
+			Expect(MustBeOK(resolution.ArraySize(makeRef(), table))).To(Equal(want))
 		},
 		Entry("direct", func() resolution.TypeRef { return sized(3) }, int64(3)),
 		Entry("alias", func() resolution.TypeRef { return ref("t.Pair") }, int64(2)),
@@ -517,7 +517,7 @@ var _ = Describe("Collection", func() {
 	})
 
 	It("Should return the collection with its type arguments applied", func() {
-		collection := MustBeOk(resolution.Collection(
+		collection := MustBeOK(resolution.Collection(
 			ref("t.Wrap", ref("Array", ref("t.Pair"))),
 			table,
 		))
@@ -526,7 +526,7 @@ var _ = Describe("Collection", func() {
 	})
 
 	It("Should apply the type arguments of a generic distinct type", func() {
-		collection := MustBeOk(resolution.Collection(
+		collection := MustBeOK(resolution.Collection(
 			ref("t.Fixed", ref("Map", ref("string"), ref("t.Pair"))),
 			table,
 		))
@@ -975,7 +975,7 @@ var _ = Describe("EnumForm", func() {
 
 	Describe("ZeroMember", func() {
 		It("Should return the member of value 0 wherever it sits", func() {
-			v := MustBeOk(intEnum(2, 0, 1).ZeroMember())
+			v := MustBeOK(intEnum(2, 0, 1).ZeroMember())
 			Expect(v.Name).To(Equal("b"))
 		})
 		It("Should return false when no member is 0", func() {
@@ -1043,12 +1043,12 @@ var _ = Describe("DropUnknownElem", func() {
 	}
 
 	It("Should return the enum of a list of it", func() {
-		Expect(MustBeOk(resolution.DropUnknownElem(list("t.Tag"), table)).Name).
+		Expect(MustBeOK(resolution.DropUnknownElem(list("t.Tag"), table)).Name).
 			To(Equal("Tag"))
 	})
 
 	It("Should return the enum through an alias of the element", func() {
-		Expect(MustBeOk(resolution.DropUnknownElem(list("t.Alias"), table)).Name).
+		Expect(MustBeOK(resolution.DropUnknownElem(list("t.Alias"), table)).Name).
 			To(Equal("Tag"))
 	})
 

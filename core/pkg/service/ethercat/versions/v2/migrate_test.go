@@ -211,7 +211,7 @@ var _ = Describe("Migrate", func() {
 
 	Describe("FindEntry", func() {
 		It("Should return a unique entry", func() {
-			e := MustBeOk(v2.FindEntry(createMixed().Inputs, "Value"))
+			e := MustBeOK(v2.FindEntry(createMixed().Inputs, "Value"))
 			Expect(e).To(Equal(v2.Entry{
 				Name:     "Value",
 				Index:    0x6000,
@@ -221,7 +221,7 @@ var _ = Describe("Migrate", func() {
 		})
 
 		It("Should return an entry repeated at one address", func() {
-			e := MustBeOk(v2.FindEntry(createMixed().Inputs, "Sync error"))
+			e := MustBeOK(v2.FindEntry(createMixed().Inputs, "Sync error"))
 			Expect(e).To(Equal(v2.Entry{
 				Name:     "Sync error",
 				Index:    0x1C32,

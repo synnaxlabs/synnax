@@ -217,7 +217,7 @@ Suites in `*_suite_test.go`, tests in `*_test.go`, blackbox `package foo_test`. 
 structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential execution;
 `Eventually`/`Consistently` for async; goroutine leak detection via
 `ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
-`MustSucceed`, `MustSucceed2`, `MustBeOk`, `MustOpen`, `DeferClose`.
+`MustSucceed`, `MustSucceed2`, `MustBeOK`, `MustOpen`, `DeferClose`.
 
 These are SHOULD rules (root `AGENTS.md`, "How rules work"). When you break one, write
 the case in the plan or PR.
@@ -247,10 +247,10 @@ Expect(err).To(MatchError(myError))
 Expect(auto.Factory{}.NewSource(cfg)).Error().To(MatchError(myError))
 ```
 
-### Rule 3: Unwrap `(T, bool)` with `MustBeOk`
+### Rule 3: Unwrap `(T, bool)` with `MustBeOK`
 
 ```go
-ch := MustBeOk(registry.Get("my-channel"))
+ch := MustBeOK(registry.Get("my-channel"))
 ```
 
 When asserting `ok` is false (absence), use a matcher directly instead.

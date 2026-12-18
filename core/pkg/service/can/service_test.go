@@ -161,7 +161,7 @@ var _ = Describe("Service", func() {
 			"device": dev,
 			"targets": lo.Map(msgs, func(m icd.Message, i int) any {
 				payload, ok := m.Payload.Variant.(icd.BinaryPayload)
-				value := MustBeOk(payload, ok).Fields[0]
+				value := MustBeOK(payload, ok).Fields[0]
 				return map[string]any{
 					"icd": ic.Key,
 					"message": map[string]any{
@@ -301,7 +301,7 @@ var _ = Describe("Service", func() {
 					return map[string]any{
 						"message": m.Key,
 						"bindings": []any{map[string]any{
-							"field":   MustBeOk(payload, ok).Fields[0].Base().Key,
+							"field":   MustBeOK(payload, ok).Fields[0].Base().Key,
 							"channel": commands[i],
 						}},
 					}
@@ -483,7 +483,7 @@ var _ = Describe("Service", func() {
 				targets := func(msgs ...icd.Message) []any {
 					GinkgoHelper()
 					t, ok := writeConfig(classic, engine, msgs...)["targets"].([]any)
-					return MustBeOk(t, ok)
+					return MustBeOK(t, ok)
 				}
 				BeforeEach(func(ctx SpecContext) {
 					key = MustSucceed(tasks.Create(
@@ -496,7 +496,7 @@ var _ = Describe("Service", func() {
 					"Should accept a save that keeps the problem",
 					func(ctx SpecContext) {
 						t, ok := targets(speed)[0].(map[string]any)
-						MustBeOk(t, ok)["period"] = 100 * telem.Millisecond
+						MustBeOK(t, ok)["period"] = 100 * telem.Millisecond
 						MustSucceed2(
 							svc.Write.Edit(ctx, db, key, "", setList("targets", t)),
 						)

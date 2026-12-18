@@ -44,7 +44,7 @@ import (
 func field(key string, ch channel.Channel, pointer string) map[string]any {
 	GinkgoHelper()
 	return map[string]any{
-		"type":    string(MustBeOk(payload.KindOf(ch.DataType))),
+		"type":    string(MustBeOK(payload.KindOf(ch.DataType))),
 		"key":     key,
 		"name":    key,
 		"channel": ch.Key(),

@@ -42,7 +42,7 @@ var _ = Describe("FieldProcessor", func() {
 		GinkgoHelper()
 		form, ok := item.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		return MustBeOk(form.Field(name))
+		return MustBeOK(form.Field(name))
 	}
 
 	It("Should declare a field with its type and default", func() {

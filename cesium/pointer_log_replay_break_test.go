@@ -111,7 +111,7 @@ func brkView(name string, b []byte) brkLogView {
 	)
 	var v brkLogView
 	rest := bytes.Clone(b)
-	db := MustBeOk(log.HeaderDB(b))
+	db := MustBeOK(log.HeaderDB(b))
 	if h, err := log.DecodeHeader(b, db, generation, 0); err == nil {
 		v.headers = [2]log.Header{
 			h,

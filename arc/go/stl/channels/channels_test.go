@@ -176,7 +176,7 @@ var _ = Describe("Channel", func() {
 					result := rt.Call(ctx, "channels", "read_str", testutil.U32(3))
 					rh := testutil.AsU32(result[0])
 					Expect(rh).ToNot(BeZero())
-					Expect(MustBeOk(ss.Get(rh))).To(Equal("hello world"))
+					Expect(MustBeOK(ss.Get(rh))).To(Equal("hello world"))
 				},
 			)
 

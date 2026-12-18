@@ -89,9 +89,9 @@ var _ = Describe("Version", func() {
 			Describe("Snapshot", func() {
 				It("Should hold the count of deletes now in place of the count that "+
 					"the reader held, once a delete changed it", func(ctx SpecContext) {
-					first := MustBeOk(idx.Snapshot(0, false))
+					first := MustBeOK(idx.Snapshot(0, false))
 					rewrite(ctx)
-					Expect(MustBeOk(idx.Snapshot(first, true))).To(Equal(uint64(1)))
+					Expect(MustBeOK(idx.Snapshot(first, true))).To(Equal(uint64(1)))
 					Expect(idx.Version(first)).Error().
 						To(MatchError(domain.ErrDeletedDuringRead))
 					idx.ReleaseSnapshot(1)

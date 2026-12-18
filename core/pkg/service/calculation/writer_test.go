@@ -51,7 +51,7 @@ func expectDiagnostics(err error) {
 	Expect(err).To(MatchError(ContainSubstring("missing")))
 	_, ok := errors.AsType[*diagnostics.Diagnostics](err)
 	Expect(ok).To(BeTrue(), "%v holds diagnostics", err)
-	pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+	pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 	Expect(pathErr.Path).To(Equal([]string{"expression"}))
 }
 
@@ -1236,7 +1236,7 @@ var _ = Describe("Writer", func() {
 							"calculation while channel empty has them",
 					)),
 				))
-				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
+				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
 					To(Equal([]string{"primary"}))
 				Expect(retrieve(ctx, out.Key())).To(BeEmpty())
 			})
@@ -1362,7 +1362,7 @@ var _ = Describe("Writer", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
-				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
+				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
 					To(Equal([]string{"primary"}))
 				Expect(retrieve(ctx, out.Key())[0].Expression).To(Equal(expression))
 			},

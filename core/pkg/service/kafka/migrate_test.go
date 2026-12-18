@@ -136,7 +136,7 @@ var _ = Describe("ICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		level := MustBeOk(p, ok).Fields[0]
+		level := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -271,7 +271,7 @@ var _ = Describe("WriteICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		value := MustBeOk(p, ok).Fields[0]
+		value := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,

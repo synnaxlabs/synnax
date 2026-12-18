@@ -87,7 +87,7 @@ var _ = Describe("Renderer", func() {
 		GinkgoHelper()
 		form, ok := task.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		field := MustBeOk(lo.Find(
+		field := MustBeOK(lo.Find(
 			form.Fields,
 			func(f resolution.Field) bool { return f.Name == name },
 		))
@@ -97,7 +97,7 @@ var _ = Describe("Renderer", func() {
 	BeforeEach(func() {
 		loader := testutil.NewMockFileLoader()
 		table := testutil.MustGenerateRequest(source, "task", loader).Resolutions
-		task = MustBeOk(table.Lookup("task", "Task"))
+		task = MustBeOK(table.Lookup("task", "Task"))
 		renderer = defaults.Renderer{
 			Table:    table,
 			FilePath: task.FilePath,
@@ -157,11 +157,11 @@ var _ = Describe("Renderer", func() {
 	Describe("EnumVariant", func() {
 		variant := func(enumName, member string) validation.EnumVariant {
 			GinkgoHelper()
-			typ := MustBeOk(renderer.Table.Lookup("task", enumName))
+			typ := MustBeOK(renderer.Table.Lookup("task", enumName))
 			form, ok := typ.Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			values := form.Values
-			value := MustBeOk(lo.Find(
+			value := MustBeOK(lo.Find(
 				values,
 				func(v resolution.EnumValue) bool { return v.Name == member },
 			))
