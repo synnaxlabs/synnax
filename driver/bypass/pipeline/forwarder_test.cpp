@@ -2417,6 +2417,38 @@ protected:
         };
     }
 
+    /// @returns the result of a segment header that the spool refuses as full.
+    [[nodiscard]] static std::pair<spool::Header, x::errors::Error> refusal() {
+        return {{}, spool::FULL};
+    }
+
+    /// @returns a segment header that the spool always refuses as full.
+    [[nodiscard]] static SegmentHeader refused_header() {
+        return [] { return refusal(); };
+    }
+
+    /// @returns a segment header that gives header for the claim at the open, the
+    /// first call, and refuses each later call. calls counts the calls.
+    [[nodiscard]] static SegmentHeader refused_after_claim(
+        const std::shared_ptr<std::atomic<int>> &calls,
+        SegmentHeader header
+    ) {
+        return [calls, header = std::move(header)] {
+            if ((*calls)++ == 0) return header();
+            return refusal();
+        };
+    }
+
+    /// @returns a segment header that refuses only the first spill, the call after
+    /// the claim at the open. calls counts the calls.
+    [[nodiscard]] static SegmentHeader
+    refused_first_spill(const std::shared_ptr<std::atomic<int>> &calls) {
+        return [calls, header = segment_header()] {
+            if ((*calls)++ == 1) return refusal();
+            return header();
+        };
+    }
+
     /// @brief opens the spool again with the rest of cfg. Once the test sets the
     /// returned count to 0, the spool counts its syncs from 0 and fails the sync at
     /// failing.
@@ -3358,9 +3390,7 @@ TEST_F(ForwarderSpoolTest, ShowsASpoolThatRefusesFrames) {
         {.warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = [] {
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-         }}
+         .segment_header = refused_header()}
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
@@ -3387,9 +3417,7 @@ TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithASpoolRefusal) {
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = [] {
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-         }}
+         .segment_header = refused_header()}
     );
     ASSERT_NIL(forwarder.opened());
     // A write past the budget goes to a spill, which the spool refuses too, so the
@@ -3417,9 +3445,7 @@ TEST_F(ForwarderSpoolTest, CountsARefusedFrameOnceWhenItLeavesTheQueue) {
         {.channels = {1}},
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = [] {
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-         }}
+         .segment_header = refused_header()}
     );
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 3; i++)
@@ -4012,7 +4038,7 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
          .spool = this->spool,
          .segment_header = [refusals] {
              ++*refusals;
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return refusal();
          }}
     );
     x::defer::defer release([&server] { server->allow(1000); });
@@ -4047,12 +4073,7 @@ TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTak
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = [calls, header = segment_header()] {
-             // The first call is the claim at the open, before the spill.
-             if ((*calls)++ == 1)
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             return header();
-         }}
+         .segment_header = refused_first_spill(calls)}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
@@ -4095,9 +4116,7 @@ TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOut
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = [] {
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-         }}
+         .segment_header = refused_header()}
     );
     // Frames 0 to 3 fill the queue, and frame 4 starts a spill that the spool refuses.
     for (int i = 0; i < 5; i++)
@@ -4125,12 +4144,7 @@ TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = [calls, header = segment_header()] {
-             // The first call is the claim at the open, before the spill.
-             if ((*calls)++ == 1)
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             return header();
-         }}
+         .segment_header = refused_first_spill(calls)}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
@@ -4180,7 +4194,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
                  return header();
              }
              ++*refusals;
-             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return refusal();
          }}
     );
     // A failed check must not leave the forwarder thread waiting for the Core.
@@ -4230,12 +4244,7 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceItSendsTheRefusedFrames) {
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
-         .segment_header = [calls, header = segment_header()] {
-             // The first call is the claim at the open, before the spill.
-             if ((*calls)++ == 1)
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             return header();
-         }}
+         .segment_header = refused_first_spill(calls)}
     );
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.write(frame(0)));
@@ -5340,8 +5349,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheSentFramesWhenTheSpoolIsFullAtAnOverlap) {
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = [full] {
-             if (full->load())
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             if (full->load()) return refusal();
              return segment_header()();
          }}
     );
@@ -5380,8 +5388,7 @@ TEST_F(ForwarderSpoolTest, DropsTheSentFramesThatAFullSpoolRefusesAtARepeatedOve
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = [full] {
-             if (full->load())
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             if (full->load()) return refusal();
              return segment_header()();
          }}
     );
@@ -5816,12 +5823,7 @@ TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillWithDroppedChannelsThroughABacklo
         {.channels = {1, 2, 3}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
-         .segment_header =
-             [calls, header = trio_header()] {
-                 // The first call is the claim at the open, before the spill.
-                 if ((*calls)++ == 0) return header();
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             },
+         .segment_header = refused_after_claim(calls, trio_header()),
          .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
     );
     x::defer::defer release([&server] { server->allow(1000); });
@@ -5854,12 +5856,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameThatTheCoreRefusesForContro
         {.channels = {1, 2, 3}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
-         .segment_header =
-             [calls, header = trio_header()] {
-                 // The first call is the claim at the open, before the spill.
-                 if ((*calls)++ == 0) return header();
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             },
+         .segment_header = refused_after_claim(calls, trio_header()),
          .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
     );
     x::defer::defer release([&server] { server->allow(1000); });
@@ -5897,12 +5894,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameWhoseOpenTheCoreRefuses) {
         {.channels = {1, 2, 3}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
-         .segment_header =
-             [calls, header = trio_header()] {
-                 // The first call is the claim at the open, before the spill.
-                 if ((*calls)++ == 0) return header();
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             },
+         .segment_header = refused_after_claim(calls, trio_header()),
          .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
     );
     x::defer::defer release([&server] { server->allow(1000); });
@@ -5976,12 +5968,7 @@ TEST_F(ForwarderSpoolTest, MarksTheCoreUnreachableWhenTheReopenForASpillFails) {
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
          .spool = this->spool,
-         .segment_header =
-             [calls, header = trio_header()] {
-                 // The first call is the claim at the open, before the spill.
-                 if ((*calls)++ == 0) return header();
-                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
-             },
+         .segment_header = refused_after_claim(calls, trio_header()),
          .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
     );
     x::defer::defer release([&server] { server->allow(1000); });
