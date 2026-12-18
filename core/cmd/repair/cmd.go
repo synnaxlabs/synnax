@@ -111,6 +111,14 @@ var errNoTerminal = errors.Wrap(
 	"no terminal to confirm: run the command again with --yes",
 )
 
+// errNoAnswer refuses a change when the input ends before an answer, as /dev/null
+// does.
+var errNoAnswer = errors.Wrap(
+	validate.ErrValidation,
+	"the input ended with no answer: answer on a terminal, or run the command again "+
+		"with --yes",
+)
+
 // mismatchText says why the Core refuses the data that adopt and convert settle.
 const mismatchText = "The telemetry files belong to a database other than the one " +
 	"that the metadata store\nrecords.\n\n"
@@ -130,8 +138,11 @@ func adopt(ctx context.Context, in io.Reader, w io.Writer, yes bool, dir string)
 			"storage layout\naside.\n",
 		"Keep the telemetry files?",
 		func(ok func() bool) (string, error) {
+			if err := storage.Adopt(ctx, ok, layerConfig(dir)); err != nil {
+				return "", err
+			}
 			return "Adopted the telemetry files. The metadata store records their " +
-				"database now.", storage.Adopt(ctx, ok, layerConfig(dir))
+				"database now.", nil
 		},
 	)
 }
@@ -152,9 +163,12 @@ func convert(in io.Reader, w io.Writer, yes bool, dir string) error {
 		"Move the files aside?",
 		func(ok func() bool) (string, error) {
 			suffix, err := storage.MoveAside(ok, layerConfig(dir))
+			if err != nil {
+				return "", err
+			}
 			return "Moved the files of the new storage layout aside, with the suffix " +
 				suffix + ".\nThe next start that opens the data converts the old " +
-				"files again.", err
+				"files again.", nil
 		},
 	)
 }
@@ -196,7 +210,7 @@ func settle(
 }
 
 // confirm reports whether to go on: when yes is true, or when the answer to question
-// that it reads from in, a terminal, is yes.
+// that it reads from in is yes. It refuses a file that is not a terminal.
 func confirm(in io.Reader, w io.Writer, yes bool, question string) (bool, error) {
 	switch {
 	case yes:
@@ -207,22 +221,27 @@ func confirm(in io.Reader, w io.Writer, yes bool, question string) (bool, error)
 	return ask(in, w, question)
 }
 
-// terminal reports whether in is a terminal that can answer the question.
+// terminal reports whether in can answer the question: a file only when it is a
+// terminal, and any other reader.
 func terminal(in io.Reader) bool {
 	f, ok := in.(*os.File)
 	if !ok {
-		return false
+		return true
 	}
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // ask asks question on w, and reports whether the answer that it reads from in is yes.
+// It refuses an input that ends with no answer.
 func ask(in io.Reader, w io.Writer, question string) (bool, error) {
 	if _, err := fmt.Fprint(w, "\n"+question+" [y/N] "); err != nil {
 		return false, err
 	}
 	answer, err := bufio.NewReader(in).ReadString('\n')
+	if errors.Is(err, io.EOF) && answer == "" {
+		return false, errNoAnswer
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}

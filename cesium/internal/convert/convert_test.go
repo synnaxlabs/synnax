@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -497,6 +498,42 @@ var _ = Describe("Read", func() {
 			Expect(s.Limits).To(Equal(state.Limits{Segments: 1, Alignments: 1}))
 		},
 	)
+
+	It("Should list each channel directory that it skips, with the reason, in rising "+
+		"order of key", func() {
+		// Key 10 sorts before key 2 in a listing of the root.
+		root.channel(channel.Channel{Key: 10, DataType: telem.Int64T, Index: 9})
+		root.channel(channel.Channel{Key: 3, DataType: telem.Float32T, Virtual: true})
+		root.channel(idx(4))
+		root.write("2/1.domain", []byte{1})
+		root.write("5/meta.json", []byte("{"))
+		root.channel(idx(6))
+		fs = unsteadyFS{FS: fs, name: "6/meta.json"}
+		p := MustSucceed(convert.Read(cfg()))
+		Expect(p.Channels).To(HaveExactElements(HaveField("Key", channel.Key(4))))
+		skipped := func(key uint32, cause any) types.GomegaMatcher {
+			return SatisfyAll(
+				HaveField("Key", key),
+				HaveField("Cause", MatchError(cause)),
+			)
+		}
+		Expect(p.Skipped).To(HaveExactElements(
+			skipped(2, "no meta.json"),
+			skipped(5, ContainSubstring("decode of 5/meta.json")),
+			skipped(6, "its meta.json has no two agreeing reads in three"),
+			skipped(10, "its index, channel 9, does not convert"),
+		))
+	})
+
+	It("Should leave out a directory whose name is not the plain form of a key",
+		func() {
+			root.channel(idx(7))
+			root.write("07/1.domain", []byte{1})
+			root.write("007/meta.json", []byte("{}"))
+			p := MustSucceed(convert.Read(cfg()))
+			Expect(p.Channels).To(HaveExactElements(HaveField("Key", channel.Key(7))))
+			Expect(p.Skipped).To(BeEmpty())
+		})
 
 	It("Should carry the delete intents in rising order", func() {
 		p := MustSucceed(convert.Read(convert.Config{
@@ -2441,6 +2478,67 @@ var _ = Describe("Read", func() {
 			Expect(logs.FilterMessageSnippet("whose meta.json has no two").All()).To(
 				ConsistOf(HaveField("Context", ContainElement(zap.Uint32("key", 1)))),
 			)
+		})
+	})
+
+	Describe("Files of an old compaction", func() {
+		// writeRoot writes index key 1 with one pointer of three stamps in old file 1,
+		// whose bytes are in each named file.
+		writeRoot := func(r oldRoot, files map[string][]telem.TimeStamp) {
+			GinkgoHelper()
+			r.channel(idx(1))
+			r.pointers(1, old{
+				start: 1 * telem.SecondTS,
+				end:   3*telem.SecondTS + 1,
+				file:  1,
+				size:  24,
+			})
+			for name, ts := range files {
+				r.write(name, stamps(ts...))
+			}
+		}
+		// want returns the snapshot of a root whose old file 1 holds ts.
+		want := func(ts ...telem.TimeStamp) *state.Snapshot {
+			GinkgoHelper()
+			other := xfs.NewMem()
+			writeRoot(
+				oldRoot{fs: other},
+				map[string][]telem.TimeStamp{"1/1.domain": ts},
+			)
+			return MustSucceed(convert.Read(convert.Config{
+				FS:       other,
+				Codec:    codec,
+				Pointers: pointers,
+			})).Snapshot
+		}
+		ts := []telem.TimeStamp{
+			1 * telem.SecondTS,
+			2 * telem.SecondTS,
+			3 * telem.SecondTS,
+		}
+		moved := []telem.TimeStamp{
+			1*telem.SecondTS + 1,
+			2*telem.SecondTS + 1,
+			3*telem.SecondTS + 1,
+		}
+
+		It("Should read an old data file from the file of its compaction where the "+
+			"data file is missing", func() {
+			writeRoot(root, map[string][]telem.TimeStamp{"1/1.domain_temp": ts})
+			s, _ := read()
+			Expect(s).To(Equal(want(ts...)))
+		})
+
+		It("Should read the data file where the file of its compaction is beside it, "+
+			"as the old layout does", func() {
+			writeRoot(root, map[string][]telem.TimeStamp{
+				"1/1.domain":      ts,
+				"1/1.domain_temp": moved,
+				"1/1.domain_gc":   moved,
+			})
+			s, _ := read()
+			Expect(s).To(Equal(want(ts...)))
+			Expect(s).ToNot(Equal(want(moved...)))
 		})
 	})
 })

@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 // Package convert reads a root of the old layout and builds the state of its first
-// head. It reads only numbered .domain files and the metadata files. It writes nothing,
-// and uses the bytes of an old file only when two reads of them agree.
+// head. It reads only the metadata files, the numbered .domain files, and the
+// N.domain_temp of an N.domain that is missing. It writes nothing, and uses the bytes
+// of an old file only when two reads of them agree.
 package convert
 
 import (
@@ -73,6 +74,16 @@ type Plan struct {
 	// Unread are the old files that Read left unread, in rising order of key, then of
 	// file number, with the index.domain of a key first.
 	Unread []UnreadFile
+	// Skipped are the channel directories that Read skipped, in rising order of key.
+	Skipped []SkippedChannel
+}
+
+// SkippedChannel is a channel directory that Read skipped, so no sample of it converts.
+type SkippedChannel struct {
+	// Key is the key that names the directory, which the root holds.
+	Key uint32
+	// Cause is why Read skipped the directory.
+	Cause error
 }
 
 // UnreadFile is an old file with no two agreeing reads in three, which Read left
@@ -153,6 +164,7 @@ func Read(cfg Config) (*Plan, error) {
 			Snapshot: r.snapshot(),
 			Channels: r.channels,
 			Unread:   unreadFiles,
+			Skipped:  r.skipped,
 		}, nil
 	}
 }
@@ -201,6 +213,7 @@ type reader struct {
 	// unread holds the old data files that Read leaves unread.
 	unread   set.Set[fileKey]
 	channels []channel.Channel
+	skipped  []SkippedChannel
 	// names holds the name that the meta.json of each key gives, when it gives one.
 	names map[uint32]string
 	// ptrs holds the old pointers of each channel, in the order of its index.domain.
@@ -354,8 +367,11 @@ func (r *reader) list() error {
 	}
 	var dirs []dir
 	for _, info := range infos {
+		// The old layout names the directory of key K exactly as FormatUint writes K,
+		// so a name such as 07 is not a channel directory.
 		key, err := strconv.ParseUint(info.Name(), 10, 32)
-		if err == nil && info.IsDir() {
+		if err == nil && info.IsDir() &&
+			strconv.FormatUint(key, 10) == info.Name() {
 			dirs = append(dirs, dir{key: uint32(key)})
 		}
 	}
@@ -385,30 +401,42 @@ func (r *reader) list() error {
 	return nil
 }
 
-// keep adds the channel of each kept directory of dirs, in rising order of key, and
-// warns of each directory that it skips.
+// keep adds the channel of each kept directory of dirs, and each directory that it
+// skips with a warning, in rising order of key.
 func (r *reader) keep(dirs []dir) {
+	slices.SortFunc(dirs, func(a, b dir) int { return cmp.Compare(a.key, b.key) })
 	r.names = make(map[uint32]string, len(dirs))
+	skip := func(d dir, cause error, msg string, fields ...zap.Field) {
+		r.w.warn(d.key, msg, fields...)
+		r.skipped = append(r.skipped, SkippedChannel{Key: d.key, Cause: cause})
+	}
 	for _, d := range dirs {
 		r.names[d.key] = d.name
 		switch {
 		case d.missing:
-			r.w.warn(d.key, "skipped a channel directory with no meta.json")
+			skip(
+				d,
+				errors.New("no meta.json"),
+				"skipped a channel directory with no meta.json",
+			)
 		case d.unread:
-			r.w.warn(
-				d.key,
+			skip(
+				d,
+				errors.New("its meta.json has no two agreeing reads in three"),
 				"skipped a channel directory whose meta.json has no two agreeing reads "+
 					"in three",
 			)
 		case d.invalid != nil:
-			r.w.warn(
-				d.key,
+			skip(
+				d,
+				d.invalid,
 				"skipped a channel directory whose meta.json is invalid",
 				zap.Error(d.invalid),
 			)
 		case d.noIndex:
-			r.w.warn(
-				d.key,
+			skip(
+				d,
+				errors.Newf("its index, channel %d, does not convert", d.ch.Index),
 				"skipped a channel directory whose index does not convert",
 				zap.Uint32("index", d.ch.Index),
 			)
@@ -417,9 +445,6 @@ func (r *reader) keep(dirs []dir) {
 			maps.Copy(r.ranges, d.ranges)
 		}
 	}
-	slices.SortFunc(r.channels, func(a, b channel.Channel) int {
-		return cmp.Compare(a.Key, b.Key)
-	})
 }
 
 // readMeta reads the channel of d. It marks d invalid for a meta.json that the old
@@ -675,7 +700,7 @@ func (h *handle) size(key uint32, n uint16) (int64, error) {
 // can match either file.
 func (h *handle) warnBoth(key uint32, n uint16) error {
 	name := fileName(key, n)
-	for _, f := range []string{name, name + tempSuffix} {
+	for _, f := range []string{name, name + TempSuffix} {
 		if ok, err := h.fs.Exists(f); err != nil || !ok {
 			return err
 		}
@@ -685,7 +710,7 @@ func (h *handle) warnBoth(key uint32, n uint16) error {
 		"read a data file that an old compaction did not finish; its values can be "+
 			"wrong",
 		zap.String("file", name),
-		zap.String("copy", name+tempSuffix),
+		zap.String("copy", name+TempSuffix),
 	)
 	return nil
 }

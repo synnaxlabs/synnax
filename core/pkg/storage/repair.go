@@ -52,7 +52,7 @@ func Adopt(
 	if m.cut {
 		return errors.Wrap(
 			validate.ErrValidation,
-			"a 'synnax repair --convert' stopped before it moved every file aside. "+
+			"a `synnax repair --convert` stopped before it moved every file aside. "+
 				"Run it again to finish it",
 		)
 	}
@@ -135,8 +135,10 @@ func lockStopped(cfgs []LayerConfig) (stoppedData, error) {
 	if err = checkHoldsData(d.kvFS, cfg.Dirname); err != nil {
 		return stoppedData{}, err
 	}
-	d.lock, err = acquireLock(cfg.Dirname, d.kvFS)
-	return d, err
+	if d.lock, err = acquireLock(cfg.Dirname, d.kvFS); err != nil {
+		return stoppedData{}, err
+	}
+	return d, nil
 }
 
 // tsDir returns the path of the Cesium directory.

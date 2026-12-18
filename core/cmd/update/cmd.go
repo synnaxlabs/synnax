@@ -343,7 +343,7 @@ func confirmLoss(in io.Reader, w io.Writer, yes bool) error {
 		w,
 		"This undo goes back to before the update that converted the telemetry files.",
 		"The telemetry written after that update is lost: the Core of the backup "+
-			"does not read it, and the next update moves it aside with the suffix "+
+			"does not read it, and the undo moves its files aside with the suffix "+
 			".undone.",
 	); err != nil || yes {
 		return err

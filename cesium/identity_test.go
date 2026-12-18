@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -276,6 +277,99 @@ var _ = Describe("Database identity", func() {
 			1: {},
 			2: {},
 		}))
+		closeDB()
+	})
+
+	It("Should report each channel directory that the conversion skipped, with the "+
+		"reason, and convert the other channels", func(ctx SpecContext) {
+		root := oldRootOf("three-samples")
+		held := heldBy(ctx, root)
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		Expect(oldlayout.Write(
+			disk,
+			oldlayout.Key{Channel: oldlayout.Channel{
+				Key: 10, DataType: telem.Int64T, Index: 7, Version: 3,
+			}},
+			oldlayout.Key{Channel: oldlayout.Channel{
+				Key: 8, DataType: telem.Int64T, Virtual: true, Version: 3,
+			}},
+		)).To(Succeed())
+		for name, b := range map[string]string{
+			"7/meta.json": "{",
+			"7/1.domain":  "12345678",
+			// An undo of an earlier conversion leaves a directory with only such files.
+			"9/channel.00000000000000ab.undone": "undone",
+			"11/1.domain":                       "12345678",
+			// 013 is not the name of the directory of key 13, so no channel owns it.
+			"013/1.domain": "12345678",
+		} {
+			MustSucceed(disk.Sub(path.Dir(name)))
+			Expect(xfs.WriteFile(disk, name, []byte(b))).To(Succeed())
+		}
+		// A stop in a create of the old layout can leave an empty directory.
+		MustSucceed(disk.Sub("12"))
+		db, closeDB := openConverted(ctx, disk)
+		id := db.Identity()
+		Expect(id.Unread).To(HaveExactElements(
+			SatisfyAll(
+				HaveField("Channel", cesium.ChannelKey(7)),
+				HaveField("Name", "7"),
+				HaveField(
+					"Cause",
+					MatchError(ContainSubstring("decode of 7/meta.json")),
+				),
+				HaveField("TimeRange", telem.TimeRange{}),
+			),
+			SatisfyAll(
+				HaveField("Channel", cesium.ChannelKey(10)),
+				HaveField("Name", "10"),
+				HaveField(
+					"Cause",
+					MatchError("its index, channel 7, does not convert"),
+				),
+			),
+			SatisfyAll(
+				HaveField("Channel", cesium.ChannelKey(11)),
+				HaveField("Name", "11"),
+				HaveField("Cause", MatchError("no meta.json")),
+			),
+		))
+		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+		closeDB()
+		db, closeDB = openConverted(ctx, disk, cesium.WithIdentity(id.DB))
+		Expect(db.Identity().Unread).To(BeEmpty())
+		closeDB()
+		for _, name := range []string{"7/1.domain", "10/meta.json", "11/1.domain"} {
+			Expect(disk.Exists(name)).To(BeTrue(), name)
+		}
+	})
+
+	It("Should not report the directory of a deleted channel that the conversion "+
+		"skipped", func(ctx SpecContext) {
+		disk := WrapFaultyFS(xfs.NewMem(), WithFailRemove())
+		errs := make(chan error, 1)
+		db := openDBOnFS(
+			ctx,
+			disk,
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		)
+		for _, key := range []cesium.ChannelKey{1, 2} {
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: key, IsIndex: true, DataType: telem.TimestampT,
+			})).To(Succeed())
+			writeSamples(ctx, db, 1, key)
+		}
+		Expect(db.Delete([]cesium.ChannelKey{1})).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(errs).To(Receive(beMarked(cesium.ErrRemoveFailed)))
+		disk.SetOptions()
+		// A stop can cut a removal short with part of the directory gone.
+		Expect(disk.Remove("1/meta.json")).To(Succeed())
+		Expect(disk.Exists("1/1.domain")).To(BeTrue())
+		db, closeDB := openConverted(ctx, disk)
+		Expect(db.Identity().Converted).To(BeTrue())
+		Expect(db.Identity().Unread).To(BeEmpty())
 		closeDB()
 	})
 

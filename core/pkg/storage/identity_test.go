@@ -365,6 +365,29 @@ var _ = Describe("Cesium identity", func() {
 		))
 	})
 
+	It("Should report each channel directory that the conversion skipped, with the "+
+		"reason, to the error handler", func(ctx SpecContext) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(os.Remove(filepath.Join(dir, "cesium", "1", "meta.json"))).To(Succeed())
+		var h handled
+		_, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+			Dirname:      dir,
+			Version:      "0.63.0",
+			ErrorHandler: h.handle,
+		}))
+		Expect(closeLayer()).To(Succeed())
+		Expect(h.all()).To(ContainElement(And(
+			markedBy(storage.ErrUnread),
+			MatchError("the conversion left these files unread: the directory 1 "+
+				"(channel 1, skipped: no meta.json); the directory 2 (channel 2, "+
+				"skipped: its index, channel 1, does not convert)"),
+		)))
+	})
+
 	It("Should open after an update with no backup that stopped once the conversion "+
 		"committed its head", func(ctx SpecContext) {
 		dir := newDataDir()
@@ -536,9 +559,11 @@ var _ = Describe("Cesium identity", func() {
 		cfg.PointerLogEnabled = new(true)
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(And(
 			markedBy(cesium.ErrIdentity),
-			MatchError(ContainSubstring("'synnax repair --convert' after an undo")),
-			MatchError(ContainSubstring("'synnax repair --adopt' after a lost or "+
-				"restored metadata store")),
+			MatchError(ContainSubstring(
+				"After an undo of an update, run `synnax repair --convert`",
+			)),
+			MatchError(ContainSubstring("After a lost or restored metadata store, or "+
+				"a start on another telemetry directory, run `synnax repair --adopt`")),
 		))
 		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
 		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())

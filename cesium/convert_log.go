@@ -10,7 +10,9 @@
 package cesium
 
 import (
+	"cmp"
 	"os"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -23,8 +25,8 @@ import (
 // convertRoot reads the state of the old layout in the root of o, in segments of at
 // most pointers pointers, and writes the channel file of each of its channels for
 // database db. It syncs each old data file that the state names, syncWidth files at a
-// time. It changes no old file. It returns the state and the old files that it left
-// unread.
+// time. It changes no old file. It returns the state, and the old files and channel
+// directories that it left unread.
 func convertRoot(
 	o *options,
 	db uint64,
@@ -64,15 +66,45 @@ func convertRoot(
 	for name := range olds {
 		g.Go(func() error { return syncFile(convert.OldFS{FS: o.fs}, name) })
 	}
-	unread := make([]UnreadFile, len(plan.Unread))
-	for i, f := range plan.Unread {
-		unread[i] = UnreadFile{
+	unread, err := unreadOf(o.fs, plan)
+	return plan.Snapshot, unread, errors.Join(err, g.Wait())
+}
+
+// unreadOf returns the old files and channel directories of fs that plan holds no
+// sample of, in the order of Identity.Unread. It leaves out a directory that holds no
+// old channel: one of a deleted channel, an empty one, and one with only files of an
+// undone pointer log layout.
+func unreadOf(fs xfs.FS, plan *convert.Plan) ([]UnreadFile, error) {
+	unread := make([]UnreadFile, 0, len(plan.Unread)+len(plan.Skipped))
+	for _, f := range plan.Unread {
+		unread = append(unread, UnreadFile{
 			Channel:   f.Key,
 			Name:      f.Name,
 			TimeRange: f.TimeRange,
+		})
+	}
+	for _, s := range plan.Skipped {
+		if slices.Contains(plan.Snapshot.Intents, s.Key) {
+			continue
+		}
+		dir := keyToDirName(s.Key)
+		infos, err := fs.List(dir)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(infos, func(info os.FileInfo) bool {
+			return !undoneFile(info.Name())
+		}) {
+			unread = append(
+				unread,
+				UnreadFile{Channel: s.Key, Name: dir, Cause: s.Cause},
+			)
 		}
 	}
-	return plan.Snapshot, unread, g.Wait()
+	slices.SortStableFunc(unread, func(a, b UnreadFile) int {
+		return cmp.Compare(a.Channel, b.Channel)
+	})
+	return unread, nil
 }
 
 // oldIntents returns the keys of the live delete intents of the old layout in the root

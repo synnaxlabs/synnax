@@ -14,7 +14,9 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"os"
 	"slices"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -30,17 +32,28 @@ import (
 // indexKey is the key of the one channel of the data of a spec.
 const indexKey cesium.ChannelKey = 1
 
-// runRepair runs synnax repair with args on the data directory dir, with no terminal,
-// and returns its output.
-func runRepair(dir string, args ...string) (string, error) {
+// runRepairIn runs synnax repair with args on the data directory dir, reads its answers
+// from in, and returns its output.
+func runRepairIn(in io.Reader, dir string, args ...string) (string, error) {
 	var out bytes.Buffer
 	cmd := repair.NewCmd()
-	cmd.SetIn(bytes.NewReader(nil))
+	cmd.SetIn(in)
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
 	cmd.SetArgs(append(args, "--data", dir))
 	err := cmd.Execute()
 	return out.String(), err
+}
+
+// runRepair runs synnax repair with args on the data directory dir. Its input is a file
+// that answers yes but is not a terminal, so the command takes no answer from it.
+func runRepair(dir string, args ...string) (string, error) {
+	GinkgoHelper()
+	f := MustSucceed(os.CreateTemp(GinkgoT().TempDir(), "answers"))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	MustSucceed(f.WriteString("y\n"))
+	MustSucceed(f.Seek(0, io.SeekStart))
+	return runRepairIn(f, dir, args...)
 }
 
 // openDir opens the data directory dir, on the pointer log when onLog is true, and runs
@@ -149,6 +162,54 @@ var _ = Describe("Repair", func() {
 				To(Equal([]telem.TimeStamp{1 * telem.SecondTS, 2 * telem.SecondTS}))
 		})
 
+		DescribeTable("Should repair on a yes answer", func(
+			ctx SpecContext,
+			flag, done string,
+			want []telem.TimeStamp,
+		) {
+			out := MustSucceed(runRepairIn(strings.NewReader("y\n"), dir, flag))
+			Expect(out).To(And(ContainSubstring("[y/N]"), ContainSubstring(done)))
+			Expect(stamps(ctx, dir)).To(Equal(want))
+		},
+			Entry("--adopt", "--adopt", "Adopted the telemetry files.",
+				[]telem.TimeStamp{1 * telem.SecondTS, 2 * telem.SecondTS}),
+			Entry("--convert", "--convert", "Moved the files of the new storage "+
+				"layout aside", []telem.TimeStamp{1 * telem.SecondTS}),
+		)
+
+		DescribeTable("Should change nothing on an answer that is not yes", func(
+			ctx SpecContext,
+			flag, answer string,
+		) {
+			out := MustSucceed(runRepairIn(strings.NewReader(answer), dir, flag))
+			Expect(out).To(And(
+				ContainSubstring("[y/N]"),
+				ContainSubstring("Changed nothing."),
+			))
+			expectRefused(ctx)
+		},
+			Entry("--adopt and no", "--adopt", "n\n"),
+			Entry("--convert and no", "--convert", "no\n"),
+			Entry("--adopt and an empty line", "--adopt", "\n"),
+		)
+
+		DescribeTable("Should refuse an input that ends with no answer, and change "+
+			"nothing", func(ctx SpecContext, flag string) {
+			out, err := runRepairIn(strings.NewReader(""), dir, flag)
+			Expect(err).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("the input ended with no answer")),
+			))
+			Expect(out).To(And(
+				ContainSubstring("[y/N]"),
+				Not(ContainSubstring("Changed nothing.")),
+			))
+			expectRefused(ctx)
+		},
+			Entry("--adopt", "--adopt"),
+			Entry("--convert", "--convert"),
+		)
+
 		It("Should go back to the samples of the old layout with --convert --yes", func(
 			ctx SpecContext,
 		) {
@@ -187,8 +248,9 @@ var _ = Describe("Repair", func() {
 		})
 	})
 
-	It("Should fail each flag on data that opens, and keep the data", func(
+	DescribeTable("Should fail on data that opens, and keep the data", func(
 		ctx SpecContext,
+		flag string,
 	) {
 		l, closeLayer := openDir(ctx, dir, true)
 		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
@@ -198,16 +260,17 @@ var _ = Describe("Repair", func() {
 		})).To(Succeed())
 		commit(ctx, l, 1)
 		closeLayer()
-		for _, flag := range []string{"--adopt", "--convert"} {
-			Expect(runRepair(dir, flag, "--yes")).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"records the database of the telemetry files already",
-				)),
-			))
-		}
+		Expect(runRepair(dir, flag, "--yes")).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"records the database of the telemetry files already",
+			)),
+		))
 		Expect(stamps(ctx, dir)).To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
-	})
+	},
+		Entry("--adopt", "--adopt"),
+		Entry("--convert", "--convert"),
+	)
 
 	It("Should name both cases in the help text", func() {
 		var out bytes.Buffer
