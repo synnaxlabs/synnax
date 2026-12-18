@@ -37,7 +37,8 @@ is a cause. Pass err.Error() when it is only a message.
 errors.New(fmt.Sprintf(format, args...)) and errors.Wrap(err, fmt.Sprintf(format,
 args...)) are errors.Newf(format, args...) and errors.Wrapf(err, format, args...) with
 an extra step. The same applies to fmt.Sprint. The analyzer suggests the formatting
-form, which the %w rule then checks.`,
+form. The %w rule then checks a new errors.Newf. It does not check errors.Wrapf, which
+keeps err as the cause and makes each error argument a secondary error, even with %w.`,
 	Run: run,
 }
 
