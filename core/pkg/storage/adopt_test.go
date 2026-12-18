@@ -61,6 +61,7 @@ var _ = Describe("Telemetry files of another database", func() {
 	)
 	yes := func() bool { return true }
 	never := func() bool {
+		GinkgoHelper()
 		defer GinkgoRecover()
 		Fail("confirm called for data that the command refuses")
 		return false
@@ -177,6 +178,25 @@ var _ = Describe("Telemetry files of another database", func() {
 			Expect(storage.MoveAside(func() bool { return false }, cfg)).To(BeEmpty())
 			Expect(treeOf(dir)).To(Equal(before))
 		})
+
+		DescribeTable("Should refuse storage in memory", func(
+			act func(storage.LayerConfig) error,
+		) {
+			Expect(act(storage.LayerConfig{InMemory: new(true)})).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("nothing to repair: the storage is in memory"),
+				),
+			))
+		},
+			Entry("Adopt", func(cfg storage.LayerConfig) error {
+				return storage.Adopt(context.Background(), never, cfg)
+			}),
+			Entry("MoveAside", func(cfg storage.LayerConfig) error {
+				_, err := storage.MoveAside(never, cfg)
+				return err
+			}),
+		)
 
 		It("Should refuse a directory with no files of the old layout, and change "+
 			"nothing", func(ctx SpecContext) {

@@ -135,8 +135,10 @@ func lockStopped(cfgs []LayerConfig) (stoppedData, error) {
 	if err = checkHoldsData(d.kvFS, cfg.Dirname); err != nil {
 		return stoppedData{}, err
 	}
-	d.lock, err = acquireLock(cfg.Dirname, d.kvFS)
-	return d, err
+	if d.lock, err = acquireLock(cfg.Dirname, d.kvFS); err != nil {
+		return stoppedData{}, err
+	}
+	return d, nil
 }
 
 // tsDir returns the path of the Cesium directory.

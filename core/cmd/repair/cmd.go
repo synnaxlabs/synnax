@@ -111,6 +111,14 @@ var errNoTerminal = errors.Wrap(
 	"no terminal to confirm: run the command again with --yes",
 )
 
+// errNoAnswer refuses a change when the input ends before an answer, as /dev/null
+// does.
+var errNoAnswer = errors.Wrap(
+	validate.ErrValidation,
+	"the input ended with no answer: answer on a terminal, or run the command again "+
+		"with --yes",
+)
+
 // mismatchText says why the Core refuses the data that adopt and convert settle.
 const mismatchText = "The telemetry files belong to a database other than the one " +
 	"that the metadata store\nrecords.\n\n"
@@ -130,8 +138,11 @@ func adopt(ctx context.Context, in io.Reader, w io.Writer, yes bool, dir string)
 			"storage layout\naside.\n",
 		"Keep the telemetry files?",
 		func(ok func() bool) (string, error) {
+			if err := storage.Adopt(ctx, ok, layerConfig(dir)); err != nil {
+				return "", err
+			}
 			return "Adopted the telemetry files. The metadata store records their " +
-				"database now.", storage.Adopt(ctx, ok, layerConfig(dir))
+				"database now.", nil
 		},
 	)
 }
@@ -152,9 +163,12 @@ func convert(in io.Reader, w io.Writer, yes bool, dir string) error {
 		"Move the files aside?",
 		func(ok func() bool) (string, error) {
 			suffix, err := storage.MoveAside(ok, layerConfig(dir))
+			if err != nil {
+				return "", err
+			}
 			return "Moved the files of the new storage layout aside, with the suffix " +
 				suffix + ".\nThe next start that opens the data converts the old " +
-				"files again.", err
+				"files again.", nil
 		},
 	)
 }
@@ -219,11 +233,15 @@ func terminal(in io.Reader) bool {
 }
 
 // ask asks question on w, and reports whether the answer that it reads from in is yes.
+// It refuses an input that ends with no answer.
 func ask(in io.Reader, w io.Writer, question string) (bool, error) {
 	if _, err := fmt.Fprint(w, "\n"+question+" [y/N] "); err != nil {
 		return false, err
 	}
 	answer, err := bufio.NewReader(in).ReadString('\n')
+	if errors.Is(err, io.EOF) && answer == "" {
+		return false, errNoAnswer
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}
