@@ -8,6 +8,7 @@
 # included in the file licenses/APL.txt.
 
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_proto_grpc_cpp//:defs.bzl", "cpp_grpc_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -502,5 +503,38 @@ cpp_grpc_library(
     deps = [
         "//core/pkg/api/websocket/server:server_grpc",
         "//core/pkg/service/websocket/server:server_grpc",
+    ],
+)
+
+cc_library(
+    name = "api_grpc",
+    deps = [
+        ":arc_grpc",
+        ":auth_grpc",
+        ":can_bus_grpc",
+        ":certificate_grpc",
+        ":channel_grpc",
+        ":connectivity_grpc",
+        ":control_grpc",
+        ":enumeration_grpc",
+        ":ethercat_master_grpc",
+        ":ethercat_slave_grpc",
+        ":framer_grpc",
+        ":http_server_grpc",
+        ":icd_grpc",
+        ":labjack_device_grpc",
+        ":modbus_server_grpc",
+        ":ni_chassis_grpc",
+        ":ni_device_grpc",
+        ":opcua_server_grpc",
+        ":rack_grpc",
+        ":ranger_grpc",
+        ":secret_grpc",
+        ":serial_port_grpc",
+        ":status_grpc",
+        ":task_grpc",
+        ":tcp_server_grpc",
+        ":udp_socket_grpc",
+        ":websocket_server_grpc",
     ],
 )

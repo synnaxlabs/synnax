@@ -19,6 +19,8 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+
 namespace synnax::framer {
 namespace {
 /// @brief what a scripted iterator stream holds: the responses it returns in order,

@@ -10,7 +10,7 @@
 import type { panel } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { Panel, User } from "@synnaxlabs/pluto";
-import { useStore } from "react-redux";
+import { shallowEqual, useSelector, useStore } from "react-redux";
 
 import {
   SLICE_NAME,
@@ -22,7 +22,6 @@ import {
   ZERO_WINDOW_STATE,
 } from "@/session/panel/slice";
 import { Project } from "@/session/project";
-import { Select } from "@/session/select";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
 
@@ -77,7 +76,7 @@ export const selectSelected = (state: StoreState): panel.Key | undefined =>
 export const selectOrder = (state: StoreState): panel.Key[] => state[SLICE_NAME].order;
 
 /** @returns the strip's panel order, as {@link selectOrder}. */
-const useSelectOrder = (): panel.Key[] => Select.useMemo(selectOrder, []);
+const useSelectOrder = (): panel.Key[] => useSelector(selectOrder);
 
 /**
  * @returns the selected project's shared panels and the user's drafts, in the strip's
@@ -109,7 +108,8 @@ const selectMounted = (state: StoreState): panel.Key[] => {
 };
 
 /** @returns the active window's mounted panels, as {@link selectMounted}. */
-export const useSelectMounted = (): panel.Key[] => Select.useMemo(selectMounted, []);
+export const useSelectMounted = (): panel.Key[] =>
+  useSelector(selectMounted, shallowEqual);
 
 const selectOverlaid = (state: StoreState): boolean =>
   selectWindowState(state).isOverlaid;
@@ -128,10 +128,7 @@ const selectIsSelected = (state: StoreState, key?: panel.Key): boolean => {
  */
 export const useSelectSelectedTabs = (key?: panel.Key): panel.TabKey[] => {
   const scoped = Panel.useOptionalKey(key);
-  return Select.useMemo(
-    (state: StoreState) => selectSelectedTabs(state, scoped),
-    [scoped],
-  );
+  return useSelector((state: StoreState) => selectSelectedTabs(state, scoped));
 };
 
 /**
@@ -148,10 +145,9 @@ export const useSelectIsTabOverlaid = (
 ): boolean => {
   const scoped = Panel.useOptionalKey(key);
   const resolvedTab = Panel.useOptionalTabKey(tabKey);
-  return Select.useMemo(
+  return useSelector(
     (state: StoreState) =>
       selectOverlaid(state) && selectIsTabFocused(state, scoped, resolvedTab),
-    [scoped, resolvedTab],
   );
 };
 
@@ -163,7 +159,7 @@ export const useGetSelected = (): (() => panel.Key | undefined) => {
 
 /** @returns the active window's selected panel key, if any. */
 export const useSelectSelected = (): panel.Key | undefined =>
-  Select.useMemo(selectSelected, []);
+  useSelector(selectSelected);
 
 /**
  * @returns the focused tab of a panel: the first key of its exact selection, or
@@ -186,10 +182,10 @@ export const useGetFocusedTab = (): ((key?: panel.Key) => panel.TabKey | undefin
     selectSelectedTabs(store.getState(), key)[0];
 };
 
-// The tab predicates below resolve to one bit from far more volatile inputs: a
-// panel's whole selection array and the window's overlaid flag. Each is computed
-// inside a single memoized selector so subscribers re-render when the answer
-// flips, not whenever a sibling tab moves.
+// The tab predicates below resolve to one bit from far more volatile inputs: a panel's
+// whole selection array and the window's overlaid flag. Each is computed inside a
+// single selector so subscribers re-render when the answer flips, not whenever a
+// sibling tab moves.
 const selectIsTabFocused = (
   state: StoreState,
   key?: panel.Key,
@@ -213,9 +209,8 @@ export const useSelectIsTabFocused = (
 ): boolean => {
   const scoped = Panel.useOptionalKey(key);
   const resolvedTab = Panel.useOptionalTabKey(tabKey);
-  return Select.useMemo(
-    (state: StoreState) => selectIsTabFocused(state, scoped, resolvedTab),
-    [scoped, resolvedTab],
+  return useSelector((state: StoreState) =>
+    selectIsTabFocused(state, scoped, resolvedTab),
   );
 };
 
@@ -287,8 +282,7 @@ export const useSelectIsTabVisible = (
 ): boolean => {
   const scoped = Panel.useOptionalKey(key);
   const resolvedTab = Panel.useOptionalTabKey(tabKey);
-  return Select.useMemo(
-    (state: StoreState) => selectIsTabVisible(state, scoped, resolvedTab),
-    [scoped, resolvedTab],
+  return useSelector((state: StoreState) =>
+    selectIsTabVisible(state, scoped, resolvedTab),
   );
 };

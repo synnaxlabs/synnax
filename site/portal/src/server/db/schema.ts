@@ -105,6 +105,11 @@ export const activation = pgTable(
       .notNull()
       .references(() => license.key),
     fingerprint: text("fingerprint").array().notNull(),
+    /**
+     * fingerprintScheme is the scheme of the license key the machine got at its last
+     * activation. A reissued key uses it.
+     */
+    fingerprintScheme: integer("fingerprint_scheme").notNull().default(1),
     name: text("name"),
     /** renewalSecretHash is the SHA-256 of the secret a Desktop machine renews with. */
     renewalSecretHash: text("renewal_secret_hash").unique(),

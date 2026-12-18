@@ -114,7 +114,14 @@ func addInputs(
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-json=Dir,EmbedFiles", ".")
+	cmd := exec.CommandContext(
+		ctx,
+		"go",
+		"list",
+		"-deps",
+		"-json=Dir,EmbedFiles,Standard",
+		".",
+	)
 	cmd.Dir = filepath.Join(root, filepath.FromSlash(pkg))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -127,18 +134,24 @@ func addInputs(
 		var p struct {
 			Dir        string
 			EmbedFiles []string
+			Standard   bool
 		}
 		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
 			return err
 		}
+		// GOROOT is never inside root, and on Windows it can sit behind a junction,
+		// which EvalSymlinks fails on.
+		if p.Standard {
+			continue
+		}
 		dir, err := filepath.EvalSymlinks(p.Dir)
 		if err != nil {
 			return err
 		}
-		// On Windows, GOROOT and the module cache can sit on another drive than the
-		// root, and Rel fails across drives.
+		// On Windows, the module cache can sit on another drive than the root, and Rel
+		// fails across drives.
 		rel, err := filepath.Rel(root, dir)
 		if err != nil {
 			continue

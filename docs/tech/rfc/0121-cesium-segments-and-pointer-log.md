@@ -354,15 +354,15 @@ a live segment with no file.
 Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) over a
 32-byte place and then the covered bytes. The place is never stored.
 
-| Offset | Size | Type     | Meaning                                                                         |
-| ------ | ---- | -------- | ------------------------------------------------------------------------------- |
-| 0      | 8    | `uint64` | Database identity, drawn once from the injected random source                   |
-| 8      | 8    | `uint64` | File identity: a segment identity, a generation, a part identity, or a key      |
-| 16     | 8    | `uint64` | File offset of the first covered byte                                           |
-| 24     | 1    | `uint8`  | Kind: 1 segment, 2 check file, 3 log, 4 head, 5 part, 6 channel file, 7 rewrite |
-| 25     | 1    | `uint8`  | Segment kind: its data type code (RFC 0120). Other kinds: zero                  |
-| 26     | 2    | `uint16` | Format version of the file. Kind 7: the log format version                      |
-| 28     | 4    | `uint32` | Segment kind: its clock key. Other kinds: zero                                  |
+| Offset | Size | Type     | Meaning                                                                    |
+| ------ | ---- | -------- | -------------------------------------------------------------------------- |
+| 0      | 8    | `uint64` | Database identity, drawn once from the injected random source              |
+| 8      | 8    | `uint64` | File identity: a segment identity, a generation, a part identity, or a key |
+| 16     | 8    | `uint64` | File offset of the first covered byte                                      |
+| 24     | 1    | `uint8`  | Kind: 1 segment, 2 check file, 3 log, 4 head, 5 part, 6 channel file       |
+| 25     | 1    | `uint8`  | Segment kind: its data type code (RFC 0120). Other kinds: zero             |
+| 26     | 2    | `uint16` | Format version of the file                                                 |
+| 28     | 4    | `uint32` | Segment kind: its clock key. Other kinds: zero                             |
 
 A block of another database, file, offset, kind, version, type, or clock fails its
 check. The type code and the clock key of a segment are stored only in the Create record
@@ -423,8 +423,7 @@ stamp, so a converted clock that repeats one stays at version 1. The file is a v
 block stream that holds a raw area, an entry table, fences, and a footer, in that order.
 Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
 blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
-footer ends its last block. A repair can then read a rewrite whose Replace record is
-lost.
+footer ends its last block.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -987,32 +986,30 @@ to a writer, and the Core and its other writers go on.
   range delete logs no Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
-  compactor copies the live ranges to a new segment. After the last byte of the copy it
-  writes the entry of the rewrite (a Create and a Replace), the length of the entry, the
-  log format version, and a CRC32C of them over a place of kind 7: the file identity of
-  the new segment, the file offset of the entry, and the log format version. Then it
-  syncs the file and its directory and logs that entry. The file length is never data
-  (§5.1), so no read sees those bytes, and a repair that lost the entry in the log takes
-  it from the copy (§6.0 step 2). Time ranges and alignments do not change. Progression
-  encoding is the same copy and Replace. Both skip version 0 segments unless
-  `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing entry is acked, and
-  rewrite one segment to one segment. A version 2 segment is never compacted: it holds
-  at most half the bytes of its stamps, and it is unlinked when nothing in it is live.
+  compactor copies the live ranges to a new segment, syncs the file and its directory,
+  and logs one entry with a Create and a Replace. Time ranges and alignments do not
+  change. Progression encoding is the same copy and Replace. Both skip version 0
+  segments unless `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing
+  entry is acked, and rewrite one segment to one segment. A version 2 segment is never
+  compacted: it holds at most half the bytes of its stamps, and it is unlinked when
+  nothing in it is live.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size or the
-  encoding refuses the segment, as for a repeated stamp. The head keeps the mark, so the
-  segment can go to a part and is never tried again. A segment whose live record a part
-  holds is no candidate of any rewrite, also when a later open has other limits or a
-  delete puts the record back uncut. The one exception is a version 0 segment that §5.1
-  makes rewritable: its copy always goes in, so a Kept names that copy, which is new,
-  and never the old segment. So the head, or the log after it, always holds the segment
-  that a Kept names. A pass does the rewrites that free space first, then one try or one
-  copy of a version 0 segment at a time, and looks for new space to free between two of
-  them. So a delete on a full disk does not wait while the compactor encodes old
-  segments, such as each clock segment that the conversion made. The tries go on after
-  the last segment that the pass before tried, and wrap around, so a clock that deletes
-  keep changing holds up no other.
+  encoding refuses the segment, as for a repeated stamp. When such a try also frees more
+  than the threshold, it ends in a Replace with a version 1 copy, and that copy is a
+  candidate once more. The head keeps the mark, so the segment can go to a part and is
+  never tried again. A segment whose live record a part holds is no candidate of any
+  rewrite, also when a later open has other limits or a delete puts the record back
+  uncut. The one exception is a version 0 segment that §5.1 makes rewritable: its copy
+  always goes in, so a Kept names that copy, which is new, and never the old segment. So
+  the head, or the log after it, always holds the segment that a Kept names. A pass does
+  the rewrites that free space first, then one try or one copy of a version 0 segment at
+  a time, and looks for new space to free between two of them. So a delete on a full
+  disk does not wait while the compactor encodes old segments, such as each clock
+  segment that the conversion made. The tries go on after the last segment that the pass
+  before tried, and wrap around, so a clock that deletes keep changing holds up no
+  other.
 
 ### 5.7 Alignment
 

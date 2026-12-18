@@ -12,6 +12,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "subject",
+    srcs = ["subject.cpp"],
     hdrs = ["subject.h"],
     visibility = ["//visibility:public"],
     deps = [
@@ -22,7 +23,7 @@ cc_library(
 
 cc_library(
     name = "auth",
-    srcs = [],
+    srcs = ["auth.cpp"],
     hdrs = [
         "auth.h",
         "json.gen.h",

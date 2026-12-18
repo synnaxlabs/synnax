@@ -17,6 +17,8 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+
 namespace synnax::framer {
 /// @brief it should correctly write a frame of telemetry to the DB.
 TEST(WriterTests, testWriteBasic) {

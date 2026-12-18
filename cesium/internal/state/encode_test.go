@@ -1,0 +1,430 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state_test
+
+import (
+	"slices"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// encoding returns the config of a state that names the candidates of a rewrite and of
+// encoding, with blocks of block bytes, and reads format versions 1 and 2.
+func encoding(a *appended, block uint32) state.Config {
+	cfg := rewriting(a)
+	cfg.Block = block
+	cfg.Versions = set.New[uint16](1, 2)
+	return cfg
+}
+
+// copyTwo is the copy of the pointer of segment 2 of key 5 in sample().
+var copyTwo = []log.Pointer{{
+	Length: 24, Samples: 3, Alignment: uint64(telem.NewAlignment(1, 0)),
+	First: 10, Last: 30,
+}}
+
+// cutTwo takes the middle sample out of segment 2 of key 5 in sample(), once cutThree
+// took out the one of segment 3 that names it.
+var cutTwo = &log.Tombstone{
+	Key: 5, Start: 15, End: 25,
+	Left: &log.Cut{
+		Segment: 2, Offset: 8, Stamp: 10,
+		Alignment: uint64(telem.NewAlignment(1, 1)),
+	},
+	Right: &log.Cut{
+		Segment: 2, Offset: 16, Stamp: 30,
+		Alignment: uint64(telem.NewAlignment(1, 2)),
+	},
+}
+
+// encodeTwo returns the Replace of segment 2 by its progressions in segment id, which
+// hold its stamps in 10 bytes.
+func encodeTwo(id uint64) *log.Replace {
+	return &log.Replace{Old: 2, New: id, Length: 10, TailCRC: 5, Pointers: copyTwo}
+}
+
+// createV2 creates segment id of key on clock 5 at format version 2.
+func createV2(id uint64, key uint32, dataType uint8) *log.Create {
+	return &log.Create{
+		Segment: id, Key: key, Clock: 5, Version: 2, DataType: dataType,
+	}
+}
+
+// kept returns whether the state holds segment id of the clock 5 with a Kept mark.
+func kept(s *state.State, id uint64) bool {
+	GinkgoHelper()
+	i := slices.IndexFunc(segments(s.Channel(5)), func(seg state.Segment) bool {
+		return seg.ID == id
+	})
+	Expect(i).To(BeNumerically(">=", 0))
+	return segments(s.Channel(5))[i].Kept
+}
+
+var _ = Describe("Candidates of encoding", func() {
+	It("Should name a sealed raw clock segment with 2 blocks or more live", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		run(s)
+		Expect(candidates(s)).To(Equal([]uint64{2}))
+		Expect(s.Candidates()).To(ConsistOf(SatisfyAll(
+			HaveField("Key", uint32(5)),
+			HaveField("Segment.ID", uint64(2)),
+			HaveField("Encodable", true),
+			HaveField("Reclaimable", false),
+		)))
+	})
+
+	It("Should name anew what a rewrite does after a record that changes it", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		run(s)
+		does := func(encodable, reclaimable bool) OmegaMatcher {
+			return ContainElement(SatisfyAll(
+				HaveField("Segment.ID", uint64(2)),
+				HaveField("Encodable", encodable),
+				HaveField("Reclaimable", reclaimable),
+			))
+		}
+		Expect(s.Candidates()).To(does(true, false))
+		Expect(s.Durable(10, []log.Record{cutThree, cutTwo})).To(Succeed())
+		Expect(s.Candidates()).To(does(true, true))
+		Expect(s.Durable(11, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
+		Expect(s.Candidates()).To(does(false, true))
+	})
+
+	DescribeTable("Should not name a segment",
+		func(edit func(d *draft), change func(c *state.Config), records ...log.Record) {
+			cfg := encoding(&appended{}, 8)
+			if change != nil {
+				change(&cfg)
+			}
+			s := MustSucceed(state.Open(cfg, sample(edit)))
+			Expect(s.Replay(10, records)).To(Succeed())
+			run(s)
+			Expect(candidates(s)).To(BeEmpty())
+		},
+		Entry("with fewer than 2 blocks live", func(*draft) {},
+			func(c *state.Config) { c.Block = 16 }),
+		Entry("with a Kept mark", func(d *draft) { d.five[0].Kept = true }, nil),
+		Entry("of a state with no threshold", func(*draft) {},
+			func(c *state.Config) { c.Threshold = 0 }),
+		Entry("of format version 2", func(d *draft) { d.five[0].Version = 2 }, nil),
+		Entry("of a key that is not its clock", func(d *draft) {
+			d.five[0].Kept = true
+		}, func(c *state.Config) { c.Block = 4 }, sealThree),
+	)
+
+	DescribeTable("Should pad the live bytes to whole blocks in the freed share",
+		func(block uint32, want []uint64) {
+			s := MustSucceed(state.Open(
+				encoding(&appended{}, block),
+				sample(func(d *draft) { d.five[0].Kept = true }),
+			))
+			Expect(s.Replay(10, []log.Record{sealThree, cutThree})).To(Succeed())
+			run(s)
+			Expect(candidates(s)).To(Equal(want))
+		},
+		Entry("with no block", uint32(0), []uint64{3}),
+		Entry("with blocks that the live bytes fill", uint32(4), []uint64{3}),
+		Entry("with a block that pads the live bytes to the length", uint32(6),
+			[]uint64(nil)),
+	)
+})
+
+var _ = Describe("Kept", func() {
+	It("Should mark the segment and take it out of the candidates", func() {
+		a := &appended{}
+		s := MustSucceed(state.Open(encoding(a, 8), sample()))
+		a.s, a.seq = s, 9
+		run(s)
+		Expect(s.Durable(10, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
+		Expect(candidates(s)).To(BeEmpty())
+		Expect(kept(s, 2)).To(BeTrue())
+		snap := MustSucceed(s.Snapshot())
+		Expect(segments(snap.Channels[0])[0].Kept).To(BeTrue())
+	})
+
+	It("Should apply a Kept in replay as at runtime", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		Expect(s.Replay(10, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
+		run(s)
+		Expect(kept(s, 2)).To(BeTrue())
+		Expect(candidates(s)).To(BeEmpty())
+	})
+
+	It("Should apply a Kept of a segment that is no candidate of encoding", func() {
+		cfg := encoding(&appended{}, 16)
+		s := MustSucceed(state.Open(cfg, sample()))
+		Expect(s.Replay(10, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
+		run(s)
+		Expect(kept(s, 2)).To(BeTrue())
+	})
+
+	It("Should keep the Kept mark across a Replace of the segment", func() {
+		s := MustSucceed(state.Open(rewriting(&appended{}), sample(func(d *draft) {
+			d.five[0].Kept = true
+			d.five[0].Pointers = state.NewPointers(pointer(1, 0, 10, 10, 0, 8, 1))
+		})))
+		Expect(s.Replay(10, []log.Record{
+			&log.Create{Segment: 9, Key: 5, Clock: 5, Version: 1, DataType: 7},
+			&log.Replace{
+				Old: 2, New: 9, Length: 8, TailCRC: 4, Pointers: []log.Pointer{{
+					Length: 8, Samples: 1,
+					Alignment: uint64(telem.NewAlignment(1, 0)), First: 10, Last: 10,
+				}},
+			},
+		})).To(Succeed())
+		run(s)
+		Expect(kept(s, 9)).To(BeTrue())
+	})
+
+	DescribeTable("Should refuse a Kept that breaks a rule",
+		func(records []log.Record, message string) {
+			s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+			Expect(s.Replay(10, records)).To(SatisfyAll(
+				refused(),
+				MatchError(ContainSubstring(message)),
+			))
+		},
+		Entry("of an open segment", []log.Record{&log.Kept{Segment: 4}},
+			"kept of segment 4, which is not sealed"),
+		Entry("of an unknown segment", []log.Record{&log.Kept{Segment: 99}},
+			"kept of segment 99, which is not sealed"),
+		Entry("of a segment of another clock",
+			[]log.Record{sealThree, &log.Kept{Segment: 3}},
+			"kept of segment 3, which is no raw clock segment without a Kept mark"),
+		Entry("of a kept segment",
+			[]log.Record{&log.Kept{Segment: 2}, &log.Kept{Segment: 2}},
+			"kept of segment 2, which is no raw clock segment without a Kept mark"),
+	)
+})
+
+var _ = Describe("Replace by progressions", func() {
+	It("Should apply a Replace whose pointers end past the new length", func() {
+		s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+		Expect(s.Replay(10, []log.Record{createV2(9, 5, 7), encodeTwo(9)})).
+			To(Succeed())
+		run(s)
+		Expect(segments(s.Channel(5))).To(ContainElement(state.Segment{
+			ID: 9, Clock: 5, Version: 2, DataType: 7, Sealed: true, Length: 10,
+			TailCRC:  5,
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 24, 3)),
+		}))
+		Expect(candidates(s)).To(BeEmpty())
+	})
+
+	DescribeTable("Should refuse a Replace by progressions",
+		func(records []log.Record, message string) {
+			s := MustSucceed(state.Open(encoding(&appended{}, 8), sample()))
+			Expect(s.Replay(10, records)).To(SatisfyAll(
+				refused(),
+				MatchError(ContainSubstring(message)),
+			))
+		},
+		Entry("of a segment of another clock",
+			[]log.Record{sealThree, createV2(9, 6, 4), &log.Replace{
+				Old: 3, New: 9, Length: 4, TailCRC: 3, Pointers: []log.Pointer{{
+					Length: 12, Samples: 3,
+					Alignment: uint64(telem.NewAlignment(1, 0)), First: 10, Last: 30,
+				}},
+			}},
+			"replace of segment 3 by the progressions of 9, which need a raw clock "+
+				"segment without a Kept mark"),
+		Entry("of a kept segment",
+			[]log.Record{&log.Kept{Segment: 2}, createV2(9, 5, 7), encodeTwo(9)},
+			"replace of segment 2 by the progressions of 9, which need a raw clock "+
+				"segment without a Kept mark"),
+	)
+
+	DescribeTable("Should refuse a head",
+		func(edit func(d *draft), message string) {
+			Expect(state.Open(encoding(&appended{}, 8), sample(edit))).Error().To(
+				SatisfyAll(refused(), MatchError(ContainSubstring(message))),
+			)
+		},
+		Entry("with a kept open segment", func(d *draft) { d.five[1].Kept = true },
+			"head names segment 4, kept or of version 2 but no sealed clock segment"),
+		Entry("with a kept segment of another clock", func(d *draft) {
+			d.six[0].Sealed, d.six[0].Kept = true, true
+		}, "head names segment 3, kept or of version 2 but no sealed clock segment"),
+		Entry("with a segment of version 2 on another clock", func(d *draft) {
+			d.six[0].Sealed, d.six[0].Version = true, 2
+		}, "head names segment 3, kept or of version 2 but no sealed clock segment"),
+		Entry("with a kept segment of version 2", func(d *draft) {
+			d.five[0].Kept, d.five[0].Version = true, 2
+		}, "head names segment 2, kept and of version 2"),
+	)
+
+	It("Should load a segment of version 2 whose pointers end past its length",
+		func() {
+			s := MustSucceed(state.Open(encoding(&appended{}, 8), sample(
+				func(d *draft) { d.five[0].Version, d.five[0].Length = 2, 10 },
+			)))
+			run(s)
+			Expect(segments(s.Channel(5))[0].Length).To(Equal(uint32(10)))
+		})
+})
+
+var _ = Describe("Encode and Keep", func() {
+	var (
+		a *appended
+		s *state.State
+	)
+	BeforeEach(func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(encoding(a, 8), sample()))
+		a.s, a.seq = s, 9
+		run(s)
+	})
+	// logged waits until the log holds an entry with a record that match matches, and
+	// returns the records of that entry.
+	logged := func(match func(log.Record) bool) []log.Record {
+		GinkgoHelper()
+		var out []log.Record
+		Eventually(func() bool {
+			for _, records := range a.all() {
+				if slices.ContainsFunc(records, match) {
+					out = records
+					return true
+				}
+			}
+			return false
+		}).Should(BeTrue())
+		return out
+	}
+	// tried returns the durable record of segment 2, which a try reads.
+	tried := func() state.Segment {
+		GinkgoHelper()
+		cands := MustSucceed(s.Candidates())
+		i := slices.IndexFunc(cands, func(cand state.Candidate) bool {
+			return cand.Segment.ID == 2
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		return cands[i].Segment
+	}
+	isKept := func(r log.Record) bool {
+		_, ok := r.(*log.Kept)
+		return ok
+	}
+	stale := func(message string) OmegaMatcher {
+		return SatisfyAll(
+			MatchError(state.ErrStale),
+			MatchError(ContainSubstring(message)),
+		)
+	}
+
+	Describe("Encode", func() {
+		It("Should log the Create of a segment of version 2 and the Replace in one "+
+			"entry", func() {
+			id := MustSucceed(s.NewID())
+			done := make(chan error, 1)
+			go func() { done <- s.Encode(encodeTwo(id)) }()
+			Eventually(a.replaceEntries).Should(HaveLen(1))
+			records := a.replaceEntries()[0]
+			Expect(records).To(Equal([]log.Record{createV2(id, 5, 7), encodeTwo(id)}))
+			Consistently(done, 20*time.Millisecond).ShouldNot(Receive())
+			Expect(a.durable(records)).To(Succeed())
+			Eventually(done).Should(Receive(Succeed()))
+			Expect(segments(s.Channel(5))).To(ContainElement(SatisfyAll(
+				HaveField("ID", id),
+				HaveField("Version", uint16(2)),
+				HaveField("Length", uint32(10)),
+			)))
+			Expect(s.Candidates()).To(BeEmpty())
+		})
+
+		It("Should refuse a candidate of a rewrite that is no candidate of encoding",
+			func() {
+				Expect(a.durable([]log.Record{sealThree, cutThree})).To(Succeed())
+				Expect(candidates(s)).To(Equal([]uint64{2, 3}))
+				id := MustSucceed(s.NewID())
+				Expect(s.Encode(replaceThree(func(r *log.Replace) { r.New = id }))).
+					To(SatisfyAll(
+						Not(MatchError(state.ErrStale)),
+						MatchError(ContainSubstring("replace of segment 3 by "+
+							"progressions, which is no candidate of encoding")),
+					))
+				Expect(a.replaceEntries()).To(BeEmpty())
+			})
+	})
+
+	Describe("Keep", func() {
+		It("Should log a Kept of the segment and return once it applies", func() {
+			seg, done := tried(), make(chan error, 1)
+			go func() { done <- s.Keep(seg) }()
+			records := logged(isKept)
+			Expect(records).To(Equal([]log.Record{&log.Kept{Segment: 2}}))
+			Consistently(done, 20*time.Millisecond).ShouldNot(Receive())
+			Expect(a.durable(records)).To(Succeed())
+			Eventually(done).Should(Receive(Succeed()))
+			Expect(kept(s, 2)).To(BeTrue())
+			Expect(s.Candidates()).To(BeEmpty())
+		})
+
+		It("Should return the error of the log that refused its entry", func() {
+			errFull := errors.New("disk full")
+			seg, done := tried(), make(chan error, 1)
+			go func() { done <- s.Keep(seg) }()
+			Expect(s.Refused(logged(isKept), errFull)).To(Succeed())
+			Eventually(done).Should(Receive(MatchError(errFull)))
+			Expect(kept(s, 2)).To(BeFalse())
+			Expect(candidates(s)).To(Equal([]uint64{2}))
+		})
+
+		It("Should refuse as stale a segment that is no candidate of encoding",
+			func() {
+				Expect(s.Keep(state.Segment{ID: 4})).
+					To(stale("segment 4 is no candidate of encoding"))
+				Expect(s.Keep(state.Segment{ID: 99})).
+					To(stale("segment 99 is no candidate of encoding"))
+			})
+
+		It("Should refuse as stale a segment that a delete cut during its try", func() {
+			seg := tried()
+			Expect(a.durable([]log.Record{cutThree, cutTwo})).To(Succeed())
+			Expect(s.Keep(seg)).To(stale("segment 2 changed during its try"))
+			Expect(kept(s, 2)).To(BeFalse())
+			By("Marking it after a try of what the delete left")
+			seg = tried()
+			done := make(chan error, 1)
+			go func() { done <- s.Keep(seg) }()
+			Expect(a.durable(logged(isKept))).To(Succeed())
+			Eventually(done).Should(Receive(Succeed()))
+			Expect(kept(s, 2)).To(BeTrue())
+		})
+
+		It("Should refuse as stale a segment whose key has a delete intent", func() {
+			seg := tried()
+			Expect(a.durable([]log.Record{&log.Intent{Key: 5}})).To(Succeed())
+			Expect(s.Keep(seg)).To(stale("key 5 of segment 2 has a delete intent"))
+		})
+
+		It("Should refuse a Keep while an Encode is in flight", func() {
+			seg, id := tried(), MustSucceed(s.NewID())
+			done := make(chan error, 1)
+			go func() { done <- s.Encode(encodeTwo(id)) }()
+			Eventually(a.replaceEntries).Should(HaveLen(1))
+			Expect(s.Keep(seg)).To(SatisfyAll(
+				Not(MatchError(state.ErrStale)),
+				MatchError(ContainSubstring(
+					"kept of segment 2 while the rewrite of segment 2 is in flight",
+				)),
+			))
+			Expect(a.durable(a.replaceEntries()[0])).To(Succeed())
+			Eventually(done).Should(Receive(Succeed()))
+		})
+	})
+})

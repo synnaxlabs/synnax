@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/entry"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -79,7 +80,7 @@ func generateWith(
 	diag := analyzer.AnalyzeSeeded(
 		resourceSchema, "schemas/synnax/resource.oracle", "resource", loader, table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	for _, resource := range slices.Sorted(maps.Keys(lives)) {
 		diag = analyzer.AnalyzeSeeded(
 			lives[resource],
@@ -88,7 +89,7 @@ func generateWith(
 			loader,
 			table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	}
 	return entry.New(entry.DefaultOptions()).Generate(&plugin.Request{
 		Resolutions: table, RepoRoot: root, Versions: resolver,

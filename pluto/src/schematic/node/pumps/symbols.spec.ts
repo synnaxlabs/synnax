@@ -13,11 +13,10 @@ import { describe, expect, it } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Pumps } from "@/schematic/node/pumps";
+import { ON, PUMP_ENUMERATION, switchState } from "@/schematic/testutil";
 
 /** on holds one pipe of outer width tube, on the suction handle. */
 const on = (tube: number): Custom.Tubes => new Map([["1", tube]]);
-
-const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
 
 /** FRAMES are the pumps and the square box each had before it drew from code. */
 const FRAMES: Array<[name: string, frame: number]> = [
@@ -89,14 +88,7 @@ describe("Pumps", () => {
 
     it("should keep its active state and accept a measured rate", () => {
       expect(spec.states).toEqual([
-        {
-          type: "enumeration",
-          key: "active",
-          name: "State",
-          enumeration: PUMP_ENUMERATION,
-          match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-          default: 0,
-        },
+        switchState(PUMP_ENUMERATION),
         { type: "number", key: "rate", name: "Rate", bounds: { lower: 0, upper: 100 } },
       ]);
     });
@@ -128,7 +120,7 @@ describe("Pumps", () => {
     it("should draw its moving part white while it runs", () => {
       expect(running(spec)).toMatchObject({
         part: "rotor",
-        when: { type: "equals", state: "active", values: [1] },
+        when: ON,
         stroke: {
           type: "color",
           value: { type: "fixed", value: color.construct("#fff") },
