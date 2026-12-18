@@ -157,6 +157,7 @@ class TestAutoMerge:
             pull(["review/bot", "review/human"]),
             pull(["review/bot"], draft=True),
             pull(["review/bot"], base="feature"),
+            pull(["review/bot", "agent/needs-human"]),
             pull([]),
         ],
     )
@@ -193,6 +194,18 @@ class TestAutoMerge:
         decision, calls = run(pull(["review/bot", "review/human"], enabled_by=BOT))
         assert decision == "disabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_turns_off_its_own_auto_merge_when_the_agents_stop(self, run: Run) -> None:
+        """Should leave the merge of a pull request that waits for a person to that
+        person."""
+        labels = ["review/bot", "agent/needs-human"]
+        decision, calls = run(pull(labels, enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+
+    def test_keeps_a_person_auto_merge_when_the_agents_stop(self, run: Run) -> None:
+        labels = ["review/bot", "agent/needs-human"]
+        assert run(pull(labels, enabled_by="emilbon99")) == ("unchanged", [])
 
     def test_keeps_a_person_auto_merge(self, run: Run) -> None:
         """Should keep auto-merge that the author turned on for a review/human pull

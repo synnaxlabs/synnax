@@ -38,6 +38,16 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Version uint16
+	// Threshold is the dead share of a sealed segment of Version above which the
+	// segment is a candidate for a rewrite, at most 1. Zero names no candidate.
+	//
+	// [OPTIONAL]
+	Threshold float32
+	// EntryLimit is the most bytes of a log entry. A segment is a candidate only when
+	// the entry of its Replace, with the Create of the new segment, fits in it.
+	//
+	// [REQUIRED] when Threshold is above zero.
+	EntryLimit int64
 	// Append queues an entry for the log and returns at once. The state appends a
 	// Reserve with it before it gives out a value above the durable limit.
 	//
@@ -132,6 +142,12 @@ func (c Config) validate() error {
 		"must not be negative",
 	)
 	v.Ternary("open_pointers", c.OpenPointers < 0, "must not be negative")
+	v.Ternary("threshold", c.Threshold < 0 || c.Threshold > 1, "must be in [0, 1]")
+	v.Ternary(
+		"entry_limit",
+		c.Threshold > 0 && c.EntryLimit <= 0,
+		"must be positive when threshold is set",
+	)
 	return v.Error()
 }
 
@@ -203,7 +219,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	}
 	s := &State{
 		cfg:     cfg,
-		core:    newCore(cfg.Versions),
+		core:    newCore(cfg),
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),

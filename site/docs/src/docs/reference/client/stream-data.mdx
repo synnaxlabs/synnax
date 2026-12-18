@@ -23,7 +23,11 @@ in `persist` mode do not reach streamers, as
 
 ## Open a streamer and read frames
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -64,7 +68,11 @@ Each frame holds the samples of one write, as a
 [frame](/reference/client/series-and-frames#frames). A frame can hold samples for only
 some of the channels, so check before you use a channel:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -93,7 +101,11 @@ for await (const frame of streamer) {
 
 ### Read one frame
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -173,7 +185,11 @@ channels = await asyncio.to_thread(client.channels.retrieve, ["temperature"])
 To stream other channels, give the streamer a new list. The list replaces the old
 channels:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -209,7 +225,11 @@ slow the stream, or read the stored data later. When the Core drops frames for a
 streamer, the client logs a warning and calls `on_missed` if you set it. The dropped
 frames never arrive. Two options reduce the data:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -249,7 +269,11 @@ streamer gets all samples in fewer frames.
 
 ## Close the streamer
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -276,7 +300,11 @@ declared with `await using` closes when its block ends.
 
 ## Streamer options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 

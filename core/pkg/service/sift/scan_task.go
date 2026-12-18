@@ -136,7 +136,7 @@ func (s scanner) listAssets(
 		return nil, err
 	}
 	res := listAssetsResult{Assets: []string{}}
-	if err = withEnvironment(
+	if err := withEnvironment(
 		ctx,
 		s.cfg,
 		e,
