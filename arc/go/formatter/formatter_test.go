@@ -696,6 +696,10 @@ var _ = Describe("Formatter", func() {
 			"func a() {}\n\nfunc b() {}\n\nsequence s() {\n    stage init {}\n}"),
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}"),
+		Entry(
+			"blank line before the paren of a multiline input list",
+			"func f(\n    a f32, // note\n    b f32\n\n) {}",
+		),
 		Entry("multi sequential comments",
 			"x := 1 // first\n// second\n// third\ny := 2"),
 		Entry(
@@ -745,6 +749,16 @@ var _ = Describe("Formatter", func() {
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}",
 			"authority 100\n\nfunc test() {}\n"),
+		Entry(
+			"drop blank lines before the paren of a multiline input list",
+			"func f(\n    a f32, // note\n    b f32\n\n) {}",
+			"func f(\n    a f32, // note\n    b f32,\n) {}\n",
+		),
+		Entry(
+			"drop blank lines before the paren of multiline input values",
+			"x := f(\n    a=1, // note\n    b=2\n\n)",
+			"x := f(\n    a=1, // note\n    b=2\n)\n",
+		),
 	)
 
 	DescribeTable(
