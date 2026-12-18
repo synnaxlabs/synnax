@@ -31,6 +31,7 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -459,14 +460,8 @@ var _ = Describe("Name upgrade", func() {
 			key := stored[0].Key()
 			// The bare name keeps the channel through the lists of a compile that read
 			// it at the top.
-			Eventually(ctx, func(g Gomega) []channel.Key {
-				var a svcarc.Arc
-				g.Expect(l.Arc.NewRetrieve().
-					Where(svcarc.MatchKeys(arcs[0])).
-					Entry(&a).
-					Exec(ctx, n.DB)).To(Succeed())
-				return a.Base().Reads
-			}).Should(Equal([]channel.Key{key}))
+			arctestutil.AwaitLists(ctx, l.Arc, n.DB, arcs[0],
+				HaveField("Reads", Equal([]channel.Key{key})))
 			// A folder whose name holds a space makes the bare name rebind.
 			rig := group.Group{
 				Name:  "rig " + uuid.New().String(),

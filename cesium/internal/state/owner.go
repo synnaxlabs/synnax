@@ -476,6 +476,9 @@ func (s *State) Channel(key uint32) *Channel {
 	return ch.pub.Load()
 }
 
+// Keys returns the keys that the state holds, in no order, as Channel sees them.
+func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
+
 // Load sets each of chs to the visible state of the key of keys at its index, from one
 // request of the owner, or to nil for a key that the state does not hold. It loads them
 // all again while the owner publishes between its loads. It returns the publish count

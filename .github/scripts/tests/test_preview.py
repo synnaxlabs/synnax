@@ -143,6 +143,8 @@ class Host:
             "FAKE_DIR": str(path),
             "PREVIEW_ENV": str(env_file),
             "PREVIEW_AGENT_CONFIG": str(self.agent_config),
+            # The specs mark with small times, which a real deploy never sends.
+            "PREVIEW_STALE_SECONDS": str(10**10),
         }
 
     def notices(self) -> list[str]:
@@ -261,6 +263,38 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode != 0
         assert host.docker() == []
+
+    def test_should_skip_a_deploy_ci_stopped_waiting_for(self, host: Host) -> None:
+        host.ready()
+        del host.env["PREVIEW_STALE_SECONDS"]
+        at = str(int(time.time()) - 1600)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode != 0
+        assert "stale" in result.stderr
+        assert host.docker() == []
+        assert not host.mark(12).exists()
+
+    def test_should_skip_a_deploy_older_than_the_last(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image-b", "sample", "none", "200").returncode == 0
+        result = host.run("up", "12", "image-a", "sample", "none", "100")
+        assert result.returncode != 0
+        assert "newer run" in result.stderr
+        assert "docker pull --quiet image-a" not in host.docker()
+
+    def test_should_skip_a_deploy_older_than_a_down(self, host: Host) -> None:
+        host.ready()
+        assert host.run("down", "12", "200").returncode == 0
+        result = host.run("up", "12", "image", "sample", "none", "100")
+        assert result.returncode != 0
+        assert "removed" in result.stderr
+
+    def test_should_deploy_within_the_wait_of_ci(self, host: Host) -> None:
+        host.ready()
+        del host.env["PREVIEW_STALE_SECONDS"]
+        at = str(int(time.time()) - 1400)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode == 0, result.stderr
 
     def test_should_take_the_lock_first(self, host: Host) -> None:
         host.ready()
@@ -574,6 +608,26 @@ class TestWorkflowSwitch:
         assert command.endswith("-1-devices")
         assert re.fullmatch(allowed_pattern(), command), command
 
+    def test_should_send_a_down_command_the_document_admits(
+        self, jobs: dict[str, Any], tmp_path: Path
+    ) -> None:
+        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
+        sender.parent.mkdir(parents=True)
+        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
+        sender.chmod(0o755)
+        step = self.step(jobs["teardown"], "preview down")
+        env = {**os.environ, "PR": "12", "CLOSED_AT": "2026-12-17T22:00:00Z"}
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step["run"]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stdout == "/usr/local/bin/preview down 12 1797544800"
+        assert re.fullmatch(allowed_pattern(), result.stdout)
+
     def test_should_admit_no_other_argument_after_up(self) -> None:
         image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
         up = f"/usr/local/bin/preview up 12 {image} {image}-sample none 1"
@@ -705,6 +759,7 @@ class TestCap:
         result = host.run("up", "14", "image", "sample")
         assert result.returncode == 0, result.stderr
         assert self.evicted(host) == ["evicted 12"]
+        assert "flock 8" in host.calls()
         assert not host.site(12).exists()
         removed = [c for c in host.docker() if c.startswith("docker rm --force")]
         assert removed == [
@@ -993,6 +1048,17 @@ class TestDown:
         assert not host.site(12).exists()
         assert not host.mark(12).exists()
 
+    def test_should_keep_a_preview_deployed_after_the_close(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample", "none", "300").returncode == 0
+        host.site(12).write_text("route")
+        assert host.run("down", "12", "200").returncode == 0
+        assert host.site(12).exists()
+
+    def test_should_reject_an_invalid_close_time(self, host: Host) -> None:
+        assert host.run("down", "12", "soon").returncode != 0
+        assert host.docker() == []
+
 
 class TestSweep:
     """Tests for removing previews past the TTL."""
@@ -1089,6 +1155,15 @@ class TestNotices:
         result = host.run("ack", "12", AT, "13", AT)
         assert result.returncode == 0, result.stderr
         assert host.notices() == ["12 expired"]
+
+    @pytest.mark.parametrize("args", [("notices",), ("ack", "12", AT)])
+    def test_should_not_wait_for_a_deploy(
+        self, host: Host, args: tuple[str, ...]
+    ) -> None:
+        self.write(host, f"12 {AT} expired")
+        assert host.run(*args).returncode == 0
+        assert (host.sites / ".notices.lock").exists()
+        assert not (host.sites / ".lock").exists()
 
     def test_should_delete_the_file_with_the_last_notice(self, host: Host) -> None:
         self.write(host, f"12 {AT} expired")
