@@ -1012,29 +1012,98 @@ TEST(WriterTests, ArrivalTimed) {
     EXPECT_LT(got[1], got[2]);
 }
 
-/// @brief it should send time_of to the Core, which refuses it until writers take it.
-TEST(WriterTests, TimeOfReachesTheCore) {
-    auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
-    auto other = ASSERT_NIL_P(client.channels.create(
+/// @returns the float samples of key in bounds, in time order.
+std::vector<float> read_floats(
+    const synnax::Synnax &client,
+    const channel::Key key,
+    const x::telem::TimeRange bounds
+) {
+    auto iter = ASSERT_NIL_P(
+        client.telem.open_iterator(IteratorConfig{.channels = {key}, .bounds = bounds})
+    );
+    std::vector<float> out;
+    if (!ASSERT_NIL_P(iter.seek_ge(bounds.start))) return out;
+    while (ASSERT_NIL_P(iter.next(AUTO_SPAN))) {
+        for (std::size_t i = 0; i < iter.value.size(); i++) {
+            if (iter.value.channels->at(i) != key) continue;
+            const auto vals = iter.value.series->at(i).values<float>();
+            out.insert(out.end(), vals.begin(), vals.end());
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return out;
+}
+
+/// @returns a data channel on time, and its source, which holds three samples a second
+/// apart from start.
+std::pair<channel::Channel, channel::Channel>
+create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
+    auto [time, source] = create_indexed_pair(client);
+    auto data = ASSERT_NIL_P(client.channels.create(
         make_unique_channel_name("data"),
         x::telem::FLOAT32_T,
         time.key,
         false
     ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({time.key, source.key}, start))
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(
+        time.key,
+        x::telem::Series(
+            std::vector{start, start + x::telem::SECOND, start + x::telem::SECOND * 2}
+        )
+    );
+    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    EXPECT_NIL(writer.write(fr));
+    EXPECT_NIL(writer.commit().second);
+    EXPECT_NIL(writer.close());
+    return {data, source};
+}
+
+/// @brief it should store each sample of a time_of writer at the time of the next
+/// sample of its source, from the sample at its start.
+TEST(WriterTests, TimeOfStoresSamplesAtTheTimesOfItsSource) {
+    auto client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    auto [data, source] = create_time_of_pair(client, start);
+    auto cfg = absolute_writer_config({data.key}, start, "time_of_writer");
+    cfg.time_of = source.key;
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    ASSERT_NIL(writer.write(
+        x::telem::Frame(data.key, x::telem::Series(std::vector<float>{10, 20}))
+    ));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(
+        read_floats(client, data.key, {start, start + x::telem::HOUR}),
+        (std::vector<float>{10, 20})
+    );
+    EXPECT_EQ(
+        read_floats(
+            client,
+            data.key,
+            {start + x::telem::SECOND, start + x::telem::SECOND * 2}
+        ),
+        (std::vector<float>{20})
+    );
+}
+
+/// @brief it should refuse a time_of writer whose start is not a sample of its source,
+/// with a validation error on time_of.
+TEST(WriterTests, TimeOfRefusesAStartBetweenTheSamplesOfItsSource) {
+    auto client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    auto [data, source] = create_time_of_pair(client, start);
     auto cfg = absolute_writer_config(
         {data.key},
-        x::telem::Timestamp::now(),
+        start + x::telem::MILLISECOND * 500,
         "time_of_writer"
     );
-    cfg.time_of = other.key;
+    cfg.time_of = source.key;
     const auto err = client.telem.open_writer(cfg).second;
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(
-        err.data().find(
-            "the Core cannot write channels that take the time of another channel yet"
-        ),
-        std::string::npos
-    ) << err;
+    EXPECT_NE(err.data().find("time_of"), std::string::npos) << err;
 }
 }
