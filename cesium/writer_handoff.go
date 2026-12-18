@@ -22,12 +22,12 @@ import (
 // commits the samples of from on clock, with no skip. The other clocks of both writers
 // do not change.
 //
-// When from claims clock and to writes it, every key that from claims on clock moves,
-// also one that to does not write, with the records that from has not logged. Both
-// writers then start a new stretch, and a later Sync or Close of to makes the moved
-// records durable, which one of from no longer does. A writer of data without its clock
-// takes clock this way when keys holds clock: Handoff then also commits its samples, as
-// the first write of the clock does.
+// When from claims clock and keys hold it, or there are no keys and to writes clock,
+// every key that from claims on clock moves, also one that to does not write, with the
+// records that from has not logged. Both writers then start a new stretch, and a later
+// Sync or Close of to makes the moved records durable, which one of from no longer
+// does. A writer of data without its clock takes clock this way: Handoff then also
+// commits its samples, as the first write of the clock does.
 //
 // Otherwise only the keys move that from claims and that to writes: those of keys, or
 // all of them with no keys. from keeps the rest, and its stretch. Handoff first syncs
@@ -45,8 +45,9 @@ import (
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
 // the keys. Handoff fails with a validation error when one of the writers does not
-// write on clock or stores no samples. It moves nothing on an error, and closes neither
-// writer. Other sessions may use from during Handoff, and to may not be in use.
+// write on clock or stores no samples, and with ErrTimeOfHandoff when a group of either
+// writer on clock has TimeOf. It moves nothing on an error, and closes neither writer.
+// Other sessions may use from during Handoff, and to may not be in use.
 func (db *DB) Handoff(
 	ctx context.Context,
 	clock ChannelKey,
@@ -120,6 +121,9 @@ func handoff(
 	moved, whole := old.movable(next, keys)
 	if len(moved) == 0 {
 		return nil
+	}
+	if err := timeOfHandoff(old, next, moved[0].ch.Key); err != nil {
+		return err
 	}
 	if _, err := old.commitVisible(ctx, nil); err != nil {
 		return refuse(from.fail(err))

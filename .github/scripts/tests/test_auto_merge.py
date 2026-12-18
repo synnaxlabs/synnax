@@ -170,6 +170,26 @@ class TestAutoMerge:
         assert decision == "::notice::unchanged: the pull request is in a stack"
         assert calls == []
 
+    def test_leaves_a_pull_request_stacked_after_the_stack_read(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should succeed with a notice when the pull request joins a stack between the
+        stack read and the call that turns auto-merge on."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.fail(
+            "pr merge",
+            "GraphQL: Auto-merge is not supported for stacked pull requests. "
+            "(enablePullRequestAutoMerge)",
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode == 0
+        assert out.stdout.strip() == (
+            "::notice::unchanged: the pull request is in a stack"
+        )
+
     def test_fails_when_the_stack_cannot_be_read(
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
