@@ -814,8 +814,8 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 			continue
 		}
 		keys = append(keys, tg.Channel)
-		if tg.CommandChannel != 0 {
-			keys = append(keys, tg.CommandChannel)
+		if c, ok := tg.Command.Variant.(ChannelEdgeCommand); ok {
+			keys = append(keys, c.Channel)
 		}
 	}
 	if len(keys) == 0 {
@@ -857,7 +857,7 @@ func (n *edgeNode) addTags(
 						"tag %s and tag %s write to the same command channel %d",
 						other, et.name, et.command.channel,
 					),
-					"tags", strconv.Itoa(i), "command_channel",
+					"tags", strconv.Itoa(i), "command", "channel",
 				)
 			}
 			commanded[et.command.channel] = et.name

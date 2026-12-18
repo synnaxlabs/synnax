@@ -52,7 +52,7 @@ type Edge = keyof closedBounds.ClosedBounds;
  * nothing to the plot, so it takes any value that keeps the pair valid.
  */
 const setManualEdge = (
-  { bounds, manualBounds }: lineplot.Axis,
+  { bounds, manualBounds }: lineplot.XAxis | lineplot.YAxis,
   edge: Edge,
   value: number,
 ): closedBounds.ClosedBounds | undefined => {
@@ -74,7 +74,7 @@ const step = (value: number): number =>
 
 /** @returns the bounds after returning the given edge to auto. */
 const setAutoEdge = (
-  { bounds, manualBounds }: lineplot.Axis,
+  { bounds, manualBounds }: lineplot.XAxis | lineplot.YAxis,
   edge: Edge,
 ): { bounds?: closedBounds.ClosedBounds; manualBounds: lineplot.ManualBounds } => {
   const nextManual = { ...manualBounds, [edge]: false };

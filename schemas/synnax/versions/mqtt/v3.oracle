@@ -159,7 +159,41 @@ WriteConfig struct extends task.StartConfig {
 
 ScanConfig = v1.ScanConfig
 
-EdgeTag = v1.EdgeTag
+EdgeCommand union on type {
+    none {
+        @doc value "rejects writes to the tag."
+    }
+    channel {
+        channel channel.Key {
+            @doc value "is the Synnax channel that takes values written to the tag."
+        }
+
+        @doc value "writes values written to the tag to an existing channel."
+    }
+    create {
+        name string {
+            @doc value         "is the name of the command channel to create."
+            @validate required
+        }
+
+        @doc value """
+            names a command channel that does not exist yet. The Console creates it at
+            configure and stores its key in a channel command. The Core refuses to
+            configure a tag that still holds this command.
+        """
+    }
+
+    @doc value  "is how an edge tag takes values written to it."
+    @go marshal
+}
+
+EdgeTag struct extends v1.EdgeTag {
+    -command_channel
+    -command_channel_name
+    command EdgeCommand = none {
+        @doc value "is how the tag takes values written to it."
+    }
+}
 
 EdgeConfig struct extends v1.EdgeConfig {
     device mqtt_broker.Key? {

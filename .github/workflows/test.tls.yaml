@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Starts one Core with TLS and one without, then connects the Python and TypeScript
-# clients to each. A full run tests on Linux, macOS, and Windows; others on Linux only.
+# clients to each, and tests the TLS 1.3 overlay of core/go.sh. A full run tests on
+# Linux, macOS, and Windows; others on Linux only.
 name: Test - TLS
 
 on:
@@ -26,6 +27,8 @@ on:
         type: boolean
         default: false
     secrets:
+      CODECOV_TOKEN:
+        required: false
       SYNNAX_LICENSE_TOKEN:
         required: false
       TURBO_TOKEN:
@@ -35,6 +38,72 @@ permissions:
   contents: read
 
 jobs:
+  # Only a Core that core/go.sh builds can limit its TLS 1.3 cipher suites, so the
+  # specs of that limit run here, and go test in other jobs skips them.
+  overlay:
+    name: Overlay (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          ${{ fromJSON(inputs.full &&
+          '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Download the Go modules
+        run: .github/scripts/go_mod_download.sh core
+
+      - name: Test the cipher suites with the overlay
+        working-directory: core
+        run: ./go.sh test -count=1 -cover -coverprofile=cover.out ./pkg/security
+
+      # Codecov merges the line hits of the tls flag with those of the core flag. A
+      # separate flag keeps this upload from replacing the carried coverage of core.
+      - name: Upload coverage
+        if: runner.os != 'macOS'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: tls
+          directory: core
+
+      # The export data of a package names its build output, so equal names show
+      # that the overlay changes crypto/tls and no package of the module.
+      - name: Check that the overlay keeps the Go FIPS module
+        working-directory: core
+        run: |
+          list() {
+            "$@" list -deps -export -f '{{.ImportPath}} {{.Export}}' crypto/tls
+          }
+          plain=$(list env GOFIPS140="$(cat fips140.version)" go)
+          overlay=$(list ./go.sh)
+          module() { grep '^crypto/internal/fips140' <<< "$1"; }
+          [ -n "$(module "$plain")" ]
+          diff <(module "$plain") <(module "$overlay")
+          [ "$(grep '^crypto/tls ' <<< "$plain")" != \
+            "$(grep '^crypto/tls ' <<< "$overlay")" ]
+          echo "The overlay keeps $(module "$plain" | wc -l) packages of the module."
+
   test:
     name: Test (${{ matrix.os }})
     strategy:
@@ -108,7 +177,7 @@ jobs:
       - name: Build Core
         if: steps.download.outcome == 'failure'
         working-directory: core
-        run: go build -o "$CORE" .
+        run: ./go.sh build -o "$CORE" .
 
       # An artifact does not keep the file mode.
       - name: Make the Core executable

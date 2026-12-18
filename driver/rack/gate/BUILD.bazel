@@ -23,7 +23,10 @@ cc_library(
 cc_test(
     name = "gate_test",
     srcs = ["gate_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":gate",
         "//client/cpp:synnax",

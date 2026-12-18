@@ -461,21 +461,23 @@ func (w *Writer) Commit(
 	return end, false, nil
 }
 
-// EndDomain commits the clock of the writer and the data channels it indexes, except
+// EndDomain commits each clock of the writer and the data channels it indexes, except
 // the channels for which skip returns true, then ends their domains. An end also stores
 // the samples that other writers of a channel wrote in the domain and that the clock
 // stamps. The next write starts a new domain at its first timestamp, which frees the
 // time before that timestamp for another writer. A clock that the writer does not
 // write, or that has no data, keeps its domains.
 //
-// A commit that skips a channel ends nothing. EndDomain calls skip again under the
-// claim lock of each channel before it ends the channel's domain, and stops at a
-// skipped channel: the clock keeps its domain, and some of its data channels may end
-// theirs. When the clock has stamps to commit and skip holds it, no channel ends. It
-// returns true when the clock keeps its domain for skip. A nil skip skips nothing. A
-// commit that syncs ends as Sync does when ctx ends in the wait for stamps: its commit
-// stays visible. On the pointer log layout, clocks limit the end to the groups of
-// those clocks, and the other groups neither commit nor end.
+// A commit that skips a channel ends nothing on its clock. EndDomain calls skip again
+// under the claim lock of each channel before it ends the channel's domain, and stops
+// that clock at a skipped channel: the clock keeps its domain, and some of its data
+// channels may end theirs. When a clock has stamps to commit and skip holds it, no
+// channel of that clock ends. A skip on one clock does not stop the other clocks. It
+// returns true when any clock keeps its domain for skip. A nil skip skips nothing. When
+// ctx ends in the wait for the stamps of a clock, that clock's commit stays visible,
+// the other clocks still end, and EndDomain returns the error as Sync does. On the
+// pointer log layout, clocks limit the end to the groups of those clocks, and the other
+// groups neither commit nor end.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

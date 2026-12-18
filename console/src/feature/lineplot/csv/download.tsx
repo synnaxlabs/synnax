@@ -86,6 +86,7 @@ export const useDownloadPlot = (key: string): (() => void) => {
   const handleError = Status.useErrorHandler();
   const downloadAsCSV = useDownload();
   const derived = LinePlot.useLines({ key });
+  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);
@@ -95,7 +96,7 @@ export const useDownloadPlot = (key: string): (() => void) => {
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const lines: DownloadLine[] = derived.map((d) => ({
-        channels: { x: d.xChannel, y: d.yChannel },
+        channels: { x: xChannel ?? 0, y: d.yChannel },
       }));
       const live = windows.some((w) => w.variant === "dynamic");
       const end = live ? await readEdge(client, channelsOf(lines)) : TimeStamp.now();

@@ -12,10 +12,13 @@
 package v11
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 )
@@ -23,9 +26,6 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (a Axes) EncodeOrc(w *orc.Writer) error {
 	if err := a.X1.EncodeOrc(w); err != nil {
-		return err
-	}
-	if err := a.X2.EncodeOrc(w); err != nil {
 		return err
 	}
 	if err := a.Y1.EncodeOrc(w); err != nil {
@@ -49,9 +49,6 @@ func (a *Axes) DecodeOrc(r *orc.Reader) error {
 	if err = a.X1.DecodeOrc(r); err != nil {
 		return err
 	}
-	if err = a.X2.DecodeOrc(r); err != nil {
-		return err
-	}
 	if err = a.Y1.DecodeOrc(r); err != nil {
 		return err
 	}
@@ -68,48 +65,183 @@ func (a *Axes) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (a Axis) EncodeOrc(w *orc.Writer) error {
-	w.String(string(a.Key))
-	w.String(a.Label)
-	w.String(string(a.LabelDirection))
-	w.String(string(a.LabelLevel))
-	if a.Bounds != nil {
+func (c Channels) EncodeOrc(w *orc.Writer) error {
+	if c.X1 != nil {
 		w.Bool(true)
-		w.Float64(float64((*a.Bounds).Lower))
-		w.Float64(float64((*a.Bounds).Upper))
+		w.Uint32(uint32(*c.X1))
 	} else {
 		w.Bool(false)
 	}
-	if err := a.ManualBounds.EncodeOrc(w); err != nil {
-		return err
+	w.Bool(c.Y1 != nil)
+	if c.Y1 != nil {
+		w.Uint32(uint32(len(c.Y1)))
+		for i := range c.Y1 {
+			w.Uint32(uint32(c.Y1[i]))
+		}
 	}
-	w.Float64(float64(a.TickSpacing))
-	if a.Type != nil {
-		w.Bool(true)
-		w.String(string(*a.Type))
-	} else {
-		w.Bool(false)
+	w.Bool(c.Y2 != nil)
+	if c.Y2 != nil {
+		w.Uint32(uint32(len(c.Y2)))
+		for i := range c.Y2 {
+			w.Uint32(uint32(c.Y2[i]))
+		}
 	}
-	if a.TimeMode != nil {
-		w.Bool(true)
-		w.String(string(*a.TimeMode))
-	} else {
-		w.Bool(false)
+	w.Bool(c.Y3 != nil)
+	if c.Y3 != nil {
+		w.Uint32(uint32(len(c.Y3)))
+		for i := range c.Y3 {
+			w.Uint32(uint32(c.Y3[i]))
+		}
+	}
+	w.Bool(c.Y4 != nil)
+	if c.Y4 != nil {
+		w.Uint32(uint32(len(c.Y4)))
+		for i := range c.Y4 {
+			w.Uint32(uint32(c.Y4[i]))
+		}
 	}
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
-func (a *Axis) DecodeOrc(r *orc.Reader) error {
+func (c *Channels) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			c.X1 = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Y1 = make([]channel.Key, n)
+			for i := range c.Y1 {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					c.Y1[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Y2 = make([]channel.Key, n)
+			for i := range c.Y2 {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					c.Y2[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Y3 = make([]channel.Key, n)
+			for i := range c.Y3 {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					c.Y3[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Y4 = make([]channel.Key, n)
+			for i := range c.Y4 {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					c.Y4[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (lv Line) EncodeOrc(w *orc.Writer) error {
+	w.String(lv.Key)
+	w.String(string(lv.YAxis))
+	w.Uint32(uint32(lv.YChannel))
+	if lv.Label != nil {
+		w.Bool(true)
+		w.String(*lv.Label)
+	} else {
+		w.Bool(false)
+	}
+	if lv.Color != nil {
+		w.Bool(true)
+		if err := lv.Color.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	w.Float64(float64(lv.StrokeWidth))
+	w.String(string(lv.Aggregation))
+	w.String(string(lv.Detail))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (lv *Line) DecodeOrc(r *orc.Reader) error {
 	var err error
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		a.Key = AxisKey(rawV)
-	}
-	if a.Label, err = r.String(); err != nil {
+	if lv.Key, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -117,14 +249,14 @@ func (a *Axis) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		a.LabelDirection = spatial.Direction(rawV)
+		lv.YAxis = YAxisKey(rawV)
 	}
 	{
-		rawV, err := r.String()
+		rawV, err := r.Uint32()
 		if err != nil {
 			return err
 		}
-		a.LabelLevel = text.Level(rawV)
+		lv.YChannel = channel.Key(rawV)
 	}
 	{
 		present, err := r.Bool()
@@ -132,55 +264,42 @@ func (a *Axis) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv spatial.ClosedBounds
-			if hv.Lower, err = r.Float64(); err != nil {
+			var hv string
+			if hv, err = r.String(); err != nil {
 				return err
 			}
-			if hv.Upper, err = r.Float64(); err != nil {
+			lv.Label = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
 				return err
 			}
-			a.Bounds = &hv
+			lv.Color = &hv
 		}
 	}
-	if err = a.ManualBounds.DecodeOrc(r); err != nil {
-		return err
-	}
-	if a.TickSpacing, err = r.Float64(); err != nil {
+	if lv.StrokeWidth, err = r.Float64(); err != nil {
 		return err
 	}
 	{
-		present, err := r.Bool()
+		rawV, err := r.String()
 		if err != nil {
 			return err
 		}
-		if present {
-			var hv TickType
-			{
-				rawV, err := r.String()
-				if err != nil {
-					return err
-				}
-				hv = TickType(rawV)
-			}
-			a.Type = &hv
-		}
+		lv.Aggregation = Aggregation(rawV)
 	}
 	{
-		present, err := r.Bool()
+		rawV, err := r.String()
 		if err != nil {
 			return err
 		}
-		if present {
-			var hv TimeMode
-			{
-				rawV, err := r.String()
-				if err != nil {
-					return err
-				}
-				hv = TimeMode(rawV)
-			}
-			a.TimeMode = &hv
-		}
+		lv.Detail = Detail(rawV)
 	}
 	return nil
 }
@@ -343,6 +462,260 @@ func (lp *LinePlot) DecodeOrc(r *orc.Reader) error {
 			}
 			lp.Project = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rv Rule) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
+	w.String(rv.Label)
+	if rv.Color != nil {
+		w.Bool(true)
+		if err := rv.Color.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	w.String(string(rv.Axis))
+	w.Float64(float64(rv.LineWidth))
+	w.Float64(float64(rv.LineDash))
+	w.String(rv.Units)
+	w.Float64(float64(rv.Position))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *Rule) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
+	if rv.Label, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rv.Color = &hv
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		rv.Axis = AxisKey(rawV)
+	}
+	if rv.LineWidth, err = r.Float64(); err != nil {
+		return err
+	}
+	if rv.LineDash, err = r.Float64(); err != nil {
+		return err
+	}
+	if rv.Units, err = r.String(); err != nil {
+		return err
+	}
+	if rv.Position, err = r.Float64(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (xa XAxis) EncodeOrc(w *orc.Writer) error {
+	w.String(string(xa.Key))
+	w.String(xa.Label)
+	w.String(string(xa.LabelDirection))
+	w.String(string(xa.LabelLevel))
+	if xa.Bounds != nil {
+		w.Bool(true)
+		w.Float64(float64((*xa.Bounds).Lower))
+		w.Float64(float64((*xa.Bounds).Upper))
+	} else {
+		w.Bool(false)
+	}
+	if err := xa.ManualBounds.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Float64(float64(xa.TickSpacing))
+	if err := xa.Kind.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (xa *XAxis) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		xa.Key = XAxisKey(rawV)
+	}
+	if xa.Label, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		xa.LabelDirection = spatial.Direction(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		xa.LabelLevel = text.Level(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv spatial.ClosedBounds
+			if hv.Lower, err = r.Float64(); err != nil {
+				return err
+			}
+			if hv.Upper, err = r.Float64(); err != nil {
+				return err
+			}
+			xa.Bounds = &hv
+		}
+	}
+	if err = xa.ManualBounds.DecodeOrc(r); err != nil {
+		return err
+	}
+	if xa.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if err = xa.Kind.DecodeOrc(r); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (xak XAxisKind) EncodeOrc(w *orc.Writer) error {
+	switch v := xak.Variant.(type) {
+	case TimeXAxisKind:
+		w.String("time")
+		w.String(string(v.Mode))
+	case ValueXAxisKind:
+		w.String("value")
+	default:
+		return errors.Newf("XAxisKind: nil or unknown variant %T", xak.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (xak *XAxisKind) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "time":
+		var v TimeXAxisKind
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Mode = TimeMode(rawV)
+		}
+		xak.Variant = v
+	case "value":
+		var v ValueXAxisKind
+		xak.Variant = v
+	default:
+		return errors.Newf("XAxisKind: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ya YAxis) EncodeOrc(w *orc.Writer) error {
+	w.String(string(ya.Key))
+	w.String(ya.Label)
+	w.String(string(ya.LabelDirection))
+	w.String(string(ya.LabelLevel))
+	if ya.Bounds != nil {
+		w.Bool(true)
+		w.Float64(float64((*ya.Bounds).Lower))
+		w.Float64(float64((*ya.Bounds).Upper))
+	} else {
+		w.Bool(false)
+	}
+	if err := ya.ManualBounds.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Float64(float64(ya.TickSpacing))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ya *YAxis) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		ya.Key = YAxisKey(rawV)
+	}
+	if ya.Label, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		ya.LabelDirection = spatial.Direction(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		ya.LabelLevel = text.Level(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv spatial.ClosedBounds
+			if hv.Lower, err = r.Float64(); err != nil {
+				return err
+			}
+			if hv.Upper, err = r.Float64(); err != nil {
+				return err
+			}
+			ya.Bounds = &hv
+		}
+	}
+	if err = ya.ManualBounds.DecodeOrc(r); err != nil {
+		return err
+	}
+	if ya.TickSpacing, err = r.Float64(); err != nil {
+		return err
 	}
 	return nil
 }

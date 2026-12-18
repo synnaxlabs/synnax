@@ -222,6 +222,31 @@ var _ = Describe("Service", func() {
 			Entry("edge", func(s *mqtt.Service) config.Store { return s.Edge }),
 		)
 
+		It("Should keep an edge tag whose command channel is missing, with no command",
+			func(ctx SpecContext) {
+				data := MustSucceed(MustSucceed(svc.Edge.Decode(
+					ctx,
+					3,
+					msgpack.EncodedJSON{
+						"group":     "plant",
+						"edge_node": "synnax",
+						"tags": []any{map[string]any{
+							"key":  "tag-1",
+							"name": "pressure",
+							"command": map[string]any{
+								"type":    "channel",
+								"channel": 424242,
+							},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(data["tags"]).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("name", "pressure"),
+					HaveKeyWithValue("command", HaveKeyWithValue("type", "none")),
+				)))
+			},
+		)
+
 		It("Should import a v2 read config as the same config at v3", func(
 			ctx SpecContext,
 		) {

@@ -48,7 +48,10 @@ cc_test(
 cc_test(
     name = "status_test",
     srcs = ["status_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":status",
         "//arc/cpp/runtime/errors",

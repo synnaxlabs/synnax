@@ -130,6 +130,37 @@ type WriteConfig = v3.WriteConfig
 // ScanConfig configures an MQTT scan task.
 type ScanConfig = v3.ScanConfig
 
+// EdgeCommand is how an edge tag takes values written to it.
+type EdgeCommand = v3.EdgeCommand
+
+// EdgeCommandVariant is implemented by every EdgeCommand variant.
+type EdgeCommandVariant = v3.EdgeCommandVariant
+
+// EdgeCommandType is the "type" value that selects a variant of EdgeCommand.
+type EdgeCommandType = v3.EdgeCommandType
+
+const (
+	// NoneEdgeCommandType rejects writes to the tag.
+	NoneEdgeCommandType EdgeCommandType = v3.NoneEdgeCommandType
+	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
+	ChannelEdgeCommandType EdgeCommandType = v3.ChannelEdgeCommandType
+	// CreateEdgeCommandType names a command channel that does not exist yet. The
+	// Console creates it at configure and stores its key in a channel command. The Core
+	// refuses to configure a tag that still holds this command.
+	CreateEdgeCommandType EdgeCommandType = v3.CreateEdgeCommandType
+)
+
+// NoneEdgeCommand rejects writes to the tag.
+type NoneEdgeCommand = v3.NoneEdgeCommand
+
+// ChannelEdgeCommand writes values written to the tag to an existing channel.
+type ChannelEdgeCommand = v3.ChannelEdgeCommand
+
+// CreateEdgeCommand names a command channel that does not exist yet. The Console
+// creates it at configure and stores its key in a channel command. The Core refuses to
+// configure a tag that still holds this command.
+type CreateEdgeCommand = v3.CreateEdgeCommand
+
 // EdgeTag is a single tag published by a Sparkplug B edge node task.
 type EdgeTag = v3.EdgeTag
 

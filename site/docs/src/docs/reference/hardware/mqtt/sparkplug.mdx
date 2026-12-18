@@ -324,7 +324,7 @@ task = sy.mqtt.EdgeTask(
         sy.mqtt.EdgeTag(
             name="setpoint",
             channel=setpoint.key,
-            command_channel=setpoint_cmd.key,
+            command=sy.mqtt.ChannelEdgeCommand(channel=setpoint_cmd.key),
         ),
     ],
 )
@@ -359,7 +359,7 @@ const task = await client.tasks.create({
       {
         name: "setpoint",
         channel: setpoint.key,
-        commandChannel: setpointCmd.key,
+        command: { type: "channel", channel: setpointCmd.key },
       },
     ],
   }),
@@ -411,10 +411,14 @@ The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 | `authority`  | `0`     | 0 to 255. The authority of the writes of commands. |
 | `auto_start` | `false` | Starts the task each time the Core starts.         |
 
-Each of its tags has a `name`, a `channel`, a `tag_type` (`"double"` by default), and a
-`command_channel` (0 rejects commands). In Python, a tag is an `EdgeTag`. In TypeScript,
-it is a plain object. Every birth declares the tags `bdSeq` and `Node Control/Rebirth`,
-so no tag of the task can use these names.
+Each of its tags (`EdgeTag`) has a `name`, a `channel`, a `tag_type` (`"double"` by
+default), and a `command`. A command is `NoneEdgeCommand` (the default), which rejects
+commands, or `ChannelEdgeCommand`, which writes commands to an existing `channel`. The
+Console stores `CreateEdgeCommand`, which names a command channel to create, until it
+creates the channel at configure. The Core refuses to configure a tag that holds it. In
+TypeScript, a tag is a plain object, and a command is a plain object with a `type` of
+`none`, `channel`, or `create`. Every birth declares the tags `bdSeq` and
+`Node Control/Rebirth`, so no tag of the task can use these names.
 
 ### Data types
 
@@ -471,6 +475,21 @@ Two tags of an edge node task have the same name, or share one command channel.
 <Problem.Fix>
 
 Give each tag its own name and its own command channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Tag ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Cause>
+
+A tag of an edge node task holds a `CreateEdgeCommand`. Only the Console creates its
+channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create the command channel, then give the tag a `ChannelEdgeCommand` with its key. Or
+configure the task from the Console.
 
 </Problem.Fix>
 </Problem.Item>

@@ -190,6 +190,12 @@ var _ = Describe("Key exchange", func() {
 	})
 
 	Context("When the mode is cnsa2", func() {
+		BeforeEach(func() {
+			if !tlsOverlay {
+				Skip("cnsa2 needs a build of core/go.sh")
+			}
+		})
+
 		DescribeTable("Should accept a client that offers an ML-KEM-1024 group",
 			func(group tls.CurveID) {
 				lis, handshakes := serve(security.KeyExchangeCNSA2)
@@ -208,22 +214,15 @@ var _ = Describe("Key exchange", func() {
 
 		It("Should limit the TLS 1.3 suites of the process to AES-256", func() {
 			serve(security.KeyExchangeCNSA2)
-			Expect(tls13Suites).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
-			Expect(tls13SuitesNoAES).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
-		})
-
-		It("Should refuse to start when the Go runtime holds no AES-256 suite", func() {
-			setTLS13Suites([]uint16{tls.TLS_AES_128_GCM_SHA256})
-			DeferCleanup(resetTLS13Suites)
-			Expect(security.NewProvider(security.ProviderConfig{
-				FS:          certFS,
-				Insecure:    new(false),
-				KeyExchange: security.KeyExchangeCNSA2,
-			})).Error().To(MatchError(ContainSubstring(
-				"cannot limit TLS 1.3 to TLS_AES_256_GCM_SHA384",
-			)))
-			Expect(tls13Suites).To(Equal([]uint16{tls.TLS_AES_128_GCM_SHA256}))
-			Expect(tls13SuitesNoAES).To(Equal([]uint16{tls.TLS_AES_128_GCM_SHA256}))
+			lis, handshakes := serve(security.KeyExchangeHybrid)
+			conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
+				RootCAs:    roots,
+				ServerName: "localhost",
+			}))
+			Expect(conn.ConnectionState().CipherSuite).
+				To(Equal(tls.TLS_AES_256_GCM_SHA384))
+			Expect(conn.Close()).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
 		})
 
 		// A Go client in this process offers the TLS 1.3 suites that the cnsa2

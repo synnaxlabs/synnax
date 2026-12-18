@@ -24,7 +24,7 @@ import (
 )
 
 // fromRelease downloads Core version to for this computer from the release, checks it
-// against its minisign and ML-DSA signatures, and replaces the installed Core with it,
+// against its Ed25519 and ML-DSA signatures, and replaces the installed Core with it,
 // as apply does.
 func fromRelease(
 	ctx context.Context,

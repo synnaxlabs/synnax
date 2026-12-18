@@ -35,7 +35,10 @@ cc_test(
     srcs = [
         "status_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/connection",

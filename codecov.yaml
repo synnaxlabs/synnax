@@ -26,6 +26,13 @@ fixes:
 flag_management:
   default_rules:
     carryforward: true
+  # The Overlay job of test.tls.yaml runs Core specs that the core flag skips. Its own
+  # flag keeps a tls-only commit from replacing the carried coverage of core.
+  individual_flags:
+    - name: tls
+      carryforward: true
+      paths:
+        - core/
 
 ignore:
   # Oracle

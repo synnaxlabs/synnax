@@ -37,5 +37,5 @@ fi
 mkdir -p "$BINARIES_DIR"
 OUT="$BINARIES_DIR/synnax-core-$TRIPLE$EXT"
 echo "Building the Core sidecar..."
-(cd "$CORE_DIR" && go build -tags "$TAGS" -o "$OUT" .)
+(cd "$CORE_DIR" && ./go.sh build -tags "$TAGS" -o "$OUT" .)
 echo "✓ Core sidecar installed to $OUT"
