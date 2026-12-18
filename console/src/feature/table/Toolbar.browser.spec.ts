@@ -467,6 +467,56 @@ describe("table/Toolbar", () => {
     ]);
   });
 
+  it("keeps the bands of each cell when an option changes", async () => {
+    const { key } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "value", redline: { bands: [createBand("y", 20)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Mixed");
+    fireEvent.click(screen.getByText("Smooth"));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const redlines = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "value"
+          ? {
+              smooth: c.redline.smooth,
+              thresholds: c.redline.bands.map((b) => b.threshold),
+            }
+          : undefined;
+      });
+      expect(redlines).toEqual([
+        { smooth: true, thresholds: [10] },
+        { smooth: true, thresholds: [20] },
+      ]);
+    });
+  });
+
+  it("shows Mixed below the bands when the selected fills differ", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", fillColor: { type: "fixed", value: "#ff0000ff" } },
+          b: { variant: "value" },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    await screen.findByText("Redline");
+    const floor = result.container.querySelector(".pluto-redline-form__floor");
+    expect(floor?.textContent).toContain("Mixed");
+    expect(floor?.textContent).not.toContain("No fill");
+  });
+
   it("hides the redline when a selected cell is not a value cell", async () => {
     await renderTable(TabToolbar, {
       table: {

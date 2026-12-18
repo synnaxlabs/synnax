@@ -114,6 +114,8 @@ const BandItem = ({
 
 interface FloorItemProps {
   background?: color.Color;
+  /** Whether the background differs across the values that the form edits. */
+  backgroundMixed: boolean;
   /** The lowest band threshold, or undefined when there are no bands. */
   threshold?: number;
   units: string;
@@ -121,7 +123,12 @@ interface FloorItemProps {
 
 // Values below every threshold show the value's background, set in the style tab. The
 // item mirrors a band's columns so the two line up.
-const FloorItem = ({ background, threshold, units }: FloorItemProps): ReactElement => (
+const FloorItem = ({
+  background,
+  backgroundMixed,
+  threshold,
+  units,
+}: FloorItemProps): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("redline-form", "floor")}>
     <Bar on={color.cssString(background ?? color.TRANSPARENT)} />
     <Base.Swatch
@@ -145,7 +152,7 @@ const FloorItem = ({ background, threshold, units }: FloorItemProps): ReactEleme
     </Text.Text>
     <Flex.Box x className={CSS.BE("redline-form", "actions")}>
       <Text.Text level="small" color={9}>
-        {background == null ? "No fill" : "Fill"}
+        {backgroundMixed ? "Mixed" : background == null ? "No fill" : "Fill"}
       </Text.Text>
     </Flex.Box>
   </Flex.Box>
@@ -174,6 +181,8 @@ export interface RedlineSectionsProps {
   path: deep.Path<color.Scale>;
   /** The fill behind the value where no band paints. Absent paints no fill. */
   background?: color.Color;
+  /** Whether the fill differs across the values that the form edits. */
+  backgroundMixed?: boolean;
   /** The titles of the band and option sections. */
   titles?: { bands: string; options: string };
   /** Shown in the header of the band section. */
@@ -190,6 +199,7 @@ const DEFAULT_TITLES = { bands: "Bands", options: "Options" };
 export const RedlineSections = ({
   path,
   background,
+  backgroundMixed = false,
   titles = DEFAULT_TITLES,
   actions,
 }: RedlineSectionsProps): ReactElement => {
@@ -246,6 +256,7 @@ export const RedlineSections = ({
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
           <FloorItem
             background={background}
+            backgroundMixed={backgroundMixed}
             threshold={lowest?.threshold}
             units={units}
           />

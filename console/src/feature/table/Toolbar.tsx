@@ -307,32 +307,38 @@ const EMPTY_REDLINE: color.Scale = { bands: [], smooth: false };
 
 const SYNC = { notifyOnChange: false, markTouched: false };
 
+const BANDS_PATH = String(redlinePath.redline.bands);
+
 // A band's key only names its list row, so redlines with the same bands are equal.
-const bandsOf = ({ bands, smooth }: color.Scale) => ({
-  smooth,
-  bands: bands.map((b) => ({
-    threshold: b.threshold,
-    color: b.color,
-    flashing: b.flashing,
-  })),
-});
+const bandsOf = ({ bands }: color.Scale) =>
+  bands.map((b) => ({ threshold: b.threshold, color: b.color, flashing: b.flashing }));
 
 interface RedlineSectionsProps {
   selection: MultiEdit.Selection<Table.Cell.Config>;
 }
 
-// Shows the redline that every cell holds, or an empty one marked Mixed. An edit sets
-// the whole redline on every cell.
+// Shows the bands that every cell holds, or no bands marked Mixed. A band edit sets
+// the bands of every cell, and an option edit keeps each cell's own bands.
 const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
   const resolve = Color.useResolve();
   const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
   const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
-  const redline = mixed ? EMPTY_REDLINE : redlines[0];
+  const redline: color.Scale = {
+    bands: mixed ? [] : redlines[0].bands,
+    smooth: MultiEdit.common(redlines.map((r) => r.smooth)) ?? false,
+  };
   const units = MultiEdit.common(selection.values("units")) ?? "";
-  const fill = MultiEdit.common(selection.values("fillColor"));
+  const fills = selection.values("fillColor");
+  const fill = MultiEdit.common(fills);
   const form = Form.use<z.ZodType<RedlineValues>>({
     values: { redline, units },
-    onChange: ({ values }) => selection.set("redline", values.redline),
+    onChange: ({ values, path }) =>
+      path.startsWith(BANDS_PATH)
+        ? selection.set("redline", values.redline)
+        : selection.update("redline", (r) => ({
+            ...values.redline,
+            bands: (r ?? EMPTY_REDLINE).bands,
+          })),
   });
   useEffect(() => {
     form.batch(() => {
@@ -347,6 +353,7 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
       <Value.RedlineSections
         path={redlinePath.redline}
         background={resolve(fill)}
+        backgroundMixed={fill == null && fills.some((f) => f != null)}
         titles={{ bands: "Redline", options: "Redline options" }}
         actions={
           mixed && (
