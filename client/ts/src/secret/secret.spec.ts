@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -31,6 +31,7 @@ import {
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
+  waitForEarlierChanges,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -677,11 +678,15 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        // Long enough for the task change to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         held.release();
         await fetched;
-        await vi.waitFor(() => expect(usesOf()).toEqual([task.resourceID(t.key)]));
+        await observe.until(
+          list,
+          () => list.getCached(),
+          () => usesOf()?.length === 1,
+        );
+        expect(usesOf()).toEqual([task.resourceID(t.key)]);
       } finally {
         off();
       }
@@ -708,13 +713,23 @@ describe("Secret", () => {
         });
         await held.responded;
         await client.tasks.delete(t.key);
-        // Long enough for the deletion to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        held.release();
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
+        // The watch holds [] from before the task, so only [] after [task] shows that
+        // the refetch for the delete applied after the held one.
+        const watch = client.secrets.watch(q);
+        let used = false;
+        const ordered = observe.until(
+          watch,
+          () => watch.getCached(),
+          (cached) => {
+            const uses = query.isLive(cached) ? cached.uses : undefined;
+            if (uses?.length === 1) used = true;
+            return used && uses?.length === 0;
+          },
         );
+        held.release();
+        await ordered;
       } finally {
         off();
       }
