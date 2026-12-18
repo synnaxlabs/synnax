@@ -369,12 +369,33 @@ var _ = Describe("Open", func() {
 			Expect(d.Close()).To(Succeed())
 		})
 
+		It("Should report a bundled binary when assets holds one", func() {
+			name := "driver"
+			if runtime.GOOS == "windows" {
+				name = "driver.exe"
+			}
+			_, err := os.Stat(filepath.Join("assets", name))
+			Expect(driver.Bundled()).To(Equal(err == nil))
+		})
+
+		It("Should need no rack key when the binary is unavailable", func(
+			ctx SpecContext,
+		) {
+			d := MustSucceed(driver.Open(ctx, driver.Config{
+				FS:       fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				Enabled:  new(true),
+				Insecure: new(true),
+			}))
+			Expect(d.Close()).To(Succeed())
+		})
+
 		It(
 			"Should return a non-nil no-op driver when the binary is unavailable",
 			func(ctx SpecContext) {
 				logger, buffer := newTestLogger()
 				d := MustSucceed(driver.Open(ctx, driver.Config{
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					FS:              fstest.MapFS{".gitkeep": &fstest.MapFile{}},
 					Insecure:        new(true),
 					Address:         coreAddress,
 					Keys:            keys,
@@ -457,12 +478,12 @@ var _ = Describe("Open", func() {
 		)
 
 		It(
-			"Should fail to start when the binary is missing from the filesystem",
+			"Should fail to start when the filesystem refuses to open the binary",
 			func(ctx SpecContext) {
 				logger, _ := newTestLogger()
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
-					FS: fstest.MapFS{},
-				})).Error().To(MatchError(fs.ErrNotExist))
+					FS: deniedFS{},
+				})).Error().To(MatchError(fs.ErrPermission))
 			},
 		)
 
@@ -689,7 +710,6 @@ var _ = Describe("Open", func() {
 		) {
 			logger, _ := newTestLogger()
 			dir := GinkgoT().TempDir()
-			before := telem.Now()
 			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
 			apiKey := readStateKey(filepath.Join(dir, "driver", "state.json"))
 			Expect(d.Close()).To(Succeed())
@@ -699,8 +719,9 @@ var _ = Describe("Open", func() {
 				Where(apikey.MatchKeys(id.Credential)).
 				Entry(&k).
 				Exec(ctx, db)).To(Succeed())
-			Expect(k.Expires).To(BeNumerically(">=", before.Add(maxKeyLifetime)))
-			Expect(k.Expires).To(BeNumerically("<=", telem.Now().Add(maxKeyLifetime)))
+			Expect(k.Expires).To(Equal(
+				telem.NewTimeStamp(keyClock.Now()).Add(maxKeyLifetime),
+			))
 		})
 
 		It("Should reuse its API key across Core processes", func(ctx SpecContext) {
@@ -1362,3 +1383,8 @@ var _ = Describe("Close", func() {
 		})
 	})
 })
+
+// deniedFS refuses to open any file.
+type deniedFS struct{}
+
+func (deniedFS) Open(string) (fs.File, error) { return nil, fs.ErrPermission }

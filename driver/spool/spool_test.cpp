@@ -20,9 +20,6 @@
 #include <vector>
 
 #ifndef _WIN32
-#include <csignal>
-
-#include <sys/resource.h>
 #include <unistd.h>
 #endif
 
@@ -30,6 +27,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/fs/fs.h"
+#include "x/cpp/fs/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -129,30 +127,6 @@ std::string header_payload(const std::function<void(pb::Header &)> &edit) {
     edit(pb);
     return pb.SerializeAsString();
 }
-
-#ifndef _WIN32
-/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
-/// until it is destroyed.
-class FileSizeLimit {
-    rlimit prev{};
-    void (*prev_handler)(int);
-
-public:
-    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
-        getrlimit(RLIMIT_FSIZE, &this->prev);
-        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
-        setrlimit(RLIMIT_FSIZE, &next);
-    }
-
-    FileSizeLimit(const FileSizeLimit &) = delete;
-    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
-
-    ~FileSizeLimit() {
-        setrlimit(RLIMIT_FSIZE, &this->prev);
-        signal(SIGXFSZ, this->prev_handler);
-    }
-};
-#endif
 
 x::telem::Frame frame_of(const float value) {
     return {1, x::telem::Series(std::vector<float>{value})};
@@ -1127,7 +1101,7 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
     int written = 0;
     x::errors::Error err;
     {
-        FileSizeLimit limit(journal::HEADER_SIZE);
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
         for (; written < 20 && !err; written++)
             err = writer->write(frame);
     }
@@ -1269,7 +1243,7 @@ TEST_F(SpoolTest, LosesOnlyTheBufferedFramesOfTheCurrentSegment) {
     ASSERT_EQ(writer->segments().size(), 1);
     x::errors::Error err;
     {
-        FileSizeLimit limit(journal::HEADER_SIZE);
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
         err = writer->close();
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
@@ -1288,7 +1262,7 @@ TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
     ASSERT_NIL(writer->write(frame_of(2)));
     x::errors::Error err;
     {
-        FileSizeLimit limit(journal::HEADER_SIZE);
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
         err = writer->close();
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);

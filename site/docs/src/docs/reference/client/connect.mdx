@@ -115,6 +115,10 @@ the old key needs the new one. **Erase all data** also deletes the key.
 
 ## Connect with arguments
 
+Replace the host, username, and password in these examples with those of your Core. A
+Core that starts without `--password` gives its root user a random password. To find it,
+see [The root user](/reference/enterprise/users#the-root-user).
+
 <Client.Tabs
   unavailable={{
     console: "The Console takes the host and port in its Add a Core dialog.",
@@ -130,7 +134,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -149,7 +153,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 await client.connect();
 ```
@@ -563,7 +567,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -578,7 +582,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
     ca_cert="/path/to/ca.crt",
 )
 ```
@@ -599,7 +603,7 @@ client = sy.Synnax(
     host="localhost",
     port=9090,
     username="synnax",
-    password="seldon",
+    password="your-password",
     insecure=True,
 )
 ```
@@ -613,7 +617,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 ```
 
@@ -624,7 +628,7 @@ const client = new Synnax({
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
+  password: "your-password",
   insecure: true,
 });
 ```
@@ -639,7 +643,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
   caCert: readFileSync("/path/to/ca.crt", "utf8"),
 });
 ```

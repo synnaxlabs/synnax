@@ -108,6 +108,17 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	return k, nil
 }
 
+// WriteFile replaces the file at path with a file that holds data and that only its
+// owner can read. The new file appears with all of data, and it is on disk when
+// WriteFile returns.
+func WriteFile(path, data string) error {
+	path = filepath.Clean(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return createExclusive(path, data)
+}
+
 // createExclusive creates a file at path that holds data and that only its owner can
 // read. It returns an error that wraps os.ErrExist when the file exists. The file
 // appears with all of data, so a reader never sees it partly written, and it is on disk

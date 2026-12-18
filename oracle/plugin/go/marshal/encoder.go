@@ -674,15 +674,9 @@ func buildUnionCodec(
 	goName := naming.GetGoName(entry)
 	b.imports["github.com/synnaxlabs/x/errors"] = ""
 
-	var baseEmbeds []string
-	for _, ext := range form.Extends {
-		parent, ok := ext.Resolve(table)
-		if !ok {
-			return concreteCodec{}, errors.Newf(
-				"union %s: unresolved base %s", entry.Name, ext.Name,
-			)
-		}
-		baseEmbeds = append(baseEmbeds, naming.GetGoName(parent))
+	baseEmbeds, err := baseEmbedNames(entry, form, table)
+	if err != nil {
+		return concreteCodec{}, err
 	}
 
 	var enc []string
@@ -727,6 +721,27 @@ func buildUnionCodec(
 		EncodeBody: strings.Join(enc, "\n"),
 		DecodeBody: strings.Join(dec, "\n"),
 	}, nil
+}
+
+// baseEmbedNames returns the Go names of the bases that the union entry extends.
+func baseEmbedNames(
+	entry resolution.Type,
+	form resolution.UnionForm,
+	table *resolution.Table,
+) ([]string, error) {
+	var names []string
+	for _, ext := range form.Extends {
+		parent, ok := ext.Resolve(table)
+		if !ok {
+			return nil, errors.Newf(
+				"union %s: unresolved base %s",
+				entry.Name,
+				ext.Name,
+			)
+		}
+		names = append(names, naming.GetGoName(parent))
+	}
+	return names, nil
 }
 
 // variantCase returns the encode and decode statements of the switch case for the

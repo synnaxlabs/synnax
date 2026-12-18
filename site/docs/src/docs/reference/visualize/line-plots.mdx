@@ -215,9 +215,9 @@ A time from zero is a different real time in each range. These features need one
 time, so they do not show in relative time:
 
 - The range bars above the plot.
-- **Download as CSV** in the component toolbar.
+- **Download data** in the component toolbar.
 - The actions of a selected region: the copy time range actions, **Create range from
-  selection**, **Download region as CSV**, and **Upload region to Sift**.
+  selection**, **Download region**, and **Upload region to Sift**.
 
 The measure tool shows each point as a time from zero. ΔX, ΔY, and the slope do not
 change.
@@ -280,14 +280,15 @@ hover** (<Icon.Tooltip />). It is on by default.
      range** copies the start and end of the selection.
    - **Create range from selection** opens the create range dialog with the times of the
      selection. See [create ranges](/reference/ranges/create).
-   - **Download region as CSV** downloads the data of the selection. See
+   - **Download region** downloads the data of the selection as CSV or TDMS. See
      [export data](/reference/ranges/export).
    - **Upload region to Sift** sends the data of the selection to Sift. It shows only
      while the Core has a Sift environment. See
      [send data to Sift](/reference/ranges/sift#upload-data).
 
-To download the data of the whole plot, click <Icon.CSV /> in the component toolbar. The
-download leaves out the time between ranges that the plot hides.
+To download the data of the whole plot, click <Icon.DownloadData /> (**Download data**)
+in the component toolbar. The download leaves out the time between ranges that the plot
+hides.
 
 <Divider.Divider x />
 
@@ -362,8 +363,8 @@ sample with a break on both sides draws no line, but the tooltip still finds it.
 ## Toolbar reference
 
 Open the component toolbar with **V**, or double-click the plot. The header has buttons
-to download the data as CSV, export the plot, and copy a link to it. Synnax Desktop does
-not show **Copy link**.
+to download the data as CSV or TDMS, export the plot, and copy a link to it. Synnax
+Desktop does not show **Copy link**.
 
 <Video id="console/line-plots/toolbar" label="The tabs of the line plot toolbar" />
 

@@ -696,6 +696,10 @@ var _ = Describe("Formatter", func() {
 			"func a() {}\n\nfunc b() {}\n\nsequence s() {\n    stage init {}\n}"),
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}"),
+		Entry(
+			"blank line before the paren of a multiline input list",
+			"func f(\n    a f32, // note\n    b f32\n\n) {}",
+		),
 		Entry("multi sequential comments",
 			"x := 1 // first\n// second\n// third\ny := 2"),
 		Entry(
@@ -745,6 +749,16 @@ var _ = Describe("Formatter", func() {
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}",
 			"authority 100\n\nfunc test() {}\n"),
+		Entry(
+			"drop blank lines before the paren of a multiline input list",
+			"func f(\n    a f32, // note\n    b f32\n\n) {}",
+			"func f(\n    a f32, // note\n    b f32,\n) {}\n",
+		),
+		Entry(
+			"drop blank lines before the paren of multiline input values",
+			"x := f(\n    a=1, // note\n    b=2\n\n)",
+			"x := f(\n    a=1, // note\n    b=2\n)\n",
+		),
 	)
 
 	DescribeTable(
@@ -1151,6 +1165,11 @@ var _ = Describe("Formatter", func() {
 			"trailing comment on a default entry moves up with it",
 			"authority (\n    valve 100\n    200 // default note\n)",
 			"authority (\n    200 // default note\n    valve 100\n)\n",
+		),
+		Entry(
+			"trailing comments stay with their entries when a default moves up",
+			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)",
+			"authority (\n    200\n    valve 100 // valve note\n    vent 50 // vent note\n)\n",
 		),
 		Entry(
 			"default already at top stays",

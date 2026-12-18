@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -217,6 +218,39 @@ var _ = Describe("Parts", func() {
 			segs := slices.Collect(loaded.Channels[0].All())
 			Expect(segs[1].Pointers.Len()).To(BeZero())
 		})
+
+	// kept returns the identities of the segments of key 5 in s with a Kept mark.
+	kept := func(s *state.Snapshot) set.Set[uint64] {
+		GinkgoHelper()
+		Expect(s.Channels).To(HaveLen(1))
+		out := set.New[uint64]()
+		for seg := range s.Channels[0].All() {
+			if seg.Kept {
+				out.Add(seg.ID)
+			}
+		}
+		return out
+	}
+
+	It("Should keep the Kept mark of a segment record in a part", func() {
+		one, three := sealed(1, 10), sealed(3, 30)
+		one.Kept, three.Kept = true, true
+		switchTo(2, withSealed(one, sealed(2, 20), three), partFile)
+		Expect(kept(load(2))).To(Equal(set.New[uint64](1, 3)))
+	})
+
+	It("Should write a part again under a new identity when a segment in it gains "+
+		"a Kept mark", func() {
+		switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)), partFile)
+		two := sealed(2, 20)
+		two.Kept = true
+		switchTo(
+			3,
+			withSealed(sealed(1, 10), two, sealed(3, 30)),
+			"0000000000000002.part",
+		)
+		Expect(kept(load(3))).To(Equal(set.New[uint64](2)))
+	})
 
 	It("Should keep a candidate of a rewrite in the head at a switch", func() {
 		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))

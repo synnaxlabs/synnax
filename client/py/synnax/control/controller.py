@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import time
 from asyncio import Future
 from collections.abc import Callable
 from threading import Event, RLock
@@ -447,10 +448,15 @@ class Controller:
         processor = _RemainsTrueFor(cond, percentage)
         self._receiver.add_processor(processor)
         try:
-            timeout_seconds = TimeSpan.from_seconds(duration).seconds
+            deadline = time.perf_counter() + TimeSpan.from_seconds(duration).seconds
             # The event sets when the target percentage is at least 1 and the callback
-            # returned False.
-            ok = not processor.event.wait(timeout=timeout_seconds)
+            # returned False. Event.wait can return early on the coarse Windows clock,
+            # so wait again until the deadline passes.
+            ok = True
+            while (remaining := deadline - time.perf_counter()) > 0:
+                if processor.event.wait(timeout=remaining):
+                    ok = False
+                    break
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()

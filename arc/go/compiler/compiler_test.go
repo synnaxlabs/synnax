@@ -2116,6 +2116,54 @@ var _ = Describe("Compiler", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should convert an exponent of another type to the type of the base",
+			func(ctx SpecContext, base, exponent string) {
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+			func power() {base %s, exp %s} i64 {
+				return i64(base ^ exp)
+			}
+
+			func main() i64 {
+				return power(2, 3)
+			}
+			`, base, exponent), nil))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(int64(8)))
+			},
+			Entry("an f64 base and an i64 exponent", "f64", "i64"),
+			Entry("an i64 base and an f64 exponent", "i64", "f64"),
+			Entry("an f32 base and an f64 exponent", "f32", "f64"),
+			Entry("an i64 base and a u8 exponent", "i64", "u8"),
+			Entry("an i32 base and an i64 exponent", "i32", "i64"),
+		)
+
+		DescribeTable(
+			"Should truncate, saturate, or wrap a converted exponent",
+			func(ctx SpecContext, base, exponent, args string, expected int64) {
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+			func power() {base %s, exp %s} i64 {
+				return i64(base ^ exp)
+			}
+
+			func main() i64 {
+				return power(%s)
+			}
+			`, base, exponent, args), nil))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a fractional exponent below one", "i64", "f64", "2, 0.5", int64(1)),
+			Entry("a fractional exponent above two", "i64", "f64", "2, 2.9", int64(4)),
+			Entry("a NaN exponent", "i64", "f64", "2, 0.0 / 0.0", int64(1)),
+			Entry(
+				"a negative exponent for an unsigned base",
+				"u64", "f64", "2, -1.0", int64(1),
+			),
+			Entry(
+				"an exponent out of the range of the base",
+				"i32", "i64", "2, 4294967299", int64(8),
+			),
+		)
+
 		It("Should execute power with zero exponent: 5^0 = 1", func(ctx SpecContext) {
 			output := MustSucceed(compileWithHostImports(ctx, `
 			func power() i32 {

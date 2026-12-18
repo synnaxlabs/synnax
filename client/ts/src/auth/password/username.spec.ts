@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { password } from "@/auth/password";
@@ -25,5 +27,21 @@ describe("username", () => {
 
   it("should refuse an empty username", () => {
     expect(valid("")).toBe(false);
+  });
+
+  // The Go and Python specs share these names, and Go checks them against the Core.
+  const names = JSON.parse(
+    readFileSync(
+      new URL("../../../../../core/testdata/username/names.json", import.meta.url),
+      "utf-8",
+    ),
+  ) as { accepted: string[]; refused: string[] };
+
+  it.each(names.accepted)("should accept %j", (username) => {
+    expect(valid(username)).toBe(true);
+  });
+
+  it.each(names.refused)("should refuse %j", (username) => {
+    expect(valid(username)).toBe(false);
   });
 });
