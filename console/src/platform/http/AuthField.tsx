@@ -31,7 +31,7 @@ const ZERO_AUTHS: Record<AuthKind, http.auth.Auth> = {
   none: { type: "none" },
   bearer: { type: "bearer", token: "" },
   api_key: { type: "api_key_header", key: "", header: "" },
-  basic: { type: "basic", username: "", password: "" },
+  basic: { type: "basic", username: "" },
 };
 
 export interface AuthFieldProps {
@@ -45,7 +45,7 @@ export interface AuthFieldProps {
 
 /**
  * The fields of an HTTP login: its type, and the token, API key, or username and
- * password that the type sends.
+ * password that the type sends. A basic login may have no password.
  */
 export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement => {
   const { get, set } = Form.useContext();
@@ -97,7 +97,7 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
             <LoginField
               value={value}
               onChange={onChange}
-              password={basic.password}
+              path={basic}
               rack={rack}
               name={name}
             />
@@ -133,31 +133,49 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
 };
 
 interface LoginFieldProps extends Input.Control<string> {
-  password: deep.Path<string>;
+  /** The path to the basic login in the form values. */
+  path: deep.Path<http.auth.BasicAuth>;
   rack: rack.Key;
   name: string;
 }
 
-/** The basic auth username and password, equally wide on one line. */
+/**
+ * The basic auth username and password, equally wide on one line. A cleared password
+ * leaves the login with no password.
+ */
 const LoginField = ({
   value,
   onChange,
-  password,
+  path,
   rack,
   name,
-}: LoginFieldProps): ReactElement => (
-  <div className={CSS.BE("http-auth", "login")}>
-    <Input.Text value={value} onChange={onChange} />
-    <Secret.Field
-      path={password}
-      label="Password"
-      defaultName={`${name} password`}
-      rack={rack}
-      padHelpText={false}
-      allowNone={false}
-    />
-  </div>
-);
+}: LoginFieldProps): ReactElement => {
+  const { get, set } = Form.useContext();
+  const password = Form.useFieldValue(path.password, { optional: true });
+  const handlePassword = (next: string) => {
+    const { username } = get(path).value;
+    set(
+      path,
+      next === ""
+        ? { type: "basic", username }
+        : { type: "basic", username, password: next },
+    );
+  };
+  return (
+    <div className={CSS.BE("http-auth", "login")}>
+      <Input.Text value={value} onChange={onChange} />
+      <Input.Item label="Password" padHelpText={false}>
+        <Secret.Select
+          value={password ?? ""}
+          onChange={handlePassword}
+          defaultName={`${name} password`}
+          rack={rack}
+          allowNone
+        />
+      </Input.Item>
+    </div>
+  );
+};
 
 const SelectAuthKind = (props: Select.ButtonsProps<AuthKind>) => (
   <Select.Buttons<AuthKind> {...props}>

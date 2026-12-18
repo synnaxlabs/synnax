@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "client/cpp/http/server/types.gen.h"
@@ -30,10 +31,12 @@ namespace driver::http {
 const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task]";
 const std::string SAMPLE_CMD_TYPE = "sample";
+const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 /// @brief the most bytes of a response body that a sample reads.
 constexpr std::int64_t SAMPLE_MAX_RESPONSE_SIZE = std::int64_t{1} << 20;
-/// @brief the longest that a sample waits for a response. The scan task runs one
-/// command at a time, so a sample holds its other commands for at most this long.
+/// @brief the longest that a sample or a connection test waits for a response. The
+/// scan task runs one command at a time, so a command holds the others for at most
+/// this long.
 const x::telem::TimeSpan SAMPLE_MAX_TIMEOUT = 10 * x::telem::SECOND;
 
 /// @brief configuration for the HTTP scanner.
@@ -88,7 +91,8 @@ public:
     [[nodiscard]] x::errors::Error
     scan(const common::ScannerContext &scan_ctx) override;
 
-    /// @brief handles the sample command.
+    /// @brief handles the sample and test connection commands. A command that sends
+    /// a server with secrets carries a grant that gives them.
     [[nodiscard]] bool exec(
         synnax::task::Command &cmd,
         const synnax::task::Task &task,
@@ -110,5 +114,18 @@ private:
     /// each document as a person reads it and the shapes of its JSON documents in the
     /// details of the status.
     void sample(const synnax::task::Command &cmd) const;
+
+    /// @brief sends the health check of the server in the arguments of cmd once, and
+    /// answers with its result. The server need not be saved. Only grant may give the
+    /// secrets of the server, so a command cannot send a saved secret to a server of
+    /// its choice.
+    void test_connection(
+        const synnax::task::Command &cmd,
+        const std::optional<synnax::secret::Grant> &grant
+    ) const;
+
+    /// @returns an error status for the reply to cmd.
+    [[nodiscard]] synnax::task::Status
+    command_status(const synnax::task::Command &cmd) const;
 };
 }

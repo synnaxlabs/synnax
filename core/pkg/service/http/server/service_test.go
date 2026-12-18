@@ -711,7 +711,7 @@ var _ = Describe("Service", func() {
 		s := newServer()
 		s.Auth = auth.Auth{Variant: auth.BasicAuth{
 			Username: "admin",
-			Password: createSecret(ctx),
+			Password: new(createSecret(ctx)),
 		}}
 		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		Expect(retrieve(ctx, s.Key).Auth).To(Equal(s.Auth))
@@ -734,7 +734,7 @@ var _ = Describe("Service", func() {
 			return auth.BearerAuth{Token: k}
 		}),
 		Entry("basic", func(k secret.Key) auth.AuthVariant {
-			return auth.BasicAuth{Username: "admin", Password: k}
+			return auth.BasicAuth{Username: "admin", Password: new(k)}
 		}),
 		Entry("API key header", func(k secret.Key) auth.AuthVariant {
 			return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}

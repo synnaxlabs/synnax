@@ -224,7 +224,39 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		a := as[auth.BasicAuth](s.Auth.Variant)
 		Expect(a.Username).To(Equal("admin"))
-		Expect(reveal(ctx, a.Password)).To(Equal("pw"))
+		Expect(a.Password).ToNot(BeNil())
+		Expect(reveal(ctx, *a.Password)).To(Equal("pw"))
+	})
+
+	DescribeTable("Should move an empty token or API key with no auth",
+		func(ctx SpecContext, a map[string]any) {
+			before := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
+			s := move(ctx, "10.0.0.5", map[string]any{"version": 1, "auth": a})
+			Expect(s.Auth.Variant).To(Equal(auth.NoneAuth{}))
+			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(before))
+		},
+		Entry("bearer", map[string]any{"type": "bearer", "token": ""}),
+		Entry("API key", map[string]any{
+			"type":   "api_key",
+			"header": "X-Key",
+			"key":    "",
+		}),
+	)
+
+	It("Should store no secret for an empty basic password", func(ctx SpecContext) {
+		before := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type":     "basic",
+				"username": "admin",
+				"password": "",
+			},
+		})
+		a := as[auth.BasicAuth](s.Auth.Variant)
+		Expect(a.Username).To(Equal("admin"))
+		Expect(a.Password).To(BeNil())
+		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(before))
 	})
 
 	It("Should carry the health check", func(ctx SpecContext) {

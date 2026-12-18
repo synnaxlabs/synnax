@@ -21,7 +21,10 @@ func Secrets(a Auth) []secret.Key {
 	case BearerAuth:
 		return []secret.Key{v.Token}
 	case BasicAuth:
-		return []secret.Key{v.Password}
+		if v.Password == nil {
+			return nil
+		}
+		return []secret.Key{*v.Password}
 	case APIKeyHeaderAuth:
 		return []secret.Key{v.Key}
 	case APIKeyQueryParamAuth:
