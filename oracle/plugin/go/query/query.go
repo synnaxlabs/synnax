@@ -76,19 +76,17 @@ type outputEntry struct {
 // annotation.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
+	table := req.Resolutions
 
 	entries := make(map[string]*outputEntry)
 	searched := make(set.Set[fieldDecl])
 	referenced := make(set.Set[fieldDecl])
-	rt := newResourceTypes(req.Resolutions)
-	if err := checkNamespacedRetrieves(req.Resolutions); err != nil {
+	rt := newResourceTypes(table)
+	if err := checkNamespacedRetrieves(table); err != nil {
 		return nil, err
 	}
 
-	for _, typ := range slices.Concat(
-		req.Resolutions.StructTypes(),
-		req.Resolutions.UnionTypes(),
-	) {
+	for _, typ := range slices.Concat(table.StructTypes(), table.UnionTypes()) {
 		if plugindomain.HasDomainFromType(typ, "search") {
 			return nil, errors.Newf(
 				"%s: @search goes on the fields to search, not on the type",
@@ -108,13 +106,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			entries[outputPath] = e
 		}
 		root := plugindomain.HasExprFromType(typ, "retrieve", "references")
-		if err := addReadFields(
-			typ,
-			root,
-			req.Resolutions,
-			searched,
-			referenced,
-		); err != nil {
+		if err := addReadFields(typ, root, table, searched, referenced); err != nil {
 			return nil, err
 		}
 		if root {
@@ -124,7 +116,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		}
 	}
 
-	if err := checkFieldReaders(req.Resolutions, searched, referenced); err != nil {
+	if err := checkFieldReaders(table, searched, referenced); err != nil {
 		return nil, err
 	}
 
