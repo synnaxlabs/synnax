@@ -124,10 +124,19 @@ _ERROR_WORD = re.compile(
 _BEFORE = 10
 _AFTER = 50
 _GH_ERROR = "##[error]"
+_GROUP_RUN = "##[group]Run "
 # A line that tells what went wrong, such as `TimeoutError: …` or `panic: …`.
 _CAUSE = re.compile(
-    r"\b\w*(?:Error|Exception)\b:|^\s*(?:panic:|\[FAILED\]|Expected\b)|\bERROR:"
+    r"\b\w*(?:Error|Exception)\b:|\bAssertionError\b|\b(?:ERROR|EXCEPTION):"
+    r"|^\s*(?:panic:|\[FAILED\]|Expected\b)"
 )
+# Ginkgo writes the rest of a failure message on the lines after `[FAILED]`.
+_GINKGO_CAUSE = re.compile(r"^\s*\[FAILED\]")
+_GINKGO_LINES = 3
+# The line where a conductor test ends with a failure.
+_ENDED = re.compile(r" > (?:FAILED|TIMEOUT|KILLED)\b")
+# A line of the conductor's summary, one for each test.
+_STATUS = re.compile(r"^(?:✅|❌|⏰|💀) ")
 # The start of a conductor line: its time and the name of its test.
 _PREFIX = re.compile(r"^\d\d:\d\d:\d\d\.\d+ \| \S+ > ")
 
@@ -160,7 +169,7 @@ class Verdict:
     # The line that tells the first error of each test in errors, by its key.
     causes: dict[str, str] = field(default_factory=dict)
     # The first error that GitHub logged other than the exit code of a step, or else
-    # the last line of the step that failed.
+    # the last output line of the step that failed.
     error: str = ""
 
 
@@ -318,15 +327,68 @@ def _errors(
         if at is not None:
             lines_around = step[max(0, at - _BEFORE) : at + _AFTER]
             found[test.key()] = "\n".join(lines_around).strip()
-            cause = next((c for c in step[at : at + _AFTER] if _CAUSE.search(c)), "")
-            if cause:
-                causes[test.key()] = _PREFIX.sub("", cause).strip()
+    names = {
+        test: re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        for test, needle in needles.items()
+        if len(needle) >= 4 and counts[needle] == 1
+    }
+    for test, name in names.items():
+        others = [n for t, n in names.items() if t != test]
+        cause = _test_cause(step, name, others)
+        if cause:
+            causes[test.key()] = cause
     return found, causes
+
+
+def _names(line: str, name: re.Pattern[str]) -> bool:
+    # Ginkgo puts `[It]` inside the full name of a spec.
+    return name.search(line.replace("[It] ", "")) is not None
+
+
+def _test_cause(
+    step: list[str], name: re.Pattern[str], others: list[re.Pattern[str]]
+) -> str:
+    """Returns the first line that tells an error in a block of the test that name
+    matches, or no text. A block starts at a line that names the test. It ends before a
+    line that names another failed test, after the line where the conductor failed the
+    test, or after _AFTER lines. The conductor's summary lines under the test count as
+    a block too."""
+    blocks: list[list[str]] = []
+    for start, line in enumerate(step):
+        if not _names(line, name):
+            continue
+        block: list[str] = []
+        if _STATUS.match(line):
+            for after in step[start + 1 : start + 1 + _AFTER]:
+                if _STATUS.match(after) or after == _RULE:
+                    break
+                block.append(after)
+            blocks.append(block)
+            continue
+        for after in step[start : start + _AFTER]:
+            if block and any(_names(after, other) for other in others):
+                break
+            block.append(after)
+            if _ENDED.search(after) and _names(after, name):
+                break
+        blocks.append(block)
+    for block in blocks:
+        at = next((i for i, line in enumerate(block) if _CAUSE.search(line)), None)
+        if at is None:
+            continue
+        cause = [block[at]]
+        if _GINKGO_CAUSE.match(block[at]):
+            for line in block[at + 1 : at + 1 + _GINKGO_LINES]:
+                if not line.strip():
+                    break
+                cause.append(line)
+        return " ".join(_PREFIX.sub("", " ".join(cause)).split())
+    return ""
 
 
 def _error(lines: list[str]) -> str:
     """Returns the first error that GitHub logged other than the exit code of a step,
-    or else the last line of the step that failed."""
+    or else the last output line of the step that failed, or no text."""
     errors = [
         line.removeprefix(_GH_ERROR).strip()
         for line in lines
@@ -334,10 +396,26 @@ def _error(lines: list[str]) -> str:
     ]
     if errors:
         return errors[0]
-    if not any(line.startswith(_STEP_FAILED) for line in lines):
+    end = next(
+        (i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith(_STEP_FAILED)),
+        None,
+    )
+    if end is None:
         return ""
-    step = [line.strip() for line in _step(lines) if line.strip()]
-    return step[-1] if step else ""
+    # GitHub prints the command, shell, and env of a step in a group before its output.
+    start = next(
+        (i for i in range(end - 1, -1, -1) if lines[i].startswith(_GROUP_RUN)), -1
+    )
+    grouped = start >= 0
+    out = []
+    for line in lines[start + 1 : end]:
+        if line.startswith("##[group]"):
+            grouped = True
+        elif line.startswith("##[endgroup]"):
+            grouped = False
+        elif not grouped and line.strip() and not line.startswith("##["):
+            out.append(line.strip())
+    return out[-1] if out else ""
 
 
 def _cause(causes: tuple[tuple[str, str], ...], text: str) -> str | None:

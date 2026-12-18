@@ -284,6 +284,50 @@ class TestCause:
             'AssertionError: expected "more" to be called 1 times, but got 2 times',
         ]
 
+    def test_should_join_the_lines_of_a_ginkgo_failure(self) -> None:
+        [cause] = read(fixture("ginkgo")).causes.values()
+        assert cause == "[FAILED] Expected <float64>: 1 to be zero-valued"
+
+    def test_should_take_each_googletest_error_from_its_own_test(self) -> None:
+        log = "\n".join(
+            [
+                "[ RUN      ] Suite.TestAlpha",
+                "driver/x/x_test.cpp:10: Failure",
+                "Expected equality of these values:",
+                "[  FAILED  ] Suite.TestAlpha (1 ms)",
+                "[ RUN      ] Suite.TestBeta",
+                "driver/x/x_test.cpp:20: Failure",
+                "Value of: ok",
+                "Expected: true",
+                "[  FAILED  ] Suite.TestBeta (1 ms)",
+                "//driver/x:x_test                FAILED in 1.0s",
+            ]
+        )
+        causes = read(log).causes
+        assert causes["driver/x/x_test: Suite.TestAlpha"] == (
+            "Expected equality of these values:"
+        )
+        assert causes["driver/x/x_test: Suite.TestBeta"] == "Expected: true"
+
+    def test_should_not_take_the_error_of_the_next_conductor_test(self) -> None:
+        log = "\n".join(
+            [
+                "15:07:08.15 | alpha_case > EXCEPTION",
+                "15:07:08.15 | alpha_case > FAILED (❌)",
+                "15:07:09.15 | beta_case > TimeoutError: waited 5 s",
+                "15:07:09.15 | beta_case > FAILED (❌)",
+                "=" * 60,
+                "❌ group/alpha_case (1.0s)",
+                "❌ group/beta_case (1.0s)",
+                "=" * 60,
+                "TEST EXECUTION SUMMARY",
+                "=" * 60,
+            ]
+        )
+        assert read(log).causes == {
+            "integration group/beta_case": "TimeoutError: waited 5 s"
+        }
+
     def test_should_name_the_first_error_that_github_logged(self) -> None:
         log = (
             "##[error]The action 'Test' has timed out after 25 minutes.\n"
@@ -291,16 +335,14 @@ class TestCause:
         )
         assert read(log).error == "The action 'Test' has timed out after 25 minutes."
 
-    def test_should_name_the_last_line_of_the_failed_step(self) -> None:
-        log = (
-            "##[group]Run check.sh\n"
-            "The check uses TypeScript 5.8.3\n"
-            "\n"
-            "##[error]Process completed with exit code 1.\n"
-            "Post job cleanup.\n"
-            "cleanup output\n"
+    def test_should_name_the_last_output_line_of_the_failed_step(self) -> None:
+        assert read(fixture("support_window")).error == (
+            "The check uses TypeScript 5.8.3 5.9.3 6.0.3 7.0.2: change versions to"
+            " 5.8.3 5.9.3 6.0.3 7.0.2 7.1.2"
         )
-        assert read(log).error == "The check uses TypeScript 5.8.3"
+
+    def test_should_not_name_the_header_of_a_step_with_no_output(self) -> None:
+        assert read(fixture("silent_step")).error == ""
 
     def test_should_name_no_error_when_no_step_failed(self) -> None:
         assert read("main.go:3:1: syntax error").error == ""
