@@ -547,7 +547,7 @@ describe("control/aether/Controller", SUITE, () => {
           return String(e);
         }
       }, POLL)
-      .toContain("exactly one series");
+      .toContain("holds both or neither");
   });
 
   it("should stamp writes later across a handoff from another writer", async () => {
