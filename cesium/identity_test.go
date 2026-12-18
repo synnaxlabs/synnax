@@ -124,7 +124,7 @@ var _ = Describe("Database identity", func() {
 	It("Should report no identity on the old layout", func(ctx SpecContext) {
 		db := openDBOnFS(ctx, xfs.NewMem())
 		Expect(db.Identity()).To(Equal(cesium.Identity{}))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 
 	It("Should report each old file that the conversion left unread, with the time "+
@@ -173,7 +173,7 @@ var _ = Describe("Database identity", func() {
 		old := openDBOnFS(ctx, disk)
 		writeSamples(ctx, old, 20, 1, 2)
 		held := bytesOf(ctx, old, keysOf(root))
-		Expect(old.Close()).To(Succeed())
+		Expect(old.Close(ctx)).To(Succeed())
 
 		db, closeDB = openConverted(ctx, disk)
 		id := db.Identity()
@@ -195,14 +195,14 @@ var _ = Describe("Database identity", func() {
 			for i := range telem.TimeStamp(10) {
 				writeSamples(ctx, old, 1+3*i, metaIndexCh.Key, metaDataCh.Key)
 			}
-			Expect(old.Close()).To(Succeed())
+			Expect(old.Close(ctx)).To(Succeed())
 			db := openDBOnFS(ctx, disk, cesium.WithPointerLog(), cesium.WithPartSize(1))
 			stop := StartRun(db.Run)
 			Eventually(func() []string { return layoutFiles(disk) }).
 				Should(ContainElement(MatchRegexp(`^[0-9a-f]{16}\.part$`)))
 			id := db.Identity().DB
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			// The undo renames the files of the channel directories, the logs, and the
 			// parts before the heads.
 			var heads []string
@@ -226,7 +226,7 @@ var _ = Describe("Database identity", func() {
 					cesium.WithIdentity(held),
 				)
 				if err == nil {
-					err = db.Close()
+					err = db.Close(ctx)
 				}
 				return err
 			}

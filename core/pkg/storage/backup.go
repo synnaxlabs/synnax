@@ -173,7 +173,11 @@ func (b *Backups) create(v string) (Backup, error) {
 	if err != nil {
 		return Backup{}, err
 	}
-	metaFiles, oldLayout, err := cesium.MetaFiles(ts)
+	metaFiles, err := cesium.MetaFiles(ts)
+	if err != nil {
+		return Backup{}, err
+	}
+	pointerLog, err := cesium.HoldsHead(ts)
 	if err != nil {
 		return Backup{}, err
 	}
@@ -201,7 +205,7 @@ func (b *Backups) create(v string) (Backup, error) {
 	// one even when an undo by an older Core left the files of an earlier conversion:
 	// that Core restores no backup without it.
 	dirs := []string{kvDir}
-	if oldLayout || converts(v) {
+	if !pointerLog || converts(v) {
 		dirs = append(dirs, cesiumDir)
 		for _, file := range metaFiles {
 			files = append(files, path.Join(cesiumDir, file))

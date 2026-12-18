@@ -41,31 +41,37 @@ func layoutFile(name string) bool {
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
-// database in fs, and whether fs is on the old layout. A copy of these files is a
-// backup of the old layout without telemetry. fs is not on the old layout when it holds
-// a head of the pointer log: a backup of that database holds no file of fs, and its
-// restore leaves fs as it is. No DB may be open on fs.
-func MetaFiles(fs xfs.FS) ([]string, bool, error) {
-	r := &recovery{fs: fs}
-	if _, err := r.list(); err != nil {
-		return nil, false, err
-	}
+// database in fs. A copy of these files is a backup of the old layout without
+// telemetry. No DB may be open on fs.
+func MetaFiles(fs xfs.FS) ([]string, error) {
 	keys, err := channelKeys(fs)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	files := make([]string, 0, len(keys))
 	for _, key := range keys {
 		file := path.Join(keyToDirName(key), meta.File)
 		exists, err := fs.Exists(file)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if exists {
 			files = append(files, file)
 		}
 	}
-	return files, len(r.heads) == 0, nil
+	return files, nil
+}
+
+// HoldsHead reports whether fs holds a head of the pointer log, also an incomplete one.
+// A root with no head is on the old layout: a backup of a root with a head holds no
+// file
+// of fs, and its restore leaves fs as it is. No DB may be open on fs.
+func HoldsHead(fs xfs.FS) (bool, error) {
+	r := &recovery{fs: fs}
+	if _, err := r.list(); err != nil {
+		return false, err
+	}
+	return len(r.heads) > 0, nil
 }
 
 // OrphansDir is the name of a directory in the root that holds channels which a caller
