@@ -552,7 +552,7 @@ class Synnax(framer.Client):
     @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
-        return opcua_.Client(client=self._transport.unary)
+        return opcua_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def can(self) -> can_.Client:

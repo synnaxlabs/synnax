@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, Synnax, task } from "@synnaxlabs/client";
+import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -92,13 +92,15 @@ const certificateInfoZ = z.object({
 
 export interface CertificateInfo extends z.infer<typeof certificateInfoZ> {}
 
-export const browseResponseZ = z.object({
-  channels: z.array(scannedNodeZ),
-  /** Whether the Driver stopped at a limit before it returned every child. */
-  truncated: z.boolean().default(false),
+/** @returns the node that a browse found, as the browser and the task forms hold it. */
+export const toScannedNode = ({
+  dataType,
+  ...rest
+}: opcua.server.Node): ScannedNode => ({
+  ...rest,
+  key: rest.nodeId,
+  dataType: dataType?.toString() ?? "",
 });
-
-export interface BrowseResponse extends z.infer<typeof browseResponseZ> {}
 
 export const certificatesResponseZ = z.object({
   current: certificateInfoZ,

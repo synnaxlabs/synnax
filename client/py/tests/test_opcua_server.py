@@ -102,6 +102,41 @@ class TestServerClient:
         with pytest.raises(sy.NotFoundError):
             client.opcua.servers.retrieve(uuid4())
 
+    def test_browse_missing_server(self, client: sy.Synnax) -> None:
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse(uuid4())
+
+    def test_browse_without_scan_task(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse(server)
+
+    def test_browse_node_types(self) -> None:
+        result = opcua.server.BrowseResult.model_validate(
+            {
+                "nodes": [
+                    {
+                        "node_id": "ns=2;s=Tank",
+                        "name": "Tank",
+                        "node_class": "Variable",
+                        "data_type": "float32",
+                        "is_array": False,
+                        "field": "",
+                    },
+                    {
+                        "node_id": "ns=2;s=Folder",
+                        "name": "Folder",
+                        "node_class": "Object",
+                        "data_type": "",
+                        "is_array": False,
+                    },
+                ]
+            }
+        )
+        assert result.nodes[0].data_type == sy.DataType.FLOAT32
+        assert result.nodes[1].data_type is None
+        assert not result.truncated
+
     def test_create_invalid_endpoint(self, client: sy.Synnax, rack: sy.Rack) -> None:
         server = new_server(rack)
         server.connection.endpoint = "http://localhost:4840"

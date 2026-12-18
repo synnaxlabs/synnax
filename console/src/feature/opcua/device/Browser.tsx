@@ -38,17 +38,11 @@ import { Details } from "@/feature/opcua/device/Details";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
 import { HaulPreview, resolveIcon } from "@/feature/opcua/device/HaulPreview";
 import {
-  BROWSE_COMMAND_TYPE,
-  type BrowseResponse,
-  browseResponseZ,
   nodeIdentity,
   type ScannedNode,
+  toScannedNode,
 } from "@/feature/opcua/device/scan";
-import {
-  type ScanTarget,
-  sendScanCommand,
-  targetArgs,
-} from "@/feature/opcua/device/scanCommand";
+import { type ScanTarget } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Section } from "@/platform/section";
 
@@ -109,7 +103,9 @@ const itemRenderProp = Component.renderProp(NodeItem);
 
 const SEARCH_ICON = <Icon.Search color={9} />;
 
-interface Browse extends BrowseResponse {
+interface Browse {
+  channels: ScannedNode[];
+  truncated: boolean;
   /** Why the children leave out the members of the node's structure. */
   warning?: string;
 }
@@ -119,17 +115,11 @@ const browseNodes = async (
   target: ScanTarget,
   parent?: ScannedNode,
 ): Promise<Browse> => {
-  const res = await sendScanCommand(client, target.rack, {
-    type: BROWSE_COMMAND_TYPE,
-    args: {
-      ...targetArgs(target),
-      node_id: parent?.nodeId ?? "",
-      field: parent?.field ?? "",
-    },
+  const { nodes, truncated, warning } = await client.opcua.servers.browse(target, {
+    nodeId: parent?.nodeId,
+    field: parent?.field,
   });
-  if (res.variant === "error") throw status.toError(res);
-  const warning = res.variant === "warning" ? res.description : undefined;
-  return { ...browseResponseZ.parse(res.details?.data), warning };
+  return { channels: nodes.map(toScannedNode), truncated, warning };
 };
 
 /**
