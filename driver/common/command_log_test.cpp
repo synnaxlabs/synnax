@@ -7,16 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <future>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
 
 #include "driver/common/command_log.h"
 #include "driver/common/testutil.h"
@@ -28,6 +37,40 @@ namespace {
 CommandLog create_log(const x::telem::Timestamp &now) {
     return {"heater (1)", {{1, "valve"}}, [&now] { return now; }};
 }
+
+/// @brief a log sink that holds each line of the task "heater (1)" until release().
+class BlockingSink final : public absl::LogSink {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+public:
+    /// @brief the lines that the sink took.
+    std::atomic<std::size_t> held{0};
+
+    BlockingSink() { absl::AddLogSink(this); }
+
+    ~BlockingSink() override {
+        this->release();
+        absl::RemoveLogSink(this);
+    }
+
+    void Send(const absl::LogEntry &entry) override {
+        if (!entry.text_message().contains("heater (1)")) return;
+        ++this->held;
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] { return this->released; });
+    }
+
+    /// @brief lets each held line and each later line through.
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
 }
 
 /// @brief it should show each command after the name of its channel, or after the key
@@ -138,9 +181,40 @@ TEST(CommandLog, LogShowsTaskAndSkippedLines) {
     InfoSink lines;
     for (std::size_t i = 0; i < CommandLog::MAX_LINES_PER_SECOND + 2; i++)
         log.log("retried a command");
-    EXPECT_EQ(lines.count("heater (1): retried a command"), 10);
+    ASSERT_EVENTUALLY_EQ(lines.count("heater (1): retried a command"), 10);
     now = now + x::telem::SECOND;
     log.log("dropped a command");
-    EXPECT_EQ(lines.count("heater (1): dropped a command (2 lines skipped)"), 1);
+    ASSERT_EVENTUALLY_EQ(
+        lines.count("heater (1): dropped a command (2 lines skipped)"),
+        1
+    );
+}
+
+/// @brief it should return from a log before the log writes the line, so a slow log
+/// does not hold up the write of a command.
+TEST(CommandLog, LogDoesNotWaitForTheLogToWrite) {
+    auto now = x::telem::Timestamp(x::telem::SECOND * 100);
+    auto log = create_log(now);
+    InfoSink lines;
+    BlockingSink slow;
+    auto logged = std::async(std::launch::async, [&log] {
+        log.log("sent valve=1: ok");
+    });
+    EXPECT_EQ(logged.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_EVENTUALLY_EQ(slow.held.load(), 1);
+    slow.release();
+    ASSERT_EVENTUALLY_EQ(lines.count("heater (1): sent valve=1: ok"), 1);
+}
+
+/// @brief it should write the lines that wait for the log before it closes.
+TEST(CommandLog, CloseWritesPendingLines) {
+    InfoSink lines;
+    {
+        auto now = x::telem::Timestamp(x::telem::SECOND * 100);
+        auto log = create_log(now);
+        log.log("sent valve=1: ok");
+        log.log("sent valve=0: ok");
+    }
+    EXPECT_EQ(lines.count("heater (1): sent valve="), 2);
 }
 }
