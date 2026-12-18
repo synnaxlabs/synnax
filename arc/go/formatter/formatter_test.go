@@ -1123,6 +1123,16 @@ var _ = Describe("Formatter", func() {
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
 		),
 		Entry(
+			"keeps the trailing comments of entries on their lines",
+			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)",
+			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)\n",
+		),
+		Entry(
+			"keeps the trailing comment of the default entry on its line",
+			"authority (\n    valve 100\n    200 // default note\n)",
+			"authority (\n    valve 100\n    200 // default note\n)\n",
+		),
+		Entry(
 			"default already at top stays",
 			"authority (200 valve 100)",
 			"authority (\n    200\n    valve 100\n)\n",
