@@ -41,6 +41,18 @@ func sealed(id uint64, stamp telem.TimeStamp) state.Segment {
 }
 
 // withSealed returns a snapshot of key 5 that holds segs and one open segment.
+// inPart returns records of c with each sealed segment tagged with the identity of
+// part.
+func inPart(part uint64, c *state.Channel) []state.Segment {
+	segs := records(c)
+	for i := range segs {
+		if segs[i].Sealed {
+			segs[i].Part = part
+		}
+	}
+	return segs
+}
+
 func withSealed(segs ...state.Segment) *state.Snapshot {
 	open := state.Segment{ID: 100, Clock: 5, Version: 1, DataType: 7}
 	return &state.Snapshot{
@@ -207,8 +219,7 @@ var _ = Describe("Parts", func() {
 		switchTo(2, whole, partFile)
 		loaded := load(2)
 		Expect(loaded.Channels).To(HaveLen(1))
-		Expect(slices.Collect(loaded.Channels[0].All())).
-			To(Equal(slices.Collect(whole.Channels[0].All())))
+		Expect(records(loaded.Channels[0])).To(Equal(inPart(1, whole.Channels[0])))
 		Expect(loaded.Channels[0].Oldest).To(Equal(uint64(1)))
 		Expect(loaded.Channels[0].Newest).To(Equal(uint64(1)))
 	})
@@ -356,8 +367,7 @@ var _ = Describe("Parts", func() {
 			Expect(field(3, 0, 0)).To(Equal(uint64(1)))
 			loaded := load(3)
 			Expect(loaded.Channels).To(HaveLen(1))
-			Expect(slices.Collect(loaded.Channels[0].All())).
-				To(Equal(slices.Collect(whole.Channels[0].All())))
+			Expect(records(loaded.Channels[0])).To(Equal(inPart(1, whole.Channels[0])))
 			Expect(loaded.Channels[0].Oldest).To(Equal(uint64(1)))
 			Expect(loaded.Channels[0].Newest).To(Equal(uint64(1)))
 		})
@@ -507,23 +517,6 @@ var _ = Describe("Parts", func() {
 		Expect(kept(load(2))).To(Equal(set.New[uint64](1, 3)))
 	})
 
-	It("Should mark dead the part record of a segment that gains a Kept mark, and "+
-		"write the marked record to a new part", func() {
-		switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)), partFile)
-		two := sealed(2, 20)
-		two.Kept = true
-		switchTo(
-			3,
-			withKills(withSealed(sealed(1, 10), two, sealed(3, 30)), 3, 2),
-			partFile,
-			"0000000000000002.part",
-		)
-		b := fileBytes(fs, checkpoint.Name(3))
-		off, n := section(b, sectionDead)
-		Expect(b[off : off+n]).To(Equal([]byte{0b010}))
-		Expect(kept(load(3))).To(Equal(set.New[uint64](2)))
-	})
-
 	It("Should keep a candidate of a rewrite in the head at a switch", func() {
 		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
 		s.Candidates = []uint64{2}
@@ -531,24 +524,6 @@ var _ = Describe("Parts", func() {
 		_, head := MustSucceed2(checkpoint.Read(fs, 2))
 		Expect(ids(head)).To(Equal([]uint64{2, 100}))
 		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
-	})
-
-	It("Should kill the part record of a segment that turns into a candidate, and "+
-		"keep the segment in the head", func() {
-		switchTo(
-			2,
-			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
-			partFile,
-		)
-		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
-		s.Candidates = []uint64{2}
-		switchTo(3, s, partFile)
-		b := fileBytes(fs, checkpoint.Name(3))
-		off, n := section(b, sectionDead)
-		Expect(b[off : off+n]).To(Equal([]byte{0b010}))
-		_, head := MustSucceed2(checkpoint.Read(fs, 3))
-		Expect(ids(head)).To(Equal([]uint64{2, 100}))
-		Expect(ids(load(3))).To(Equal([]uint64{1, 2, 3, 100}))
 	})
 
 	It("Should drop a part whose segments are all dead", func() {

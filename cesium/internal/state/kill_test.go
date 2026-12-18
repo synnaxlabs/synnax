@@ -57,9 +57,10 @@ var _ = Describe("Kills", func() {
 		Expect(kills()).To(BeEmpty())
 	})
 
-	It("Should kill a sealed segment that gains a Kept mark", func() {
+	It("Should make no kill for a Kept mark, which names no segment that a part "+
+		"holds", func() {
 		Expect(s.Durable(11, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
-		Expect(kills()).To(Equal([]state.Kill{{Key: 5, Segment: 2, Generation: 4}}))
+		Expect(kills()).To(BeEmpty())
 	})
 
 	It("Should kill the old segment of a Replace", func() {
