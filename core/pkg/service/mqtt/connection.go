@@ -1258,7 +1258,7 @@ func open(
 			if err != nil {
 				return nil, err
 			}
-			if err = nc.set(conn); err != nil {
+			if err := nc.set(conn); err != nil {
 				return nil, err
 			}
 			return conn, nil

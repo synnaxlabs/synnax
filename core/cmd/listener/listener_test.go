@@ -24,10 +24,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/tailscale"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+func addr(host string, port uint16) net.Address {
+	return net.Address{Host: host, Port: &port}
+}
 
 func listenerObj(address, source string) map[string]any {
 	return map[string]any{
@@ -47,12 +51,45 @@ var _ = Describe("Listener", func() {
 			viper.Set(listener.FlagListen, "localhost:9091")
 			configs := MustSucceed(listener.Parse())
 			Expect(configs).To(HaveLen(1))
-			Expect(configs[0].Address).To(Equal(address.Address("localhost:9091")))
+			Expect(configs[0].Address).To(Equal(addr("localhost", 9091)))
 			Expect(configs[0].Advertise).To(BeTrue())
 			Expect(configs[0].Cert.Source).To(Equal(file.SourceType))
 			Expect(configs[0].Cert.Cert).To(BeEmpty())
 			Expect(configs[0].Cert.Key).To(BeEmpty())
 		})
+
+		It("Should parse an unset flag as an empty address", func() {
+			viper.Reset()
+			configs := MustSucceed(listener.Parse())
+			Expect(configs).To(HaveLen(1))
+			Expect(configs[0].Address).To(Equal(net.Address{}))
+		})
+
+		It("Should parse a bracketed IPv6 address", func() {
+			viper.Set(listener.FlagListen, "[::1]:9091")
+			configs := MustSucceed(listener.Parse())
+			Expect(configs[0].Address).To(Equal(addr("::1", 9091)))
+		})
+
+		It("Should parse an address with no port that Validate rejects", func() {
+			viper.Set(listener.FlagListen, "localhost")
+			configs := MustSucceed(listener.Parse())
+			Expect(configs.Validate()).
+				To(MatchError(ContainSubstring("a listener requires a port")))
+		})
+
+		DescribeTable("Should reject a bad port",
+			func(listen any, msg string) {
+				viper.Set(listener.FlagListen, listen)
+				Expect(listener.Parse()).Error().To(MatchError(ContainSubstring(msg)))
+			},
+			Entry("scalar", "localhost:abc", `invalid --listen: invalid port "abc"`),
+			Entry(
+				"list",
+				[]any{listenerObj("localhost:65536", "auto")},
+				`invalid listen[0].address: invalid port "65536"`,
+			),
+		)
 
 		It("Should parse a list of listener objects", func() {
 			viper.Set(listener.FlagListen, []any{
@@ -69,7 +106,7 @@ var _ = Describe("Listener", func() {
 			})
 			configs := MustSucceed(listener.Parse())
 			Expect(configs).To(HaveLen(2))
-			Expect(configs[0].Address).To(Equal(address.Address("core01:9090")))
+			Expect(configs[0].Address).To(Equal(addr("core01", 9090)))
 			Expect(configs[0].Cert.Cert).To(Equal("d.crt"))
 			Expect(configs[0].Advertise).To(BeTrue())
 			Expect(configs[1].Cert.Source).To(Equal(tailscale.SourceType))
@@ -166,7 +203,7 @@ var _ = Describe("Listener", func() {
 				Expect(configs.Validate()).To(Succeed())
 				Expect(
 					configs.AdvertiseAddress(),
-				).To(Equal(address.Address("localhost:9091")))
+				).To(Equal(addr("localhost", 9091)))
 			},
 		)
 	})
@@ -174,8 +211,8 @@ var _ = Describe("Listener", func() {
 	Describe("Validate", func() {
 		It("Should accept a valid configuration", func() {
 			Expect(listener.Configs{
-				{Address: "a:9090"},
-				{Address: "b:9091"},
+				{Address: addr("a", 9090)},
+				{Address: addr("b", 9091)},
 			}.Validate()).To(Succeed())
 		})
 
@@ -185,22 +222,24 @@ var _ = Describe("Listener", func() {
 		})
 
 		It("Should reject an empty address", func() {
-			Expect(listener.Configs{{Address: ""}}.Validate()).
+			Expect(listener.Configs{{}}.Validate()).
 				To(MatchError(ContainSubstring("address")))
 		})
 
 		DescribeTable("Should accept a loopback listener on a loopback host",
-			func(addr address.Address) {
-				Expect(listener.Configs{{Address: addr, Loopback: true}}.Validate()).
+			func(a net.Address) {
+				Expect(listener.Configs{{Address: a, Loopback: true}}.Validate()).
 					To(Succeed())
 			},
-			Entry("localhost", address.Address("localhost:9090")),
-			Entry("127.0.0.1", address.Address("127.0.0.1:9090")),
+			Entry("localhost", addr("localhost", 9090)),
+			Entry("127.0.0.1", addr("127.0.0.1", 9090)),
 		)
 
 		It("Should reject a loopback listener on any other host", func() {
 			Expect(
-				listener.Configs{{Address: "core01:9090", Loopback: true}}.Validate(),
+				listener.Configs{
+					{Address: addr("core01", 9090), Loopback: true},
+				}.Validate(),
 			).
 				To(MatchError(ContainSubstring(
 					`a loopback listener must use the host localhost or 127.0.0.1, not "core01"`,
@@ -209,15 +248,15 @@ var _ = Describe("Listener", func() {
 
 		It("Should reject more than one advertised listener", func() {
 			Expect(listener.Configs{
-				{Address: "a:9090", Advertise: true},
-				{Address: "b:9091", Advertise: true},
+				{Address: addr("a", 9090), Advertise: true},
+				{Address: addr("b", 9091), Advertise: true},
 			}.Validate()).To(MatchError(ContainSubstring("at most one listener may advertise")))
 		})
 
 		It("Should reject duplicate addresses", func() {
 			Expect(listener.Configs{
-				{Address: "a:9090"},
-				{Address: "a:9090"},
+				{Address: addr("a", 9090)},
+				{Address: addr("a", 9090)},
 			}.Validate()).To(MatchError(ContainSubstring("duplicate listener address")))
 		})
 
@@ -225,7 +264,7 @@ var _ = Describe("Listener", func() {
 			func(source, certPath, keyPath string) {
 				Expect(listener.Configs{
 					{
-						Address: "a:9090",
+						Address: addr("a", 9090),
 						Cert: listener.CertConfig{
 							Source: source,
 							Cert:   certPath,
@@ -242,7 +281,7 @@ var _ = Describe("Listener", func() {
 		It("Should accept a cert and key path on the file source", func() {
 			Expect(listener.Configs{
 				{
-					Address: "a:9090",
+					Address: addr("a", 9090),
 					Cert: listener.CertConfig{
 						Source: file.SourceType,
 						Cert:   "n.crt",
@@ -257,11 +296,14 @@ var _ = Describe("Listener", func() {
 		It("Should reject a tailscale source on the advertised listener", func() {
 			Expect(listener.Configs{
 				{
-					Address:   "a:9090",
+					Address:   addr("a", 9090),
 					Cert:      listener.CertConfig{Source: tailscale.SourceType},
 					Advertise: true,
 				},
-				{Address: "b:9091", Cert: listener.CertConfig{Source: auto.SourceType}},
+				{
+					Address: addr("b", 9091),
+					Cert:    listener.CertConfig{Source: auto.SourceType},
+				},
 			}.ValidateAdvertiseSource()).
 				To(MatchError(ContainSubstring("advertised listener cannot use the Tailscale source")))
 		})
@@ -269,10 +311,13 @@ var _ = Describe("Listener", func() {
 		It("Should reject a tailscale source on the implicit first listener", func() {
 			Expect(listener.Configs{
 				{
-					Address: "a:9090",
+					Address: addr("a", 9090),
 					Cert:    listener.CertConfig{Source: tailscale.SourceType},
 				},
-				{Address: "b:9091", Cert: listener.CertConfig{Source: auto.SourceType}},
+				{
+					Address: addr("b", 9091),
+					Cert:    listener.CertConfig{Source: auto.SourceType},
+				},
 			}.ValidateAdvertiseSource()).
 				To(MatchError(ContainSubstring("advertised listener cannot use the Tailscale source")))
 		})
@@ -280,12 +325,12 @@ var _ = Describe("Listener", func() {
 		It("Should accept a tailscale source on a non-advertised listener", func() {
 			Expect(listener.Configs{
 				{
-					Address:   "a:9090",
+					Address:   addr("a", 9090),
 					Cert:      listener.CertConfig{Source: auto.SourceType},
 					Advertise: true,
 				},
 				{
-					Address: "b:9091",
+					Address: addr("b", 9091),
 					Cert:    listener.CertConfig{Source: tailscale.SourceType},
 				},
 			}.ValidateAdvertiseSource()).To(Succeed())
@@ -295,32 +340,32 @@ var _ = Describe("Listener", func() {
 	Describe("AdvertiseAddress", func() {
 		It("Should return the first listener when none advertise", func() {
 			Expect(listener.Configs{
-				{Address: "a:1"},
-				{Address: "b:2"},
-			}.AdvertiseAddress()).To(Equal(address.Address("a:1")))
+				{Address: addr("a", 1)},
+				{Address: addr("b", 2)},
+			}.AdvertiseAddress()).To(Equal(addr("a", 1)))
 		})
 
 		It("Should return the advertised listener", func() {
 			Expect(listener.Configs{
-				{Address: "a:1"},
-				{Address: "b:2", Advertise: true},
-			}.AdvertiseAddress()).To(Equal(address.Address("b:2")))
+				{Address: addr("a", 1)},
+				{Address: addr("b", 2), Advertise: true},
+			}.AdvertiseAddress()).To(Equal(addr("b", 2)))
 		})
 	})
 
 	Describe("AdvertiseIndex", func() {
 		It("Should return 0 when no listener advertises", func() {
 			Expect(listener.Configs{
-				{Address: "a:1"},
-				{Address: "b:2"},
+				{Address: addr("a", 1)},
+				{Address: addr("b", 2)},
 			}.AdvertiseIndex()).To(Equal(0))
 		})
 
 		It("Should return the index of the advertised listener", func() {
 			Expect(listener.Configs{
-				{Address: "a:1"},
-				{Address: "b:2"},
-				{Address: "c:3", Advertise: true},
+				{Address: addr("a", 1)},
+				{Address: addr("b", 2)},
+				{Address: addr("c", 3), Advertise: true},
 			}.AdvertiseIndex()).To(Equal(2))
 		})
 	})
@@ -328,15 +373,15 @@ var _ = Describe("Listener", func() {
 	Describe("Loopback", func() {
 		It("Should be true when every listener is loopback", func() {
 			Expect(listener.Configs{
-				{Address: "localhost:1", Loopback: true},
-				{Address: "127.0.0.1:2", Loopback: true},
+				{Address: addr("localhost", 1), Loopback: true},
+				{Address: addr("127.0.0.1", 2), Loopback: true},
 			}.Loopback()).To(BeTrue())
 		})
 
 		It("Should be false when any listener is not loopback", func() {
 			Expect(listener.Configs{
-				{Address: "localhost:1", Loopback: true},
-				{Address: "localhost:2"},
+				{Address: addr("localhost", 1), Loopback: true},
+				{Address: addr("localhost", 2)},
 			}.Loopback()).To(BeFalse())
 		})
 	})
@@ -370,12 +415,12 @@ var _ = Describe("Listener", func() {
 			func(insecure bool) {
 				listeners := MustSucceed(listener.Configs{
 					{
-						Address:  "localhost:9090",
+						Address:  addr("localhost", 9090),
 						Cert:     listener.CertConfig{Source: file.SourceType},
 						Loopback: true,
 					},
 					{
-						Address: "localhost:9091",
+						Address: addr("localhost", 9091),
 						Cert:    listener.CertConfig{Source: file.SourceType},
 					},
 				}.Resolve(prov, coreFC, insecure, false))
@@ -389,7 +434,7 @@ var _ = Describe("Listener", func() {
 		It("Should give the certificate source of each secure listener", func() {
 			listeners := MustSucceed(listener.Configs{
 				{
-					Address: "localhost:9090",
+					Address: addr("localhost", 9090),
 					Cert:    listener.CertConfig{Source: file.SourceType},
 				},
 			}.Resolve(prov, coreFC, false, false))
@@ -401,7 +446,7 @@ var _ = Describe("Listener", func() {
 		It("Should give no certificate source in insecure mode", func() {
 			listeners := MustSucceed(listener.Configs{
 				{
-					Address: "localhost:9090",
+					Address: addr("localhost", 9090),
 					Cert:    listener.CertConfig{Source: file.SourceType},
 				},
 			}.Resolve(prov, coreFC, true, false))
@@ -411,7 +456,10 @@ var _ = Describe("Listener", func() {
 
 		It("Should reject an unknown certificate source", func() {
 			Expect(listener.Configs{
-				{Address: "localhost:9090", Cert: listener.CertConfig{Source: "bogus"}},
+				{
+					Address: addr("localhost", 9090),
+					Cert:    listener.CertConfig{Source: "bogus"},
+				},
 			}.Resolve(prov, coreFC, false, false)).
 				Error().To(MatchError(ContainSubstring("unknown certificate source")))
 		})
@@ -421,7 +469,7 @@ var _ = Describe("Listener", func() {
 			func() {
 				listeners := MustSucceed(listener.Configs{
 					{
-						Address:   "localhost:9090",
+						Address:   addr("localhost", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},
@@ -436,7 +484,7 @@ var _ = Describe("Listener", func() {
 			func() {
 				listeners := MustSucceed(listener.Configs{
 					{
-						Address:   "localhost:9090",
+						Address:   addr("localhost", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},
@@ -451,7 +499,7 @@ var _ = Describe("Listener", func() {
 			func() {
 				Expect(listener.Configs{
 					{
-						Address:   "0.0.0.0:9090",
+						Address:   addr("0.0.0.0", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},
@@ -466,7 +514,7 @@ var _ = Describe("Listener", func() {
 			func() {
 				Expect(listener.Configs{
 					{
-						Address:   "0.0.0.0:9090",
+						Address:   addr("0.0.0.0", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},
@@ -481,7 +529,7 @@ var _ = Describe("Listener", func() {
 			func() {
 				listeners := MustSucceed(listener.Configs{
 					{
-						Address:   "node01.example-tailnet.ts.net:9090",
+						Address:   addr("node01.example-tailnet.ts.net", 9090),
 						Cert:      listener.CertConfig{Source: tailscale.SourceType},
 						Advertise: true,
 					},
@@ -490,15 +538,28 @@ var _ = Describe("Listener", func() {
 			},
 		)
 
+		It("Should sign an auto certificate for an advertised IPv6 host", func() {
+			listeners := MustSucceed(listener.Configs{
+				{
+					Address:   addr("::1", 9090),
+					Cert:      listener.CertConfig{Source: auto.SourceType},
+					Advertise: true,
+				},
+			}.Resolve(prov, coreFC, false, true))
+			c := MustSucceed(listeners[0].Source.GetCertificate(&tls.ClientHelloInfo{}))
+			leaf := MustSucceed(x509.ParseCertificate(c.Certificate[0]))
+			Expect(leaf.VerifyHostname("::1")).To(Succeed())
+		})
+
 		It("Should not check a listener that is not advertised", func() {
 			listeners := MustSucceed(listener.Configs{
 				{
-					Address:   "localhost:9090",
+					Address:   addr("localhost", 9090),
 					Cert:      listener.CertConfig{Source: file.SourceType},
 					Advertise: true,
 				},
 				{
-					Address: "0.0.0.0:9091",
+					Address: addr("0.0.0.0", 9091),
 					Cert:    listener.CertConfig{Source: file.SourceType},
 				},
 			}.Resolve(prov, coreFC, false, false))
@@ -518,7 +579,7 @@ var _ = Describe("Listener", func() {
 				extFC.LoaderConfig = lc
 				listeners := MustSucceed(listener.Configs{
 					{
-						Address:   "localhost:9090",
+						Address:   addr("localhost", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},
@@ -533,7 +594,7 @@ var _ = Describe("Listener", func() {
 			func() {
 				Expect(listener.Configs{
 					{
-						Address:   "localhost:9090",
+						Address:   addr("localhost", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},
@@ -549,7 +610,7 @@ var _ = Describe("Listener", func() {
 				mldsaFS = xfs.NewMem()
 				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 					FS:           mldsaFS,
-					Hosts:        []address.Address{"localhost:9090"},
+					Hosts:        []string{"localhost"},
 					KeyAlgorithm: cert.KeyAlgorithmMLDSA65,
 				}))
 				Expect(f.CreateCAPair()).To(Succeed())
@@ -565,7 +626,7 @@ var _ = Describe("Listener", func() {
 				}))
 				_, err := listener.Configs{
 					{
-						Address:   "localhost:9090",
+						Address:   addr("localhost", 9090),
 						Cert:      listener.CertConfig{Source: file.SourceType},
 						Advertise: true,
 					},

@@ -929,6 +929,18 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
     );
 }
 
+/// @brief it should report the samples of channels whose index the task did not
+/// control during the outage.
+TEST(SpoolLostTest, DescribesUncontrolledSamples) {
+    const auto health = spool_lost("/data/spool", {.uncontrolled_samples = 4}, {}, 0);
+    EXPECT_EQ(health.message, "Dropped spooled frames");
+    EXPECT_EQ(
+        health.description,
+        "The Driver dropped 4 spooled samples of channels whose index the task did "
+        "not control during the outage."
+    );
+}
+
 /// @brief it should keep the bytes that the spool cut from damaged segments in the
 /// warning of a later loss, which replaces the warning of the cut.
 TEST(SpoolLostTest, KeepsTheCutBytes) {

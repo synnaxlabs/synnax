@@ -149,7 +149,7 @@ func (s *Service) ResolveKeyOrName(
 		return nil, err
 	}
 	var matches []Status[any]
-	if err = s.NewRetrieve[any]().
+	if err := s.NewRetrieve[any]().
 		Where(MatchNames[any](keyOrName)).
 		Entries(&matches).
 		Exec(ctx, snap); err != nil {
@@ -203,7 +203,7 @@ func (s *Service) SetByKeyOrName(
 	if !Variant(variant).IsValid() {
 		return "", false, errors.Wrap(validate.ErrValidation, "invalid status variant")
 	}
-	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		matches, err := s.ResolveKeyOrName(ctx, tx, keyOrName)
 		if err != nil {
 			return err

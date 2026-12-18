@@ -714,6 +714,34 @@ TEST_F(AnalogReadTest, testTemporaryReadErrorRebuildsHardware) {
     EXPECT_EQ(make_hw_calls, 2);
 }
 
+/// @brief it should write no frame for a temporary read error, so the first frame
+/// written holds the samples of the read after the backoff.
+TEST_F(AnalogReadTest, testTemporaryReadErrorWritesNoFrame) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = daqmx::DEVICE_DISCONNECTED},
+                {.data = {0.5}}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        mock_factory->writes->size(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    rt->stop("stop_cmd", true);
+    const auto &first = mock_factory->writes->at(0);
+    ASSERT_FALSE(first.empty());
+    EXPECT_GT(first.series->at(0).size(), 0);
+}
+
 /// @brief it should show a read error that a restart does not fix, instead of
 /// restarting the hardware again and again with no warning.
 TEST_F(AnalogReadTest, testRestartReportsReadError) {

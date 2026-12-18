@@ -251,7 +251,7 @@ the valve to open". A `PUT` endpoint is always idempotent. Turn on **Idempotent*
 such as "toggle", "pulse", or "start".
 
 The task always sends a command again when it did not reach the device, such as when the
-connection is refused, or when the device answers 408, 429, or 503.
+connection is refused, or when the device answers 408, 425, 429, or 503.
 
 ### Redirects
 
@@ -275,12 +275,13 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, or 408, 429, or a 5xx code** -> the task keeps running and shows
+- **No answer, a connection closed with no reply, a reset connection over HTTP, or 408,
+  425, 429, or a 5xx code other than 501 and 505** -> the task keeps running and shows
   **Retrying command**, or **Dropped command** when it cannot send the command again.
   See the next items.
-- **Other codes, such as a 4xx code** -> the task stops after the other endpoints send
-  their commands. When a retry gets such a code, the task shows the error and stops at
-  the next command or at a stop.
+- **A reset connection over HTTPS, or other codes, such as a 4xx code, 501, or 505** ->
+  the task stops after the other endpoints send their commands. When a retry gets such a
+  failure, the task shows the error and stops at the next command or at a stop.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -295,11 +296,12 @@ again.
 <Problem.Item message={"Retrying command"}>
 <Problem.Cause>
 
-A request got no answer, or a 408, 429, or 5xx code, and the task can send it again (see
-[Retries](#retries)). The task keeps the latest command of that endpoint and sends it
-again, first after 100 ms, then with a wait that doubles up to 2 s. A newer command for
-the endpoint replaces it. The other endpoints still send their commands. A stop of the
-task drops the command.
+A request got no answer, a connection closed with no reply, a reset connection over HTTP
+(not HTTPS), or a 408, 425, 429, or 5xx code other than 501 and 505, and the task can
+send it again (see [Retries](#retries)). The task keeps the latest command of that
+endpoint and sends it again, first after 100 ms, then with a wait that doubles up to 2
+s. A newer command for the endpoint replaces it. The other endpoints still send their
+commands. A stop of the task drops the command.
 
 </Problem.Cause>
 <Problem.Fix>
