@@ -1506,9 +1506,7 @@ func appendDefault(
 		}
 		return append(constraints, "default=False")
 	case resolution.ValueKindInt:
-		// Type-aware: uuid with default 0 → UUID(int=0)
-		if resolution.PrimitiveBase(typeRef, table) == "uuid" &&
-			defaultVal.IntValue == 0 {
+		if isUUIDZero(typeRef, defaultVal, table) {
 			data.imports.addUUID("UUID")
 			return append(constraints, "default=UUID(int=0)")
 		}
@@ -1664,6 +1662,17 @@ func appendIdentDefault(
 	return constraints
 }
 
+// isUUIDZero reports whether val is the int 0 given as the default of a uuid-backed
+// type, which renders as UUID(int=0).
+func isUUIDZero(
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	table *resolution.Table,
+) bool {
+	return val.Kind == resolution.ValueKindInt && val.IntValue == 0 &&
+		resolution.PrimitiveBase(typeRef, table) == "uuid"
+}
+
 // pyDefaultLiteral renders a default value as a Python literal. typeRef is the
 // declared type of the value, used to resolve enum variants, array element
 // types, and nested struct field types. Arrays and structs recurse.
@@ -1680,6 +1689,10 @@ func pyDefaultLiteral(
 		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
+		if isUUIDZero(typeRef, val, table) {
+			data.imports.addUUID("UUID")
+			return "UUID(int=0)"
+		}
 		return strconv.FormatInt(val.IntValue, 10)
 	case resolution.ValueKindFloat:
 		return literal.Float(val.FloatValue)
@@ -1711,9 +1724,10 @@ func pyDefaultLiteral(
 		wrapper := resolveDistinctWrapper(elem, table, data)
 		for _, el := range val.Elements {
 			part := pyDefaultLiteral(elem, el, table, data)
-			if wrapper != "" && (el.Kind == resolution.ValueKindInt ||
-				el.Kind == resolution.ValueKindFloat ||
-				el.Kind == resolution.ValueKindString) {
+			if wrapper != "" && !isUUIDZero(elem, el, table) &&
+				(el.Kind == resolution.ValueKindInt ||
+					el.Kind == resolution.ValueKindFloat ||
+					el.Kind == resolution.ValueKindString) {
 				part = wrapper + "(" + part + ")"
 			}
 			parts = append(parts, part)
