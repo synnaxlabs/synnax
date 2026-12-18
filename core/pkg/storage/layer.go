@@ -568,13 +568,19 @@ func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Backups, *Update, erro
 		return nil, nil, err
 	}
 	if *cfg.UpdateDisabled {
-		return backups, nil, backups.checkCommitted(cfg.Version)
+		if err = backups.checkCommitted(cfg.Version); err != nil {
+			return nil, nil, err
+		}
+		return backups, nil, nil
 	}
 	if err = backups.checkUpdate(cfg.Version); err != nil {
 		return nil, nil, err
 	}
 	update, err := backups.checkVersion(cfg)
-	return backups, update, err
+	if err != nil {
+		return nil, update, err
+	}
+	return backups, update, nil
 }
 
 // ErrLocked is returned when another process holds the data directory. An open after

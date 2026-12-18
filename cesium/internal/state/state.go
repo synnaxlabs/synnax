@@ -172,25 +172,6 @@ func (c *Channel) Size() telem.Size {
 	return size
 }
 
-// WithRecords returns a Channel of the key of c with the segments of c that no part
-// holds and records, the live records that the parts of the range of c hold. It keeps
-// the Cuts, the range, and the Kills of c. It takes neither the PartedSize nor the
-// PartedLast, as its segments hold every record. The caller must not change records.
-func (c *Channel) WithRecords(records []Segment) *Channel {
-	segs := make([]Segment, 0, c.Len()+len(records))
-	for seg := range c.All() {
-		if seg.Part == 0 {
-			segs = append(segs, *seg)
-		}
-	}
-	segs = append(segs, records...)
-	slices.SortFunc(segs, func(a, b Segment) int { return cmp.Compare(a.ID, b.ID) })
-	out := NewChannel(c.Key, segs...)
-	out.Cuts, out.Kills = c.Cuts, c.Kills
-	out.Oldest, out.Newest, out.Parts = c.Oldest, c.Newest, c.Parts
-	return out
-}
-
 // addClock returns clocks with clock, in rising order. It returns clocks itself when
 // clocks holds clock, and a new array otherwise.
 func addClock(clocks []uint32, clock uint32) []uint32 {

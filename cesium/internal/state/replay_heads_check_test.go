@@ -10,6 +10,7 @@
 package state_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math/rand/v2"
@@ -60,7 +61,7 @@ func keyViewOf(ch *state.Channel, records []state.Segment) keyView {
 	if ch == nil {
 		return keyView{}
 	}
-	ch = ch.WithRecords(records)
+	ch = withRecords(ch, records)
 	if ch.Len() == 0 && ch.Oldest == 0 && len(ch.Kills) == 0 {
 		return keyView{}
 	}
@@ -114,9 +115,7 @@ func stateViewOf(s *state.State, cache *checkpoint.Cache) stateView {
 			continue
 		}
 		if ch.Oldest != 0 {
-			records[key] = MustSucceed(
-				cache.Range(key, ch.Parts, ch.Oldest, ch.Newest, ch.Kills),
-			)
+			records[key] = liveRecords(cache, key, ch)
 		}
 		if view := keyViewOf(ch, records[key]); view.Key != 0 {
 			v.Visible[key] = view
@@ -554,3 +553,44 @@ var _ = Describe("Check: the state replayed from its newest head and the live st
 		)
 	},
 )
+
+// liveRecords returns the live records of key in the parts of the range of ch, records
+// with no pointers included.
+func liveRecords(
+	cache *checkpoint.Cache,
+	key uint32,
+	ch *state.Channel,
+) []state.Segment {
+	GinkgoHelper()
+	var out []state.Segment
+	for _, p := range ch.Parts {
+		if p.ID < ch.Oldest || p.ID > ch.Newest {
+			continue
+		}
+		Expect(cache.Scan(
+			p,
+			func(k uint32) ([]state.Kill, bool) { return ch.Kills, k == key },
+			func(_ uint32, seg state.Segment) { out = append(out, seg) },
+		)).To(Succeed())
+	}
+	return out
+}
+
+// withRecords returns a copy of ch that holds its segments outside parts and records.
+func withRecords(ch *state.Channel, records []state.Segment) *state.Channel {
+	segs := make([]state.Segment, 0, ch.Len()+len(records))
+	for seg := range ch.All() {
+		if seg.Part == 0 {
+			segs = append(segs, *seg)
+		}
+	}
+	segs = append(segs, records...)
+	slices.SortFunc(
+		segs,
+		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
+	)
+	out := state.NewChannel(ch.Key, segs...)
+	out.Cuts, out.Kills = ch.Cuts, ch.Kills
+	out.Oldest, out.Newest, out.Parts = ch.Oldest, ch.Newest, ch.Parts
+	return out
+}

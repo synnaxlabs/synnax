@@ -181,7 +181,7 @@ func runParted(
 			if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
 				return false
 			}
-			return errors.Is(err, place.ErrCorrupt)
+			return errors.Is(err, place.ErrCorrupt) || skipped(err)
 		},
 	}))
 	if n := skips.Load(); n > 0 {

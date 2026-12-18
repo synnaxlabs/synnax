@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	pebblev1 "github.com/cockroachdb/pebble"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -276,6 +278,30 @@ var _ = Describe("Cesium identity", func() {
 		Expect(loses()).To(BeTrue())
 	})
 
+	It("Should remove the files of an uncommitted conversion when the metadata store "+
+		"of the backup is in the oldest format", func(ctx SpecContext) {
+		dir := newDataDir()
+		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
+		old := MustSucceed(pebblev1.Open(filepath.Join(dir, "kv"), &pebblev1.Options{
+			FormatMajorVersion: pebblev1.FormatMostCompatible,
+			Logger:             pebblekv.NewNoopLogger(),
+		}))
+		Expect(old.Close()).To(Succeed())
+		l, closeLayer := MustSucceed2(openOnLog(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		))
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(closeLayer()).To(Succeed())
+		name := onlyBackup(dir)
+		writeFile(filepath.Join(dir, updateMarkerFile), name+"\n0.63.0")
+		MustSucceed(newBackups(dir).Restore(name))
+		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())
+		Expect(entries(filepath.Join(dir, "cesium"))).
+			ToNot(ContainElement(HaveSuffix(".head")))
+	})
+
 	It("Should back up no Cesium file of the pointer log, and keep every Cesium file "+
 		"at the undo", func(ctx SpecContext) {
 		dir := newDataDir()
@@ -510,10 +536,8 @@ var _ = Describe("Cesium identity", func() {
 		cfg.PointerLogEnabled = new(true)
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(And(
 			markedBy(cesium.ErrIdentity),
-			MatchError(ContainSubstring("synnax repair --convert")),
-			MatchError(ContainSubstring("'synnax repair --adopt' after a lost or "+
-				"restored metadata store, or after a start on another telemetry "+
-				"directory, which keeps the files")),
+			MatchError(ContainSubstring("start it on the metadata store and the "+
+				"telemetry directory of the same Core")),
 		))
 		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
 		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())

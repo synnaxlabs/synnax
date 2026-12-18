@@ -233,8 +233,11 @@ func (r *recovery) newestHead(skip ...error) (checkpoint.Header, bool, error) {
 // its own header, since no head names one.
 func (r *recovery) logEmpty(generation uint64) (bool, error) {
 	b, ok, err := r.read(generation)
-	if err != nil || !ok {
-		return true, err
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
 	}
 	db, ok := log.HeaderDB(b)
 	if !ok {

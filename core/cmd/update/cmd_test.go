@@ -233,6 +233,33 @@ var _ = Describe("Update", func() {
 				))
 			})
 
+			It("Should stop with no question when the input is a file, not a "+
+				"terminal", func() {
+				in := filepath.Join(dir, "answers")
+				Expect(os.WriteFile(in, []byte("y\n"), 0o600)).To(Succeed())
+				f := MustSucceed(os.Open(in))
+				DeferCleanup(func() { Expect(f.Close()).To(Succeed()) })
+				var out bytes.Buffer
+				cmd := update.NewCmd(release.DefaultConfig)
+				cmd.SetIn(f)
+				cmd.SetOut(&out)
+				cmd.SetErr(io.Discard)
+				cmd.SetArgs([]string{
+					"undo",
+					"--data", dir,
+					"--log-file-path", filepath.Join(dir, "logs", "synnax.log"),
+				})
+				Expect(
+					cmd.Execute(),
+				).To(MatchError(ContainSubstring("again with --yes")))
+				Expect(out.String()).To(SatisfyAll(
+					ContainSubstring("The telemetry written after that update is lost"),
+					Not(ContainSubstring("[y/N]")),
+				))
+				Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).
+					To(BeEquivalentTo("0.60.0"))
+			})
+
 			It("Should ask before the restore of a named backup", func() {
 				out, err := runIn("n\n", "undo", "0000000001-0.62.0")
 				Expect(out).To(ContainSubstring("Undo anyway? [y/N] "))

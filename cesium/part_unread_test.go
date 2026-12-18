@@ -646,8 +646,12 @@ var _ = Describe("Unread parts", func() {
 		r.close(ctx)
 		r.fail(partFile)
 		r.open(ctx)
+		cause := readError(MatchError(errPartRead))
+		Eventually(r.failures).Should(ContainElement(cause))
+		failed := len(r.failures())
 		changes := observeHistory(r.db)
 		Expect(r.write(ctx, 5)).To(Succeed())
+		Expect(r.failures()[failed:]).To(ContainElement(cause))
 		var first, second cesium.HistoryChange
 		Eventually(changes).Should(Receive(&first))
 		Eventually(changes).Should(Receive(&second))

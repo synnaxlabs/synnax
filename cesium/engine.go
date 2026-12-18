@@ -1068,8 +1068,8 @@ func (e *engine) nextPointer(
 	return next, ok, err
 }
 
-// partAfter confirms a possible backfill against parts alone. A failed read leaves the
-// change possible.
+// partAfter confirms a possible backfill against parts alone. A failed read goes to the
+// error handler and leaves the change possible.
 func (e *engine) partAfter(key ChannelKey, from telem.TimeStamp) bool {
 	count := e.register()
 	defer e.unregister(count)
@@ -1078,7 +1078,11 @@ func (e *engine) partAfter(key ChannelKey, from telem.TimeStamp) bool {
 		return false
 	}
 	_, found, err := e.ckpt.Cache().Next(ch, from, state.Ref{})
-	return found || err != nil
+	if err != nil {
+		e.errorHandler(err)
+		return true
+	}
+	return found
 }
 
 // The caller keeps a registered count until it finishes reading the parts of ch.
@@ -1102,7 +1106,10 @@ func (e *engine) loadNext(
 		return ch, next, found, nil
 	}
 	next, found, err := e.ckpt.Cache().Next(ch, from, next)
-	return ch, next, found, err
+	if err != nil {
+		return nil, state.Ref{}, false, err
+	}
+	return ch, next, found, nil
 }
 
 // nextHeld returns the pointer that nextPointer returns, of those of the segments that
