@@ -44,16 +44,17 @@ a job that the pull request's CI runs. Reads go through the retrying gh_api.sh, 
 write is sent one time.
 
 Slack posts only when a person should act. From a push to main or Nightly, it posts a
-new failure of one test, with the issue it filed; a new job failure with no single test;
-and a known flake with no open issue and no open fix. From any run, it posts a known
+new failure of one test; a new job failure with no single test; and a known flake with
+no open issue and no open fix. From any run, it posts a known
 flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. A Nightly with
 only infra faults that the sweep cannot rerun gets one line, one time. It does not post
 a failure in the merge queue, since the queue tells its author, a known flake with an
 open issue below that rate, any other infra fault, a job that an earlier successful
 sweep handled, or a run it could not read. A failure that a digest posted in the last
-REPOST, or RUN_REPOST for a whole Nightly, is not posted again. A run with more than one
-job failure and no single test gets one line. When nothing qualifies, it does not post.
-Each sweep keeps the posted failures in an annotation for the next.
+REPOST, or RUN_REPOST for a whole Nightly, is not posted again. Each line names one test
+or one job, its first error, and its job, or the open pull request that fixes it. When
+nothing qualifies, it does not post. Each sweep keeps the posted failures in an
+annotation for the next.
 
 It writes to <out>:
 
@@ -140,6 +141,8 @@ AGAIN = "Failed again."
 # The outcome of a run that the sweep reran.
 RERUN = "rerun"
 MAX_SLACK = 3_500
+# The longest error that one line shows.
+MAX_CAUSE = 160
 # The job names that one line shows before it counts the rest.
 MAX_NAMES = 3
 RUN_FIELDS = (
@@ -170,6 +173,8 @@ class Failure:
     test: FailedTest | None = None
     note: str = ""
     issue: int | None = None
+    # An open pull request that names the test's file as a flake fix.
+    fix: int | None = None
     # The pull request of a merge queue run.
     pr: int | None = None
     # The pull request's own CI does not run the job.
@@ -723,7 +728,11 @@ class Sweep:
         if run["conclusion"] == "startup_failure":
             job = {"id": 0, "name": run["name"], "html_url": run["html_url"]}
             verdict = Verdict(
-                kind="unknown", reason="startup failure", tests=(), tail=""
+                kind="unknown",
+                reason="startup failure",
+                tests=(),
+                tail="",
+                error="startup failure",
             )
             return [Failure(run=run, job=job, verdict=verdict, category="new")]
         match = _QUEUE.match(run["head_branch"] or "")
@@ -866,6 +875,7 @@ def sweep(
             for f in failures:
                 if f.test and f.category in ("new", "known"):
                     note = sweeper.known(f.test)
+                    f.fix = sweeper.fix_pr(f.test)
                     f.category, f.note = ("known", note) if note else ("new", "")
                     if not f.held:
                         sweeper.file(f)
@@ -938,9 +948,22 @@ def _slack(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _cause(failure: Failure) -> str:
+    """Returns the first error of failure on one line, at most MAX_CAUSE long."""
+    verdict = failure.verdict
+    if failure.test:
+        text = verdict.causes.get(failure.test.key(), "")
+    elif verdict.tests:
+        text = f"{len(verdict.tests)} tests failed, first {verdict.tests[0].key()}"
+    else:
+        text = verdict.error
+    text = " ".join(text.replace("`", "'").split())
+    return text[: MAX_CAUSE - 1] + "…" if len(text) > MAX_CAUSE else text
+
+
 def _line(group: list[Failure], repo_url: str) -> str:
-    """Returns one line for the failures of one test, of one cause in one job, or of
-    the jobs of one run that failed with no single test."""
+    """Returns one line for the failures of one test, of one job, or of the infra
+    faults of one run."""
     first = group[0]
     if first.category == "infra":
         run = first.run
@@ -949,36 +972,29 @@ def _line(group: list[Failure], repo_url: str) -> str:
             cause = "has only infrastructure faults and got no rerun"
         jobs = _slack(names([f.job for f in group]))
         return f"• `{_slack(run['name'])}` {cause}: {jobs}, <{run['html_url']}|run>"
-    if not first.test and len({f.job["name"] for f in group}) > 1:
-        run = first.run
-        return (
-            f"• `{_slack(run['name'])}`: {len(group)} jobs failed with no single "
-            f"test, <{run['html_url']}|run>"
-        )
-    name = first.test.key() if first.test else f"{first.job['name']}: {first.what()}"
+    if first.test:
+        name = first.test.key()
+    elif first.job["name"] == first.run["name"]:
+        name = first.job["name"]
+    else:
+        name = f"{first.run['name']} / {first.job['name']}"
     n = first.recent or len(group)
     count = f"{n} failure{'' if n == 1 else 's'}"
     if first.recent:
         count += f" in {int(RATE_WINDOW.total_seconds() // 3600)} hours"
-    if first.issue:
-        link = f"<{repo_url}/issues/{first.issue}|#{first.issue}>"
-    else:
-        link = f"<{first.job['html_url']}|job>"
-    return f"• `{_slack(name)}`: {count}, {link}"
+    line = f"• `{_slack(name)}`: {count}, <{first.job['html_url']}|job>"
+    if first.fix:
+        line += f", fix open in <{repo_url}/pull/{first.fix}|#{first.fix}>"
+    cause = _cause(first)
+    return f"{line}. Error: `{_slack(cause)}`" if cause else line
 
 
 def _groups(shown: list[Failure]) -> list[list[Failure]]:
-    """Returns the failures of each digest line: one test, one cause in one job, or
-    the jobs of one run that failed with no single test."""
-    runs: dict[int, list[Failure]] = {}
-    for f in shown:
-        if not f.test:
-            runs.setdefault(f.run["id"], []).append(f)
+    """Returns the failures of each digest line: one test, one job, or the infra faults
+    of one run."""
     groups: dict[str, list[Failure]] = {}
     for f in shown:
-        whole = runs.get(f.run["id"], [])
-        one = len(whole) > 1 or f.category == "infra"
-        key = f"run {f.run['id']}" if not f.test and one else f.group()
+        key = f"run {f.run['id']}" if f.category == "infra" else f.group()
         groups.setdefault(key, []).append(f)
     return list(groups.values())
 
@@ -991,15 +1007,13 @@ class Digest:
     sent: dict[str, int]
 
 
-def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
+def digest(result: Result, repo_url: str) -> Digest | None:
     """Returns the Slack text of the failures that a person should act on and that no
     earlier digest posted, while that post is kept, or None when there are none."""
     shown = [f for f in result.failures if f.alert and not f.repeat]
     if not shown:
         return None
-    lines: list[tuple[str, list[Failure]]] = [
-        (f"*CI failures since {since:%H:%M} UTC*", [])
-    ]
+    lines: list[tuple[str, list[Failure]]] = [("*CI failures*", [])]
     lines += [(_line(g, repo_url), g) for g in _groups(shown)]
     size = len(lines[0][0])
     end = 1
@@ -1050,14 +1064,13 @@ def report(
     out: Path,
     result: Result,
     before: dict[str, dict[str, Any]],
-    since: datetime,
     until: datetime,
     repo_url: str,
 ) -> None:
     """Writes slack.json, posts.txt, posts.sent.txt, and summary.md to out."""
     kept = repeats(result, before, until)
     _notice(out / "posts.txt", kept)
-    post = digest(result, since, repo_url)
+    post = digest(result, repo_url)
     if post:
         (out / "slack.json").write_text(json.dumps({"text": post.text}))
         _notice(out / "posts.sent.txt", record(kept, post.sent, until))
@@ -1093,7 +1106,6 @@ def main(argv: list[str]) -> None:
         args.out,
         result,
         posted(gh.api, repo),
-        since,
         until,
         f"https://github.com/{repo}",
     )

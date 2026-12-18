@@ -123,6 +123,13 @@ _ERROR_WORD = re.compile(
 # The lines kept before and after the first error of a test.
 _BEFORE = 10
 _AFTER = 50
+_GH_ERROR = "##[error]"
+# A line that tells what went wrong, such as `TimeoutError: …` or `panic: …`.
+_CAUSE = re.compile(
+    r"\b\w*(?:Error|Exception)\b:|^\s*(?:panic:|\[FAILED\]|Expected\b)|\bERROR:"
+)
+# The start of a conductor line: its time and the name of its test.
+_PREFIX = re.compile(r"^\d\d:\d\d:\d\d\.\d+ \| \S+ > ")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -150,6 +157,11 @@ class Verdict:
     # The lines around the first error of each test, by its key, where the log names
     # the test next to the error.
     errors: dict[str, str] = field(default_factory=dict)
+    # The line that tells the first error of each test in errors, by its key.
+    causes: dict[str, str] = field(default_factory=dict)
+    # The first error that GitHub logged other than the exit code of a step, or else
+    # the last line of the step that failed.
+    error: str = ""
 
 
 def clean(log: str) -> list[str]:
@@ -275,10 +287,13 @@ def _tail(lines: list[str]) -> str:
     return "\n".join(_step(lines)[-_TAIL_LINES:]).strip()
 
 
-def _errors(lines: list[str], tests: tuple[FailedTest, ...]) -> dict[str, str]:
-    """Returns the lines around the first line that names each test and an error. A
-    test whose short name is the same as that of another failed test gets none, since
-    the log does not tell which of them printed the error."""
+def _errors(
+    lines: list[str], tests: tuple[FailedTest, ...]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Returns the lines around the first line that names each test and an error, and
+    the first line from there that tells the error. A test whose short name is the same
+    as that of another failed test gets none, since the log does not tell which of them
+    printed the error."""
     step = _step(lines)
     needles = {
         test: _NAME_END.split(test.name.removeprefix("integration "))[-1]
@@ -286,6 +301,7 @@ def _errors(lines: list[str], tests: tuple[FailedTest, ...]) -> dict[str, str]:
     }
     counts = Counter(needles.values())
     found = {}
+    causes = {}
     for test, needle in needles.items():
         if len(needle) < 4 or counts[needle] > 1:
             continue
@@ -302,7 +318,26 @@ def _errors(lines: list[str], tests: tuple[FailedTest, ...]) -> dict[str, str]:
         if at is not None:
             lines_around = step[max(0, at - _BEFORE) : at + _AFTER]
             found[test.key()] = "\n".join(lines_around).strip()
-    return found
+            cause = next((c for c in step[at : at + _AFTER] if _CAUSE.search(c)), "")
+            if cause:
+                causes[test.key()] = _PREFIX.sub("", cause).strip()
+    return found, causes
+
+
+def _error(lines: list[str]) -> str:
+    """Returns the first error that GitHub logged other than the exit code of a step,
+    or else the last line of the step that failed."""
+    errors = [
+        line.removeprefix(_GH_ERROR).strip()
+        for line in lines
+        if line.startswith(_GH_ERROR) and not line.startswith(_STEP_FAILED)
+    ]
+    if errors:
+        return errors[0]
+    if not any(line.startswith(_STEP_FAILED) for line in lines):
+        return ""
+    step = [line.strip() for line in _step(lines) if line.strip()]
+    return step[-1] if step else ""
 
 
 def _cause(causes: tuple[tuple[str, str], ...], text: str) -> str | None:
@@ -314,26 +349,32 @@ def read(log: str, annotations: str = "") -> Verdict:
     lines = clean(log)
     text = "\n".join([*clean(annotations), *lines])
     tail = _tail(lines) or annotations.strip()
+    error = _error(lines)
     if any(_COLLATERAL.match(line) for line in lines):
         return Verdict(
             kind="collateral", reason="group left the queue", tests=(), tail=tail
         )
     hard = _cause(_HARD, text)
     if hard:
-        return Verdict(kind="infra", reason=hard, tests=(), tail=tail)
+        return Verdict(kind="infra", reason=hard, tests=(), tail=tail, error=error)
     tests = tuple(failed_tests(lines))
     if tests:
+        errors, causes = _errors(lines, tests)
         return Verdict(
             kind="tests",
             reason="tests failed",
             tests=tests,
             tail=tail,
-            errors=_errors(lines, tests),
+            errors=errors,
+            causes=causes,
+            error=error,
         )
     soft = _cause(_SOFT, text)
     if soft:
-        return Verdict(kind="infra", reason=soft, tests=(), tail=tail)
-    return Verdict(kind="unknown", reason="no test failed", tests=(), tail=tail)
+        return Verdict(kind="infra", reason=soft, tests=(), tail=tail, error=error)
+    return Verdict(
+        kind="unknown", reason="no test failed", tests=(), tail=tail, error=error
+    )
 
 
 def _stem(path: str) -> str:

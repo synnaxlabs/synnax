@@ -271,6 +271,41 @@ class TestRead:
         assert "test_read: AssertionError: wrong value" in error
 
 
+class TestCause:
+    def test_should_name_the_error_line_of_an_integration_test(self) -> None:
+        verdict = read(fixture("integration"))
+        cause = verdict.causes["integration task/ni_counter_read_forms"]
+        assert cause.startswith("ERROR: Locator.wait_for: InvalidSelectorError:")
+
+    def test_should_name_the_error_line_of_each_vitest_test(self) -> None:
+        causes = list(read(fixture("vitest")).causes.values())
+        assert causes == [
+            "TimeoutError: locator.hover: Timeout 14894ms exceeded.",
+            'AssertionError: expected "more" to be called 1 times, but got 2 times',
+        ]
+
+    def test_should_name_the_first_error_that_github_logged(self) -> None:
+        log = (
+            "##[error]The action 'Test' has timed out after 25 minutes.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        assert read(log).error == "The action 'Test' has timed out after 25 minutes."
+
+    def test_should_name_the_last_line_of_the_failed_step(self) -> None:
+        log = (
+            "##[group]Run check.sh\n"
+            "The check uses TypeScript 5.8.3\n"
+            "\n"
+            "##[error]Process completed with exit code 1.\n"
+            "Post job cleanup.\n"
+            "cleanup output\n"
+        )
+        assert read(log).error == "The check uses TypeScript 5.8.3"
+
+    def test_should_name_no_error_when_no_step_failed(self) -> None:
+        assert read("main.go:3:1: syntax error").error == ""
+
+
 class TestReadInfra:
     def test_should_find_a_lost_runner_in_the_annotations(self) -> None:
         verdict = read("", LOST)

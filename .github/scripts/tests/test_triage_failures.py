@@ -52,6 +52,23 @@ UNTIL = SINCE + timedelta(minutes=30)
 QUEUE = "gh-readonly-queue/main/pr-10735-39bcfc903e943677ac9038f32a44c3d96e23a07f"
 LOST = "The self-hosted runner: bot-3 lost communication with the server."
 BAZEL = "//driver/modbus/device:device_test                FAILED in 7.1s\n"
+LOCATOR = (
+    "ERROR: Locator.wait_for: InvalidSelectorError: Error while parsing selector"
+    " 'option[name=/^Radians/s$/i]' - unexpected symbol \"$\" at position 23 during"
+    " parsing…"
+)
+SUPPORT_WINDOW = (
+    "##[group]Run scripts/check_declarations_ts.sh --window\n"
+    "##[endgroup]\n"
+    "The check uses TypeScript 5.8.3: change versions to 5.9.3\n"
+    "##[error]Process completed with exit code 1.\n"
+    "Post job cleanup.\n"
+)
+STEP_TIMEOUT = (
+    "Running the tests\n"
+    "##[error]The action 'Test in WebKit' has timed out after 25 minutes.\n"
+    "##[error]Process completed with exit code 1.\n"
+)
 
 
 def fixture(name: str) -> str:
@@ -151,7 +168,7 @@ def run_sweep(fake: Api, dry_run: bool = False) -> tuple[Sweep, Result]:
 
 
 def slack(result: Result) -> str | None:
-    post = digest(result, SINCE, URL)
+    post = digest(result, URL)
     return post.text if post else None
 
 
@@ -253,7 +270,7 @@ class TestSweep:
         assert [f.category for f in result.failures] == ["infra"]
         assert result.reruns == {1: "rerun"}
         assert len(fake.posted(r"runs/1/rerun-failed-jobs$")) == 1
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_not_rerun_when_the_merge_group_is_gone(self) -> None:
         fake = api(
@@ -267,7 +284,7 @@ class TestSweep:
             1: "not rerun: the group left the queue; requeue #10735 if it left"
         }
         assert fake.posted("rerun") == []
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
         assert "requeue #10735" in summary(result)
 
     def test_should_not_rerun_a_second_attempt(self) -> None:
@@ -306,7 +323,7 @@ class TestSweep:
             ("own", "also failed on #10735")
         ]
         assert fake.posted("issues") == []
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_note_a_queue_only_job_of_one_pull_request(self) -> None:
         fake = api(
@@ -390,7 +407,7 @@ class TestSweep:
         _, result = run_sweep(fake)
         assert [f.seen for f in result.failures] == [True]
         assert fake.posted("issues") == []
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_drop_a_job_whose_group_left_the_queue(self) -> None:
         fake = api(
@@ -438,9 +455,9 @@ class TestSweep:
         ]
         text = slack(result)
         assert text is not None
-        assert text == (
-            "*CI failures since 15:00 UTC*\n"
-            f"• `{key}`: 2 failures, <{URL}/issues/77|#77>"
+        assert (
+            text
+            == f"*CI failures*\n• `{key}`: 2 failures, <{URL}/actions/runs/1/job/5|job>"
         )
 
     def test_should_put_the_error_of_the_test_in_its_issue(self) -> None:
@@ -573,7 +590,7 @@ class TestSweep:
         _, result = run_sweep(fake)
         assert [r["id"] for r in result.errors] == [3]
         assert result.reruns == {1: "rerun"}
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
         assert result.unread == {3: 1}
         assert (
             f"| error | [CI]({URL}/actions/runs/3) | not read | try 1 of 3; the next"
@@ -618,7 +635,7 @@ class TestSweep:
         _, result = run_sweep(fake)
         assert result.failures == []
         assert result.unread == {1: 1}
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_read_an_unread_run_again(self) -> None:
         old = run(3, updated_at=(SINCE - timedelta(hours=1)).isoformat())
@@ -656,7 +673,7 @@ class TestSweep:
         result = sweep(sweeper, SINCE, UNTIL, {3: 2})
         assert result.unread == {}
         assert [r["id"] for r in result.given_up] == [3]
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
         assert (
             f"| error | [Run]({URL}/actions/runs/3) | not read | given up after 3"
             " sweeps |"
@@ -705,7 +722,7 @@ class TestHold:
             (True, None, False),
         ]
         assert fake.posted("issues") == []
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
         assert "each merge group that failed it holds #10735" in summary(result)
         assert result.holds == {self.KEY: {"prs": [10735], "since": UNTIL.isoformat()}}
 
@@ -859,8 +876,7 @@ class TestDispatchedNightly:
         [create] = fake.posted(r"issues$")
         assert f"title=Flaky test: {self.KEY}" in create
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
-            f"• `{self.KEY}`: 1 failure, <{URL}/issues/77|#77>"
+            f"*CI failures*\n• `{self.KEY}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
         )
 
     def test_should_comment_on_the_issue_of_a_scheduled_failure(self) -> None:
@@ -947,19 +963,23 @@ class TestDigest:
         )
         _, result = run_sweep(fake)
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
+            "*CI failures*\n"
             "• `integration task/ni_counter_read_forms`: 2 failures, "
-            f"<{URL}/issues/77|#77>"
+            f"<{URL}/actions/runs/1/job/6|job>. Error: `{LOCATOR}`"
         )
 
-    def test_should_put_the_jobs_of_one_run_on_one_line(self) -> None:
-        jobs = [job(5, "Integration / build (windows)"), job(6, "lint / Go")]
-        fake = self.main_api({3: jobs}, "main.go:3:1: syntax error")
+    def test_should_put_each_job_of_one_run_on_its_own_line(self) -> None:
+        jobs = [job(5, "Check the TypeScript support window"), job(6, "TS / Test")]
+        fake = self.main_api({3: jobs}, SUPPORT_WINDOW)
+        fake.routes = {r"jobs/6/logs$": STEP_TIMEOUT, **fake.routes}
         _, result = run_sweep(fake)
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
-            "• `Nightly`: 2 jobs failed with no single test, "
-            f"<{URL}/actions/runs/3|run>"
+            "*CI failures*\n"
+            "• `Nightly / Check the TypeScript support window`: 1 failure, "
+            f"<{URL}/actions/runs/1/job/5|job>. Error: `The check uses TypeScript"
+            " 5.8.3: change versions to 5.9.3`\n"
+            f"• `Nightly / TS / Test`: 1 failure, <{URL}/actions/runs/1/job/6|job>."
+            " Error: `The action 'Test in WebKit' has timed out after 25 minutes.`"
         )
 
     def test_should_put_one_job_that_failed_in_two_runs_on_one_line(self) -> None:
@@ -969,9 +989,8 @@ class TestDigest:
         )
         _, result = run_sweep(fake)
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
-            f"• `{name}: no test failed`: 2 failures, "
-            f"<{URL}/actions/runs/1/job/6|job>"
+            "*CI failures*\n"
+            f"• `Nightly / {name}`: 2 failures, <{URL}/actions/runs/1/job/6|job>"
         )
 
     def test_should_keep_a_test_apart_from_the_jobs_of_its_run(self) -> None:
@@ -988,10 +1007,11 @@ class TestDigest:
         fake.routes = {r"jobs/5/logs$": fixture("integration"), **fake.routes}
         _, result = run_sweep(fake)
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
+            "*CI failures*\n"
             "• `integration task/ni_counter_read_forms`: 1 failure, "
-            f"<{URL}/issues/77|#77>\n"
-            f"• `CI`: 2 jobs failed with no single test, <{URL}/actions/runs/1|run>"
+            f"<{URL}/actions/runs/1/job/5|job>. Error: `{LOCATOR}`\n"
+            f"• `CI / lint / Go`: 1 failure, <{URL}/actions/runs/1/job/6|job>\n"
+            f"• `CI / lint / Python`: 1 failure, <{URL}/actions/runs/1/job/7|job>"
         )
 
     def test_should_not_post_a_merge_group_failure(self) -> None:
@@ -1012,7 +1032,7 @@ class TestDigest:
         _, result = run_sweep(fake)
         assert [f.issue for f in result.failures] == [77, 77]
         assert len(fake.posted(r"issues$")) == 1
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
 
 class TestSlack:
@@ -1059,13 +1079,14 @@ class TestSlack:
         _, result = run_sweep(fake)
         assert [(f.category, f.alert) for f in result.failures] == [("known", False)]
         assert len(fake.posted(r"issues/12/comments$")) == 1
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_post_a_known_flake_that_reaches_the_rate(self) -> None:
         _, result = run_sweep(self.known(RATE - 1))
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
-            f"• `{self.KEY}`: {RATE} failures in 24 hours, <{URL}/issues/12|#12>"
+            "*CI failures*\n"
+            f"• `{self.KEY}`: {RATE} failures in 24 hours, "
+            f"<{URL}/actions/runs/1/job/5|job>. Error: `{LOCATOR}`"
         )
 
     def test_should_count_the_failures_the_last_sweep_wrote(self) -> None:
@@ -1083,11 +1104,11 @@ class TestSlack:
         fake.routes[r"issues\?labels=flake"] = lines(issue)
         _, result = run_sweep(fake)
         assert [(f.category, f.alert) for f in result.failures] == [("known", False)]
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_post_the_rate_only_once(self) -> None:
         _, result = run_sweep(self.known(RATE))
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def queue_break(self, *heads: str) -> Api:
         """Returns a sweep where a job with no single failed test failed in the merge
@@ -1108,13 +1129,13 @@ class TestSlack:
     def test_should_not_post_a_queue_break_of_one_pull_request(self) -> None:
         _, result = run_sweep(self.queue_break(QUEUE, QUEUE))
         assert [f.category for f in result.failures] == ["new", "new"]
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def test_should_not_post_a_queue_break_across_pull_requests(self) -> None:
         other = "gh-readonly-queue/main/pr-10736-f00"
         _, result = run_sweep(self.queue_break(QUEUE, other))
         assert [f.category for f in result.failures] == ["new", "new"]
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     @pytest.mark.parametrize("main", [True, False])
     def test_should_post_a_failure_that_a_failed_sweep_filed_only_on_main(
@@ -1131,7 +1152,7 @@ class TestSlack:
         _, result = run_sweep(fake)
         assert [(f.seen, f.alert) for f in result.failures] == [(True, main)]
         assert fake.posted("issues") == []
-        assert (digest(result, SINCE, URL) is not None) == main
+        assert (digest(result, URL) is not None) == main
 
     def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
@@ -1148,7 +1169,8 @@ class TestSlack:
         text = slack(result)
         assert text is not None
         assert text.split("\n")[1:] == [
-            f"• `{result.failures[0].what()}`: 1 failure, <{URL}/issues/78|#78>"
+            f"• `{result.failures[0].what()}`: 1 failure, "
+            f"<{URL}/actions/runs/1/job/5|job>"
         ]
 
     def test_should_not_post_a_flake_list_test_with_an_open_fix(self) -> None:
@@ -1164,17 +1186,37 @@ class TestSlack:
             },
         )
         _, result = run_sweep(fake)
-        assert digest(result, SINCE, URL) is None
+        assert result.failures[0].fix == 8964
+        assert digest(result, URL) is None
+
+    def test_should_link_the_open_fix_of_a_posted_flake(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "driver / Test")],
+            BAZEL,
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": "78\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        result.failures[0].fix = 8964
+        text = slack(result)
+        assert text is not None
+        assert text.split("\n")[1].endswith(
+            f"<{URL}/actions/runs/1/job/5|job>, fix open in <{URL}/pull/8964|#8964>"
+        )
 
 
 class TestRepeats:
-    BUILD = "Integration / build (windows): no test failed"
-    LINT = "lint / Go: no test failed"
+    BUILD = "Integration / build (windows)"
+    LINT = "lint / Go"
 
     def result(self, *names: str) -> Result:
         """Returns a sweep where the Nightly jobs of names failed with no test."""
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
-        jobs = [job(i, n.split(":")[0]) for i, n in enumerate(names, 5)]
+        jobs = [job(i, n) for i, n in enumerate(names, 5)]
         fake = api(
             [],
             jobs,
@@ -1184,14 +1226,14 @@ class TestRepeats:
         return run_sweep(fake)[1]
 
     def post(self, name: str, at: datetime, n: int = 1) -> dict[str, dict[str, Any]]:
-        group = f"no test failed: {name.split(':')[0]}"
+        group = f"no test failed: {name}"
         key = hashlib.sha256(group.encode()).hexdigest()[:16]
         return {key: {"at": at.isoformat(), "n": n}}
 
     def test_should_not_post_a_digest_of_only_repeats(self) -> None:
         result = self.result(self.BUILD)
         repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     def apart(self) -> Result:
         """Returns a sweep where BUILD and LINT failed with no test in two runs."""
@@ -1205,14 +1247,14 @@ class TestRepeats:
         result = self.result(self.BUILD, self.LINT)
         repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
         assert slack(result) == (
-            "*CI failures since 15:00 UTC*\n"
-            f"• `{self.LINT}`: 1 failure, <{URL}/actions/runs/1/job/6|job>"
+            "*CI failures*\n"
+            f"• `CI / {self.LINT}`: 1 failure, <{URL}/actions/runs/1/job/6|job>"
         )
 
-    def test_should_keep_each_job_of_a_run_line(self) -> None:
-        post = digest(self.result(self.BUILD, self.LINT), SINCE, URL)
+    def test_should_keep_each_job_line(self) -> None:
+        post = digest(self.result(self.BUILD, self.LINT), URL)
         assert post is not None
-        assert post.text.endswith(f"<{URL}/actions/runs/1|run>")
+        assert post.text.endswith(f"<{URL}/actions/runs/1/job/6|job>")
         both = {**self.post(self.BUILD, UNTIL), **self.post(self.LINT, UNTIL)}
         assert post.sent == {k: v["n"] for k, v in both.items()}
 
@@ -1228,9 +1270,9 @@ class TestRepeats:
     ) -> None:
         result = self.result(self.BUILD)
         old = self.post(self.BUILD, UNTIL - timedelta(hours=25), 11)
-        report(tmp_path, result, old, SINCE, UNTIL, URL)
+        report(tmp_path, result, old, UNTIL, URL)
         text = json.loads((tmp_path / "slack.json").read_text())["text"]
-        assert f"• `{self.BUILD}`: 1 failure, " in text
+        assert f"• `CI / {self.BUILD}`: 1 failure, " in text
         assert self.notice(tmp_path / "posts.sent.txt") == self.post(self.BUILD, UNTIL)
         assert not (tmp_path / "posts.txt").exists()
 
@@ -1239,7 +1281,7 @@ class TestRepeats:
     ) -> None:
         result = self.result(self.BUILD, self.LINT)
         at = UNTIL - timedelta(hours=2)
-        report(tmp_path, result, self.post(self.BUILD, at, 11), SINCE, UNTIL, URL)
+        report(tmp_path, result, self.post(self.BUILD, at, 11), UNTIL, URL)
         repeat = self.post(self.BUILD, at, 12)
         assert self.notice(tmp_path / "posts.txt") == repeat
         sent = self.notice(tmp_path / "posts.sent.txt")
@@ -1248,7 +1290,7 @@ class TestRepeats:
     def test_should_write_no_notice_when_nothing_was_posted(
         self, tmp_path: Path
     ) -> None:
-        report(tmp_path, Result(), {}, SINCE, UNTIL, URL)
+        report(tmp_path, Result(), {}, UNTIL, URL)
         assert not (tmp_path / "posts.txt").exists()
         assert not (tmp_path / "posts.sent.txt").exists()
         assert not (tmp_path / "slack.json").exists()
@@ -1258,10 +1300,10 @@ class TestRepeats:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         result = self.apart()
-        header = "*CI failures since 15:00 UTC*\n"
-        first = f"• `{self.BUILD}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
+        header = "*CI failures*\n"
+        first = f"• `CI / {self.BUILD}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
         monkeypatch.setattr(triage_failures, "MAX_SLACK", len(header + first))
-        post = digest(result, SINCE, URL)
+        post = digest(result, URL)
         assert post is not None
         assert post.text == f"{header}{first}\n… more in the run summary."
         assert post.sent == {k: v["n"] for k, v in self.post(self.BUILD, UNTIL).items()}
@@ -1317,7 +1359,7 @@ class TestRepeats:
 class TestStuckNightly:
     """A scheduled Nightly that only infra faults stopped."""
 
-    HEADER = "*CI failures since 15:00 UTC*\n"
+    HEADER = "*CI failures*\n"
 
     def fake(self, failed: dict[str, Any], jobs: int = 1, newest: int = 1) -> Api:
         """Returns a sweep of the run failed, where jobs jobs filled the disk."""
@@ -1377,14 +1419,14 @@ class TestStuckNightly:
 
     def test_should_post_one_time(self, tmp_path: Path) -> None:
         fake = self.fake(nightly(name="Nightly", run_attempt=2), jobs=2)
-        report(tmp_path, run_sweep(fake)[1], {}, SINCE, UNTIL, URL)
+        report(tmp_path, run_sweep(fake)[1], {}, UNTIL, URL)
         notice = (tmp_path / "posts.sent.txt").read_text()
         posts = json.loads(notice.split("::", 2)[2])
         # The latest sweep that can read the run again.
         later = UNTIL + NIGHTLY_CREATED + MAX_WINDOW - timedelta(minutes=1)
         result = run_sweep(fake)[1]
         repeats(result, posts, later)
-        assert digest(result, SINCE, URL) is None
+        assert digest(result, URL) is None
 
     @pytest.mark.parametrize(
         "fields",
