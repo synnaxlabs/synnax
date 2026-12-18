@@ -71,7 +71,8 @@ type Group struct {
 
 // ErrNoSampleAtStart is the error of an open, a Commit, a Sync, or a Close of a writer
 // whose group has TimeOf, when its start is not a sample of the source and no open
-// writer of the source can still write one there.
+// writer of the source can still write one there, or when the source writes its sample
+// at start on another clock than the one that the writer waits on.
 var ErrNoSampleAtStart = errors.Wrap(
 	validate.ErrValidation,
 	"start is not a sample of the source",

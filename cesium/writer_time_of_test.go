@@ -346,8 +346,8 @@ var _ = Describe("Writers timed by a source", func() {
 	})
 
 	It("Should fail Commit, Sync, and Close with an error that names the source when "+
-		"the source writes the sample at start on another clock, and keep the committed "+
-		"samples", func(ctx SpecContext) {
+		"the source writes the sample at start on another clock, and keep the samples of "+
+		"the source", func(ctx SpecContext) {
 		s := openSource(ctx, 5)
 		stamp(ctx, s, idx, 5, 6)
 		w := openTimeOf(ctx, 7, a)
