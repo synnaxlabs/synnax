@@ -15,29 +15,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 )
 
 // Sign returns a license key carrying lic, signed with priv under the key id kid. The
-// header names the parameter set of priv as its algorithm.
-func Sign(priv *mldsa.PrivateKey, kid string, lic license.License) (string, error) {
-	h, err := json.Marshal(struct {
+// header names the parameter set of priv as its algorithm. It panics if signing fails.
+func Sign(priv *mldsa.PrivateKey, kid string, lic license.License) string {
+	h := lo.Must(json.Marshal(struct {
 		Alg string `json:"alg"`
 		Typ string `json:"typ"`
 		Kid string `json:"kid"`
-	}{Alg: priv.PublicKey().Parameters().String(), Typ: "JWT", Kid: kid})
-	if err != nil {
-		return "", err
-	}
-	payload, err := json.Marshal(lic)
-	if err != nil {
-		return "", err
-	}
+	}{Alg: priv.PublicKey().Parameters().String(), Typ: "JWT", Kid: kid}))
 	enc := base64.RawURLEncoding
+	payload := lo.Must(json.Marshal(lic))
 	input := enc.EncodeToString(h) + "." + enc.EncodeToString(payload)
-	sig, err := priv.Sign(nil, []byte(input), nil)
-	if err != nil {
-		return "", err
-	}
-	return input + "." + enc.EncodeToString(sig), nil
+	sig := lo.Must(priv.Sign(nil, []byte(input), nil))
+	return input + "." + enc.EncodeToString(sig)
 }

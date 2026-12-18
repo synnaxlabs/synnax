@@ -35,7 +35,7 @@ var _ = Describe("Sign", func() {
 			FingerprintScheme: 1,
 			Machines:          1,
 		}
-		key := MustSucceed(testutil.Sign(priv, "a", lic))
+		key := testutil.Sign(priv, "a", lic)
 		anchors := license.Anchors{"a": priv.PublicKey()}
 		Expect(license.Verify(anchors, key)).To(Equal(lic))
 	})
