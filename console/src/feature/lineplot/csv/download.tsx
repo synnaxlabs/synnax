@@ -24,7 +24,7 @@ import { Session } from "@/session";
 // DownloadLine carries only the channels the CSV export pulls. CSV columns are
 // headed by the channel name, never the line's display label, so none is read.
 export interface DownloadLine {
-  channels: { x?: channel.Key; y: channel.Key };
+  channels: { x: channel.Key; y: channel.Key };
 }
 
 export interface DownloadParams {
@@ -35,9 +35,7 @@ export interface DownloadParams {
 
 const channelsOf = (lines: DownloadLine[]): channel.Key[] =>
   unique.unique(
-    lines
-      .flatMap((l) => [l.channels.y, l.channels.x])
-      .filter((v): v is channel.Key => v != null && v !== 0),
+    lines.flatMap((l) => [l.channels.y, l.channels.x]).filter((v) => v !== 0),
   );
 
 // Returns the end of the newest stored sample of the channel, or null when it stores
@@ -65,9 +63,7 @@ const readEdge = async (
 ): Promise<TimeStamp> => {
   const newest = await Promise.all(channels.map((k) => readNewest(client, k)));
   const ends = newest.filter((t): t is TimeStamp => t != null);
-  return ends.length === 0
-    ? TimeStamp.now()
-    : ends.reduce((a, b) => TimeStamp.max(a, b));
+  return ends.length === 0 ? TimeStamp.now() : TimeStamp.max(...ends);
 };
 
 /**
