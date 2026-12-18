@@ -35,7 +35,7 @@ import {
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { Controls } from "@/feature/lineplot/Controls";
-import { CSV } from "@/feature/lineplot/csv";
+import { Download } from "@/feature/lineplot/download";
 import { Hold } from "@/feature/lineplot/hold";
 import { T0 } from "@/feature/lineplot/t0";
 import { Visibility } from "@/feature/lineplot/visibility";
@@ -52,7 +52,7 @@ const CLEAR_OVERSCAN: xy.XY = { x: 5, y: 5 };
 const VIEWPORT_DEBOUNCE = TimeSpan.milliseconds(100);
 
 interface RangeAnnotationContextMenuProps {
-  lines: CSV.DownloadLine[];
+  lines: Download.Line[];
   range: Base.Range.MenuProps;
 }
 
@@ -60,7 +60,7 @@ const RangeAnnotationContextMenu = ({
   lines,
   range,
 }: RangeAnnotationContextMenuProps): ReactElement => {
-  const downloadAsCSV = CSV.useDownload();
+  const download = Download.use();
   return (
     <Range.ContextMenu
       keys={[range.key]}
@@ -70,8 +70,8 @@ const RangeAnnotationContextMenu = ({
           {range.zoomed ? "Zoom out" : "Zoom to range"}
         </Menu.Item>
       }
-      onDownloadCSV={(ranges) =>
-        downloadAsCSV({
+      onDownload={(ranges) =>
+        download({
           timeRanges: ranges.map((r) => r.timeRange),
           lines,
           name: range.name,
@@ -286,7 +286,7 @@ const CompareMenuItems = ({
 };
 
 interface ContextMenuContentProps {
-  csvLines: CSV.DownloadLine[];
+  lines: Download.Line[];
   linePlotRef: RefObject<Base.FrameRef | null>;
   editable: boolean;
   breaks: pLineplot.BreakCounts;
@@ -296,7 +296,7 @@ interface ContextMenuContentProps {
 }
 
 const ContextMenuContent = ({
-  csvLines,
+  lines,
   linePlotRef,
   editable,
   breaks,
@@ -311,7 +311,7 @@ const ContextMenuContent = ({
   const openCreateRange = Range.useCreateModal();
   const hasRangeCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
-  const downloadAsCSV = CSV.useDownload();
+  const download = Download.use();
   const getTimeRange = async (): Promise<TimeRange> => {
     const bounds = await linePlotRef.current?.getXBounds(box.xBounds(selection));
     if (bounds == null) throw new Error("No bounds available");
@@ -324,11 +324,11 @@ const ContextMenuContent = ({
       const tr = await getTimeRange();
       await openCreateRange({ timeRange: tr.string });
     }, "Failed to create range from selection");
-  const handleDownloadCSV = () =>
+  const handleDownload = () =>
     handleError(async () => {
       const tr = await getTimeRange();
-      downloadAsCSV({ timeRanges: [tr], lines: csvLines, name });
-    }, "Failed to download region as CSV");
+      download({ timeRanges: [tr], lines, name });
+    }, "Failed to download region");
   return (
     <ContextMenu.Menu>
       {editable && (
@@ -387,8 +387,8 @@ const ContextMenuContent = ({
             </Menu.Item>
           )}
           <Menu.Divider />
-          <Menu.Item itemKey="download" onClick={handleDownloadCSV}>
-            <Icon.CSV /> Download region as CSV
+          <Menu.Item itemKey="download" onClick={handleDownload}>
+            <Icon.DownloadData /> Download region
           </Menu.Item>
           <Sift.Range.UploadRegionMenuItem name={name} getTimeRange={getTimeRange} />
           <Menu.Divider />
@@ -459,7 +459,7 @@ const Internal = (): ReactElement => {
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const csvLines = CSV.useLines(
+  const downloadLines = Download.useLines(
     xChannel ?? 0,
     derived.map((d) => d.yChannel),
   );
@@ -539,14 +539,14 @@ const Internal = (): ReactElement => {
     visible: vis.annotations.visible,
     onHasAnnotationsChange: setHasAnnotations,
     menu: (p: Base.Range.MenuProps) => (
-      <RangeAnnotationContextMenu lines={csvLines} range={p} />
+      <RangeAnnotationContextMenu lines={downloadLines} range={p} />
     ),
   };
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
   const menuRenderProp = ({ keys }: Menu.ContextMenuMenuProps) => (
     <ContextMenuContent
-      csvLines={csvLines}
+      lines={downloadLines}
       linePlotRef={linePlotRef}
       editable={hasUpdatePermission}
       breaks={breaks}

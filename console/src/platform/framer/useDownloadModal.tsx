@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/framer/DownloadCSVModal.css";
+import "@/platform/framer/DownloadModal.css";
 
 import { channel, DisconnectedError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -16,7 +16,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import type { Select } from "@synnaxlabs/lyra/select";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -24,7 +24,6 @@ import { Channel, Synnax } from "@synnaxlabs/pluto";
 import {
   type CrudeTimeRange,
   deep,
-  runtime,
   type StringTimeRange,
   stringTimeRangeZ,
   TimeRange,
@@ -39,7 +38,18 @@ import { Runtime } from "@/platform/runtime";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 
-export interface DownloadCSVModalParams {
+const formatZ = z.enum(["csv", "tdms"]);
+type Format = z.infer<typeof formatZ>;
+
+const FORMAT_NAMES: Record<Format, string> = { csv: "CSV", tdms: "TDMS" };
+
+const BROWSER_WARNING =
+  "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
+// Browsers offer the streaming save picker only in a secure context.
+const HTTPS_WARNING =
+  "Large downloads are faster when the Console is served over HTTPS and runs in Google Chrome or Microsoft Edge.";
+
+export interface DownloadModalParams {
   /**
    * The time ranges to read, in any order. The modal can edit one range, and lists
    * several with no edit.
@@ -91,7 +101,7 @@ const TimeRangeFields = ({ index, preview, labelShown }: TimeRangeFieldsProps) =
           preview,
         }}
       />
-      <Icon.Arrow.Right className={CSS.BE("download-csv", "arrow")} color={9} />
+      <Icon.Arrow.Right className={CSS.BE("download", "arrow")} color={9} />
       <Form.DateTimeField
         padHelpText={false}
         path={rangePath.end}
@@ -109,13 +119,13 @@ const TimeRangeFields = ({ index, preview, labelShown }: TimeRangeFieldsProps) =
   );
 };
 
-const DownloadCSV = ({
+const Download = ({
   timeRanges,
   channels,
   name,
   icon,
   close,
-}: Modals.ContentProps<DownloadCSVModalParams, void>) => {
+}: Modals.ContentProps<DownloadModalParams, void>) => {
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
     const sorted = timeRanges
@@ -138,6 +148,7 @@ const DownloadCSV = ({
       channels,
       timeRanges: shown.map((tr) => tr.string),
       downsampleFactor: 1,
+      format: "csv",
       name,
     },
   });
@@ -148,14 +159,14 @@ const DownloadCSV = ({
   );
   return (
     <Form.Form<typeof formSchema> {...form}>
-      <Modal.Frame className={CSS.B("download-csv")}>
-        <Modal.Header icon={icon}>CSV.Download</Modal.Header>
+      <Modal.Frame className={CSS.B("download")}>
+        <Modal.Header icon={icon}>Data.Download</Modal.Header>
         <Modal.Body gap="huge">
           <Text.Text level="h3" weight={450}>
-            Download data for {name} as CSV
+            Download data for {name}
           </Text.Text>
           <Flex.Box y full="x" gap="medium">
-            <div className={CSS.BE("download-csv", "spans")}>
+            <div className={CSS.BE("download", "spans")}>
               {shown.map((_, i) => (
                 <TimeRangeFields
                   key={i}
@@ -176,14 +187,24 @@ const DownloadCSV = ({
                 />
               )}
             </Form.Field>
-            <DownsampleFactorField
-              path={path.downsampleFactor}
-              label="Downsample factor"
-            />
-            {runtime.getOS() !== "Windows" && (
+            <Flex.Box x gap="huge">
+              <Form.Field path={path.format} label="Format" padHelpText={false}>
+                {({ value, onChange }) => (
+                  <Select.Buttons<Format> value={value} onChange={onChange}>
+                    <Select.Item<Format> itemKey="csv">CSV</Select.Item>
+                    <Select.Item<Format> itemKey="tdms">TDMS</Select.Item>
+                  </Select.Buttons>
+                )}
+              </Form.Field>
+              <DownsampleFactorField
+                path={path.downsampleFactor}
+                label="Downsample factor"
+                padHelpText={false}
+              />
+            </Flex.Box>
+            {!Runtime.canStreamDownload() && (
               <Text.Text status="warning" weight={450}>
-                Large downloads are faster when the Console runs in Google Chrome or
-                Microsoft Edge.
+                {window.isSecureContext ? BROWSER_WARNING : HTTPS_WARNING}
               </Text.Text>
             )}
           </Flex.Box>
@@ -194,10 +215,10 @@ const DownloadCSV = ({
   );
 };
 
-export const useDownloadCSVModal = Modals.create<DownloadCSVModalParams>(DownloadCSV);
+export const useDownloadModal = Modals.create<DownloadModalParams>(Download);
 
 const DownsampleFactorField = Form.buildNumericField({
-  inputProps: { className: CSS.BE("download-csv", "downsample-factor") },
+  inputProps: { className: CSS.BE("download", "downsample-factor") },
 });
 
 interface DownloadButtonProps {
@@ -215,21 +236,26 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
     const timeRanges = toRead(get(path.timeRanges).value);
     const channels = get(path.channels).value;
     const downsampleFactor = get(path.downsampleFactor).value;
+    const format = get(path.format).value;
     const name = get(path.name).value;
     handleError(
       async () => {
         if (client == null) throw new DisconnectedError();
-        const stream = await client.readCSV(timeRanges, channels, {
-          reduction: { variant: "stride", factor: downsampleFactor },
-        });
+        const opts = {
+          reduction: { variant: "stride" as const, factor: downsampleFactor },
+        };
+        const stream =
+          format === "tdms"
+            ? await client.readTDMS(timeRanges, channels, opts)
+            : await client.readCSV(timeRanges, channels, opts);
         await download({
           stream,
           name,
-          extension: "csv",
+          extension: format,
           onDownloadStart: handleFinish,
         });
       },
-      { message: "Failed to download CSV data", name },
+      { message: `Failed to download ${FORMAT_NAMES[format]} data`, name },
     );
   };
   const channelKeys = Form.useFieldValue(path.channels);
@@ -242,7 +268,7 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
       command={Shortcut.SUBMIT_COMMAND}
       shortcut
     >
-      <Icon.Download />
+      <Icon.DownloadData />
       Download
     </Button.Button>
   );
@@ -258,4 +284,5 @@ const formSchema = z.object({
     })
     .array(),
   downsampleFactor: z.int().min(1).default(1),
+  format: formatZ,
 });

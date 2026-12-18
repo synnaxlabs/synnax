@@ -12,11 +12,39 @@ import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testu
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+
+const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 import { Framer } from "@/platform/framer";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
-import { captureBrowserDownloads, type CapturedDownloads, readBlob } from "@/testutil";
+import {
+  captureBrowserDownloads,
+  type CapturedDownloads,
+  fakeSaveFileHandle,
+  hideSaveFilePicker,
+  installSaveFilePicker,
+  readBlob,
+  removeSaveFilePicker,
+} from "@/testutil";
+
+const SLOW_DOWNLOAD_WARNING =
+  "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
+const INSECURE_DOWNLOAD_WARNING =
+  "Large downloads are faster when the Console is served over HTTPS and runs in Google Chrome or Microsoft Edge.";
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(10));
 const MARCH_RANGE = new TimeRange(
@@ -29,9 +57,9 @@ const JULY_RANGE = new TimeRange(
 );
 
 const openDownloadModal = async (
-  params: Framer.DownloadCSVModalParams,
+  params: Framer.DownloadModalParams,
   options: Parameters<typeof renderModalOpener>[2] = {},
-) => await renderModalOpener(() => Framer.useDownloadCSVModal(), [params], options);
+) => await renderModalOpener(() => Framer.useDownloadModal(), [params], options);
 
 // Waits for the Download button to enable, and returns it.
 const findEnabledDownload = async (): Promise<HTMLElement> =>
@@ -41,7 +69,7 @@ const findEnabledDownload = async (): Promise<HTMLElement> =>
     return btn;
   });
 
-describe("useDownloadCSVModal", () => {
+describe("useDownloadModal", () => {
   describe("form step (no client)", () => {
     it("disables the Download button when no channels are selected", async () => {
       await openDownloadModal({
@@ -130,6 +158,59 @@ describe("useDownloadCSVModal", () => {
       });
       expect(findButton("Download")).toBeTruthy();
     });
+
+    describe("slow download warning", () => {
+      const openModal = async () => {
+        await openDownloadModal({
+          timeRanges: [TIME_RANGE],
+          channels: [1],
+          name: "My Plot",
+        });
+        await screen.findByText("Download data for My Plot");
+      };
+      afterEach(() => {
+        mocks.engine = "web";
+      });
+
+      it("is hidden when the browser has a save picker", async () => {
+        installSaveFilePicker(async () => fakeSaveFileHandle("My Plot.csv"));
+        try {
+          await openModal();
+          expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+        } finally {
+          removeSaveFilePicker();
+        }
+      });
+
+      it("is hidden in Tauri", async () => {
+        hideSaveFilePicker();
+        mocks.engine = "tauri";
+        await openModal();
+        expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+      });
+
+      it("is shown when the download loads the file into memory", async () => {
+        hideSaveFilePicker();
+        await openModal();
+        expect(screen.getByText(SLOW_DOWNLOAD_WARNING)).toBeTruthy();
+      });
+
+      it("asks for HTTPS when the page is not a secure context", async () => {
+        hideSaveFilePicker();
+        const own = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+        Object.defineProperty(window, "isSecureContext", {
+          value: false,
+          configurable: true,
+        });
+        onTestFinished(() => {
+          if (own == null) Reflect.deleteProperty(window, "isSecureContext");
+          else Object.defineProperty(window, "isSecureContext", own);
+        });
+        await openModal();
+        expect(screen.getByText(INSECURE_DOWNLOAD_WARNING)).toBeTruthy();
+        expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+      });
+    });
   });
 
   describe("with test client", () => {
@@ -191,8 +272,36 @@ describe("useDownloadCSVModal", () => {
       ]);
 
       await waitFor(() =>
-        expect(screen.queryByText("Download data for export as CSV")).toBeNull(),
+        expect(screen.queryByText("Download data for export")).toBeNull(),
       );
+    });
+
+    it("downloads the data as TDMS when the user picks TDMS", async () => {
+      const { client, indexCh, dataCh } = await createChannels();
+      const timestamps = Array.from({ length: 3 }, (_, i) => TimeStamp.seconds(i + 1));
+      await client.write(TimeStamp.seconds(1), {
+        [indexCh.key]: timestamps,
+        [dataCh.key]: [1, 2, 3],
+      });
+      await openDownloadModal(
+        {
+          timeRanges: [new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(4))],
+          channels: [dataCh.key],
+          name: "export",
+        },
+        { client },
+      );
+      fireEvent.click(await screen.findByText("TDMS"));
+      const downloadButton = await findEnabledDownload();
+      await act(async () => {
+        fireEvent.click(downloadButton);
+      });
+      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+      expect(downloads.anchors[0].download).toEqual("export.tdms");
+      const text = await readBlob(downloads.blobs[0]);
+      // Each TDMS segment starts with the TDSm tag, and names the channel in its paths.
+      expect(text.startsWith("TDSm")).toBe(true);
+      expect(text).toContain(dataCh.name);
     });
 
     it("reads only the samples inside each of several time ranges", async () => {
