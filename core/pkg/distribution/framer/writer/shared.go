@@ -39,12 +39,15 @@ func (s *session) writeShared(
 	}
 	// Each round moves at least one key, or fails.
 	for range len(s.route) + 1 {
-		unlock := readLockEntries([]*clockWriter{c})
+		c.entry.mu.RLock()
 		written, skipped, err := s.w.Write(ctx, st, s.skipLacked)
 		if err == nil {
 			s.wrote(written)
 		}
-		unlock()
+		c.entry.mu.RUnlock()
+		if err == nil {
+			return written, skipped, nil
+		}
 		held, ok := errors.AsType[cesium.HeldError](err)
 		if !ok {
 			return written, skipped, s.explain(st, err)
@@ -53,12 +56,12 @@ func (s *session) writeShared(
 			return written, skipped, hErr
 		}
 	}
-	return st, false, errors.Newf("the writes of a frame moved no held key")
+	return st, false, errors.New("the writes of a frame moved no held key")
 }
 
-// skipLacked reports whether the session lacked control of key when the running call
+// lackedAtRead reports whether the session lacked control of key when the running call
 // read control of the key's clock.
-func (s *session) skipLacked(key cesium.ChannelKey) bool {
+func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 	c, ok := s.route[key]
 	return ok && c.lackedAtRead(key)
 }
@@ -154,7 +157,7 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 		refused bool
 		err     error
 	)
-	unlock := readLockEntries(s.ws)
+	s.readLockEntries()
 	for _, c := range s.ws {
 		err = errors.Join(err, c.member.takeLost())
 	}
@@ -164,7 +167,7 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 		}
 		s.kept = refused
 	}
-	unlock()
+	s.readUnlockEntries()
 	if err != nil {
 		return 0, false, err
 	}
@@ -216,8 +219,8 @@ func (s *session) syncShared(ctx context.Context) error {
 // session controls on each clock that it refuses. The decisions and the calls run under
 // one hold of the entries' read locks, so no transfer lands between them.
 func (s *session) endShared(ctx context.Context, indexes channel.Keys) (bool, error) {
-	unlock := readLockEntries(s.ws)
-	defer unlock()
+	s.readLockEntries()
+	defer s.readUnlockEntries()
 	var (
 		authorized    = true
 		ends, refuses []cesium.ChannelKey
@@ -262,5 +265,20 @@ func (s *session) skipOutside(clocks []cesium.ChannelKey) func(cesium.ChannelKey
 	return func(key cesium.ChannelKey) bool {
 		c, ok := s.route[key]
 		return !ok || s.lacks(key) || !slices.Contains(clocks, c.clock)
+	}
+}
+
+// readLockEntries locks the entry of each clock of the session to read, in rising order
+// of clock. Every handle of a session with a shared writer has an entry.
+func (s *session) readLockEntries() {
+	for _, c := range s.ws {
+		c.entry.mu.RLock()
+	}
+}
+
+// readUnlockEntries unlocks what readLockEntries locked.
+func (s *session) readUnlockEntries() {
+	for _, c := range s.ws {
+		c.entry.mu.RUnlock()
 	}
 }
