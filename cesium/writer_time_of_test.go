@@ -1,0 +1,430 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Writers timed by a source", func() {
+	var (
+		db       *cesium.DB
+		lease    *clockLease
+		idx, src cesium.ChannelKey
+		a, b, c  cesium.ChannelKey
+		reports  chan error
+		missing  cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		lease, reports = &clockLease{}, make(chan error, 64)
+		db = mustOpenDBOnFS(
+			ctx,
+			xfs.NewMem(),
+			cesium.WithPointerLog(),
+			cesium.WithClockKeys(lease.take),
+			cesium.WithErrorHandler(func(err error) { reports <- err }),
+		)
+		idx, src = GenerateChannelKey(), GenerateChannelKey()
+		a, b, c = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+		missing = GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: src, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: c, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+	})
+	seconds := func(s ...telem.TimeStamp) []int64 {
+		v := make([]int64, len(s))
+		for i, x := range s {
+			v[i] = int64(x)
+		}
+		return v
+	}
+	// sourceFrame holds the stamps of s under clock, and s as the samples of src.
+	sourceFrame := func(clock cesium.ChannelKey, s ...telem.TimeStamp) cesium.Frame {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{clock, src},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(s...),
+				telem.NewSeriesV(seconds(s...)...),
+			},
+		)
+	}
+	// openSource opens a writer of idx and src from the second at.
+	openSource := func(ctx context.Context, at telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx, src}}},
+			Start:  at * telem.SecondTS,
+		}))
+	}
+	// stamp writes the seconds s to w, a writer of src on clock, and commits them.
+	stamp := func(
+		ctx context.Context,
+		w *cesium.Writer,
+		clock cesium.ChannelKey,
+		s ...telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		MustSucceed2(w.Write(ctx, sourceFrame(clock, s...), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	// writeSource writes src on idx at the seconds s in one session.
+	writeSource := func(ctx context.Context, s ...telem.TimeStamp) {
+		GinkgoHelper()
+		w := openSource(ctx, s[0])
+		stamp(ctx, w, idx, s...)
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	// writePicked writes src at the seconds s in one session on the clock that the
+	// open picks, and returns that clock.
+	writePicked := func(ctx context.Context, s ...telem.TimeStamp) cesium.ChannelKey {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{src}}},
+			Start:  s[0] * telem.SecondTS,
+		}))
+		clock := w.Clocks()[0]
+		stamp(ctx, w, clock, s...)
+		Expect(w.Close(ctx)).To(Succeed())
+		return clock
+	}
+	timeOf := func(at telem.TimeStamp, keys ...cesium.ChannelKey) cesium.WriterConfig {
+		return cesium.WriterConfig{
+			Groups: []cesium.Group{{TimeOf: src, Keys: keys}},
+			Start:  at * telem.SecondTS,
+		}
+	}
+	openTimeOf := func(
+		ctx context.Context,
+		at telem.TimeStamp,
+		keys ...cesium.ChannelKey,
+	) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, timeOf(at, keys...)))
+	}
+	// values holds v as the samples of each of keys.
+	values := func(keys []cesium.ChannelKey, v ...int64) cesium.Frame {
+		series := make([]telem.Series, len(keys))
+		for i := range keys {
+			series[i] = telem.NewSeriesV(v...)
+		}
+		return telem.MultiFrame(keys, series)
+	}
+	read := func(ctx context.Context, key cesium.ChannelKey) []telem.Series {
+		GinkgoHelper()
+		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+	}
+	// matchPlaced matches series that hold v at the alignment and time range of the
+	// stamps of source, with no other series.
+	matchPlaced := func(source telem.Series, v ...int64) OmegaMatcher {
+		return SatisfyAll(
+			MatchSeriesDataV(v...),
+			HaveField("Alignment", source.Alignment),
+			HaveField("TimeRange", source.TimeRange),
+		)
+	}
+	sec := func(s telem.TimeStamp) telem.TimeStamp { return s * telem.SecondTS }
+	noSample := func() OmegaMatcher {
+		return SatisfyAll(
+			MatchError(cesium.ErrNoSampleAtStart),
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("channel <%d>", src)),
+		)
+	}
+
+	It("Should store the samples of each key at the stamps of the source, from the "+
+		"sample at start", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11, 12, 13)
+		source := read(ctx, src)[0]
+		keys := []cesium.ChannelKey{a, b, c}
+		w := openTimeOf(ctx, 11, keys...)
+		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{idx}))
+		written, _ := MustSucceed2(w.Write(ctx, values(keys, 1, 2), nil))
+		for _, key := range keys {
+			s := written.Get(key).Series
+			Expect(s).To(HaveLen(1))
+			Expect(s[0].Alignment).To(Equal(source.Alignment.AddSamples(1)))
+			Expect(s[0].Clock).To(Equal(uint32(idx)))
+		}
+		written, _ = MustSucceed2(w.Write(ctx, values(keys, 3), nil))
+		Expect(written.Get(a).Series[0].Alignment).
+			To(Equal(source.Alignment.AddSamples(3)))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(13) + 1))
+		Expect(w.Close(ctx)).To(Succeed())
+		for _, key := range keys {
+			stored := read(ctx, key)
+			Expect(stored).To(HaveLen(1))
+			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+			Expect(stored[0].Alignment).To(Equal(source.Alignment.AddSamples(1)))
+			Expect(stored[0].TimeRange).To(Equal(sec(11).Range(sec(13) + 1)))
+		}
+		Expect(reports).ToNot(Receive())
+	})
+
+	DescribeTable("Should follow the source to each clock that it moves to, split "+
+		"the commit there, and keep the clock of start in Clocks", func(
+		ctx SpecContext,
+		back bool,
+	) {
+		writeSource(ctx, 10, 11)
+		moved := writePicked(ctx, 12, 13)
+		Expect(moved).ToNot(Equal(idx))
+		clocks := []cesium.ChannelKey{idx, moved}
+		v := []int64{1, 2, 3, 4}
+		if back {
+			writeSource(ctx, 14, 15)
+			clocks = append(clocks, idx)
+			v = append(v, 5, 6)
+		}
+		sources := read(ctx, src)
+		Expect(sources).To(HaveLen(len(clocks)))
+		w := openTimeOf(ctx, 10, a)
+		written, _ := MustSucceed2(
+			w.Write(ctx, values([]cesium.ChannelKey{a}, v...), nil),
+		)
+		streamed := written.Get(a).Series
+		Expect(streamed).To(HaveLen(len(clocks)))
+		for i, s := range streamed {
+			Expect(s.Alignment).To(Equal(sources[i].Alignment))
+			Expect(s.Clock).To(Equal(uint32(clocks[i])))
+		}
+		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{idx}))
+		last := sources[len(sources)-1].TimeRange.End
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(last))
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(len(clocks)))
+		for i := range clocks {
+			Expect(stored[i]).To(matchPlaced(sources[i], v[2*i], v[2*i+1]))
+		}
+		Expect(reports).ToNot(Receive())
+	},
+		Entry("to a clock that the open of the source picks", false),
+		Entry("to a picked clock, and back at the next open on the index", true),
+	)
+
+	It("Should split the commit at a gap in the alignment of the source", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		writeSource(ctx, 20, 21)
+		sources := read(ctx, src)
+		Expect(sources).To(HaveLen(2))
+		Expect(sources[1].Alignment.DomainIndex()).
+			ToNot(Equal(sources[0].Alignment.DomainIndex()))
+		w := openTimeOf(ctx, 10, a)
+		written, _ := MustSucceed2(
+			w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3, 4), nil),
+		)
+		Expect(written.Get(a).Series).To(HaveLen(2))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(21) + 1))
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[0]).To(matchPlaced(sources[0], 1, 2))
+		Expect(stored[1]).To(matchPlaced(sources[1], 3, 4))
+	})
+
+	It("Should store samples written ahead of the source once the source commits "+
+		"them, and return from Sync only once their stamps are durable", func(
+		ctx SpecContext,
+	) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7)))
+		Expect(read(ctx, a)).To(BeEmpty())
+		stamp(ctx, s, idx, 7, 8, 9)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(9) + 1))
+		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		Expect(w.Sync(short)).To(MatchError(context.DeadlineExceeded))
+		Expect(s.Sync(ctx)).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(1))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+		Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
+		Expect(reports).ToNot(Receive())
+	})
+
+	DescribeTable("Should fail the wait for the source, every later Commit, and Close "+
+		"when no writer of the source can write the sample at start", func(
+		ctx SpecContext,
+		after func(ctx context.Context, s *cesium.Writer) *cesium.Writer,
+	) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		s = after(ctx, s)
+		Expect(w.Commit(ctx, nil)).Error().To(noSample())
+		Expect(w.Commit(ctx, nil)).Error().To(noSample())
+		Expect(w.Close(ctx)).To(noSample())
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(read(ctx, a)).To(BeEmpty())
+	},
+		Entry("when the writer of the source stamps past start", func(
+			ctx context.Context,
+			s *cesium.Writer,
+		) *cesium.Writer {
+			stamp(ctx, s, idx, 8, 9)
+			return s
+		}),
+		Entry("when the writer of the source closes, and the clock starts another "+
+			"stretch", func(ctx context.Context, s *cesium.Writer) *cesium.Writer {
+			Expect(s.Close(ctx)).To(Succeed())
+			next := openSource(ctx, 20)
+			stamp(ctx, next, idx, 20)
+			return next
+		}),
+	)
+
+	DescribeTable("Should refuse an open whose start is not a sample of the source",
+		func(ctx SpecContext, at telem.TimeStamp) {
+			writeSource(ctx, 10, 11, 12)
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{TimeOf: src, Keys: []cesium.ChannelKey{a}}},
+				Start:  at,
+			})).Error().To(SatisfyAll(
+				noSample(),
+				MatchError(ContainSubstring("groups.0.time_of")),
+			))
+		},
+		Entry("inside a pointer of the source", sec(10)+telem.SecondTS/2),
+		Entry("before the first sample, with no writer of the source", sec(5)),
+		Entry("after the last sample, with no writer of the source", sec(20)),
+	)
+
+	DescribeTable("Should refuse an open with a source that cannot time the group",
+		func(ctx SpecContext, group func() cesium.Group, matcher OmegaMatcher) {
+			writeSource(ctx, 10, 11)
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{group()},
+				Start:  sec(10),
+			})).Error().To(matcher)
+		},
+		Entry("that is a clock", func() cesium.Group {
+			return cesium.Group{TimeOf: idx, Keys: []cesium.ChannelKey{a}}
+		}, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("groups.0.time_of")),
+			MatchError(ContainSubstring("the source of a group is a clock")),
+		)),
+		Entry("that has no channel", func() cesium.Group {
+			return cesium.Group{TimeOf: missing, Keys: []cesium.ChannelKey{a}}
+		}, SatisfyAll(
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring("groups.0.time_of")),
+		)),
+		Entry("in its keys", func() cesium.Group {
+			return cesium.Group{TimeOf: src, Keys: []cesium.ChannelKey{a, src}}
+		}, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("is the source of the group")),
+		)),
+		Entry("with an index", func() cesium.Group {
+			return cesium.Group{TimeOf: src, Index: idx, Keys: []cesium.ChannelKey{a}}
+		}, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("cannot be set with an index")),
+		)),
+		Entry("with an index channel in its keys", func() cesium.Group {
+			return cesium.Group{TimeOf: src, Keys: []cesium.ChannelKey{idx}}
+		}, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("writes no index channel")),
+		)),
+	)
+
+	It("Should refuse a writer with a source and no start", func(ctx SpecContext) {
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{TimeOf: src, Keys: []cesium.ChannelKey{a}}},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("needs a start")),
+		))
+	})
+
+	It("Should hold no claim on the clock of the source, so the next open of the "+
+		"source goes on with its stretch", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11)
+		first := read(ctx, src)[0].Alignment
+		w := openTimeOf(ctx, 10, a)
+		s := openSource(ctx, 12)
+		written, _ := MustSucceed2(s.Write(ctx, sourceFrame(idx, 12), nil))
+		Expect(written.Get(src).Series[0].Alignment).To(Equal(first.AddSamples(2)))
+		MustSucceed2(s.Commit(ctx, nil))
+		Expect(s.Close(ctx)).To(Succeed())
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(12) + 1))
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(1))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+		Expect(stored[0].Alignment).To(Equal(first))
+	})
+
+	It("Should refuse a delete of the range of the clock of the source while the "+
+		"writer is open", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11, 12)
+		w := openTimeOf(ctx, 10, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		tr := sec(10).Range(sec(12))
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).
+			To(matchHeld(idx, tr))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx, src, a}, tr)).
+			To(Succeed())
+	})
+
+	It("Should fail each Commit and Close after a delete of the source with an error "+
+		"that names it, and keep the committed samples", func(ctx SpecContext) {
+		writeSource(ctx, 10, 11, 12, 13)
+		source := read(ctx, src)[0]
+		w := openTimeOf(ctx, 10, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(11) + 1))
+		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{src})).To(Succeed())
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 3), nil))
+		deleted := SatisfyAll(
+			MatchError(cesium.ErrSourceDeleted),
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring("channel <%d>", src)),
+		)
+		Expect(w.Commit(ctx, nil)).Error().To(deleted)
+		Expect(w.Commit(ctx, nil)).Error().To(deleted)
+		Expect(w.Close(ctx)).To(deleted)
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(1))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+		Expect(stored[0].Alignment).To(Equal(source.Alignment))
+	})
+})
