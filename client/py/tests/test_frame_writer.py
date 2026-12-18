@@ -530,6 +530,27 @@ class TestWriter:
                 w.commit()
         assert len(client.read(sy.TimeRange.MAX, idx_ch.key)) == 0
 
+    def test_arrival_timed_ignores_datetime_index(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should stamp a DataFrame with a DatetimeIndex on arrival, and not send the
+        index as the time."""
+        idx_ch, data_ch = indexed_pair
+        before = sy.Timestamp.now()
+        df = pd.DataFrame(
+            {data_ch.key: np.random.rand(3).astype(np.float64)},
+            index=pd.date_range("2020-01-01", periods=3, freq="s"),
+        )
+        with client.open_writer(
+            start=before, channels=[data_ch.key], arrival_timed=True
+        ) as w:
+            w.write(df)
+            w.commit()
+        f = client.read(
+            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
+        )
+        assert len(f) == 3
+
     def test_client_write_non_dict_mapping(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:

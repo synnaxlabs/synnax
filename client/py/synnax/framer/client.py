@@ -23,6 +23,7 @@ from freighter import (
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
 from synnax.framer.adapter import (
+    TIME,
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
@@ -190,7 +191,12 @@ class Client:
             strict_data_types=strict,
             suppress_warnings=suppress_warnings,
         )
-        adapter.update(channels, time_groups=time_groups, time_of=time_of)
+        adapter.update(
+            channels,
+            time_groups=time_groups,
+            time_of=time_of,
+            arrival_timed=arrival_timed,
+        )
         return Writer(
             start=start,
             adapter=adapter,
@@ -241,7 +247,11 @@ class Client:
         )
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(
-            adapter.update, channels, time_groups=time_groups, time_of=time_of
+            adapter.update,
+            channels,
+            time_groups=time_groups,
+            time_of=time_of,
+            arrival_timed=arrival_timed,
         )
         w = AsyncWriter(
             client=self._async_client, adapter=adapter, registry=self._registry
@@ -408,7 +418,7 @@ class Client:
                 raise ValidationError(
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
-            timed = {"time": time, channels: series}
+            timed = {TIME: time, channels: series}
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
