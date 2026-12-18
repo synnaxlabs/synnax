@@ -131,16 +131,19 @@ func collect(req *plugin.Request) (collectors, error) {
 		err error
 	)
 	if c.typeDefs, err = framework.CollectDistinct("cpp", req); err != nil {
-		return c, err
+		return collectors{}, err
 	}
 	if c.structs, err = framework.CollectStructs("cpp", req); err != nil {
-		return c, err
+		return collectors{}, err
 	}
 	if c.aliases, err = framework.CollectAliases("cpp", req); err != nil {
-		return c, err
+		return collectors{}, err
 	}
 	c.unions = framework.NewCollector("cpp", req)
-	return c, c.unions.AddAll(req.Resolutions.UnionTypes())
+	if err = c.unions.AddAll(req.Resolutions.UnionTypes()); err != nil {
+		return collectors{}, err
+	}
+	return c, nil
 }
 
 // outputOrder returns the output paths to generate, in order, and the enums that get a
