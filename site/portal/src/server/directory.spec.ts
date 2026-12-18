@@ -487,6 +487,22 @@ describe("directory", () => {
         expect(await directory.memberships("user_a")).toHaveLength(100);
         expect(calls.memberships).toHaveLength(2);
       });
+
+      it("should list a team once when one is joined while paging", async () => {
+        const memberships = range(100, (i) => ({
+          organization: { id: `org_${i}`, name: `Org ${i}` },
+          role: "org:member",
+        }));
+        const { directory } = createClient({ memberships });
+        const pages = directory.memberships("user_a");
+        memberships.unshift({
+          organization: { id: "org_new", name: "New" },
+          role: "org:member",
+        });
+        expect((await pages).map((t) => t.clerkOrgID)).toEqual(
+          range(100, (i) => `org_${i}`),
+        );
+      });
     });
 
     describe("roster", () => {
@@ -547,6 +563,22 @@ describe("directory", () => {
         expect((await directory.roster("org_acme")).map((m) => m.userID)).toEqual([
           "user_a",
         ]);
+      });
+
+      it("should list a member once when one joins while paging", async () => {
+        const members = range(100, (i) => ({
+          role: "org:member",
+          publicUserData: data(`user_${i}`, `m${i}@example.com`),
+        }));
+        const { directory } = createClient({ members });
+        const pages = directory.roster("org_acme");
+        members.unshift({
+          role: "org:member",
+          publicUserData: data("user_new", "new@example.com"),
+        });
+        expect((await pages).map((m) => m.userID)).toEqual(
+          range(100, (i) => `user_${i}`),
+        );
       });
     });
 
