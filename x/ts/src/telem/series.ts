@@ -404,7 +404,7 @@ export class Series<T extends TelemValue = TelemValue> {
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
     this.clock = clock;
-    this.sampleOffset = sampleOffset ?? 0;
+    this.sampleOffset = sampleOffset;
     this.timeRange = timeRange ?? TimeRange.ZERO;
   }
 
@@ -923,7 +923,7 @@ export class Series<T extends TelemValue = TelemValue> {
   asString(index: number, required: boolean = false): string | undefined {
     if (this.dataType.isVariable) return this.atVariable(index, required);
     if (this.dataType.equals(DataType.UUID)) return this.atUUID(index, required);
-    const v = this.at(index, required as true);
+    const v = required ? this.at(index, true) : this.at(index);
     if (v == null) return undefined;
     // Only genuine numbers get float32-precision formatting. at() can also return a
     // bigint at runtime — an i64 value narrowed into a float32 GL buffer and

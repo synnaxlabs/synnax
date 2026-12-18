@@ -29,13 +29,15 @@ func refuse(format string, args ...any) error {
 // core is the data of the state and the rules that change it. Only the owner uses it.
 type core struct {
 	versions set.Set[uint16]
-	// version, threshold, and pointers are the format version, the dead share, and the
-	// most pointers of the candidate test.
+	// version, threshold, block, and pointers are the format version, the freed share,
+	// the block size, and the most pointers of the candidate test.
 	version   uint16
 	threshold float32
+	block     int64
 	pointers  int
-	// candidates holds the segments that pass the candidate test.
-	candidates set.Set[uint64]
+	// candidates holds the segments that pass the candidate test, with what a rewrite
+	// of each does.
+	candidates map[uint64]candidacy
 	// count counts the publishes of the owner for readers of more than one Channel.
 	count    *pubCount
 	channels map[uint32]*keyEntry
@@ -70,8 +72,9 @@ func newCore(cfg Config) *core {
 		versions:   cfg.Versions,
 		version:    cfg.Version,
 		threshold:  cfg.Threshold,
+		block:      int64(cfg.Block),
 		pointers:   log.ReplacePointers(cfg.EntryLimit),
-		candidates: set.Set[uint64]{},
+		candidates: map[uint64]candidacy{},
 		count:      &pubCount{},
 		channels:   map[uint32]*keyEntry{},
 		segments:   map[uint64]*segEntry{},
@@ -113,7 +116,7 @@ func (c *core) addSegment(s *segEntry) {
 // the candidates.
 func (c *core) removeSegment(s *segEntry) {
 	delete(c.segments, s.vis.ID)
-	c.candidates.Remove(s.vis.ID)
+	delete(c.candidates, s.vis.ID)
 	timed := c.clocks[s.vis.Clock]
 	if timed.Remove(s); len(timed) == 0 {
 		delete(c.clocks, s.vis.Clock)
@@ -157,6 +160,8 @@ func (c *core) record(r log.Record) error {
 		return c.tombstone(r)
 	case *log.Replace:
 		return c.replace(r)
+	case *log.Kept:
+		return c.keep(r)
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}

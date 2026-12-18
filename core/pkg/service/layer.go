@@ -16,11 +16,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -107,7 +109,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
+	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -150,10 +152,24 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to a log of the error by the service that survives it.
 	ErrorHandler func(error)
 	// RootCredentials are the credentials for the root user. If provided, the root
-	// user will be provisioned during service layer initialization.
+	// user will be provisioned during service layer initialization. An empty password
+	// keeps the stored one. When no password holds the username, the layer generates a
+	// random password and gives it to RootPasswordFile or ReportRootPassword.
 	//
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
+	// RootPasswordFile is the file that gets the root password that the layer
+	// generates. Only the OS user of the Core can read it.
+	//
+	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
+	// RootCredentials has a username and no password.
+	RootPasswordFile string
+	// ReportRootPassword gets the root password that the layer generates. The layer
+	// calls it only when RootPasswordFile is empty, and fails to open when it returns
+	// an error.
+	//
+	// [OPTIONAL]
+	ReportRootPassword func(password string) error
 	// FIPS refuses password hashes that NIST does not approve: bcrypt and Argon2id.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -229,6 +245,8 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
+	c.RootPasswordFile = override.String(c.RootPasswordFile, other.RootPasswordFile)
+	c.ReportRootPassword = override.Nil(c.ReportRootPassword, other.ReportRootPassword)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakPasswordHashes = override.Nil(
 		c.WeakPasswordHashes,
@@ -267,6 +285,15 @@ func (c LayerConfig) Validate() error {
 	v.NotNil("storage", c.Storage)
 	v.NotNil("security", c.Security)
 	v.Ternary("secrets_key", c.SecretsKey == secret.EncryptionKey{}, "required")
+	v.Ternary(
+		"root_password_file",
+		c.RootCredentials.Username != "" &&
+			c.RootCredentials.Password == "" &&
+			c.RootPasswordFile == "" &&
+			c.ReportRootPassword == nil,
+		"required when the root credentials have no password and there is no "+
+			"report_root_password",
+	)
 	for _, m := range c.AuthMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
 	}
@@ -432,7 +459,7 @@ type Layer struct {
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
 	// closer is for properly shutting down the service layer.
-	closer io.MultiCloser
+	closer xio.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
 }
@@ -1060,11 +1087,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		rootPasswordChanged bool
 	)
 	if !cfg.RootCredentials.IsZero() {
+		creds := cfg.RootCredentials
+		if creds.Password == "" {
+			if creds.Password, err = generateRootPassword(
+				ctx,
+				cfg.Distribution.DB,
+				l.Password,
+				creds.Username,
+			); !ok(err, nil) {
+				return nil, err
+			}
+			if creds.Password != "" {
+				if err = publishRootPassword(cfg, creds); !ok(err, nil) {
+					return nil, err
+				}
+			}
+		}
 		if root, rootPasswordChanged, err = user.ProvisionRoot(
 			ctx,
 			l.User,
 			l.Password,
-			cfg.RootCredentials,
+			creds,
 			roles.Builtin.OwnerKey,
 		); !ok(err, nil) {
 			return nil, err
@@ -1074,6 +1117,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				"rotated root user password to match the start settings",
 				zap.String("username", cfg.RootCredentials.Username),
 			)
+		}
+		if err = warnSharedRootPassword(ctx, cfg.L, l.Password, creds); !ok(err, nil) {
+			return nil, err
 		}
 	}
 	if l.Invite, err = invite.OpenService(ctx, invite.ServiceConfig{
@@ -1439,7 +1485,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
-	ok(nil, io.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
+	ok(nil, xio.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -1798,7 +1844,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 	reportLimit(ctx)
-	ok(nil, io.NoFailCloserFunc(l.License.OnChange(
+	ok(nil, xio.NoFailCloserFunc(l.License.OnChange(
 		func(ctx context.Context, _ string) { reportLimit(ctx) },
 	)))
 	return l, nil
@@ -2121,6 +2167,83 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 		return nil, errors.Newf("secrets folder %s is not a folder", dir)
 	}
 	return os.DirFS(dir), nil
+}
+
+// generateRootPassword returns a random password when no password holds username, and
+// an empty password when one does.
+func generateRootPassword(
+	ctx context.Context,
+	db *gorp.DB,
+	passwords *password.Service,
+	username string,
+) (string, error) {
+	exists, err := passwords.NewRetrieve().
+		Where(password.MatchUsernames(username)).
+		Exists(ctx, db)
+	if err != nil || exists {
+		return "", err
+	}
+	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
+	return rand.Text(), nil
+}
+
+// publishRootPassword writes a generated root password to the owner-only
+// RootPasswordFile, or reports it to ReportRootPassword when there is no file.
+func publishRootPassword(cfg LayerConfig, creds auth.Credentials) error {
+	if cfg.RootPasswordFile == "" {
+		return cfg.ReportRootPassword(creds.Password)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.RootPasswordFile), 0o700); err != nil {
+		return err
+	}
+	if err := secret.WriteFile(cfg.RootPasswordFile, creds.Password); err != nil {
+		return err
+	}
+	cfg.L.Info(
+		"generated the root password. Change it after the first login, then delete "+
+			"the file",
+		zap.String("username", creds.Username),
+		zap.String("file", cfg.RootPasswordFile),
+	)
+	return nil
+}
+
+// sharedRootPassword is the root password that every Core had before it generated one.
+const sharedRootPassword = "seldon"
+
+// warnSharedRootPassword logs a warning when the root password is sharedRootPassword.
+// An empty creds.Password means the stored one.
+func warnSharedRootPassword(
+	ctx context.Context,
+	l *alamos.Logger,
+	passwords *password.Service,
+	creds auth.Credentials,
+) error {
+	if creds.Password == sharedRootPassword {
+		l.Warn(
+			"the root password in the start settings is the old shared default. Set "+
+				"another --password or password config key",
+			zap.String("username", creds.Username),
+		)
+		return nil
+	}
+	if creds.Password != "" {
+		return nil
+	}
+	creds.Password = sharedRootPassword
+	_, err := passwords.Authenticate(ctx, auth.Proof{
+		Variant: auth.PasswordProof{Credentials: creds},
+	})
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		return nil
+	}
+	if err == nil {
+		l.Warn(
+			"the root password is the old shared default. Change it",
+			zap.String("username", creds.Username),
+		)
+	}
+	return err
 }
 
 // linePlotHandoff hands the line plot service to the channel data type hook, which can

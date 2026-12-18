@@ -746,6 +746,10 @@ var _ = Describe("Formatter", func() {
 			"declaration between blank lines between two stages",
 			"sequence main() {\n    stage s {\n        wait(1s)\n    }\n\n    a := 1\n\n    stage t {\n        wait(1s)\n    }\n}",
 		),
+		Entry(
+			"blank line before the paren of a multiline input list",
+			"func f(\n    a f32, // note\n    b f32\n\n) {}",
+		),
 		Entry("multi sequential comments",
 			"x := 1 // first\n// second\n// third\ny := 2"),
 		Entry(
@@ -795,6 +799,16 @@ var _ = Describe("Formatter", func() {
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}",
 			"authority 100\n\nfunc test() {}\n"),
+		Entry(
+			"drop blank lines before the paren of a multiline input list",
+			"func f(\n    a f32, // note\n    b f32\n\n) {}",
+			"func f(\n    a f32, // note\n    b f32,\n) {}\n",
+		),
+		Entry(
+			"drop blank lines before the paren of multiline input values",
+			"x := f(\n    a=1, // note\n    b=2\n\n)",
+			"x := f(\n    a=1, // note\n    b=2\n)\n",
+		),
 	)
 
 	DescribeTable(
@@ -1171,6 +1185,16 @@ var _ = Describe("Formatter", func() {
 			"default reordered to top",
 			"authority (valve 100 200 vent 150)",
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
+		),
+		Entry(
+			"keeps the trailing comments of entries on their lines",
+			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)",
+			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)\n",
+		),
+		Entry(
+			"keeps the trailing comment of the default entry on its line",
+			"authority (\n    valve 100\n    200 // default note\n)",
+			"authority (\n    valve 100\n    200 // default note\n)\n",
 		),
 		Entry(
 			"default already at top stays",
