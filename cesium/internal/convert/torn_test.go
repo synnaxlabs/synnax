@@ -495,6 +495,14 @@ var _ = Describe("Torn records", func() {
 			stamps: every(10, 80),
 			values: every(10, 80),
 		}, upTo(0, 7)),
+		Entry("one sample fewer than stamps in the last record, which a writer was "+
+			"making longer, after the samples that a delete took from the record "+
+			"before it", 1, tornRoot{
+			index:  whole,
+			data:   []record{{10, 21, 0, 2}, {31, 81, 3, 4}},
+			stamps: every(10, 80),
+			values: every(10, 80),
+		}, upTo(0, 2)),
 		Entry("fewer samples than stamps in the last record, after unused samples", 1,
 			tornRoot{
 				index:  whole,
