@@ -1816,7 +1816,8 @@ var _ = Describe("RehearseRetrievable", func() {
 		_ bind.Retrievable,
 		l label.Label,
 	) (label.Label, error) {
-		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+		err := svc.Label.NewWriter(tx).Create(ctx, &l)
+		return l, err
 	}
 
 	It("Should return the error that the write fails with", func(ctx SpecContext) {
@@ -1883,7 +1884,8 @@ var _ = Describe("WriteUnchecked", func() {
 		l := MustSucceed(bind.WriteUnchecked(
 			db,
 			func(ctx context.Context, tx gorp.Tx, l label.Label) (label.Label, error) {
-				return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
 			},
 		)(ctx, label.Label{Name: "label", Color: labelColor}))
 		Expect(labelExists(ctx, l.Key)).To(BeTrue())
