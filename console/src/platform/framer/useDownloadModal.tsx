@@ -47,7 +47,7 @@ const BROWSER_WARNING =
   "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
 // Browsers offer the streaming save picker only in a secure context.
 const HTTPS_WARNING =
-  "Large downloads are faster when the Console is served over HTTPS.";
+  "Large downloads are faster when the Console is served over HTTPS and runs in Google Chrome or Microsoft Edge.";
 
 export interface DownloadModalParams {
   /**

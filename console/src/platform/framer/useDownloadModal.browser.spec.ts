@@ -12,7 +12,15 @@ import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testu
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
 
@@ -36,7 +44,7 @@ import {
 const SLOW_DOWNLOAD_WARNING =
   "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
 const INSECURE_DOWNLOAD_WARNING =
-  "Large downloads are faster when the Console is served over HTTPS.";
+  "Large downloads are faster when the Console is served over HTTPS and runs in Google Chrome or Microsoft Edge.";
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(10));
 const MARCH_RANGE = new TimeRange(
@@ -189,17 +197,18 @@ describe("useDownloadModal", () => {
 
       it("asks for HTTPS when the page is not a secure context", async () => {
         hideSaveFilePicker();
+        const own = Object.getOwnPropertyDescriptor(window, "isSecureContext");
         Object.defineProperty(window, "isSecureContext", {
           value: false,
           configurable: true,
         });
-        try {
-          await openModal();
-          expect(screen.getByText(INSECURE_DOWNLOAD_WARNING)).toBeTruthy();
-          expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
-        } finally {
-          Reflect.deleteProperty(window, "isSecureContext");
-        }
+        onTestFinished(() => {
+          if (own == null) Reflect.deleteProperty(window, "isSecureContext");
+          else Object.defineProperty(window, "isSecureContext", own);
+        });
+        await openModal();
+        expect(screen.getByText(INSECURE_DOWNLOAD_WARNING)).toBeTruthy();
+        expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
       });
     });
   });
