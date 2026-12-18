@@ -397,10 +397,9 @@ func directionAndSideForLocation(
 
 // splitLeafForPlacement replaces the leaf at leafPath with an even split that holds
 // the leaf and a new empty sibling leaf on the side that loc names, and returns the
-// path
-// key of the new leaf. It returns errInvalidPath when the path does not resolve,
-// errNotALeaf when it resolves to a split, or an invalid-split-location error when loc
-// is not one of left/right/top/bottom.
+// path key of the new leaf. It returns errInvalidPath when the path does not resolve,
+// errNotALeaf when it resolves to a split, or an invalid-split-location error when
+// loc is not one of left/right/top/bottom.
 func splitLeafForPlacement(
 	root *Node,
 	leafPath int32,
