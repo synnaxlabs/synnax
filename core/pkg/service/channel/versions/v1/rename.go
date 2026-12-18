@@ -138,6 +138,12 @@ func ClearRenames(ctx context.Context, tx kv.ReadWriter) error {
 	return nil
 }
 
+// UnstageRename deletes the staged rename of id, for a resource that the upgrade
+// deletes. It does nothing when id has none.
+func UnstageRename(ctx context.Context, tx kv.Writer, id resource.ID) error {
+	return tx.Delete(ctx, renameKey(id))
+}
+
 // FreeName returns base when taken reports false for it, and else base with the first
 // suffix (_2, _3) for which taken reports false.
 func FreeName(base string, taken func(string) bool) string {
