@@ -37,19 +37,24 @@ import (
 // keep a part. Each image holds a copy of up to three logs of minLogFileSize.
 var restartCrashes = createCrashes[:4]
 
-// maxRestartImages bounds the crash images that a restartImager holds.
+// maxRestartImages bounds the crash images that a restartImager checks.
 const maxRestartImages = 64 * 4
 
 var errRestartImages = errors.New("too many crash images")
 
 // restartImager takes a crash image of disk for each of restartCrashes after each
-// change to it while armed, and stops at maxRestartImages.
+// change to it while armed, and checks each image before it takes the next, so that
+// one image at a time is in memory. It keeps the first failure in err, and stops at
+// maxRestartImages. check runs on the goroutines of the DB on disk, so it returns its
+// failure instead of asserting.
 type restartImager struct {
-	disk   *fault.FS
-	err    error
-	images []createImage
-	mu     sync.Mutex
-	armed  atomic.Bool
+	disk  *fault.FS
+	check func(image *fault.FS, step string) error
+	err   error
+	mu    sync.Mutex
+	armed atomic.Bool
+	// checked counts the images that passed check.
+	checked int
 }
 
 func (m *restartImager) take(step string) {
@@ -58,20 +63,25 @@ func (m *restartImager) take(step string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.images)+len(restartCrashes) > maxRestartImages {
+	if m.err != nil {
+		return
+	}
+	if m.checked+len(restartCrashes) > maxRestartImages {
 		m.err = errors.Wrap(errRestartImages, step)
 		return
 	}
 	for i, cfg := range restartCrashes {
 		image, err := m.disk.Crash(cfg)
 		if err != nil {
-			m.err = errors.Join(m.err, err)
-			continue
+			m.err = err
+			return
 		}
-		m.images = append(m.images, createImage{
-			disk: image,
-			step: fmt.Sprintf("%s, crash %d", step, i),
-		})
+		err = m.check(image, fmt.Sprintf("%s, crash %d", step, i))
+		if err != nil {
+			m.err = err
+			return
+		}
+		m.checked++
 	}
 }
 
@@ -232,28 +242,36 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				} else {
 					Expect(log.Prepare(image, 2, size)).To(Succeed())
 				}
-				m := &restartImager{disk: image}
+				m := &restartImager{
+					disk: image,
+					check: func(img *fault.FS, step string) error {
+						for range 2 {
+							if err := openRestartImage(
+								ctx,
+								open,
+								img,
+								clock,
+								want,
+							); err != nil {
+								return errors.Wrap(err, step)
+							}
+						}
+						return nil
+					},
+				}
 				m.armed.Store(true)
 				db = MustSucceed(open(ctx, restartImageFS{FS: image, m: m}))
 				stop = GoRun(ctx, db.Run)
-				Eventually(func() error {
+				// Each crash image is checked inline, so the wait takes the spec's
+				// time.
+				Eventually(ctx, func() error {
 					_, _, err := checkpoint.Read(image, 2)
 					return err
-				}).WithTimeout(time.Minute).Should(Succeed())
+				}).Should(Succeed())
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				m.armed.Store(false)
 				Expect(m.err).ToNot(HaveOccurred())
-				Expect(len(m.images)).To(BeNumerically(">", len(restartCrashes)))
-				for _, img := range m.images {
-					for range 2 {
-						got, err := open(ctx, img.disk)
-						Expect(err).ToNot(HaveOccurred(), img.step)
-						fr := MustSucceed(got.Read(ctx, telem.TimeRangeMax, clock))
-						Expect(fr.Len()).To(BeEquivalentTo(want), img.step)
-						Expect(errors.Join(GoRun(ctx, got.Run)(), got.Close(ctx))).
-							To(Succeed(), img.step)
-					}
-				}
+				Expect(m.checked).To(BeNumerically(">", len(restartCrashes)))
 			},
 			Entry("with whole segments and a whole next log",
 				SpecTimeout(10*time.Minute), false, false),
@@ -265,3 +283,31 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				SpecTimeout(10*time.Minute), true, true),
 		)
 	})
+
+// openRestartImage opens a DB on image, reads clock, runs the DB until it settles, and
+// closes it. It returns an error when a step fails or the read holds other than want
+// samples. It calls no Gomega assertion, because a restartImager calls it on the
+// goroutines of another DB.
+func openRestartImage(
+	ctx context.Context,
+	open func(context.Context, xfs.FS) (*cesium.DB, error),
+	image *fault.FS,
+	clock cesium.ChannelKey,
+	want int64,
+) (err error) {
+	db, err := open(ctx, image)
+	if err != nil {
+		return err
+	}
+	fr, err := db.Read(ctx, telem.TimeRangeMax, clock)
+	if err == nil && fr.Len() != want {
+		err = errors.Newf("read %d samples, want %d", fr.Len(), want)
+	}
+	// GoRun panics when ctx ends before the run settles.
+	defer func() {
+		if r := recover(); r != nil {
+			err = errors.Join(err, errors.Newf("%v", r), db.Close(ctx))
+		}
+	}()
+	return errors.Join(err, GoRun(ctx, db.Run)(), db.Close(ctx))
+}

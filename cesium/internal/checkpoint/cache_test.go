@@ -135,7 +135,7 @@ var _ = Describe("Part cache", func() {
 	}
 
 	// read returns the live records of key in the part of the head of generation, with
-	// kills.
+	// kills, that reach a stamp. It reads them through the cache.
 	read := func(
 		generation, part uint64,
 		key uint32,
@@ -144,7 +144,22 @@ var _ = Describe("Part cache", func() {
 		mu.Lock()
 		parts := heads[generation]
 		mu.Unlock()
-		return c.Cache().Range(key, parts, part, part, kills)
+		ch := state.NewChannel(key)
+		ch.Parts, ch.Oldest, ch.Newest, ch.Kills = parts, part, part, kills
+		var p state.Preload
+		if _, err := c.Cache().Reaching(
+			&p,
+			ch,
+			telem.TimeStampMin,
+			telem.TimeStampMax,
+			false,
+		); err != nil {
+			return nil, err
+		}
+		for i := range p.Segments {
+			p.Segments[i].Part = 0
+		}
+		return p.Segments, nil
 	}
 	ids := func(segs []state.Segment) []uint64 {
 		out := make([]uint64, len(segs))

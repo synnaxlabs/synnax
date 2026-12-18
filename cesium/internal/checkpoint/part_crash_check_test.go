@@ -199,11 +199,11 @@ func scanParts(
 		}
 	}
 	for i, ch := range s.Channels {
-		s.Channels[i] = ch.WithRecords(records[ch.Key])
+		s.Channels[i] = withRecords(ch, records[ch.Key])
 		delete(records, ch.Key)
 	}
 	for key, segs := range records {
-		s.Channels = append(s.Channels, state.NewChannel(key).WithRecords(segs))
+		s.Channels = append(s.Channels, withRecords(state.NewChannel(key), segs))
 	}
 	slices.SortFunc(s.Channels, func(a, b *state.Channel) int {
 		return cmp.Compare(a.Key, b.Key)

@@ -135,7 +135,7 @@ func (c *Cache) cachedWindow(k cacheKey, ch *state.Channel) *Window {
 // Window returns the Window of ch, a Channel with a part range, for the stamps from
 // first to last. It reads only the parts that the range reaches, and on each side of
 // the range only those that can hold a pointer nearer than the ones it found. It
-// returns the errors of Range.
+// returns the errors of Reaching.
 func (c *Cache) Window(
 	ch *state.Channel,
 	first, last telem.TimeStamp,

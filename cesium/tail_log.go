@@ -159,22 +159,59 @@ type repair struct {
 	inside     bool
 	clock      *state.Channel
 	keys       []*state.Channel
+	// parts holds, for each of keys with parts, the live records in its parts whose
+	// pointers reach the stamps of the repair. For the clock it also holds the nearest
+	// pointers on each side.
+	parts map[ChannelKey]*state.Preload
 }
 
-func clockGroup(
+// readParts reads the part records of each of the keys of r that its cuts and stamps
+// can need. The state holds none of these records. A snapshot gives no part range, so
+// it reads the parts that the visible Channel of each key names.
+func (e *engine) readParts(r *repair) error {
+	r.parts = make(map[ChannelKey]*state.Preload)
+	for _, ch := range r.keys {
+		pub := e.state.Channel(ch.Key)
+		if pub == nil || pub.Oldest == 0 {
+			continue
+		}
+		p := &state.Preload{Neighbors: ch.Key == r.clock.Key}
+		if _, err := e.ckpt.Cache().
+			Reaching(p, pub, r.start, r.end-1, false); err != nil {
+			return err
+		}
+		r.parts[ch.Key] = p
+	}
+	return nil
+}
+
+// clockGroup returns the clock of snapshot with key clock, and the keys that it times
+// with the clock last. A key times the clock when its segments in the state or the
+// records in its parts name it.
+func (e *engine) clockGroup(
 	snapshot *state.Snapshot,
 	clock ChannelKey,
-) (*state.Channel, []*state.Channel) {
+) (*state.Channel, []*state.Channel, error) {
 	var idx *state.Channel
 	var keys []*state.Channel
 	for _, ch := range snapshot.Channels {
 		if ch.Key == clock {
 			idx = ch
-		} else if slices.Contains(ch.Clocks(), clock) {
+			continue
+		}
+		times := slices.Contains(ch.Clocks(), clock)
+		if pub := e.state.Channel(ch.Key); !times && pub != nil && pub.Oldest != 0 {
+			clocks, err := e.ckpt.Cache().Clocks(pub)
+			if err != nil {
+				return nil, nil, err
+			}
+			_, times = slices.BinarySearch(clocks, clock)
+		}
+		if times {
 			keys = append(keys, ch)
 		}
 	}
-	return idx, append(keys, idx)
+	return idx, append(keys, idx), nil
 }
 
 // damagedRanges returns the cuts of the damage that damaged holds for the segments of
@@ -412,7 +449,11 @@ func (e *engine) repairs(snapshot *state.Snapshot, t *tails) []repair {
 		if t.failed.Contains(clock) {
 			continue
 		}
-		idx, keys := clockGroup(snapshot, clock)
+		idx, keys, err := e.clockGroup(snapshot, clock)
+		if err != nil {
+			t.fail(clock, err)
+			continue
+		}
 		if idx == nil {
 			t.fail(clock, errors.Newf("cannot repair missing clock %d", clock))
 			continue
@@ -423,8 +464,12 @@ func (e *engine) repairs(snapshot *state.Snapshot, t *tails) []repair {
 			continue
 		}
 		for _, r := range ranges {
+			if err = e.readParts(&r); err != nil {
+				t.fail(clock, err)
+				continue
+			}
 			if r.inside {
-				before, err := e.repairStamp(idx, r.lo-1)
+				before, err := e.repairStamp(r, r.lo-1)
 				if err != nil {
 					t.fail(clock, err)
 					continue
@@ -453,38 +498,90 @@ func (e *engine) sampleBoundary(
 	return n, off, nil
 }
 
-func (e *engine) repairStamp(
-	ch *state.Channel,
-	a telem.Alignment,
-) (telem.TimeStamp, error) {
+// repairStamp returns the stamp of the clock of r at alignment a.
+func (e *engine) repairStamp(r repair, a telem.Alignment) (telem.TimeStamp, error) {
+	ch := r.clock
 	for seg := range ch.All() {
-		for _, p := range seg.Pointers.All() {
-			if a < p.Alignment || a >= p.Alignment.AddSamples(p.Samples) {
-				continue
+		if stamp, ok, err := e.stampIn(ch.Key, seg, a); ok || err != nil {
+			return stamp, err
+		}
+	}
+	if p := r.parts[ch.Key]; p != nil {
+		for i := range p.Segments {
+			stamp, ok, err := e.stampIn(ch.Key, &p.Segments[i], a)
+			if ok || err != nil {
+				return stamp, err
 			}
-			h := e.budget.Open(
-				e.dataFS(seg.File),
-				dataFileName(ch.Key, seg.ID, seg.File),
-			)
-			s := e.committed(ch.Key, *seg)
-			stamp, err := s.Stamp(
-				segment.NewReader(nil),
-				h,
-				int64(p.Offset),
-				int(a-p.Alignment),
-			)
-			if err = errors.Join(err, h.Close()); err != nil {
-				return 0, errors.Wrapf(
-					err,
-					"read stamp of segment %d of channel %d",
-					seg.ID,
-					ch.Key,
-				)
-			}
-			return telem.TimeStamp(stamp), nil
+		}
+		// The stamps of a clock rise with its alignments, so a stamp outside the
+		// stamps of r ends the nearest pointer before them or starts the one after.
+		if b := p.Before; b.Samples != 0 && b.Alignment.AddSamples(b.Samples-1) == a {
+			return b.Last, nil
+		}
+		if n := p.After; n.Samples != 0 && n.Alignment == a {
+			return n.First, nil
 		}
 	}
 	return 0, errors.Newf("clock %d holds no stamp at alignment %d", ch.Key, a)
+}
+
+// stampIn returns the stamp of clock at alignment a in seg, and false when no pointer
+// of seg holds a.
+func (e *engine) stampIn(
+	clock ChannelKey,
+	seg *state.Segment,
+	a telem.Alignment,
+) (telem.TimeStamp, bool, error) {
+	for _, p := range seg.Pointers.All() {
+		if a < p.Alignment || a >= p.Alignment.AddSamples(p.Samples) {
+			continue
+		}
+		h := e.budget.Open(e.dataFS(seg.File), dataFileName(clock, seg.ID, seg.File))
+		s := e.committed(clock, *seg)
+		stamp, err := s.Stamp(
+			segment.NewReader(nil),
+			h,
+			int64(p.Offset),
+			int(a-p.Alignment),
+		)
+		if err = errors.Join(err, h.Close()); err != nil {
+			return 0, false, errors.Wrapf(
+				err,
+				"read stamp of segment %d of channel %d",
+				seg.ID,
+				clock,
+			)
+		}
+		return telem.TimeStamp(stamp), true, nil
+	}
+	return 0, false, nil
+}
+
+// repairRanges returns the pointers of ch that reach the stamps of r, from the state
+// and from the parts of ch, in time order.
+func repairRanges(r repair, ch *state.Channel) []state.Range {
+	var out []state.Range
+	for i := ch.SearchGE(r.start); ; i++ {
+		ref, ok := ch.At(i)
+		if !ok || ref.Pointer.First >= r.end {
+			break
+		}
+		out = append(out, ref)
+	}
+	if p := r.parts[ch.Key]; p != nil {
+		for i := range p.Segments {
+			seg := &p.Segments[i]
+			for _, ptr := range seg.Pointers.All() {
+				if ptr.Last >= r.start && ptr.First < r.end {
+					out = append(out, state.Range{Segment: seg, Pointer: ptr})
+				}
+			}
+		}
+		slices.SortFunc(out, func(a, b state.Range) int {
+			return cmp.Compare(a.Pointer.First, b.Pointer.First)
+		})
+	}
+	return out
 }
 
 // A time range can cover a pointer on another clock. Cut only the matching
@@ -492,11 +589,7 @@ func (e *engine) repairStamp(
 func (e *engine) repairRecords(r repair) ([]*log.Tombstone, error) {
 	var ts []*log.Tombstone
 	for _, ch := range r.keys {
-		for i := ch.SearchGE(r.start); ; i++ {
-			ref, ok := ch.At(i)
-			if !ok || ref.Pointer.First >= r.end {
-				break
-			}
+		for _, ref := range repairRanges(r, ch) {
 			p := ref.Pointer
 			if ref.Segment.Clock != r.clock.Key || p.Alignment >= r.hi ||
 				p.Alignment.AddSamples(p.Samples) <= r.lo {
@@ -541,7 +634,7 @@ func (e *engine) repairPointer(
 	if p.Alignment < r.lo {
 		before := r.start - 1
 		if !r.inside {
-			if before, err = e.repairStamp(r.clock, r.lo-1); err != nil {
+			if before, err = e.repairStamp(r, r.lo-1); err != nil {
 				return nil, err
 			}
 		}
@@ -550,7 +643,7 @@ func (e *engine) repairPointer(
 		}
 	}
 	if p.Alignment.AddSamples(p.Samples) > r.hi {
-		after, err := e.repairStamp(r.clock, r.hi)
+		after, err := e.repairStamp(r, r.hi)
 		if err != nil {
 			return nil, err
 		}
@@ -606,7 +699,9 @@ func (e *engine) repairHeld(t *tails) error {
 			return errors.Join(err, d.Release())
 		}
 		clock := r.clock.Key
-		r.clock, r.keys = clockGroup(current, clock)
+		if r.clock, r.keys, err = e.clockGroup(current, clock); err != nil {
+			return errors.Join(err, d.Release())
+		}
 		if r.clock == nil {
 			return errors.Join(
 				errors.Newf("cannot repair missing clock %d", clock),
@@ -616,7 +711,10 @@ func (e *engine) repairHeld(t *tails) error {
 		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
 			return !slices.Contains(keys, ch.Key)
 		})
-		ts, err := e.repairRecords(r)
+		var ts []*log.Tombstone
+		if err = e.readParts(&r); err == nil {
+			ts, err = e.repairRecords(r)
+		}
 		if err != nil {
 			t.fail(r.clock.Key, err)
 			err = d.Release()
