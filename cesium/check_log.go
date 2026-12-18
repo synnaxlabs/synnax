@@ -265,6 +265,12 @@ func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 		return false, nil
 	case errors.Is(err, place.ErrCorrupt):
 		c.l.Error(failedRead, append(fields, zap.Error(err))...)
+		c.e.errorHandler(errors.Wrapf(
+			err,
+			"segment %d of channel %d failed its block reads and stays unchecked",
+			t.seg,
+			t.key,
+		))
 		return false, nil
 	case err != nil:
 		c.l.Warn("check of a segment failed", append(fields, zap.Error(err))...)

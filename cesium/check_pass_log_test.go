@@ -492,11 +492,22 @@ var _ = Describe("Check pass on the pointer log", func() {
 	It("Should leave a segment unchecked when no two reads of a block agree, and log "+
 		"it once, newest segment first", func(ctx SpecContext) {
 		flip := &flipFS{FS: disk}
+		var (
+			mu      sync.Mutex
+			corrupt int
+		)
 		db, _ := startPass(
 			ctx,
 			flip,
 			func() { flip.arm(".domain", 1, 2, 3) },
 			cesium.WithInstrumentation(ins),
+			cesium.WithErrorHandler(func(err error) {
+				defer GinkgoRecover()
+				Expect(err).To(MatchError(place.ErrCorrupt))
+				mu.Lock()
+				defer mu.Unlock()
+				corrupt++
+			}),
 		)
 		total := 0
 		for _, n := range segmentCounts(disk, keys...) {
@@ -504,6 +515,9 @@ var _ = Describe("Check pass on the pointer log", func() {
 		}
 		Eventually(counted(logs, roundDone)).Should(Equal(1))
 		Expect(counted(logs, failedRead)()).To(Equal(total))
+		mu.Lock()
+		Expect(corrupt).To(Equal(total))
+		mu.Unlock()
 		// The conversion numbers the segments of a key from its oldest to its newest.
 		last := make(map[any]any)
 		for _, entry := range logs.FilterMessage(failedRead).All() {
