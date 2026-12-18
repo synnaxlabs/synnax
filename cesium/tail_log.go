@@ -508,12 +508,8 @@ func (e *engine) repairStamp(r repair, a telem.Alignment) (telem.TimeStamp, erro
 	}
 	if p := r.parts[ch.Key]; p != nil {
 		for i := range p.Segments {
-			if stamp, ok, err := e.stampIn(
-				ch.Key,
-				&p.Segments[i],
-				a,
-			); ok ||
-				err != nil {
+			stamp, ok, err := e.stampIn(ch.Key, &p.Segments[i], a)
+			if ok || err != nil {
 				return stamp, err
 			}
 		}
@@ -530,8 +526,7 @@ func (e *engine) repairStamp(r repair, a telem.Alignment) (telem.TimeStamp, erro
 }
 
 // stampIn returns the stamp of clock at alignment a in seg, and false when no pointer
-// of
-// seg holds a.
+// of seg holds a.
 func (e *engine) stampIn(
 	clock ChannelKey,
 	seg *state.Segment,
@@ -563,8 +558,7 @@ func (e *engine) stampIn(
 }
 
 // repairRanges returns the pointers of ch that reach the stamps of r, from the state
-// and
-// from the parts of ch, in time order.
+// and from the parts of ch, in time order.
 func repairRanges(r repair, ch *state.Channel) []state.Range {
 	var out []state.Range
 	for i := ch.SearchGE(r.start); ; i++ {
@@ -717,8 +711,8 @@ func (e *engine) repairHeld(t *tails) error {
 		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
 			return !slices.Contains(keys, ch.Key)
 		})
-		ts, err := []*log.Tombstone(nil), e.readParts(&r)
-		if err == nil {
+		var ts []*log.Tombstone
+		if err = e.readParts(&r); err == nil {
 			ts, err = e.repairRecords(r)
 		}
 		if err != nil {
