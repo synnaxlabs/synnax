@@ -130,8 +130,11 @@ var _ = Describe("Reference page", func() {
 
 	It("Should name every flag of the synnax command and list no other", func() {
 		page := string(MustSucceed(os.ReadFile(referencePage)))
+		root := cmd.NewCmd(start.Options{})
+		// Cobra adds the completion command only when the root command runs.
+		root.InitDefaultCompletionCmd()
 		flags := set.New(otherPlatformFlags(runtime.GOOS)...)
-		addCommandFlags(cmd.NewCmd(start.Options{}), flags)
+		addCommandFlags(root, flags)
 		missing, extra := compareFlags(flags, page)
 		Expect(missing).To(BeEmpty(), "flags missing from %s", referencePage)
 		Expect(extra).To(BeEmpty(), "flags in %s that do not exist", referencePage)
