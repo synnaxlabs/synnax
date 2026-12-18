@@ -76,7 +76,8 @@ var ErrWriterClosed = resource.NewClosedError("cesium.writer")
 
 // Clocks returns the clock of each group of the writer, in the order of its config, or
 // the one clock of a writer with no groups. A clock that the open picked has no
-// channel.
+// channel. The clock of a group with TimeOf is that of the source at the start, also
+// after the source moves to another clock.
 func (w *Writer) Clocks() []ChannelKey {
 	if len(w.groups) == 0 {
 		return []ChannelKey{w.idx.idx.ch.Key}
@@ -84,6 +85,9 @@ func (w *Writer) Clocks() []ChannelKey {
 	clocks := make([]ChannelKey, len(w.groups))
 	for i, g := range w.groups {
 		clocks[i] = g.clock
+		if g.stamps != nil && g.stamps.source != 0 {
+			clocks[i] = g.stamps.opened
+		}
 	}
 	return clocks
 }
