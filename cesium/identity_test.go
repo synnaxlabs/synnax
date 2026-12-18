@@ -301,6 +301,8 @@ var _ = Describe("Database identity", func() {
 			// An undo of an earlier conversion leaves a directory with only such files.
 			"9/channel.00000000000000ab.undone": "undone",
 			"11/1.domain":                       "12345678",
+			// 013 is not the name of the directory of key 13, so no channel owns it.
+			"013/1.domain": "12345678",
 		} {
 			MustSucceed(disk.Sub(path.Dir(name)))
 			Expect(xfs.WriteFile(disk, name, []byte(b))).To(Succeed())

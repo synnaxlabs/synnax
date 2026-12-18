@@ -80,7 +80,7 @@ type Plan struct {
 
 // SkippedChannel is a channel directory that Read skipped, so no sample of it converts.
 type SkippedChannel struct {
-	// Key is the key that names the directory.
+	// Key is the key that names the directory, which the root holds.
 	Key uint32
 	// Cause is why Read skipped the directory.
 	Cause error
@@ -367,8 +367,11 @@ func (r *reader) list() error {
 	}
 	var dirs []dir
 	for _, info := range infos {
+		// The old layout names the directory of key K exactly as FormatUint writes K,
+		// so a name such as 07 is not a channel directory.
 		key, err := strconv.ParseUint(info.Name(), 10, 32)
-		if err == nil && info.IsDir() {
+		if err == nil && info.IsDir() &&
+			strconv.FormatUint(key, 10) == info.Name() {
 			dirs = append(dirs, dir{key: uint32(key)})
 		}
 	}

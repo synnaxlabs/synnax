@@ -525,6 +525,16 @@ var _ = Describe("Read", func() {
 		))
 	})
 
+	It("Should leave out a directory whose name is not the plain form of a key",
+		func() {
+			root.channel(idx(7))
+			root.write("07/1.domain", []byte{1})
+			root.write("007/meta.json", []byte("{}"))
+			p := MustSucceed(convert.Read(cfg()))
+			Expect(p.Channels).To(HaveExactElements(HaveField("Key", channel.Key(7))))
+			Expect(p.Skipped).To(BeEmpty())
+		})
+
 	It("Should carry the delete intents in rising order", func() {
 		p := MustSucceed(convert.Read(convert.Config{
 			FS:       fs,
