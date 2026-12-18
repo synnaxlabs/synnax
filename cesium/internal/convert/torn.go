@@ -409,8 +409,9 @@ func (s *splitter) repairTorn(d pointer) (_ pointer, ok bool, err error) {
 // shiftedTorn returns d, a torn record cut between its times and its size, with a bound
 // that an old delete stored one sample off put right, as shifted does for a whole
 // record. ok is false unless d has a covered start, no hole and no stale pointer in
-// its range, and the moved record then matches with no gap in its range and no sign of
-// two records.
+// its range, a later start has the first sample that the delete took right before d
+// (tookFirst), and the moved record then matches with no gap in its range and no sign
+// of two records.
 func (s *splitter) shiftedTorn(d pointer) (_ pointer, ok bool, err error) {
 	from, err := s.start(d.start)
 	if err != nil {
@@ -426,6 +427,13 @@ func (s *splitter) shiftedTorn(d pointer) (_ pointer, ok bool, err error) {
 	p, err := s.shiftedBound(d, from)
 	if err != nil || p.start == d.start && p.end == d.end {
 		return pointer{}, false, err
+	}
+	// A last record that a writer was making longer has no taken first sample, and
+	// counts from its start.
+	if p.start != d.start {
+		if took, err := s.tookFirst(d, from); err != nil || !took {
+			return pointer{}, false, err
+		}
 	}
 	at, n, ok, err := s.matches(p)
 	if err != nil || !ok {
@@ -658,34 +666,15 @@ func (s *splitter) joinsTwo(d pointer, from spot, n uint32) (bool, error) {
 	if free, err := s.unusedStamps(d.end, n); err != nil || !free {
 		return false, err
 	}
-	at, err := s.start(prev.start)
-	if err != nil || at.k == len(s.c.ptrs) {
+	o, ok, err := s.writeOrder(d, prev, off, from)
+	if err != nil || !ok {
 		return false, err
 	}
-	m, how, err := s.compare(prev, at)
-	if err != nil || m == 0 || how == fewer {
-		return false, err
-	}
-	k, pos, ok := s.c.at(at.k, at.pos, m-1)
+	last, own, between := o.last, o.own, o.between
+	// taken is the position in the index file of the stamp the first sample of d takes.
+	taken := last + between + 1
+	k, pos, ok := s.inFile(o.file, taken)
 	if !ok {
-		return false, nil
-	}
-	p, q := s.c.ptrs[k], s.c.ptrs[from.k]
-	if p.file != q.file {
-		return false, nil
-	}
-	between, _, err := s.span(d.file, off, d.offset, d.offset-off)
-	if err != nil {
-		return false, err
-	}
-	var (
-		// last is the position in the index file of the last stamp of prev, own that of
-		// the first stamp of d, and taken that of the stamp its first sample takes.
-		last  = p.offset/stampSize + pos
-		own   = q.offset/stampSize + from.pos
-		taken = last + between + 1
-	)
-	if k, pos, ok = s.inFile(p.file, taken); !ok {
 		return false, nil
 	}
 	if free, err := s.unusedFrom(k, pos, d.end, n); err != nil || !free {
@@ -696,6 +685,78 @@ func (s *splitter) joinsTwo(d pointer, from spot, n uint32) (bool, error) {
 		return true, nil
 	}
 	return s.swapped(d, own, taken, n)
+}
+
+// written is where the samples of d and of prev, the whole record before it in its old
+// data file, lie in the order of the writes. last is the position in index file file of
+// the last stamp of prev, and own that of the first stamp of d. between is the number
+// of samples from the end of prev to d.
+type written struct {
+	file               uint16
+	last, own, between uint32
+}
+
+// writeOrder returns where d, which starts at from in the index, and prev, the whole
+// record before it whose bytes end at off, lie in the order of the writes. The index
+// file holds the stamp of each sample in that order. ok is false unless the stamps of
+// both lie in one index file and prev has a stamp for each sample.
+func (s *splitter) writeOrder(
+	d, prev pointer,
+	off uint32,
+	from spot,
+) (_ written, ok bool, err error) {
+	at, err := s.start(prev.start)
+	if err != nil || at.k == len(s.c.ptrs) {
+		return written{}, false, err
+	}
+	m, how, err := s.compare(prev, at)
+	if err != nil || m == 0 || how == fewer {
+		return written{}, false, err
+	}
+	k, pos, ok := s.c.at(at.k, at.pos, m-1)
+	if !ok {
+		return written{}, false, nil
+	}
+	p, q := s.c.ptrs[k], s.c.ptrs[from.k]
+	if p.file != q.file {
+		return written{}, false, nil
+	}
+	between, _, err := s.span(d.file, off, d.offset, d.offset-off)
+	if err != nil {
+		return written{}, false, err
+	}
+	return written{
+		file:    p.file,
+		last:    p.offset/stampSize + pos,
+		own:     q.offset/stampSize + from.pos,
+		between: between,
+	}, true, nil
+}
+
+// tookFirst reports whether the sample right before d, which starts at from in the
+// index, is one that no record holds and that took the first stamp of d: the first
+// sample of d that an old delete took when it stored the start one stamp early. By the
+// order of the writes, samples that a delete took from the record before d take the
+// stamps before that one. With a record before d whose order is out of reach, nothing
+// tells them apart, so d keeps its start. With no record before d in its file, any
+// unused sample right before d counts.
+func (s *splitter) tookFirst(d pointer, from spot) (bool, error) {
+	prev, off, ok := s.previous(d)
+	if off == d.offset {
+		return false, nil
+	}
+	if ok {
+		o, known, err := s.writeOrder(d, prev, off, from)
+		if err != nil || !known {
+			return false, err
+		}
+		return o.last+o.between == o.own, nil
+	}
+	unused, _, err := s.span(d.file, off, d.offset, 1)
+	if err != nil {
+		return false, err
+	}
+	return unused > 0, nil
 }
 
 // swapped reports whether n samples that no whole record holds lie in the file of d
