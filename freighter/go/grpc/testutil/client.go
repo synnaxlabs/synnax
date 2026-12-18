@@ -37,8 +37,8 @@ type Pool struct {
 	conns map[address.Address]*grpc.ClientConn
 }
 
-// OpenPool returns a Pool that dials with opts.
-func OpenPool(opts ...grpc.DialOption) *Pool {
+// openPool returns a Pool that dials with opts.
+func openPool(opts ...grpc.DialOption) *Pool {
 	return &Pool{opts: opts, conns: make(map[address.Address]*grpc.ClientConn)}
 }
 

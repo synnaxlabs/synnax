@@ -85,7 +85,7 @@ func StartServer(
 		append(opts, grpc.StatsHandler(connBeginHandler{began: &began}))...,
 	)
 	pool := testutil.DeferClose(
-		OpenPool(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		openPool(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	bind(srv, pool)
 	go func() {

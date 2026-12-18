@@ -16,32 +16,22 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 var _ = Describe("Pool", func() {
 	var pool *Pool
 	BeforeEach(func() {
-		pool = OpenPool(grpc.WithTransportCredentials(insecure.NewCredentials()))
+		StartServer(func(_ grpc.ServiceRegistrar, p *Pool) { pool = p })
 	})
 
 	It("Should dial the address through the passthrough resolver", func() {
-		DeferCleanup(pool.Close)
 		conn := MustSucceed(pool.Acquire("localhost:12345"))
 		Expect(conn.CanonicalTarget()).To(Equal("passthrough:///localhost:12345"))
 	})
 
 	It("Should return the same connection for the same address", func() {
-		DeferCleanup(pool.Close)
 		first := MustSucceed(pool.Acquire("localhost:12345"))
 		Expect(pool.Acquire("localhost:12345")).To(BeIdenticalTo(first))
-	})
-
-	It("Should return an error when the dial options are not valid", func() {
-		pool = OpenPool()
-		DeferCleanup(pool.Close)
-		Expect(pool.Acquire("localhost:12345")).Error().
-			To(MatchError(ContainSubstring("no transport security set")))
 	})
 
 	It("Should close every connection", func() {
