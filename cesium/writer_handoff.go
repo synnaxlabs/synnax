@@ -22,12 +22,12 @@ import (
 // commits the samples of from on clock, with no skip. The other clocks of both writers
 // do not change.
 //
-// When from claims clock and to writes it, every key that from claims on clock moves,
-// also one that to does not write, with the records that from has not logged. Both
-// writers then start a new stretch, and a later Sync or Close of to makes the moved
-// records durable, which one of from no longer does. A writer of data without its clock
-// takes clock this way when keys holds clock: Handoff then also commits its samples, as
-// the first write of the clock does.
+// When from claims clock and keys hold it, or there are no keys and to writes clock,
+// every key that from claims on clock moves, also one that to does not write, with the
+// records that from has not logged. Both writers then start a new stretch, and a later
+// Sync or Close of to makes the moved records durable, which one of from no longer
+// does. A writer of data without its clock takes clock this way: Handoff then also
+// commits its samples, as the first write of the clock does.
 //
 // Otherwise only the keys move that from claims and that to writes: those of keys, or
 // all of them with no keys. from keeps the rest, and its stretch. Handoff first syncs
