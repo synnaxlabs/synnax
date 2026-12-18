@@ -127,8 +127,7 @@ var _ = Describe("Runtime status breaker a4", func() {
 			release()
 
 			Eventually(processed, 2*time.Second).Should(BeClosed())
-			_, ok := fetchStatus(ctx, calc.Key())
-			Expect(ok).To(BeTrue())
+			MustBeOK(fetchStatus(ctx, calc.Key()))
 		},
 	)
 

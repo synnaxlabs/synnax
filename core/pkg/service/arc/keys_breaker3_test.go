@@ -80,8 +80,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 	}
 	lists := func(ctx context.Context, key arc.Key) [2][]channel.Key {
 		GinkgoHelper()
-		rec, ok := deployed(ctx, key)
-		Expect(ok).To(BeTrue())
+		rec := MustBeOK(deployed(ctx, key))
 		return rec
 	}
 	uses := func(ctx context.Context, ch channel.Channel) []gorp.Target {

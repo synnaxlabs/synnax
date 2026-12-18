@@ -296,11 +296,10 @@ var _ = Describe("Power loss", func() {
 		base := MustSucceed(fault.New(fault.Config{}))
 		updateOnDisk(ctx, base, true)
 		// The first undo stopped after it removed the old store.
-		backup, ok := strings.CutSuffix(
+		backup := MustBeOK(strings.CutSuffix(
 			names(base, path.Join(diskDir, "backups"))[0],
 			".tar",
-		)
-		Expect(ok).To(BeTrue())
+		))
 		Expect(xfs.WriteFile(
 			base,
 			path.Join(diskDir, restoreMarkerFile),

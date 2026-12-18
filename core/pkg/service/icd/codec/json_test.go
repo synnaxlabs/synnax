@@ -398,8 +398,7 @@ var _ = Describe("JSON", func() {
 			Key: uuid.New(), Name: "doc", Scale: 1, Pointer: "/doc",
 		}}, telem.JSONT)
 		samples := [][][]byte{make([][]byte, 1)}
-		_, ok := decode(dec, []byte(`{"doc": null}`), samples)
-		Expect(ok).To(BeTrue())
+		MustBeOK(decode(dec, []byte(`{"doc": null}`), samples))
 		Expect(string(samples[0][0][4:])).To(Equal("null"))
 	})
 
@@ -410,8 +409,7 @@ var _ = Describe("JSON", func() {
 				Default: new(`{"id": 9007199254740993}`),
 			}}, telem.JSONT)
 			samples := [][][]byte{make([][]byte, 1)}
-			_, ok := decode(dec, []byte(`{}`), samples)
-			Expect(ok).To(BeTrue())
+			MustBeOK(decode(dec, []byte(`{}`), samples))
 			Expect(string(samples[0][0][4:])).To(Equal(`{"id":9007199254740993}`))
 		})
 
@@ -462,8 +460,7 @@ var _ = Describe("JSON", func() {
 				Key: uuid.New(), Name: "v", Scale: 1, Pointer: "/v",
 			}}, telem.JSONT)
 			samples := [][][]byte{make([][]byte, 1)}
-			_, ok := decode(dec, []byte(`{"v": `+value+`}`), samples)
-			Expect(ok).To(BeTrue())
+			MustBeOK(decode(dec, []byte(`{"v": `+value+`}`), samples))
 			Expect(string(samples[0][0][4:])).To(Equal(expected))
 		},
 		Entry("a fraction with a trailing zero", `1.0`, `1.0`),
@@ -487,8 +484,7 @@ var _ = Describe("JSON", func() {
 		}))
 		samples := [][][]byte{make([][]byte, 1)}
 		for _, doc := range []string{`{"v": 1}`, `{"v": 2}`} {
-			_, ok := decode(dec, []byte(doc), samples)
-			Expect(ok).To(BeTrue())
+			MustBeOK(decode(dec, []byte(doc), samples))
 		}
 		Expect(decodeError(dec, []byte(`{"v": "x"}`), samples)).
 			To(MatchError(`field v: invalid number "x": validation error`))
