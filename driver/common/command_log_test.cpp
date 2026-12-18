@@ -60,9 +60,9 @@ public:
 
     void Send(const absl::LogEntry &entry) override {
         if (!entry.text_message().contains("heater (1)")) return;
-        ++this->held;
         std::unique_lock lock(this->mu);
         this->times.push_back(entry.timestamp());
+        ++this->held;
         this->cv.wait(lock, [this] { return this->released; });
     }
 
