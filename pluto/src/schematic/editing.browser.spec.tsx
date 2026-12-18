@@ -10,6 +10,7 @@
 import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
+import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { height } from "@synnaxlabs/lyra/styletest";
@@ -428,6 +429,28 @@ const boxSelect = async (
   expect(caught).toBe(selected.length > 1);
 };
 
+/** pixels returns the red, green, and blue on screen at each point, in screen
+ * pixels. */
+const pixels = async (points: xy.XY[]): Promise<number[][]> => {
+  const el = query(".react-flow");
+  const r = el.getBoundingClientRect();
+  const shot = await page.screenshot({ element: el, save: false });
+  const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+  const image = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const ctx = canvas.getContext("2d");
+  if (ctx == null) throw new Error("no 2D canvas context");
+  ctx.drawImage(image, 0, 0);
+  const ratio = image.width / r.width;
+  return points.map((p) => {
+    const x = Math.floor((p.x - r.x) * ratio);
+    const y = Math.floor((p.y - r.y) * ratio);
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height)
+      throw new Error(`${x},${y} is off the schematic`);
+    return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+  });
+};
+
 const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
 
 interface Rendered {
@@ -441,6 +464,8 @@ interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the channels from outside the schematic, with no drop. */
+  drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
@@ -718,6 +743,15 @@ const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
+    drag: async (channels) => {
+      hauled = channels.map((key) => Channel.createHaulItem(key));
+      await act(async () => {
+        fireEvent.dragStart(screen.getByLabelText("Channels"), {
+          dataTransfer: new DataTransfer(),
+        });
+        await frame();
+      });
+    },
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
     order: async (step) => await arranged((a) => a.order(step)),
@@ -910,6 +944,202 @@ describe("Schematic editing", () => {
       expect(down.some(corner(false))).toBe(true);
       const across = await draw(true);
       expect(across.some(corner(true))).toBe(true);
+    });
+
+    describe("drawing a tee between two valves and a flowmeter", () => {
+      const nodes: NewNode[] = [
+        {
+          key: "a",
+          position: { x: 120, y: 98 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "ball_valve_pneumatic" },
+            orientation: "top",
+            mirrored: true,
+          },
+        },
+        {
+          key: "b",
+          position: { x: 204, y: 156 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "ball_valve_pneumatic" },
+            orientation: "left",
+          },
+        },
+        {
+          key: "c",
+          position: { x: 144.1, y: 226 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "flowmeter_thermal_mass" },
+            orientation: "top",
+          },
+        },
+      ];
+      const bend = (): xy.XY => ({ x: port("c", "2").x, y: port("b", "1").y });
+      const forming = () => document.querySelector(`.${CSS.BM("tee", "forming")}`);
+
+      it.each([
+        { elbow: true, reverse: false },
+        { elbow: true, reverse: true },
+        { elbow: false, reverse: false },
+        { elbow: false, reverse: true },
+      ])(
+        "should connect three distinct sides in one edit (elbow $elbow, reversed $reverse)",
+        async ({ elbow, reverse }) => {
+          const meter: [string, string] = ["c", "2"];
+          const valve: [string, string] = elbow ? ["b", "1"] : ["a", "2"];
+          const edge = reverse ? pipe("e", valve, meter) : pipe("e", meter, valve);
+          const s = await renderSchematic(nodes, [edge]);
+          const from = elbow ? port("a", "2") : port("b", "1");
+          const to = bend();
+          await step("pointerdown", from, 1);
+          if (reverse)
+            // The last movement and release can arrive before the next paint.
+            await act(async () => {
+              fire("pointermove", to, 1);
+              fire("pointerup", to, 0);
+              await frame();
+            });
+          else {
+            await glide(from, to, 1);
+            expect(forming()).not.toBeNull();
+            await step("pointerup", to, 0);
+          }
+          await waitFor(async () => {
+            const d = await s.stored();
+            expect(tee(d.nodes, d.edges)).toEqual(["a:2", "b:1", "c:2"]);
+            const j = junctionOf(d.nodes);
+            expect(
+              d.edges
+                .map((e) => (e.source.node === j.key ? e.source.param : e.target.param))
+                .sort(),
+            ).toEqual(["2", "3", "4"]);
+            for (const e of d.edges) {
+              expect(e.config.bends).toEqual([]);
+              expect(pointsOf(e.key)).toHaveLength(2);
+            }
+          });
+          await act(async () => {
+            s.undo();
+            await frame();
+          });
+          await waitFor(async () =>
+            expect((await s.stored()).edges.map((e) => e.key)).toEqual(["e"]),
+          );
+        },
+      );
+
+      it.each([4, 6])(
+        "should keep the elbow preview without saving bends for a meter shift of %i",
+        async (dx) => {
+          const s = await renderSchematic(
+            nodes.map((n) =>
+              n.key === "c" ? { ...n, position: { x: 144.1 + dx, y: 226 } } : n,
+            ),
+            [pipe("e", ["c", "2"], ["b", "1"], { strokeWidth: 2 })],
+          );
+          const from = port("a", "2");
+          const to = bend();
+          const branch = (): xy.XY[] => {
+            const paths = document.querySelectorAll<SVGPathElement>(
+              `.${CSS.B("lines")} path[stroke-width="10"]`,
+            );
+            for (const path of paths) {
+              const m = path.getScreenCTM();
+              assert(m != null);
+              const at = (d: number) => path.getPointAtLength(d).matrixTransform(m);
+              if (xy.distance(at(0), from) < 4)
+                // The last pixel overlaps the other arm in one of the two draw orders.
+                return [0, 0.25, 0.5, 0.75, 0.9].map((t) => at(t * (to.y - from.y)));
+            }
+            throw new Error("Missing pipe from the upper valve");
+          };
+          await step("pointerdown", from, 1);
+          await glide(from, to, 1);
+          expect(forming()).not.toBeNull();
+          const preview = branch();
+          await step("pointerup", to, 0);
+          await waitFor(async () => {
+            const { edges } = await s.stored();
+            expect(edges).toHaveLength(3);
+            const added = edges.find((e) => e.source.node === "a");
+            assert(added != null);
+            expect(added.config.bends).toEqual([]);
+            if (dx === 4) expect(pointsOf(added.key)).toHaveLength(2);
+            else expect(pointsOf(added.key).length).toBeGreaterThan(2);
+            branch().forEach((p, i) =>
+              expect(xy.distance(p, preview[i])).toBeLessThan(0.05),
+            );
+          });
+        },
+      );
+
+      it("should keep both walls centered and square after moving the meter", async () => {
+        const s = await renderSchematic(nodes, [
+          pipe("e", ["c", "2"], ["b", "1"], { strokeWidth: 2 }),
+        ]);
+        const from = port("a", "2");
+        const to = bend();
+        await step("pointerdown", from, 1);
+        await glide(from, to, 1);
+        await step("pointerup", to, 0);
+        await waitFor(async () => expect((await s.stored()).edges).toHaveLength(3));
+        const start = toFlow(port("c", "2")).x;
+        for (const dx of [1, -1, 5, -5, 10, 0]) {
+          await act(async () => {
+            await client.schematics.dispatch(
+              s.key,
+              schematic.setNodePosition({
+                key: "c",
+                position: { x: 144.1 + dx, y: 226 },
+              }),
+            );
+          });
+          await waitFor(() => {
+            const meter = port("c", "2");
+            expect(toFlow(meter).x).toBeCloseTo(start + dx, 1);
+            for (const width of [10, 7]) {
+              const paths = document.querySelectorAll<SVGPathElement>(
+                `.${CSS.B("lines")} path[stroke-width="${width}"]`,
+              );
+              const aligned = Array.from(paths).some((path) => {
+                const m = path.getScreenCTM();
+                assert(m != null);
+                return [0, path.getTotalLength()].some((d) => {
+                  const at = path.getPointAtLength(d).matrixTransform(m);
+                  const inside = path
+                    .getPointAtLength(d === 0 ? 0.5 : d - 0.5)
+                    .matrixTransform(m);
+                  return (
+                    xy.distance(at, meter) < 9 &&
+                    Math.abs(at.x - meter.x) < 0.05 &&
+                    Math.abs(at.x - inside.x) < 0.05
+                  );
+                });
+              });
+              expect(aligned).toBe(true);
+            }
+          });
+        }
+      });
+
+      it("should dismiss a forming tee on Escape before release and allow a new drag", async () => {
+        const s = await renderSchematic(nodes, [pipe("e", ["c", "2"], ["b", "1"])]);
+        const from = port("a", "2");
+        const to = bend();
+        await step("pointerdown", from, 1);
+        await glide(from, to, 1);
+        expect(forming()).not.toBeNull();
+        await press("Escape");
+        expect(forming()).toBeNull();
+        await step("pointermove", xy.translateX(to, 2), 1);
+        await step("pointerup", to, 0);
+        expect((await s.stored()).edges).toHaveLength(1);
+        await drag(from, to);
+        await waitFor(async () => expect((await s.stored()).edges).toHaveLength(3));
+      });
     });
 
     it("should join a pipe in a tee where a drawing ends on it", async () => {
@@ -4361,6 +4591,52 @@ describe("Schematic editing", () => {
       });
     });
 
+    describe("highlight", () => {
+      const canvas = (): Element => query(".react-flow");
+
+      it("should mark the canvas as a drop target while channels drag in edit mode", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR);
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+        await s.drag([ch.key]);
+        expect(canvas()).toHaveAttribute("data-droppable");
+        fireEvent.dragEnter(canvas());
+        expect(canvas()).toHaveAttribute("data-drag-over");
+      });
+
+      it("should not mark the canvas while channels drag in view mode", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drag([ch.key]);
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+      });
+
+      it("should paint the highlight where the canvas is empty", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        // The highlight tokens resolve on the document root, so the theme goes there.
+        const root = document.documentElement;
+        onTestFinished(() => LyraCSS.removeVars(root, "--pluto"));
+        LyraCSS.applyVars(
+          root,
+          Theming.toCSSVars(Theming.themeZ.parse(Theming.SYNNAX_LIGHT)),
+        );
+        const s = await renderSchematic(FAR);
+        const at = pane();
+        const points = Array.from({ length: 25 }, (_, i) =>
+          xy.translate(at, { x: (i % 5) * 3, y: Math.floor(i / 5) * 3 }),
+        );
+        const before = await pixels(points);
+        await s.drag([ch.key]);
+        fireEvent.dragEnter(canvas());
+        const after = await pixels(points);
+        // A dot of the grid draws over the highlight, so only most points change.
+        const changed = after.filter(
+          (c, i) => Math.hypot(...c.map((v, j) => v - before[i][j])) > 8,
+        );
+        expect(changed.length).toBeGreaterThan(points.length / 2);
+      });
+    });
+
     it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
       const [ch] = await createChannels(["", DataType.FLOAT32]);
       const s = await renderSchematic(FAR);
@@ -5766,28 +6042,6 @@ describe("Schematic editing", () => {
        * the pipe from the tank and the ground. */
       const RED = { type: "fixed" as const, value: [255, 0, 0, 1] as color.RGBA };
       const ZOOM = 3;
-
-      /** pixels returns the red, green, and blue on screen at each point, in screen
-       * pixels. */
-      const pixels = async (points: xy.XY[]): Promise<number[][]> => {
-        const el = query(".react-flow");
-        const r = el.getBoundingClientRect();
-        const shot = await page.screenshot({ element: el, save: false });
-        const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
-        const image = await createImageBitmap(blob);
-        const canvas = new OffscreenCanvas(image.width, image.height);
-        const ctx = canvas.getContext("2d");
-        if (ctx == null) throw new Error("no 2D canvas context");
-        ctx.drawImage(image, 0, 0);
-        const ratio = image.width / r.width;
-        return points.map((p) => {
-          const x = Math.floor((p.x - r.x) * ratio);
-          const y = Math.floor((p.y - r.y) * ratio);
-          if (x < 0 || y < 0 || x >= image.width || y >= image.height)
-            throw new Error(`${x},${y} is off the schematic`);
-          return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
-        });
-      };
 
       // A pixel on a thin curve can blend the wall and its background at unit zoom.
       const wallColor = (): number[] => {

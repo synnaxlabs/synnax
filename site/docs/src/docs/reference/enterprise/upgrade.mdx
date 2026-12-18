@@ -56,7 +56,7 @@ If the Core runs as a [service](/reference/enterprise/service), update it:
 
 <UpdateCommand os="linux" target="release" />
 
-The command downloads the new Core and checks its minisign and ML-DSA signatures. It
+The command downloads the new Core and checks its Ed25519 and ML-DSA signatures. It
 stops the service, puts the new binary in place of the old one, and starts the service.
 It then waits up to 10 minutes for the new Core to commit the update. To change the
 wait, add `--timeout`, such as `--timeout 30m`. If the new Core fails, the command puts

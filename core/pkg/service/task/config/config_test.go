@@ -941,7 +941,7 @@ var _ = Describe("Service", func() {
 				}
 				var out msgpack.EncodedJSON
 				Expect(reconDB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					if err = tx.Set(ctx, key, []byte("low")); err != nil {
+					if err := tx.Set(ctx, key, []byte("low")); err != nil {
 						return err
 					}
 					out, err = MustSucceed(reconciling.Decode(

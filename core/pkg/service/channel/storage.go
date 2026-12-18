@@ -72,6 +72,22 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}
 }
 
+// dropRolledBack deletes the storage channels of a create whose commit failed. Their
+// keys are fresh, so no other channel holds them, and a key with no storage channel is
+// skipped. A failed delete logs its error, and the next start reports the channels as
+// kept data.
+func (s *Service) dropRolledBack(stored []cesium.Channel) {
+	keys := lo.Map(stored, func(c cesium.Channel, _ int) cesium.ChannelKey {
+		return c.Key
+	})
+	if err := s.cfg.TS.Delete(keys); err != nil {
+		s.cfg.L.Error(
+			"failed to delete the storage of channels whose create rolled back",
+			zap.Error(err),
+		)
+	}
+}
+
 // checkStorage drops the storage of each pending drop left, then raises the key
 // counters above each key that storage holds and each key in recorded, the keys of the
 // channel table, so no new channel or clock takes one. It raises a warning status that

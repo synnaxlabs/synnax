@@ -221,6 +221,11 @@ var _ = Describe("Service", func() {
 					{Key: "2", Node: "nsu=urn:plc;x=Valve", Channel: 2},
 				}
 			}),
+			Entry("a namespace URI that is not UTF-8", func(s *server.Server) {
+				s.Writes = []server.Write{
+					{Key: "2", Node: "nsu=urn:%FF;s=Valve", Channel: 2},
+				}
+			}),
 			Entry(
 				"a byte string node that is not canonical base64",
 				func(s *server.Server) {

@@ -13,13 +13,15 @@ import type { bounds } from "@/spatial";
 /** The bounds of a display precision. A float64 holds about 17 significant digits. */
 export const PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 17 };
 
-// Returns the digits of the value's shortest decimal form, and the exponent of the
-// first digit.
+// Returns the digits of the value's decimal form, and the exponent of the first digit.
+// A number keeps fractionDigits digits after the first, or its shortest form when
+// fractionDigits is undefined.
 const decompose = (
   value: number | bigint,
+  fractionDigits?: number,
 ): { sign: string; digits: string; exp: number } => {
   if (typeof value === "number") {
-    const exponential = value.toExponential();
+    const exponential = value.toExponential(fractionDigits);
     const e = exponential.indexOf("e");
     const mantissa = exponential.slice(0, e);
     const exp = exponential.slice(e + 1);
@@ -35,21 +37,26 @@ const decompose = (
   };
 };
 
-// Moves the decimal point in the digits, so no float rounding touches them.
-const stringifyAllDigits = (value: number | bigint, notation: Notation): string => {
-  if (notation === "standard") return value.toString();
-  const { sign, digits, exp } = decompose(value);
-  const shift = notation === "engineering" ? ((exp % 3) + 3) % 3 : 0;
-  const whole = digits.slice(0, shift + 1).padEnd(shift + 1, "0");
-  const fraction = digits.slice(shift + 1);
+// Returns how many places past the first digit an engineering mantissa puts the
+// decimal point.
+const engineeringShift = (exp: number): number => ((exp % 3) + 3) % 3;
+
+// Moves the decimal point in the digits, so no float rounding touches them. When
+// precision is defined, the digits are padded or cut to precision places after it.
+const placePoint = (
+  { sign, digits, exp }: { sign: string; digits: string; exp: number },
+  notation: Notation,
+  precision?: number,
+): string => {
+  const shift = notation === "engineering" ? engineeringShift(exp) : 0;
+  let all = digits;
+  if (precision != null)
+    all = digits.slice(0, shift + precision + 1).padEnd(shift + precision + 1, "0");
+  const whole = all.slice(0, shift + 1).padEnd(shift + 1, "0");
+  const fraction = all.slice(shift + 1);
   const mantissa = fraction.length > 0 ? `${whole}.${fraction}` : whole;
   return `${sign}${mantissa}ᴇ${exp - shift}`;
 };
-
-// Returns value / 10^exp. Below 1e-300, 10^exp is subnormal or zero, so the value is
-// scaled up into the normal range first.
-const divideByPowerOfTen = (value: number, exp: number): number =>
-  exp < -300 ? (value * 1e300) / 10 ** (exp + 300) : value / 10 ** exp;
 
 /**
  * Converts a number to a string representation with a specified precision and notation.
@@ -93,7 +100,10 @@ export const stringifyNumber = (
   if (Number.isNaN(value)) return "NaN";
   if (value === Infinity) return "∞";
   if (value === -Infinity) return "-∞";
-  if (precision == null) return stringifyAllDigits(value, notation);
+  if (precision == null)
+    return notation === "standard"
+      ? value.toString()
+      : placePoint(decompose(value), notation);
   // Standard notation on bigint must preserve full integer precision; coercing through
   // Number() would quantize values above 2^53. All other branches are float-mantissa
   // truncated by definition, so coercing bigint to number is safe.
@@ -102,23 +112,14 @@ export const stringifyNumber = (
   if (typeof value === "bigint")
     return stringifyNumber(Number(value), precision, notation);
   if (notation === "standard") return value.toFixed(precision);
-  if (value === 0) {
-    if (precision === 0) return "0ᴇ0";
-    return `0.${"0".repeat(precision)}ᴇ0`;
-  }
-  let exp: number;
-  if (notation === "scientific") exp = Math.floor(Math.log10(Math.abs(value)));
-  else exp = Math.floor(Math.log10(Math.abs(value)) / 3) * 3;
-  let mantissa = divideByPowerOfTen(value, exp);
-  // Rounding can carry the mantissa to the upper bound (10 for scientific, 1000 for
-  // engineering), so bump the exponent: 9.999 at precision 1 in scientific becomes
-  // "1.0ᴇ1", not "10.0ᴇ0". Math.round on the absolute value matches the rounding of
-  // toFixed, so the formatted string needs no parse.
-  const upperBound = notation === "scientific" ? 10 : 1000;
-  const factor = 10 ** precision;
-  if (Math.round(Math.abs(mantissa) * factor) / factor >= upperBound) {
-    exp += notation === "scientific" ? 1 : 3;
-    mantissa = divideByPowerOfTen(value, exp);
-  }
-  return `${mantissa.toFixed(precision)}ᴇ${exp}`;
+  // toExponential rounds the exact value. Rounding can carry the value to the next
+  // power of ten, so the digits are placed by the exponent after rounding: 9.999 at
+  // precision 1 in scientific becomes "1.0ᴇ1", not "10.0ᴇ0".
+  // The shift comes from the finest rounding any shift needs. When that rounding
+  // carries, each coarser one carries too, so the padded digits are exact zeros.
+  const extra =
+    notation === "engineering"
+      ? engineeringShift(decompose(value, precision + 2).exp)
+      : 0;
+  return placePoint(decompose(value, precision + extra), notation, precision);
 };

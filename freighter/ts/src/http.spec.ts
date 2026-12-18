@@ -73,6 +73,35 @@ const answering = (status: number, statusText: string, body: unknown): HTTPClien
   });
 
 describe("http", () => {
+  test.each([
+    ["decoded refusal", 400, { type: "unknown", data: "refused" }, true],
+    ["unreadable refusal", 400, {}, false],
+    ["gateway error", 502, { type: "unknown", data: "refused" }, false],
+    ["unreadable success", 200, { id: "invalid" }, false],
+  ] as const)(
+    "reports only a decoded response error after a %s",
+    async (_, status, body, reported) => {
+      const http = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector: {
+          ...defaultConnector(),
+          fetch: async () => new Response(encodeJSON(body), { status }),
+        },
+      });
+      const unary = unaryWithBreaker(http, { maxRetries: 0 });
+      const onResponseError = vi.fn();
+      const err = await unary
+        .send("/echo", {}, messageZ, messageZ, undefined, onResponseError)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      if (reported) {
+        expect(onResponseError).toHaveBeenCalledTimes(1);
+        expect(onResponseError.mock.calls[0]?.[0]).toBe(err);
+      } else expect(onResponseError).not.toHaveBeenCalled();
+    },
+  );
+
   test("echo", async () => {
     const response = await client.send(
       "/echo",

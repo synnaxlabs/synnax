@@ -11,7 +11,6 @@ import asyncio
 import threading
 import time
 from collections.abc import Callable, Iterator
-from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -21,9 +20,8 @@ import synnax as sy
 from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
-from tests.channel import RetrieveCounter
-from tests.conftest import HOST, PORT
-from tests.user import create_user
+from tests.channel import RetrieveCounter, create_indexed
+from tests.user import create_user_client
 from x.strings import random_name
 from x.testutil import assert_eventually
 
@@ -841,6 +839,98 @@ class TestControllerChannelResolution:
 
 
 @pytest.mark.control
+class TestControllerWrite:
+    """Tests of what a controller takes control of and writes."""
+
+    def test_authority_per_channel(self, client: sy.Synnax) -> None:
+        """Should give each write channel its authority from the list, and the index
+        channel the highest one of its data channels."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        virtual = client.channels.create(
+            name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        with client.control.acquire(
+            name="authorities",
+            read=None,
+            write=[a.key, virtual.name, b.key],
+            write_authorities=[10, 20, 30],
+        ):
+            held = {
+                ch.key: client.control.retrieve(key=ch.key)
+                for ch in (a, virtual, b, idx)
+            }
+        assert {k: s.authority for k, s in held.items() if s is not None} == {
+            a.key: 10,
+            virtual.key: 20,
+            b.key: 30,
+            idx.key: 30,
+        }
+
+    def test_authority_of_listed_index(self, client: sy.Synnax) -> None:
+        """Should keep the order of the list when it holds an index channel."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        with client.control.acquire(
+            name="authorities",
+            read=None,
+            write=[data.key, idx.key],
+            write_authorities=[10, 20],
+        ):
+            held = [client.control.retrieve(key=ch.key) for ch in (data, idx)]
+        assert [s.authority for s in held if s is not None] == [10, 20]
+
+    def test_set_authority_on_shared_index(self, client: sy.Synnax) -> None:
+        """Should move the index channel with one of its data channels, so that another
+        controller can take that channel."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with client.control.acquire(
+            name="handoff", read=None, write=[a.key, b.key]
+        ) as ctrl:
+            ctrl.set_authority(a.key, authority=50)
+            held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
+        assert [s.authority for s in held if s is not None] == [50, 255, 50]
+
+    def test_repeated_channel(self, client: sy.Synnax) -> None:
+        """Should take a channel once when the list names it by name and by key."""
+        _, data = create_indexed(client, sy.DataType.FLOAT64)
+        with client.control.acquire(
+            name="repeat", read=[data.key], write=[data.name, data.key]
+        ) as ctrl:
+            ctrl.set(data.name, 5)
+            assert_echoed(ctrl, data.key, 5)
+
+    def test_stamps(self, client: sy.Synnax) -> None:
+        """Should store each command with a time that rises."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        before = sy.Timestamp.now()
+        with client.control.acquire(name="stamps", read=None, write=[data.key]) as ctrl:
+            ctrl.set(data.key, 1)
+            ctrl.set({data.key: 2})
+        stored = client.read(sy.TimeRange.MAX, [idx.key, data.key])
+        assert list(stored[data.key]) == [1, 2]
+        first, second = stored[idx.key].to_numpy().astype("int64")
+        assert before - 10 * sy.TimeSpan.SECOND < first < second
+
+    def test_set_index_channel(self, client: sy.Synnax) -> None:
+        """Should refuse a command to an index channel, and keep control."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        with client.control.acquire(
+            name="index", read=[data.key], write=[data.key, idx.key]
+        ) as ctrl:
+            with pytest.raises(sy.ValidationError, match="index channel"):
+                ctrl.set(idx.name, 1)
+            with pytest.raises(sy.ValidationError, match="index channel"):
+                ctrl.set({data.key: 1, idx.key: 1})
+            ctrl.set(data.key, 7)
+            assert_echoed(ctrl, data.key, 7)
+
+
+@pytest.mark.control
 @pytest.mark.access
 class TestControllerAcquireFailure:
     """Tests that a failed acquire releases what it opened."""
@@ -867,11 +957,7 @@ class TestControllerAcquireFailure:
                 role=role.key,
             )
         )
-        username = str(uuid4())
-        create_user(client, username, "control", role.key)
-        user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password="control", insecure=True
-        )
+        _, user_client = create_user_client(client, role.key)
         with pytest.raises(sy.AccessDenied):
             user_client.control.acquire(
                 name="failed_acquire", read=[hidden.name], write=[cmd.key]
