@@ -307,10 +307,11 @@ func (c *checker) fatal(err error) error {
 // read reads each block of t from the block of its first pointer, in jobs on the
 // executor, and leaves the sums of the blocks and the rise check in c.sg. It keeps the
 // file of t until the last block, and no longer. It returns the segment of t, and false
-// when neither the state nor a part holds it. It returns an error that wraps
-// place.ErrCorrupt when no two reads of a block agree, one that wraps state.ErrStale
-// when a Drop takes the key of t before the last block, and one that wraps
-// ErrPartReadFailed when it cannot read a part that can hold t.
+// when neither the state nor a part holds it. With an error, it returns no segment and
+// true. It returns an error that wraps place.ErrCorrupt when no two reads of a block
+// agree, one that wraps state.ErrStale when a Drop takes the key of t before the last
+// block, and one that wraps ErrPartReadFailed when it cannot read a part that can hold
+// t.
 func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, error) {
 	count := c.e.register()
 	defer c.e.unregister(count)
@@ -345,7 +346,7 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 	defer hs.give(h)
 	file, err := h.Hold()
 	if err != nil {
-		return seg, true, err
+		return state.Segment{}, true, err
 	}
 	defer h.Release()
 	c.sg.file = file
@@ -358,7 +359,10 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 			err = paceErr
 		}
 	}
-	return seg, true, err
+	if err != nil {
+		return state.Segment{}, true, err
+	}
+	return seg, true, nil
 }
 
 // reaching returns the segments of key that no part holds, and the live records of the
@@ -640,7 +644,10 @@ func (c *checker) cutEntry(
 		}
 		ts = append(ts, of...)
 	}
-	return timed, n, d.Log(ts)
+	if err = d.Log(ts); err != nil {
+		return nil, 0, err
+	}
+	return timed, n, nil
 }
 
 // falling returns how many of the last spans of an entry can cut a key in it, from of,

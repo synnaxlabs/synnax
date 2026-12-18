@@ -1331,10 +1331,13 @@ func (e *engine) readCommitted(
 	if !seg.Checked || !e.readsChecked {
 		return com, nil
 	}
-	var err error
-	com.Checks, err = e.readHandles(key, seg.ID, seg.File).
+	checks, err := e.readHandles(key, seg.ID, seg.File).
 		loadChecks(e.fs, checkName(key, seg.ID), com)
-	return com, errors.Wrapf(err, "key %d", key)
+	if err != nil {
+		return segment.Committed{}, errors.Wrapf(err, "key %d", key)
+	}
+	com.Checks = checks
+	return com, nil
 }
 
 // nextPointer returns the first pointer of key in time that ends at or after from, of
