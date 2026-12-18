@@ -337,8 +337,8 @@ TEST(Eventually, IgnoresTimeStalledInASleep) {
     const auto result = eventually(
         [&] {
             ++polls;
-            if (polls == 50) fake.next_stall = STALL;
-            return polls == 53;
+            if (polls == 10) fake.next_stall = STALL;
+            return polls == 13;
         },
         [] { return "timed out"; },
         TIMEOUT,
@@ -346,7 +346,7 @@ TEST(Eventually, IgnoresTimeStalledInASleep) {
         fake.clock()
     );
     EXPECT_TRUE(result) << result.message();
-    EXPECT_EQ(polls, 53);
+    EXPECT_EQ(polls, 13);
 }
 
 /// @brief it should still fail near the timeout after a stall when the condition

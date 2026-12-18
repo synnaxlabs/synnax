@@ -55,20 +55,24 @@ constexpr std::chrono::milliseconds DEFAULT_INTERVAL{1};
 
 /// @brief the most that one sleep of an eventual assertion counts toward its timeout
 /// beyond its interval. A longer sleep means the process stalled, so the code under
-/// test did not run either.
-constexpr std::chrono::milliseconds MAX_SLEEP_OVERSHOOT{10};
+/// test did not run either. It is above the 15.6 ms sleep granularity of Windows.
+constexpr std::chrono::milliseconds MAX_SLEEP_OVERSHOOT{50};
 
 /// @brief the clock that an eventual assertion reads and sleeps on.
 struct Clock {
+    /// @brief returns the current time.
     std::function<std::chrono::steady_clock::time_point()> now = [] {
         return std::chrono::steady_clock::now();
     };
+    /// @brief blocks the calling thread for at least the given time.
     std::function<void(std::chrono::milliseconds)> sleep =
         [](const std::chrono::milliseconds d) { std::this_thread::sleep_for(d); };
 };
 
 /// @brief checks condition every interval until it returns true or timeout elapses.
-/// Time that the process stalls in a sleep does not count toward timeout.
+/// Time that the process stalls in a sleep does not count toward timeout. The time
+/// that condition takes counts in full, because a stall in it looks the same as a slow
+/// condition, and a slow condition must still time out.
 /// @returns success if condition returned true, or a failure that holds
 /// failure_message() if timeout elapsed first.
 inline ::testing::AssertionResult eventually(
