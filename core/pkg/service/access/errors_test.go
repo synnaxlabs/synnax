@@ -34,10 +34,9 @@ var _ = Describe("Denied", func() {
 	It("Should carry the subject, action, and object of a denial", func() {
 		subject := resource.ID{Type: resource.TypeUser, Key: "u1"}
 		object := resource.ID{Type: resource.TypeRange, Key: "r1"}
-		denied := MustBeOK(errors.AsType[access.DeniedError](
+		Expect(MustBeOK(errors.AsType[access.DeniedError](
 			access.Denied(subject, access.ActionUpdate, object),
-		))
-		Expect(denied).To(Equal(access.DeniedError{
+		))).To(Equal(access.DeniedError{
 			Subject: subject,
 			Action:  access.ActionUpdate,
 			Object:  object,
