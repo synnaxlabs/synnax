@@ -144,7 +144,7 @@ describe("Read with typed servers", () => {
     await awaitEditableForm();
     await root.answered;
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: { channels: [], truncated: false, skipped: [] },
     });
     await dragNode(folder.name, held);

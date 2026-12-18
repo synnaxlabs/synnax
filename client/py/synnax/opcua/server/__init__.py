@@ -26,7 +26,12 @@ from synnax.opcua.server.actions_gen import (
     resolve,
     set,
 )
-from synnax.opcua.server.browse import BrowseResult, Node
+from synnax.opcua.server.browse import (
+    BrowseResult,
+    BrowseVariablesResult,
+    Node,
+    Variable,
+)
 from synnax.opcua.server.client import Client
 from synnax.opcua.server.types_gen import (
     SECURITY_POLICY_AES128_SHA256_RSA_OAEP,
@@ -77,6 +82,7 @@ __all__ = [
     "AnonymousAuth",
     "Auth",
     "BrowseResult",
+    "BrowseVariablesResult",
     "CertificateAuth",
     "Client",
     "Connection",
@@ -109,6 +115,7 @@ __all__ = [
     "Unresolved",
     "UsernameAuth",
     "ValidationDisabledTrust",
+    "Variable",
     "Where",
     "WhereInput",
     "Write",

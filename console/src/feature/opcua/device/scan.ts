@@ -48,18 +48,6 @@ const scannedNodeZ = scannedNodeFieldsZ.transform(withKey);
 
 export interface ScannedNode extends z.infer<typeof scannedNodeZ> {}
 
-// A variable that a search under a folder found, with its browse path below it.
-const foundNodeZ = scannedNodeFieldsZ
-  .extend({ path: z.array(z.string()) })
-  .transform(withKey);
-
-export const browseVariablesResponseZ = z.object({
-  channels: z.array(foundNodeZ),
-  truncated: z.boolean(),
-  /** Why each object under the folder that failed to browse was skipped. */
-  skipped: z.array(z.string()),
-});
-
 export const nodeDetailsZ = z.object({
   node: scannedNodeZ,
   nodeClass: z.string(),
@@ -128,8 +116,6 @@ export interface Endpoint extends z.infer<typeof endpointZ> {}
 export const endpointsResponseZ = z.object({ endpoints: z.array(endpointZ) });
 
 export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
-
-export const BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables";
 
 export const READ_NODE_COMMAND_TYPE = "read_node";
 

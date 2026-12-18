@@ -273,6 +273,57 @@ class TestServerClient:
         assert result.nodes[1].data_type is None
         assert not result.truncated
 
+    def test_browse_variables_missing_server(self, client: sy.Synnax) -> None:
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse_variables(uuid4())
+
+    def test_browse_variables_without_scan_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse_variables(server)
+
+    def test_browse_variables_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_SUCCESS,
+            "Found variables",
+            data={
+                "channels": [{**TANK, "path": ["Line1", "Tank"]}],
+                "truncated": True,
+                "skipped": ["BadNodeIdUnknown"],
+            },
+        )
+        result = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
+        cmd = driver.join()
+        assert cmd.type == "browse_variables"
+        assert cmd.args == {"device": str(server.key), "node_id": "ns=2;s=Line1"}
+        assert [v.name for v in result.variables] == ["Tank"]
+        assert result.variables[0].data_type == sy.DataType.FLOAT32
+        assert result.variables[0].path == ["Line1", "Tank"]
+        assert result.truncated
+        assert result.skipped == ["BadNodeIdUnknown"]
+
+    def test_browse_variables_error_reply(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_ERROR,
+            "Failed to find variables",
+            "BadNodeIdUnknown",
+        )
+        with pytest.raises(
+            RuntimeError, match=r"^Failed to find variables: BadNodeIdUnknown$"
+        ):
+            client.opcua.servers.browse_variables(server)
+        driver.join()
+
     def test_create_invalid_endpoint(self, client: sy.Synnax, rack: sy.Rack) -> None:
         server = new_server(rack)
         server.connection.endpoint = "http://localhost:4840"

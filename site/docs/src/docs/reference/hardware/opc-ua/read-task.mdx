@@ -204,6 +204,9 @@ folder.
 
 ### Add a folder
 
+<Client.Tabs>
+  <Fragment slot="console">
+
 Drag a folder or an object into **Channels** to add the variables under it, at any
 depth. The Console asks you to confirm the count before it adds them. It names each
 channel from the folder and the browse path below it, such as `Line1_Tank1_Pressure`.
@@ -216,6 +219,47 @@ when it stopped early.
   id="hardware/opc-ua/add-folder"
   label="Drag an OPC UA folder into the channels of a read task"
 />
+
+  </Fragment>
+  <Fragment slot="python">
+
+`browse_variables` lists the variables under a node, at any depth. Each variable has a
+`path`: the browse names from the node down to the variable. The Driver looks under
+objects, but not under variables. It stops after 1,000 variables, 10,000 objects, or 20
+seconds, and sets `truncated`.
+
+```python
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
+found = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
+for variable in found.variables:
+    print("_".join(["Line1", *variable.path]), variable.node_id, variable.data_type)
+if found.truncated:
+    print("The Driver stopped before it found every variable.")
+for reason in found.skipped:
+    print("Skipped an object:", reason)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+`browseVariables` lists the variables under a node, at any depth. Each variable has a
+`path`: the browse names from the node down to the variable. The Driver looks under
+objects, but not under variables. It stops after 1,000 variables, 10,000 objects, or 20
+seconds, and sets `truncated`.
+
+```typescript
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
+const found = await client.opcua.servers.browseVariables(server, {
+  nodeId: "ns=2;s=Line1",
+});
+for (const variable of found.variables)
+  console.log(["Line1", ...variable.path].join("_"), variable.nodeId);
+if (found.truncated) console.log("The Driver stopped before it found every variable.");
+for (const reason of found.skipped) console.log("Skipped an object:", reason);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 ### Import and export channels
 

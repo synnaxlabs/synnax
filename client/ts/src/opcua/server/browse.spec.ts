@@ -140,6 +140,43 @@ describe("OPC UA server browse", () => {
     await answered;
   });
 
+  it("should send the browse variables command and read the variables with their paths", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "success",
+      message: "Found variables",
+      data: {
+        channels: [{ ...TANK, path: ["Line1", "Tank"] }],
+        truncated: true,
+        skipped: ["BadNodeIdUnknown"],
+      },
+    });
+    const result = await client.opcua.servers.browseVariables(server, {
+      nodeId: "ns=2;s=L",
+    });
+    const cmd = await answered;
+    expect(cmd.type).toBe("browse_variables");
+    expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L" });
+    expect(result.variables).toHaveLength(1);
+    expect(result.variables[0].dataType).toEqual(DataType.FLOAT32);
+    expect(result.variables[0].path).toEqual(["Line1", "Tank"]);
+    expect(result.truncated).toBe(true);
+    expect(result.skipped).toEqual(["BadNodeIdUnknown"]);
+  });
+
+  it("should throw the status of an error reply to a variables search", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "error",
+      message: "Failed to find variables",
+      description: "BadNodeIdUnknown",
+    });
+    await expect(client.opcua.servers.browseVariables(server)).rejects.toThrow(
+      "Failed to find variables",
+    );
+    await answered;
+  });
+
   it("should throw a not found error for a server that does not exist", async () => {
     await expect(client.opcua.servers.browse(uuid.create())).rejects.toThrow(
       NotFoundError,
@@ -154,5 +191,23 @@ describe("OPC UA server browse", () => {
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     await expect(client.opcua.servers.browse(server)).rejects.toThrow(NotFoundError);
+  });
+
+  it("should throw a not found error when variables are searched for a server that does not exist", async () => {
+    await expect(client.opcua.servers.browseVariables(uuid.create())).rejects.toThrow(
+      NotFoundError,
+    );
+  });
+
+  it("should throw a not found error when variables are searched on a rack with no scan task", async () => {
+    const rack = await client.racks.create({ name: "opcua-browse-variables-test" });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: "PLC",
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    await expect(client.opcua.servers.browseVariables(server)).rejects.toThrow(
+      NotFoundError,
+    );
   });
 });

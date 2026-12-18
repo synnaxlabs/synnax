@@ -13,6 +13,7 @@ from synnax.telem import DataType
 
 SCAN_TYPE = "opc_scan"
 BROWSE_COMMAND_TYPE = "browse"
+BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables"
 
 
 class Node(BaseModel):
@@ -55,3 +56,28 @@ class BrowseResult(BaseModel):
     nodes: list[Node]
     truncated: bool = False
     warning: str | None = None
+
+
+class Variable(Node):
+    """A variable that a search found under a node.
+
+    Attributes:
+        path: The browse names of the nodes from the searched node to the variable.
+    """
+
+    path: list[str]
+
+
+class BrowseVariablesResult(BaseModel):
+    """The variables under a node, at any depth.
+
+    Attributes:
+        variables: The variables.
+        truncated: Whether the Driver stopped at a limit before it found every
+            variable.
+        skipped: Why the Driver could not browse each object that it skipped.
+    """
+
+    variables: list[Variable]
+    truncated: bool = False
+    skipped: list[str] = []
