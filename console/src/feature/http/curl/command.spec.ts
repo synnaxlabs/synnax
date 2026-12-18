@@ -56,6 +56,24 @@ describe("Curl.parseCommand", () => {
     expect(req.body).toBe('{"id":1,"method":"Switch.Set"}');
   });
 
+  it("should give the body of -d the form Content-Type that curl sends", () => {
+    for (const option of ["-d", "--data-raw", "--data-urlencode"])
+      expect(Curl.parseCommand(`curl ${option} a=1 http://a`).headers).toEqual([
+        { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+      ]);
+  });
+
+  it("should keep the Content-Type that -H gives a body of -d", () => {
+    const req = Curl.parseCommand(
+      "curl -d '{}' -H 'content-type: application/json' http://a",
+    );
+    expect(req.headers).toEqual([{ name: "content-type", value: "application/json" }]);
+  });
+
+  it("should give no Content-Type when -G moves the body to the query", () => {
+    expect(Curl.parseCommand("curl -G -d a=1 http://a").headers).toEqual([]);
+  });
+
   it("should read --data, --data-raw, and --data-binary bodies", () => {
     expect(Curl.parseCommand("curl --data a=1 http://a").body).toBe("a=1");
     expect(Curl.parseCommand("curl --data-raw '@literal' http://a").body).toBe(
@@ -95,6 +113,25 @@ describe("Curl.parseCommand", () => {
     ]);
   });
 
+  it("should let a -H after --json replace or remove its headers", () => {
+    const req = Curl.parseCommand(
+      `curl --json '{}' -H 'Accept: application/vnd.api+json' ` +
+        "-H 'Content-Type:' http://a",
+    );
+    expect(req.headers).toEqual([
+      { name: "Accept", value: "application/vnd.api+json" },
+    ]);
+  });
+
+  it("should prefer the JSON Content-Type over the form one", () => {
+    const req = Curl.parseCommand(`curl -d a=1 --json '{}' http://a`);
+    expect(req.headers).toContainEqual({
+      name: "Content-Type",
+      value: "application/json",
+    });
+    expect(req.headers).toHaveLength(2);
+  });
+
   it("should read the credentials of -u and --user", () => {
     expect(Curl.parseCommand("curl -u admin:secret http://a").user).toBe(
       "admin:secret",
@@ -124,6 +161,24 @@ describe("Curl.parseCommand", () => {
     ]);
   });
 
+  it("should let a -H in either order win over -A, -e, and -b", () => {
+    const req = Curl.parseCommand(
+      "curl -H 'User-Agent: x' -A y -e http://r -H 'referer: http://s' -b a=1 " +
+        "-H 'Cookie;' http://a",
+    );
+    expect(req.headers).toEqual([
+      { name: "User-Agent", value: "x" },
+      { name: "referer", value: "http://s" },
+      { name: "Cookie", value: "" },
+    ]);
+  });
+
+  it("should join the cookies of several -b options", () => {
+    expect(Curl.parseCommand("curl -b a=1 -b b=2 http://a").headers).toEqual([
+      { name: "Cookie", value: "a=1; b=2" },
+    ]);
+  });
+
   it("should skip options that do not change the request", () => {
     const req = Curl.parseCommand(
       "curl -s -k --compressed --max-time 5 -o out.json --location http://a",
@@ -138,6 +193,20 @@ describe("Curl.parseCommand", () => {
     expect(req.method).toBe("POST");
     expect(req.headers).toHaveLength(1);
     expect(req.url).toBe("http://a/b");
+  });
+
+  it("should join lines that end in a cmd caret or a PowerShell backtick", () => {
+    for (const end of ["^", "`"]) {
+      const req = Curl.parseCommand(
+        `curl.exe -X POST ${end}\n  -H "Accept: */*" ${end}\r\n  http://a/b`,
+      );
+      expect(req).toMatchObject({ method: "POST", url: "http://a/b" });
+      expect(req.headers).toEqual([{ name: "Accept", value: "*/*" }]);
+    }
+  });
+
+  it("should keep a caret or a backtick inside a line", () => {
+    expect(Curl.parseCommand("curl -d 'a^b' -d c`d http://a").body).toBe("a^b&c`d");
   });
 
   it("should read double quotes with escapes", () => {
@@ -244,6 +313,12 @@ describe("Curl.parseCommand", () => {
     );
   });
 
+  it("should throw on headers read from a file", () => {
+    expect(() => Curl.parseCommand("curl -H @headers.txt http://a")).toThrow(
+      "The command reads headers from the file `headers.txt`",
+    );
+  });
+
   it("should throw on a quote that does not close", () => {
     expect(() => Curl.parseCommand("curl -d 'a http://a")).toThrow(
       "The command has a quote that does not close",
@@ -294,9 +369,36 @@ describe("Curl.formatCommand", () => {
     ).toBe("curl http://a \\\n  -H 'X-Empty;'");
   });
 
+  it("should give a header with a blank value a semicolon", () => {
+    const command = Curl.formatCommand({
+      url: "http://a",
+      headers: [{ name: "X-Blank", value: "  " }],
+    });
+    expect(command).toBe("curl http://a \\\n  -H 'X-Blank;'");
+    expect(Curl.parseCommand(command).headers).toEqual([
+      { name: "X-Blank", value: "" },
+    ]);
+  });
+
   it("should give the method of a GET with a body", () => {
     expect(Curl.formatCommand({ url: "http://a", body: "x" })).toBe(
-      "curl -X GET http://a \\\n  --data-raw x",
+      "curl -X GET http://a \\\n  -H Content-Type: \\\n  --data-raw x",
+    );
+  });
+
+  it("should remove the form Content-Type from a body with no Content-Type", () => {
+    expect(Curl.formatCommand({ method: "POST", url: "http://a", body: "x" })).toBe(
+      "curl -X POST http://a \\\n  -H Content-Type: \\\n  --data-raw x",
+    );
+    expect(
+      Curl.formatCommand({
+        method: "POST",
+        url: "http://a",
+        headers: [{ name: "content-type", value: "text/plain" }],
+        body: "x",
+      }),
+    ).toBe(
+      "curl -X POST http://a \\\n  -H 'content-type: text/plain' \\\n  --data-raw x",
     );
   });
 
@@ -320,4 +422,15 @@ describe("Curl.formatCommand", () => {
     );
     expect(req.method).toBe("HEAD");
   });
+});
+
+describe("Curl.isProgram", () => {
+  it.each(["curl", "curl.exe", "/usr/bin/curl", "C:/tools/curl.exe", "CURL.EXE"])(
+    "should accept %s",
+    (word) => expect(Curl.isProgram(word)).toBe(true),
+  );
+
+  it.each(["", "wget", "curly", "/curl/bin", "mycurl"])("should reject %s", (word) =>
+    expect(Curl.isProgram(word)).toBe(false),
+  );
 });

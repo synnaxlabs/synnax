@@ -16,5 +16,11 @@
     "package": "github.com/synnaxlabs/x/analyzers/receive",
     "name": "Analyzer",
     "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+  },
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/analyzers/fprint",
+    "name": "Analyzer",
+    "caller": "golangci-lint custom build (.custom-gcl.yaml)"
   }
 ]

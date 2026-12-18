@@ -179,3 +179,53 @@ var _ = Describe("ResolveReadConfig", func() {
 		}))
 	})
 })
+
+var _ = Describe("MigrateEdgeTag", func() {
+	name := func(s string) *string { return &s }
+	DescribeTable("Should hold the command channel of a tag in one union",
+		func(ctx SpecContext, old v2.EdgeTag, want v3.EdgeCommandVariant) {
+			old.Name = "setpoint"
+			tag := MustSucceed(v3.MigrateEdgeTag(ctx, old))
+			Expect(tag.Name).To(Equal("setpoint"))
+			Expect(tag.Command.Variant).To(Equal(want))
+		},
+		Entry("no key and no name", v2.EdgeTag{}, v3.NoneEdgeCommand{}),
+		Entry("an empty name", v2.EdgeTag{CommandChannelName: name("")},
+			v3.NoneEdgeCommand{}),
+		Entry("a key", v2.EdgeTag{CommandChannel: 7},
+			v3.ChannelEdgeCommand{Channel: 7}),
+		Entry("a key and a name",
+			v2.EdgeTag{CommandChannel: 7, CommandChannelName: name("a_cmd")},
+			v3.ChannelEdgeCommand{Channel: 7}),
+		Entry("a name and no key", v2.EdgeTag{CommandChannelName: name("a_cmd")},
+			v3.CreateEdgeCommand{Name: "a_cmd"}),
+	)
+
+	It("Should lift the tags of each stored edge config", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.EdgeConfig]{DB: db}),
+		)
+		old := v2.EdgeConfig{Key: uuid.New(), Tags: []v2.EdgeTag{
+			{Key: "a", Name: "a", CommandChannel: 7},
+			{Key: "b", Name: "b", CommandChannelName: name("b_cmd")},
+			{Key: "c", Name: "c"},
+		}}
+		Expect(gorp.NewCreate[uuid.UUID, *v2.EdgeConfig]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v3.EdgeConfig]{
+			DB: db, Migrations: []gorp.Migration{v3.EdgeMigration},
+		}))
+		var got v3.EdgeConfig
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.EdgeConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.EdgeConfig](old.Key)), &got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(got.Tags).To(HaveLen(3))
+		Expect(got.Tags[0].Command.Variant).To(Equal(v3.ChannelEdgeCommand{Channel: 7}))
+		Expect(
+			got.Tags[1].Command.Variant,
+		).To(Equal(v3.CreateEdgeCommand{Name: "b_cmd"}))
+		Expect(got.Tags[2].Command.Variant).To(Equal(v3.NoneEdgeCommand{}))
+	})
+})

@@ -54,7 +54,7 @@ one device on an RS-485 line.
 
 ## Create a serial read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create read task**. You
@@ -132,6 +132,66 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { icd, serial } from "@synnaxlabs/client";
+
+const [port] = await client.serial.ports.retrieve({
+  where: { name: { eq: "Scale" } },
+});
+const time = await client.channels.create({
+  name: "scale_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const weight = await client.channels.create({
+  name: "scale_weight",
+  index: time.key,
+  dataType: "float64",
+});
+
+// The scale sends lines such as "12.47,g".
+const weightField = icd.delimitedTextFieldZ.parse({
+  encoding: "delimited",
+  name: "weight",
+  position: 0,
+});
+const reading = icd.messageZ.parse({
+  name: "reading",
+  payload: { format: "text", fields: [weightField] },
+});
+const ic = await client.icds.create({
+  name: "Scale",
+  messages: [reading],
+  framing: { type: "delimited", delimiter: "\n" },
+});
+
+const task = await client.tasks.create({
+  name: "Scale",
+  rack: port.rack,
+  type: "serial_read",
+  config: serial.readConfigZ.parse({
+    device: port.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: reading.key,
+            bindings: [{ field: weightField.key, channel: weight.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -156,7 +216,8 @@ meet. To stop sending the start request, clear **Start request**.
 
 The start request must fit the framing, as a [query](#poll-a-device) must.
 
-In Python, set `start_request=b"START"` on the entry.
+In Python, set `start_request=b"START"` on the entry. In TypeScript, set
+`startRequest: new TextEncoder().encode("START")`.
 
 <Divider.Divider x />
 
@@ -181,28 +242,29 @@ the delimiter, which the task adds. With a **Fixed length** framing, the query h
 exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
 for the header, which the task fills in, and has no checksum, which the task adds.
 
-In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
+In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
+TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                     |
-| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Serial device | `device`               |         | The key of the serial port.                               |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                         |
+| ---------------------- | ------- | ------------------------------------------------------------- |
+| `device`               |         | The key of the serial port. **Serial device** in the Console. |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).     |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                  |
 
 An entry has these settings:
 
-| Setting                                      | Default | Notes                                                                                       |
-| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------------- |
-| Message format <small>`icd`</small>          |         | The ICD that holds the messages.                                                            |
-| Messages <small>`messages`</small>           |         | The messages that the entry reads, and the channel of each field.                           |
-| Start request <small>`start_request`</small> |         | The command that the task sends each time the port opens. Empty when the device needs none. |
-| Query <small>`poll.query`</small>            |         | The request that the task sends. Empty when the device sends on its own.                    |
-| Rate <small>`poll.rate`</small>              | 1 Hz    | How often the task sends the query.                                                         |
-| <small>`disabled`</small>                    | Off     | The task does not read a disabled entry.                                                    |
+| Field           | Default | Notes                                                                                       |
+| --------------- | ------- | ------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                         |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                           |
+| `start_request` | `""`    | The command that the task sends each time the port opens. Empty when the device needs none. |
+| `poll.query`    |         | The request that the task sends. Empty when the device sends on its own.                    |
+| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                  |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                    |
 
 <Divider.Divider x />
 
