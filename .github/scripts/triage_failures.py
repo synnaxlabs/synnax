@@ -45,18 +45,17 @@ write is sent one time.
 
 Slack posts only when a person should act. From a push to main or Nightly, it posts a
 new failure of one test; a new job failure with no single test; and a known flake with
-no open issue and no open fix. From any run, it posts a known
-flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. A Nightly with
-only infra faults that the sweep cannot rerun gets one line, one time. It does not post
-a failure in the merge queue, since the queue tells its author, a known flake with an
-open issue below that rate, any other infra fault, a job that an earlier successful
-sweep handled, or a run it could not read. A failure that a digest posted in the last
-REPOST, or RUN_REPOST for a whole Nightly, is not posted again. Each line names one test
-or one job, its first error, its job, and the open pull request that fixes it. Test
-lines come first. The jobs of one run with no single test share a line when they share
-an error, and all share one line past MAX_JOB_LINES. When nothing qualifies, it does
-not post. Each sweep keeps the posted failures in an
-annotation for the next.
+no open issue and no open fix. From any run, it posts a known flake whose issue reaches
+RATE failures in RATE_WINDOW during this sweep. A Nightly with only infra faults that
+the sweep cannot rerun gets one line, one time. It does not post a failure in the merge
+queue, since the queue tells its author, a known flake with an open issue below that
+rate, any other infra fault, a job that an earlier successful sweep handled, or a run
+it could not read. A failure that a digest posted in the last REPOST, or RUN_REPOST for
+a whole Nightly, is not posted again. Each line names one test or one job, its first
+error, its job, and the open pull request that fixes it. Test lines come first. The
+jobs of one run with no single test share a line when they share an error, and all
+share one line past MAX_JOB_LINES. When nothing qualifies, it does not post. Each sweep
+keeps the posted failures in an annotation for the next.
 
 It writes to <out>:
 

@@ -1052,6 +1052,15 @@ class TestDigest:
         assert text is not None
         assert text.endswith(". Error: `Run 'go vet' now`")
 
+    def test_should_cut_a_long_error_to_max_cause(self) -> None:
+        error = "x" * (triage_failures.MAX_CAUSE + 40)
+        fake = self.main_api({1: [job(5, "lint / Go")]}, f"##[error]{error}\n")
+        _, result = run_sweep(fake)
+        text = slack(result)
+        assert text is not None
+        cut = "x" * (triage_failures.MAX_CAUSE - 1) + "…"
+        assert text.endswith(f". Error: `{cut}`")
+
     def test_should_post_a_startup_failure(self) -> None:
         fake = self.main_api({}, "")
         failed = run(
