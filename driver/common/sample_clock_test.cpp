@@ -156,6 +156,37 @@ TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadLate) {
     }
 }
 
+/// @brief it should time a first read that comes later than the buffer of the hardware
+/// keeps samples from the oldest sample that the buffer still holds.
+TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadPastBuffer) {
+    constexpr auto period = x::telem::MILLISECOND * 40;
+    constexpr auto buffer = x::telem::MILLISECOND * 500;
+    constexpr auto latency = x::telem::MILLISECOND;
+    constexpr auto origin = x::telem::SECOND * 5;
+    constexpr auto first_read = origin + x::telem::SECOND * 10;
+    auto now_v = origin;
+    auto cfg = HardwareTimedSampleClockConfig::create_simple(
+        x::telem::HERTZ * 1000,
+        x::telem::HERTZ * 25
+    );
+    cfg.now = [&now_v] { return x::telem::Timestamp(now_v); };
+    cfg.buffer = buffer;
+    auto clock = HardwareTimedSampleClock(cfg);
+    x::breaker::Breaker b;
+    clock.reset();
+    now_v = first_read;
+    // The hardware overwrote every sample older than the buffer.
+    const auto oldest = first_read - buffer;
+    for (int f = 0; f < 100; f++) {
+        const auto start = clock.wait(b);
+        now_v = std::max(now_v, oldest + period * (f + 1)) + latency;
+        clock.end();
+        const auto want = x::telem::Timestamp(oldest + period * f);
+        ASSERT_LE(std::abs((start - want).nanoseconds()), (latency * 2).nanoseconds())
+            << "frame " << f << " starts at " << start << ", not " << want;
+    }
+}
+
 /// @brief it should apply PID correction when system runs slower than expected.
 TEST(TestSampleClock, testHardwareTimedSampleClockPIDCorrection) {
     auto now_v = 0 * x::telem::SECOND;
