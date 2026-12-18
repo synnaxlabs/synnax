@@ -1,0 +1,217 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+)
+
+var _ = Describe("Secrets key reset", func() {
+	var (
+		n      testutil.Node
+		oldKey = secret.EncryptionKey{1}
+		newKey = secret.EncryptionKey{2}
+		root   = auth.Credentials{Username: "root", Password: "seldon"}
+		// newRoot is the root password in the start settings of the reset.
+		newRoot = auth.Credentials{Username: "root", Password: "trantor"}
+		alice   = auth.Credentials{Username: "alice", Password: "terminus"}
+		// stored is the secret that the broker names.
+		stored secret.Secret
+		b      broker.Broker
+	)
+	openLayer := func(
+		ctx context.Context,
+		key secret.EncryptionKey,
+		reset bool,
+		creds auth.Credentials,
+	) (*service.Layer, error) {
+		return layer.Open(ctx, n, service.LayerConfig{
+			SecretsKey:      key,
+			ResetSecretsKey: reset,
+			RootCredentials: creds,
+		})
+	}
+	logIn := func(ctx context.Context, l *service.Layer, c auth.Credentials) error {
+		_, _, err := l.Auth.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: c},
+		})
+		return err
+	}
+	reveal := func(ctx context.Context, l *service.Layer, k secret.Key) error {
+		_, err := l.Secret.Reveal(ctx, n.DB, k)
+		return err
+	}
+	passwordOf := func(ctx SpecContext, l *service.Layer, name string) password.Password {
+		GinkgoHelper()
+		var p password.Password
+		Expect(l.Password.NewRetrieve().
+			Where(password.MatchUsernames(name)).
+			Entry(&p).
+			Exec(ctx, n.DB)).To(Succeed())
+		return p
+	}
+	// expectReset expects l to hold the records of the first start, with no value or
+	// hash, and the root password of newRoot.
+	expectReset := func(ctx SpecContext, l *service.Layer) {
+		GinkgoHelper()
+		Expect(MustSucceed(secret.ResetPending(n.DB))).To(BeFalse())
+		Expect(reveal(ctx, l, stored.Base().Key)).To(MatchError(
+			ContainSubstring(`secret "Broker password" has no value`),
+		))
+		var kept broker.Broker
+		Expect(l.MQTT.Brokers.NewRetrieve().
+			Where(broker.MatchKeys(b.Key)).
+			Entry(&kept).
+			Exec(ctx, n.DB)).To(Succeed())
+		keptAuth, ok := kept.Auth.Variant.(broker.UsernameAuth)
+		Expect(ok).To(BeTrue())
+		Expect(keptAuth.Password).To(HaveValue(Equal(stored.Base().Key)))
+		err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Secret.NewWriter(tx).Delete(ctx, stored.Base().Key)
+		})
+		_, restricted := errors.AsType[gorp.RestrictError](err)
+		Expect(restricted).To(BeTrue(), "%v", err)
+		Expect(passwordOf(ctx, l, alice.Username).Hash).To(BeEmpty())
+		var u user.User
+		Expect(l.User.NewRetrieve().
+			Where(user.MatchKeys(MustSucceed(user.KeyFromResourceID(
+				passwordOf(ctx, l, alice.Username).Subject,
+			)))).
+			Entry(&u).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(u.Name).To(Equal(alice.Username))
+		Expect(logIn(ctx, l, alice)).To(MatchError(auth.ErrInvalidCredentials))
+		Expect(logIn(ctx, l, root)).To(MatchError(auth.ErrInvalidCredentials))
+		Expect(logIn(ctx, l, newRoot)).To(Succeed())
+	}
+
+	BeforeEach(func(ctx SpecContext) {
+		n = testutil.NewNode(ctx)
+		l := MustSucceed(openLayer(ctx, oldKey, false, root))
+		var rootUser user.User
+		Expect(l.User.NewRetrieve().
+			Where(user.MatchRootUser(true)).
+			Entry(&rootUser).
+			Exec(ctx, n.DB)).To(Succeed())
+		h := MustSucceed(l.Password.Hash(alice.Password))
+		rk := rack.Rack{
+			Name:         "Plant rack",
+			Integrations: []rack.Integration{broker.Integration},
+		}
+		stored = secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Broker password"},
+		}}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			u, err := l.User.NewWriter(tx).Create(ctx, user.User{
+				Name: alice.Username,
+				Role: rootUser.Role,
+			})
+			if err != nil {
+				return err
+			}
+			if err = l.Password.NewWriter(tx).
+				Set(ctx, u.ResourceID(), alice.Username, h); err != nil {
+				return err
+			}
+			if err = l.Rack.NewWriter(tx).Create(ctx, &rk); err != nil {
+				return err
+			}
+			return l.Secret.NewWriter(tx).Create(ctx, &stored, []byte("hunter2"))
+		})).To(Succeed())
+		b = newBroker(rk.Key)
+		b.Auth = broker.Auth{Variant: broker.UsernameAuth{
+			Username: "plant",
+			Password: new(stored.Base().Key),
+		}}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.MQTT.Brokers.NewWriter(tx).Create(ctx, &b)
+		})).To(Succeed())
+		Expect(logIn(ctx, l, alice)).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+	})
+
+	It("Should refuse a new key without the reset", func(ctx SpecContext) {
+		Expect(openLayer(ctx, newKey, false, root)).Error().
+			To(MatchError(secret.ErrKeyMismatch))
+	})
+
+	It("Should clear the values and hashes that a lost key encrypted", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(openLayer(ctx, newKey, true, newRoot))
+		expectReset(ctx, l)
+		created := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "New password"},
+		}}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Secret.NewWriter(tx).Create(ctx, &created, []byte("hunter3"))
+		})).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		By("Starting again with the new key and no reset")
+		l = MustOpenContext(openLayer(ctx, newKey, false, newRoot))
+		Expect(l.Secret.Reveal(ctx, n.DB, created.Base().Key)).
+			To(HaveKeyWithValue(created.Base().Key, []byte("hunter3")))
+		Expect(logIn(ctx, l, newRoot)).To(Succeed())
+	})
+
+	It("Should finish a reset that stopped before it cleared", func(
+		ctx SpecContext,
+	) {
+		Expect(secret.ResetEncryptionKey(
+			ctx,
+			n.DB,
+			newKey,
+			"sy_password_data_key",
+		)).To(Succeed())
+		Expect(secret.CheckEncryptionKey(ctx, n.DB, newKey)).To(Succeed())
+		MustSucceed(secret.OpenCipher(ctx, n.DB, newKey, "sy_password_data_key"))
+		l := MustOpenContext(openLayer(ctx, newKey, true, newRoot))
+		expectReset(ctx, l)
+	})
+
+	It("Should reset nothing and warn when the key opens the data", func(
+		ctx SpecContext,
+	) {
+		core, logs := observer.New(zap.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
+			SecretsKey:      oldKey,
+			ResetSecretsKey: true,
+			RootCredentials: root,
+			Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
+		}))
+		Expect(logs.FilterMessageSnippet("Remove --reset-secrets-key").Len()).
+			To(Equal(1))
+		Expect(l.Secret.Reveal(ctx, n.DB, stored.Base().Key)).
+			To(HaveKeyWithValue(stored.Base().Key, []byte("hunter2")))
+		Expect(logIn(ctx, l, alice)).To(Succeed())
+		Expect(logIn(ctx, l, root)).To(Succeed())
+	})
+})

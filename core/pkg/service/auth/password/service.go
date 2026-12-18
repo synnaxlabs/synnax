@@ -172,11 +172,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // return [auth.ErrInvalidCredentials]. A hash made by an algorithm the service does not
 // accept also fails with it, and names the algorithm. A password whose hash is not
 // current, or has weaker parameters than a current hash, is stored again with the
-// current algorithm. When too many checks run at once and none ends within the
-// configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that the cipher
-// cannot decrypt is corrupt, as a malformed hash is: Authenticate returns an error that
-// is not [auth.ErrInvalidCredentials], so a caller does not take it for a wrong
-// password.
+// current algorithm. A password whose hash a reset of the secrets key cleared fails
+// with [auth.ErrInvalidCredentials]. When too many checks run at once and none ends
+// within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that
+// the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate returns
+// an error that is not [auth.ErrInvalidCredentials], so a caller does not take it for a
+// wrong password.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -221,11 +222,11 @@ func (s *Service) verify(
 		p, err = s.Find(ctx, snap, creds.Username)
 		return err
 	})
-	found := err == nil
 	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return Password{}, nil, nil, err
 	}
-	if !found {
+	// A reset of the secrets key clears the hash and keeps the record.
+	if err != nil || len(p.Hash) == 0 {
 		return Password{}, nil, nil, errors.Combine(
 			auth.ErrInvalidCredentials,
 			s.checkPads(nil, creds.Password),

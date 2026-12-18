@@ -92,6 +92,28 @@ the key. Such a copy keeps only the PBKDF2 protection of the passwords. To keep 
 password hashes and the secrets encrypted in a copy of the data folder, keep the key in
 another location and set `--secrets-key-file`.
 
+#### Recover from a lost secrets key
+
+When the secrets key does not match the key that encrypted the stored data, the Core
+does not start, and its error names `--reset-secrets-key`. If you cannot get the old key
+back, recover with these steps:
+
+1. Give the Core a new key. Set `--secrets-key`, or let the Core write a new key to the
+   key file when that file does not exist.
+2. Start the Core once with `--reset-secrets-key` and the root user's username and
+   password.
+3. The Core clears the value of each stored secret and the password of each user. It
+   keeps each secret, each user, and each device or connection that uses a secret. Then
+   it sets the root password from the start settings.
+4. Log in as the root user. Set a new password for each other user, and set the value of
+   each stored secret again. Until you do, a device that reads a cleared secret fails
+   with an error that names the secret.
+5. Remove `--reset-secrets-key` from the start settings.
+
+If the Core stops before the reset completes, start it again with `--reset-secrets-key`.
+When the key opens the stored data, the flag does nothing, and the Core logs a warning
+to remove it.
+
 ### License keys
 
 | Use                  | Algorithm and parameters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Where you set it                                     | Status        |

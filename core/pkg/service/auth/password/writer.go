@@ -98,6 +98,20 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 		Exec(ctx, w.tx)
 }
 
+// ClearHashes clears the hash of each password and keeps its record, so no password
+// logs in until it is set again. Each password gets a new version, so the sessions
+// that it opened end.
+func (w Writer) ClearHashes(ctx context.Context) error {
+	now := telem.Now()
+	return w.svc.table.NewUpdate().
+		Change(func(_ gorp.Context, p *Password) *Password {
+			p.Hash = nil
+			p.Created = auth.NextVersion(p.Created, now)
+			return p
+		}).
+		Exec(ctx, w.tx)
+}
+
 // Apply applies the actions in order to the password with the given key. It returns
 // [auth.ErrRepeatedUsername] when another subject holds a username that differs from
 // the one the actions set only in case, the errors of Reduce, and an error wrapping

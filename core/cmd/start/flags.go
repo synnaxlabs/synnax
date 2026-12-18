@@ -56,6 +56,7 @@ const (
 	FlagStopOnStdinClose             = "stop-on-stdin-close"
 	FlagSecretsKey                   = "secrets-key"
 	FlagSecretsKeyFile               = "secrets-key-file"
+	FlagResetSecretsKey              = "reset-secrets-key"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
 )
@@ -199,6 +200,11 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSecretsKeyFile,
 		"",
 		"File that holds the base64 key that encrypts stored secrets. Defaults to secrets.key in the data directory",
+	)
+	cmd.Flags().Bool(
+		FlagResetSecretsKey,
+		false,
+		"Start with the given secrets key when it cannot decrypt the stored secrets and passwords, for a lost key. Clears the value of each stored secret and the password of each user, then sets the root password from the start settings",
 	)
 	cmd.Flags().String(
 		FlagSecretsDir,

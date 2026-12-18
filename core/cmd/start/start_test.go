@@ -10,6 +10,7 @@
 package start_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -51,6 +53,51 @@ var _ = Describe("Core", func() {
 		Expect(newCore().Run(ctx)).To(MatchError(
 			ContainSubstring("invalid secrets key in " + keyFile),
 		))
+	})
+
+	Describe("Lost secrets key", func() {
+		// startStop starts a Core on the data folder with the secrets key file at
+		// keyFile, then stops it.
+		startStop := func(
+			ctx SpecContext,
+			keyFile string,
+			cfgs ...start.CoreConfig,
+		) {
+			GinkgoHelper()
+			viper.Set(start.FlagSecretsKeyFile, keyFile)
+			core := newCore(cfgs...)
+			errs := runCore(ctx, core)
+			select {
+			case <-core.Ready():
+			case err := <-errs:
+				Fail(fmt.Sprintf("the Core stopped before it was ready: %v", err))
+			case <-time.After(startTimeout):
+				Fail("the Core did not become ready")
+			}
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		}
+		It("Should refuse a new key and name the reset flag", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			startStop(ctx, filepath.Join(GinkgoT().TempDir(), "old.key"))
+			viper.Set(
+				start.FlagSecretsKeyFile,
+				filepath.Join(GinkgoT().TempDir(), "new.key"),
+			)
+			err := newCore().Run(ctx)
+			Expect(err).To(MatchError(secret.ErrKeyMismatch))
+			Expect(err).To(MatchError(ContainSubstring("--reset-secrets-key")))
+		})
+		It("Should start with a new key and the reset flag", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			startStop(ctx, filepath.Join(GinkgoT().TempDir(), "old.key"))
+			newKey := filepath.Join(GinkgoT().TempDir(), "new.key")
+			viper.Set(start.FlagResetSecretsKey, true)
+			// The CLI appends the config of its Options, which leaves the flag unset.
+			startStop(ctx, newKey, start.CoreConfig{})
+			viper.Set(start.FlagResetSecretsKey, false)
+			startStop(ctx, newKey)
+		})
 	})
 
 	It("Should not be created with an invalid configuration", func() {

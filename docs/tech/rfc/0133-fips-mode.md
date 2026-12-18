@@ -139,10 +139,15 @@ algorithm that is not approved on a real password.
 - **Migration**: It encrypts every stored hash, Argon2id and bcrypt included.
 - **Rehash**: `rehash` compares the stored ciphertext, so it never overwrites a password
   that changed during the login (`core/pkg/service/auth/password/service.go:282`).
-- **Lost secrets key**: `--reset-secrets-key` starts the Core with a new key. It deletes
-  the stored secrets and clears each password hash, but keeps each password record, so
+- **Lost secrets key**: `--reset-secrets-key` starts the Core with a new key. It clears
+  the value of each stored secret and each password hash, but keeps each record, so
   `ProvisionRoot` finds the root user and sets its password from the start settings
-  (`core/pkg/service/user/root.go:29`). The root user sets the others.
+  (`core/pkg/service/user/root.go:29`). The root user sets the others. A delete of the
+  secrets would fail, since devices name them through `gorp.Restrict` references. A rack
+  that reads a cleared secret gets an error that names it and says to set it again. The
+  reset runs only when the key cannot open `sy_secret_data_key` or
+  `sy_password_data_key`; else the flag does nothing and the Core logs a warning to
+  remove it. Without the flag, a mismatch refuses start with an error that names it.
 
 ### 2.5 License keys
 
