@@ -11,6 +11,7 @@ package server_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"net"
@@ -42,8 +43,9 @@ var _ = Describe("HttpRedirect", func() {
 		received := false
 		b := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{{
-				Address: "localhost:0",
-				TLS:     prov.TLSConfigFor(src),
+				Address:  "localhost:0",
+				TLS:      prov.TLSConfigFor(src),
+				Loopback: true,
 			}},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -62,6 +64,10 @@ var _ = Describe("HttpRedirect", func() {
 		tr := &http.Transport{
 			TLSClientConfig: &tls.Config{
 				RootCAs: certPool(MustSucceed(l.TrustAnchorsPEM())),
+			},
+			// The Core may not hold [::1] on its port: see loopbackAddress.
+			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp4", addr)
 			},
 		}
 		client := &http.Client{Transport: tr}
@@ -86,8 +92,16 @@ var _ = Describe("HttpRedirect", func() {
 			))
 			b = MustOpen(server.Serve(server.Config{
 				Listeners: []server.Listener{
-					{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
-					{Address: "synnax.test:0", TLS: prov.TLSConfigFor(src)},
+					{
+						Address:  "localhost:0",
+						TLS:      prov.TLSConfigFor(src),
+						Loopback: true,
+					},
+					{
+						Address:  "synnax.test:0",
+						TLS:      prov.TLSConfigFor(src),
+						Loopback: true,
+					},
 				},
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Branches: []server.Branch{server.NewHTTPRedirectBranch()},
@@ -99,7 +113,6 @@ var _ = Describe("HttpRedirect", func() {
 		)
 		respond := func(listener int, host string) *http.Response {
 			GinkgoHelper()
-			// These Listeners bind all interfaces, so loopback reaches them.
 			addr := b.Addresses()[listener]
 			conn := MustOpen(net.Dial("tcp", "127.0.0.1"+addr.PortString()))
 			MustSucceed(fmt.Fprintf(

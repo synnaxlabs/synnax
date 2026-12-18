@@ -67,7 +67,7 @@ var _ = Describe("HTTP/2", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+		src := MustSucceed(auto.NewSource(ca, loopbackAddress))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
@@ -87,7 +87,7 @@ var _ = Describe("HTTP/2", func() {
 		}))
 		srv := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+				{Address: loopbackAddress, TLS: prov.TLSConfigFor(src), Loopback: true},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -374,8 +374,14 @@ func clientHello() []byte {
 	return b[:n]
 }
 
+// loopbackAddress is the address of a TLS Core in these specs. On macOS, another
+// process can bind a loopback address on the port of a Core that binds every interface,
+// or [::1] on the port of a Core that binds localhost, and take its connections. No
+// process can bind 127.0.0.1 on the port of a Core that binds it.
+const loopbackAddress = "127.0.0.1:0"
+
 // serveSecure serves branches on a Core over TLS and returns its address and the trust
-// anchors of its certificate.
+// anchors of its certificate. The Core binds 127.0.0.1 alone: see loopbackAddress.
 func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 	GinkgoHelper()
 	fs := xfs.NewMem()
@@ -388,10 +394,10 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 		FS:      fs,
 		KeySize: testutil.SmallKeySize,
 	}))
-	src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+	src := MustSucceed(auto.NewSource(ca, loopbackAddress))
 	srv := MustSucceed(server.Serve(server.Config{
 		Listeners: []server.Listener{
-			{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+			{Address: loopbackAddress, TLS: prov.TLSConfigFor(src), Loopback: true},
 		},
 		Security: server.SecurityConfig{Insecure: new(false)},
 		Branches: branches,

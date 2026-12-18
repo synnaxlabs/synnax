@@ -13,7 +13,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -39,8 +38,8 @@ var _ = Describe("SETTINGS acknowledgements after the gRPC matcher", func() {
 		headers = getHeaders()
 	})
 
-	// write sends in, in writes of chunk bytes when chunk is set. A pause after each
-	// write makes the Core read each chunk on its own.
+	// write sends in, in writes of chunk bytes when chunk is set. Each write is its own
+	// TLS record, and the Core reads each record on its own.
 	write := func(conn *tls.Conn, in string, chunk ...int) {
 		GinkgoHelper()
 		size := len(in)
@@ -51,7 +50,6 @@ var _ = Describe("SETTINGS acknowledgements after the gRPC matcher", func() {
 			n := min(size, len(rest))
 			MustSucceed(io.WriteString(conn, rest[:n]))
 			rest = rest[n:]
-			time.Sleep(time.Millisecond)
 		}
 	}
 	// expectResponse sends in and expects the Core to answer the request on stream 1

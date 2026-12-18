@@ -58,8 +58,16 @@ var _ = Describe("MultiListener", func() {
 		srcB := MustSucceed(auto.NewSource(ca, "hostB:1"))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcA)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcB)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(srcA),
+					Loopback: true,
+				},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(srcB),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -95,8 +103,16 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(autoSrc)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(fileSrc)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(autoSrc),
+					Loopback: true,
+				},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(fileSrc),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -140,7 +156,11 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(src),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
