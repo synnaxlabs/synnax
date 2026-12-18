@@ -75,7 +75,7 @@ var _ = Describe("Pointer log writer check", func() {
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))

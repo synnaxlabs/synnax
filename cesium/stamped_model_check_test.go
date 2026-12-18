@@ -197,7 +197,7 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),

@@ -66,7 +66,7 @@ func partDelOpen(
 	opts ...cesium.Option,
 ) (*cesium.DB, error) {
 	return cesium.Open(ctx, "", append([]cesium.Option{
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(8 * log.MinDeleteReserve),
