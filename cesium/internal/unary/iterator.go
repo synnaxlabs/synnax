@@ -673,12 +673,19 @@ func (i *Iterator) alignEnd(
 		if runStart == end {
 			return stamp, end, nil
 		}
-		if end, err = i.position(ctx, domainStart, stamp+1); err != nil {
+		next, err := i.position(ctx, domainStart, stamp+1)
+		if err != nil {
 			return 0, 0, err
 		}
 		if i.groupSize <= 1 {
-			return stamp + 1, end, nil
+			return stamp + 1, next, nil
 		}
+		// On a clock in order, the run of stamp ends past end. On a clock that falls it
+		// may not, and the loop would never end.
+		if next <= end {
+			return 0, 0, i.unordered()
+		}
+		end = next
 		ceil := i.groupCeil(start, end)
 		if ceil == end || ceil >= limit {
 			return stamp + 1, min(ceil, limit), nil

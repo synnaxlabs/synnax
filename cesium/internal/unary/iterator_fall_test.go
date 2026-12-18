@@ -12,6 +12,7 @@ package unary_test
 import (
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -176,17 +177,62 @@ func openLog(
 	return MustSucceed(unary.NewReads(PanicLogger(), ch).OpenIterator(src, idx, cfg))
 }
 
-// readChunks reads it in chunks to its end, forward or backward, and returns the
-// values it gave, with stamps in seconds, and the error that stopped it.
-func readChunks(ctx SpecContext, it *unary.Iterator, forward bool) ([]int64, error) {
+// fallRead is a read of a fall.
+type fallRead struct {
+	bounds telem.TimeRange
+	// span is the span of each Next or Prev. With unary.AutoSpan, the read goes in
+	// chunks of chunk samples, or points under a limit, to its end. With a fixed span,
+	// the read goes until its view reaches its bounds, which must be finite.
+	span  telem.TimeSpan
+	chunk int64
+	// limit is the point limit of a read that decimates, or zero for no limit.
+	limit uint32
+}
+
+// String names r in the description of an entry.
+func (r fallRead) String() string {
+	s := "chunks of " + strconv.FormatInt(r.chunk, 10)
+	if r.span != unary.AutoSpan {
+		s = "spans of " + r.span.String()
+	}
+	if r.bounds != telem.TimeRangeMax {
+		s += " in " + r.bounds.String()
+	}
+	if r.limit > 0 {
+		s += fmt.Sprintf(", limit %d", r.limit)
+	}
+	return s
+}
+
+// config returns the configuration of an iterator that reads r. A zero chunk takes the
+// chunk size of a whole read.
+func (r fallRead) config(chunk int64) unary.IteratorConfig {
+	cfg := unary.IteratorConfig{Bounds: r.bounds, AutoChunkSize: chunk}
+	if r.limit > 0 {
+		cfg.Reduction.Variant = telem.LimitReduction{
+			Aggregation: telem.AggregationDecimate,
+			PointLimit:  r.limit,
+		}
+	}
+	return cfg
+}
+
+// read reads it as r, forward or backward, and returns the values it gave, with stamps
+// in seconds, and the error that stopped it.
+func (r fallRead) read(
+	ctx SpecContext,
+	it *unary.Iterator,
+	forward bool,
+) ([]int64, error) {
 	GinkgoHelper()
 	var values []int64
 	seek, move := it.SeekFirst, it.Next
+	more := func() bool { return it.View().End < it.Bounds().End }
 	if !forward {
 		seek, move = it.SeekLast, it.Prev
+		more = func() bool { return it.View().Start > it.Bounds().Start }
 	}
-	Expect(seek(ctx)).To(BeTrue())
-	for move(ctx, unary.AutoSpan) {
+	add := func() {
 		for s := range it.Value().Series() {
 			for i := range int(s.Len()) {
 				if s.DataType == telem.TimestampT {
@@ -197,6 +243,19 @@ func readChunks(ctx SpecContext, it *unary.Iterator, forward bool) ([]int64, err
 				}
 			}
 		}
+	}
+	if !seek(ctx) {
+		return values, it.Close()
+	}
+	if r.span == unary.AutoSpan {
+		for move(ctx, unary.AutoSpan) {
+			add()
+		}
+		return values, it.Close()
+	}
+	for more() && it.Error() == nil {
+		move(ctx, r.span)
+		add()
 	}
 	return values, it.Close()
 }
@@ -231,20 +290,69 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 			// forward read stopped after its first sample.
 			"smallest": {stamps: []int64{1, 3, 2}, pointers: [][2]int{{0, 3}}},
 		}
+		// cuts are bounds that end or start inside the domain of each fall.
+		cuts = map[string][]telem.TimeRange{
+			"hang": {
+				(0 * telem.SecondTS).Range(3500 * telem.MillisecondTS),
+				(1500 * telem.MillisecondTS).Range(5 * telem.SecondTS),
+			},
+			"slice": {
+				(0 * telem.SecondTS).Range(9 * telem.SecondTS),
+				(3 * telem.SecondTS).Range(13 * telem.SecondTS),
+			},
+			"smallest": {
+				(0 * telem.SecondTS).Range(2500 * telem.MillisecondTS),
+				(1500 * telem.MillisecondTS).Range(4 * telem.SecondTS),
+			},
+		}
 		layouts = map[string]fallOpener{"old layout": openOld, "pointer log": openLog}
 		entries []TableEntry
 	)
 	for _, name := range []string{"hang", "slice", "smallest"} {
+		var reads []fallRead
+		for chunk := int64(1); chunk <= 3; chunk++ {
+			reads = append(reads, fallRead{
+				bounds: telem.TimeRangeMax,
+				span:   unary.AutoSpan,
+				chunk:  chunk,
+			})
+		}
+		for _, cut := range cuts[name] {
+			for chunk := int64(1); chunk <= 2; chunk++ {
+				reads = append(reads, fallRead{
+					bounds: cut,
+					span:   unary.AutoSpan,
+					chunk:  chunk,
+				})
+			}
+			for _, span := range []telem.TimeSpan{telem.Second, 2 * telem.Second} {
+				reads = append(reads, fallRead{bounds: cut, span: span})
+			}
+		}
+		limited := append([]telem.TimeRange{telem.TimeRangeMax}, cuts[name]...)
+		for _, bounds := range limited {
+			for _, limit := range []uint32{2, 3} {
+				for chunk := int64(1); chunk <= 2; chunk++ {
+					reads = append(reads, fallRead{
+						bounds: bounds,
+						span:   unary.AutoSpan,
+						chunk:  chunk,
+						limit:  limit,
+					})
+				}
+			}
+		}
+		entries = slices.Grow(entries, len(layouts)*2*2*len(reads))
 		for _, lay := range []string{"old layout", "pointer log"} {
 			for _, ch := range []channel.Channel{fallClock, fallData} {
 				for _, forward := range []bool{true, false} {
-					for chunk := int64(1); chunk <= 3; chunk++ {
+					for _, r := range reads {
 						entries = append(entries, Entry(
 							fmt.Sprintf(
-								"%s, %s, channel %d, forward %t, chunks of %d",
-								name, lay, ch.Key, forward, chunk,
+								"%s, %s, channel %d, forward %t, %s",
+								name, lay, ch.Key, forward, r,
 							),
-							layouts[lay], falls[name], ch, forward, chunk,
+							layouts[lay], falls[name], ch, forward, r,
 							SpecTimeout(10*time.Second),
 						))
 					}
@@ -260,21 +368,14 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 			f fall,
 			ch channel.Channel,
 			forward bool,
-			chunk int64,
+			r fallRead,
 		) {
-			whole := MustSucceed(readChunks(
-				ctx,
-				open(ctx, f, ch, unary.IterRange(telem.TimeRangeMax)),
-				true,
-			))
-			values, err := readChunks(
-				ctx,
-				open(ctx, f, ch, unary.IteratorConfig{
-					Bounds:        telem.TimeRangeMax,
-					AutoChunkSize: chunk,
-				}),
-				forward,
-			)
+			whole := MustSucceed(fallRead{
+				bounds: r.bounds,
+				span:   unary.AutoSpan,
+				limit:  r.limit,
+			}.read(ctx, open(ctx, f, ch, r.config(0)), true))
+			values, err := r.read(ctx, open(ctx, f, ch, r.config(r.chunk)), forward)
 			Expect(values).To(beOnce())
 			if err != nil {
 				Expect(err).To(MatchError(index.ErrDiscontinuous))
