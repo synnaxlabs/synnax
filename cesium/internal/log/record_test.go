@@ -443,6 +443,20 @@ var _ = Describe("Record", func() {
 		e.Prepend(&o)
 		Expect(decodeAll(e.Bytes())).To(Equal([]any{log.Drop{Key: 3}}))
 	})
+	DescribeTable(
+		"Should fit Tombstones in an entry limit only up to the most of the limit",
+		func(limit int64, extra int, fits bool) {
+			var e log.Entry
+			for range log.Tombstones(limit) + extra {
+				e.Add(&log.Tombstone{Left: new(log.Cut), Right: new(log.Cut)})
+			}
+			Expect(int64(len(e.Bytes())) <= limit).To(Equal(fits))
+		},
+		Entry("at the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 0, true),
+		Entry("past the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 1, false),
+	)
 
 	It("Should skip a record of an unknown type that an older binary may skip", func() {
 		b := rawEntry(

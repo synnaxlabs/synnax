@@ -51,6 +51,11 @@ const (
 	flagRightCut      uint32 = 2
 )
 
+// Tombstones returns the most Tombstones of an entry that takes at most limit bytes.
+func Tombstones(limit int64) int {
+	return int((limit - entryHeaderSize) / (recordHeaderSize + tombstoneSize))
+}
+
 // Record is a record of a log entry: a *Reserve, *Create, *Commit, *Seal, *Tombstone,
 // *Replace, *Drop, *Restart, *Check, or *Intent.
 type Record interface {

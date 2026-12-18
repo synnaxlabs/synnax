@@ -37,8 +37,9 @@ type GCConfig struct {
 	// MaxGoroutine is the maximum number of Goroutines that can be launched for each
 	// try of garbage collection.
 	MaxGoroutine uint
-	// TryInterval is the interval of time between two tries of garbage collection are
-	// started.
+	// TryInterval is the time between the starts of two tries of garbage collection on
+	// the old layout. On the pointer log layout, it is the time that the check of the
+	// converted segments waits before it tries again a cut that a claim held back.
 	TryInterval time.Duration
 	// Threshold is the minimum tombstone proportion of the Filesize to trigger a GC.
 	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.

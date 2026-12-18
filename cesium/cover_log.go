@@ -177,6 +177,12 @@ type retired struct {
 // to append and free, which do no I/O, so the owner never waits on a read or an unlink.
 type cover struct {
 	sync.Mutex
+	// marking orders the Drop marks in dropped with the writes of check files: dropDir
+	// holds it to mark a key, and the check pass holds it from its look at the mark to
+	// the close of a check file, so a check file is whole and closed before the mark or
+	// never made. It is taken before the lock of cover, and held across file I/O, which
+	// the lock of cover never is.
+	marking sync.Mutex
 	covered uint64
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
@@ -438,10 +444,12 @@ func (e *engine) unlinkParts(ids []uint64) error {
 // unlink: at once, or after the last such read or unlink. Until the removal ends,
 // dropping reports true for key.
 func (e *engine) dropDir(key ChannelKey) error {
+	e.cover.marking.Lock()
 	e.cover.Lock()
 	e.cover.dropped[key] = droppedKey{count: e.state.Count()}
 	due := e.cover.takeDir(key)
 	e.cover.Unlock()
+	e.cover.marking.Unlock()
 	if !due {
 		return nil
 	}

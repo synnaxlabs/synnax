@@ -162,11 +162,10 @@ var _ = Describe("Bare", func() {
 			Expect(com.Stamp(rd, f, 0, segment.BlockSize/8+3)).To(Equal(
 				int64(binary.LittleEndian.Uint64(stream[8*(segment.BlockSize/8+3):])),
 			))
-			_, err := com.Stamp(rd, bad, 0, 2*segment.BlockSize/8)
-			Expect(err).To(Succeed())
+			MustSucceed(com.Stamp(rd, bad, 0, 2*segment.BlockSize/8))
 			rd.Reset()
-			_, err = com.Stamp(rd, bad, 0, segment.BlockSize/8+3)
-			Expect(err).To(MatchError(place.ErrCorrupt))
+			Expect(com.Stamp(rd, bad, 0, segment.BlockSize/8+3)).Error().
+				To(MatchError(place.ErrCorrupt))
 		})
 
 		It("Should check a segment whose checks start past its first block", func() {

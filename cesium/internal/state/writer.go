@@ -105,12 +105,21 @@ type claim struct {
 	// withheld is true only inside a call that keeps the claim over samples that its
 	// writer has not committed.
 	withheld bool
+	// cuts is true for a claim of BeginCuts, which deletes and writers wait for.
+	cuts bool
 	// released closes when the delete of a claim with no writer releases it.
 	released chan struct{}
 }
 
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return !c.idle && first <= c.end && last >= c.start
+}
+
+// blocks reports whether c blocks d, the claim of a delete of the key of c. The end of
+// a pin moves over the stamps that its writer commits against, so a pin that starts
+// before the end of d blocks it when d is a claim of BeginCuts.
+func (c *claim) blocks(d *claim) bool {
+	return c.reaches(d.start, d.end) || d.cuts && c.pinned && c.start <= d.end
 }
 
 // claimed returns the time range from start to the stamp end, which runs to the end of
@@ -318,6 +327,11 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 			}
 		}
 	}
+	if _, written := w.types[w.cfg.Clock]; !written {
+		if released := s.cutting(w.cfg.Clock, start); released != nil {
+			return released, nil
+		}
+	}
 	return nil, s.checkReach(w, start, end)
 }
 
@@ -327,6 +341,19 @@ func (c *core) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{} 
 	if ch := c.channels[key]; ch != nil {
 		for _, o := range ch.claims {
 			if o.w == nil && o.reaches(start, end) {
+				return o.released
+			}
+		}
+	}
+	return nil
+}
+
+// cutting returns the released channel of a claim of BeginCuts on clock that can take
+// out stamps against which a writer from start, with a pin on clock, commits, or nil.
+func (s *State) cutting(clock uint32, start telem.TimeStamp) <-chan struct{} {
+	if ch := s.core.channels[clock]; ch != nil {
+		for _, o := range ch.claims {
+			if o.cuts && start <= o.end {
 				return o.released
 			}
 		}
@@ -792,7 +819,8 @@ func (r *commitRequest) run(s *State) {
 // overlaps stored data of a key, a claim.HeldError of the key, which also wraps
 // validate.ErrValidation, when a record reaches the claim of another writer or a
 // delete, or when the stamps that it needs of the clock reach the claim of a delete,
-// and another error when a record breaks a value rule.
+// and another error when a record breaks a value rule. When a record reaches the claim
+// of a BeginCuts, it waits until that delete ends and tries again.
 //
 // Commit returns the channels that may already hold a sample after each record, in
 // commit and slot order. Later samples of this call do not count. The result is valid
@@ -801,18 +829,27 @@ func (w *Writer) Commit(
 	withheld []uint32,
 	commits ...*log.Commit,
 ) ([]Backfill, error) {
-	w.commit = commitRequest{
-		w:         w,
-		withheld:  withheld,
-		commits:   commits,
-		backfills: w.commit.backfills,
+	for {
+		w.commit = commitRequest{
+			w:         w,
+			withheld:  withheld,
+			commits:   commits,
+			backfills: w.commit.backfills,
+		}
+		err := w.s.preloaded(&w.pre, func() error { return w.call(&w.commit) })
+		w.commit.withheld, w.commit.commits = nil, nil
+		if err == nil {
+			return w.commit.backfills, nil
+		}
+		cut, ok := errors.AsType[cutError](err)
+		if !ok {
+			return nil, err
+		}
+		select {
+		case <-cut.released:
+		case <-w.s.exit:
+		}
 	}
-	err := w.s.preloaded(&w.pre, func() error { return w.call(&w.commit) })
-	w.commit.withheld, w.commit.commits = nil, nil
-	if err != nil {
-		return nil, err
-	}
-	return w.commit.backfills, nil
 }
 
 // withhold marks the claims of keys as withheld, for the walk over the claims of w that
@@ -840,6 +877,13 @@ func (w *Writer) enters(number uint32, first telem.TimeStamp) bool {
 		return first > w.from
 	}
 }
+
+// cutError is the answer to a commit that reaches a claim of BeginCuts, which closes
+// released when it ends.
+type cutError struct{ released <-chan struct{} }
+
+// Error implements error.
+func (cutError) Error() string { return "commit reaches a cut in flight" }
 
 // grown is the visible view of a segment that the records of a commit in check leave.
 // changed is true once a record grows it.
@@ -899,6 +943,9 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		// data that the writer committed.
 		for _, o := range ch.claims {
 			if o.w != w && !o.pinned && o.reaches(first, last) {
+				if o.cuts {
+					return cutError{released: o.released}
+				}
 				return errors.Wrapf(
 					o.held(seg.key, claimed(first, last), true),
 					"commit of key %d from %d to %d reaches the claim of %s from %d",
@@ -933,6 +980,9 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	// reaches them before the delete claims them.
 	for _, o := range s.core.channels[clock].claims {
 		if o.w == nil && o.reaches(telem.TimeStamp(c.First), last) {
+			if o.cuts {
+				return cutError{released: o.released}
+			}
 			return errors.Wrapf(
 				o.held(clock, claimed(telem.TimeStamp(c.First), last), true),
 				"commit against the stamps of clock %d from %d to %d reaches the "+

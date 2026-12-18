@@ -128,10 +128,20 @@ func (c *core) apply(sequence uint64, records []log.Record) error {
 	if sequence != c.sequence+1 {
 		return refuse("entry %d follows entry %d", sequence, c.sequence)
 	}
-	for _, r := range records {
-		if err := c.record(r); err != nil {
+	for len(records) > 0 {
+		var (
+			n   = 1
+			err error
+		)
+		if ts := tombstonesOf(records); len(ts) > 0 {
+			n, err = len(ts), c.tombstones(ts)
+		} else {
+			err = c.record(records[0])
+		}
+		if err != nil {
 			return errors.Wrapf(err, "entry %d", sequence)
 		}
+		records = records[n:]
 	}
 	c.sequence = sequence
 	return nil
@@ -154,8 +164,6 @@ func (c *core) record(r log.Record) error {
 		return nil
 	case *log.Intent:
 		return c.intent(r)
-	case *log.Tombstone:
-		return c.tombstone(r)
 	case *log.Check:
 		return c.check(r)
 	default:

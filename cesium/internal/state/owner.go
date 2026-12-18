@@ -563,14 +563,16 @@ func (r *durableRequest) run(s *State) {
 // writer holds, and each segment whose Seal the log refused. The entry may use the
 // delete reserve, since on a full disk no switch comes to seal the segment.
 func (s *State) sealDeleted(records []log.Record) {
-	var e log.Entry
+	var (
+		e  log.Entry
+		ch *keyEntry
+	)
 	for _, rec := range records {
 		r, ok := rec.(*log.Tombstone)
-		if !ok {
+		if !ok || (ch != nil && ch.key == r.Key) {
 			continue
 		}
-		ch := s.core.channels[r.Key]
-		if ch == nil {
+		if ch = s.core.channels[r.Key]; ch == nil {
 			continue
 		}
 		sealed := false
