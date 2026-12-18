@@ -36,7 +36,7 @@ const toNode = <N extends z.infer<typeof nodeFieldsZ>>({ dataType, ...rest }: N)
 });
 
 /** A node that a browse found under its parent. */
-export const nodeZ = nodeFieldsZ.transform(toNode);
+const nodeZ = nodeFieldsZ.transform(toNode);
 
 export interface Node {
   /** The ID of the node, such as ns=2;s=Tank1. */

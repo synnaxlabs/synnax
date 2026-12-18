@@ -7,63 +7,174 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, uuid } from "@synnaxlabs/x";
+import { caseconv, DataType, id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError } from "@/index";
-import { browseResultZ, browseVariablesResultZ } from "@/opcua/server/browse";
+import type { opcua } from "@/opcua";
+import type { status } from "@/status";
+import { task } from "@/task";
 import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
 
+interface Reply {
+  variant: status.Variant;
+  message: string;
+  description?: string;
+  data?: unknown;
+}
+
+/**
+ * Answers the next command to the scan task as a Driver does. Resolves once it listens,
+ * with a promise that resolves with the command after the answer is written.
+ */
+const answerNextCommand = async (
+  scan: task.Task,
+  { data, ...reply }: Reply,
+): Promise<{ answered: Promise<task.Command> }> => {
+  const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+  const respond = async (): Promise<task.Command> => {
+    try {
+      for (;;) {
+        const frame = await streamer.read();
+        for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
+          const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
+          if (cmd.task !== scan.key) continue;
+          await client.statuses.set({
+            key: id.create(),
+            name: "OPC UA Scanner",
+            ...reply,
+            owner: task.resourceID(scan.key),
+            details: { running: false, cmd: cmd.key, rack: scan.rack, data },
+          });
+          return cmd;
+        }
+      }
+    } finally {
+      streamer.close();
+    }
+  };
+  return { answered: respond() };
+};
+
+const createScan = async (): Promise<{
+  server: opcua.server.Server;
+  scan: task.Task;
+}> => {
+  const rack = await client.racks.create({ name: "opcua-browse-test" });
+  const server = await client.opcua.servers.create({
+    rack: rack.key,
+    name: "PLC",
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
+  const scan = await client.tasks.create({
+    name: "OPC UA Scanner",
+    rack: rack.key,
+    type: "opc_scan",
+    config: {},
+  });
+  return { server, scan };
+};
+
+const TANK = {
+  nodeId: "ns=2;s=Tank",
+  name: "Tank",
+  nodeClass: "Variable",
+  dataType: "float32",
+  isArray: false,
+};
+
+const FOLDER = {
+  nodeId: "ns=2;s=Folder",
+  name: "Folder",
+  nodeClass: "Object",
+  dataType: "",
+  isArray: false,
+  field: "",
+};
+
 describe("OPC UA server browse", () => {
-  it("should read the reply of the Driver as typed nodes", () => {
-    const result = browseResultZ.parse({
-      channels: [
-        {
-          nodeId: "ns=2;s=Tank",
-          name: "Tank",
-          nodeClass: "Variable",
-          dataType: "float32",
-          isArray: false,
-        },
-        {
-          nodeId: "ns=2;s=Folder",
-          name: "Folder",
-          nodeClass: "Object",
-          dataType: "",
-          isArray: false,
-          field: "",
-        },
-      ],
-      truncated: true,
+  it("should send the browse command and read the reply as typed nodes", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "success",
+      message: "Browsed nodes",
+      data: { channels: [TANK, FOLDER], truncated: true },
     });
+    const result = await client.opcua.servers.browse(server, { nodeId: "ns=2;s=L" });
+    const cmd = await answered;
+    expect(cmd.type).toBe("browse");
+    expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L", field: "" });
     expect(result.truncated).toBe(true);
+    expect(result.warning).toBeUndefined();
     expect(result.nodes[0].dataType).toEqual(DataType.FLOAT32);
     expect(result.nodes[0].field).toBe("");
     expect(result.nodes[1].dataType).toBeUndefined();
   });
 
-  it("should read the variables that a search found with their paths", () => {
-    const result = browseVariablesResultZ.parse({
-      channels: [
-        {
-          nodeId: "ns=2;s=Tank1.Pressure",
-          name: "Pressure",
-          nodeClass: "Variable",
-          dataType: "float64",
-          isArray: false,
-          path: ["Tank1", "Pressure"],
-        },
-      ],
-      truncated: false,
-      skipped: ["BadNodeIdUnknown"],
+  it("should set the warning of a warning reply", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "warning",
+      message: "Failed to list structure members",
+      description: "BadTypeDefinitionInvalid",
+      data: { channels: [TANK] },
     });
+    const result = await client.opcua.servers.browse(server);
+    await answered;
+    expect(result.nodes).toHaveLength(1);
+    expect(result.warning).toBe("BadTypeDefinitionInvalid");
+  });
+
+  it("should throw the status of an error reply", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "error",
+      message: "Failed to browse nodes",
+      description: "BadNodeIdUnknown",
+    });
+    await expect(client.opcua.servers.browse(server)).rejects.toThrow(
+      "Failed to browse nodes",
+    );
+    await answered;
+  });
+
+  it("should send the browse variables command and read the variables with their paths", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "success",
+      message: "Found variables",
+      data: {
+        channels: [{ ...TANK, path: ["Line1", "Tank"] }],
+        truncated: true,
+        skipped: ["BadNodeIdUnknown"],
+      },
+    });
+    const result = await client.opcua.servers.browseVariables(server, {
+      nodeId: "ns=2;s=L",
+    });
+    const cmd = await answered;
+    expect(cmd.type).toBe("browse_variables");
+    expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L" });
     expect(result.variables).toHaveLength(1);
-    expect(result.variables[0].dataType).toEqual(DataType.FLOAT64);
-    expect(result.variables[0].path).toEqual(["Tank1", "Pressure"]);
-    expect(result.truncated).toBe(false);
+    expect(result.variables[0].dataType).toEqual(DataType.FLOAT32);
+    expect(result.variables[0].path).toEqual(["Line1", "Tank"]);
+    expect(result.truncated).toBe(true);
     expect(result.skipped).toEqual(["BadNodeIdUnknown"]);
+  });
+
+  it("should throw the status of an error reply to a variables search", async () => {
+    const { server, scan } = await createScan();
+    const { answered } = await answerNextCommand(scan, {
+      variant: "error",
+      message: "Failed to find variables",
+      description: "BadNodeIdUnknown",
+    });
+    await expect(client.opcua.servers.browseVariables(server)).rejects.toThrow(
+      "Failed to find variables",
+    );
+    await answered;
   });
 
   it("should throw a not found error for a server that does not exist", async () => {

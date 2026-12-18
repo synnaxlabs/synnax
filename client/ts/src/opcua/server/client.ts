@@ -12,6 +12,12 @@ import { type CrudeTimeSpan, type record, TimeSpan } from "@synnaxlabs/x";
 import { group } from "@/group";
 import { createOf, reduceAll } from "@/opcua/server/actions";
 import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+} from "@/opcua/server/actions.gen";
+import {
   BROWSE_COMMAND_TYPE,
   BROWSE_VARIABLES_COMMAND_TYPE,
   type BrowseParams,
@@ -23,12 +29,6 @@ import {
   SCAN_TYPE,
   scanSchemas,
 } from "@/opcua/server/browse";
-import {
-  type Action,
-  dispatchReqZ,
-  dispatchResZ,
-  scopedActionZ,
-} from "@/opcua/server/actions.gen";
 import {
   type Key,
   keyZ,
@@ -126,7 +126,8 @@ export class Client extends statused.Client<
   }
 
   /**
-   * Lists the children of a node through the OPC UA scan task of the rack of the server.
+   * Lists the children of a node through the OPC UA scan task of the rack of the
+   * server.
    * @param server - The server, or its key.
    * @throws {NotFoundError} if the server does not exist, or if its rack has no OPC UA
    * scan task.

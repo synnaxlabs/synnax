@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import threading
 from uuid import uuid4
 
 import pytest
@@ -22,6 +23,82 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
         name=name,
         connection=opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
     )
+
+
+class ScanDriver:
+    """Answers the next command to a scan task as a Driver does, on a thread that is
+    listening before the constructor returns. join raises the error that ended the
+    thread and returns the command."""
+
+    def __init__(
+        self,
+        client: sy.Synnax,
+        scan: sy.Task,
+        variant: sy.status.Variant,
+        message: str,
+        description: str = "",
+        data: dict[str, JsonValue] | None = None,
+    ) -> None:
+        self._client = client
+        self._scan = scan
+        self._reply = (variant, message, description, data)
+        self._cmd: sy.task.Command | None = None
+        self._error: BaseException | None = None
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run)
+        self._thread.start()
+        self._ready.wait()
+
+    def _run(self) -> None:
+        try:
+            with self._client.open_streamer("sy_task_cmd") as s:
+                self._ready.set()
+                while self._cmd is None:
+                    f = s.read(timeout=5)
+                    assert f is not None, "no command reached the scan task"
+                    for raw in f["sy_task_cmd"]:
+                        cmd = sy.task.Command.model_validate(raw)
+                        if cmd.task == self._scan.key:
+                            self._cmd = cmd
+            variant, message, description, data = self._reply
+            self._client.statuses.set(
+                sy.task.Status(
+                    variant=variant,
+                    message=message,
+                    description=description,
+                    details=sy.task.StatusDetails(
+                        running=False, cmd=self._cmd.key, data=data
+                    ),
+                    owner=sy.task.resource_id(self._scan.key),
+                )
+            )
+        except BaseException as e:
+            self._error = e
+        finally:
+            self._ready.set()
+
+    def join(self) -> sy.task.Command:
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
+        assert self._cmd is not None
+        return self._cmd
+
+
+def new_scan(client: sy.Synnax, rack: sy.Rack) -> tuple[opcua.server.Server, sy.Task]:
+    server = client.opcua.servers.create(new_server(rack))
+    scan = client.tasks.create(name="OPC UA Scanner", type="opc_scan", rack=rack.key)
+    return server, scan
+
+
+TANK: dict[str, JsonValue] = {
+    "node_id": "ns=2;s=Tank",
+    "name": "Tank",
+    "node_class": "Variable",
+    "data_type": "float32",
+    "is_array": False,
+    "field": "",
+}
 
 
 def new_command_channel(client: sy.Synnax) -> sy.Channel:
@@ -111,6 +188,65 @@ class TestServerClient:
         with pytest.raises(sy.NotFoundError):
             client.opcua.servers.browse(server)
 
+    def test_browse_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_SUCCESS,
+            "Browsed nodes",
+            data={"channels": [TANK], "truncated": True},
+        )
+        result = client.opcua.servers.browse(server, node_id="ns=2;s=Line1")
+        cmd = driver.join()
+        assert cmd.type == "browse"
+        assert cmd.args == {
+            "device": str(server.key),
+            "node_id": "ns=2;s=Line1",
+            "field": "",
+        }
+        assert [n.name for n in result.nodes] == ["Tank"]
+        assert result.nodes[0].data_type == sy.DataType.FLOAT32
+        assert result.truncated
+        assert result.warning is None
+
+    def test_browse_warning_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_WARNING,
+            "Failed to list structure members",
+            "BadTypeDefinitionInvalid",
+            data={"channels": [TANK]},
+        )
+        result = client.opcua.servers.browse(server)
+        driver.join()
+        assert len(result.nodes) == 1
+        assert result.warning == "BadTypeDefinitionInvalid"
+
+    def test_browse_error_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_ERROR,
+            "Failed to browse nodes",
+            "BadNodeIdUnknown",
+        )
+        with pytest.raises(
+            RuntimeError, match=r"^Failed to browse nodes: BadNodeIdUnknown$"
+        ):
+            client.opcua.servers.browse(server)
+        driver.join()
+
+    def test_browse_reply_without_data(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(client, scan, sy.status.VARIANT_SUCCESS, "Browsed nodes")
+        with pytest.raises(RuntimeError):
+            client.opcua.servers.browse(server)
+        driver.join()
+
     def test_browse_node_types(self) -> None:
         result = opcua.server.BrowseResult.model_validate(
             {
@@ -148,26 +284,45 @@ class TestServerClient:
         with pytest.raises(sy.NotFoundError):
             client.opcua.servers.browse_variables(server)
 
-    def test_browse_variables_paths(self) -> None:
-        result = opcua.server.BrowseVariablesResult.model_validate(
-            {
-                "variables": [
-                    {
-                        "node_id": "ns=2;s=Tank1.Pressure",
-                        "name": "Pressure",
-                        "node_class": "Variable",
-                        "data_type": "float64",
-                        "is_array": False,
-                        "path": ["Tank1", "Pressure"],
-                    }
-                ],
+    def test_browse_variables_reply(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_SUCCESS,
+            "Found variables",
+            data={
+                "channels": [{**TANK, "path": ["Line1", "Tank"]}],
+                "truncated": True,
                 "skipped": ["BadNodeIdUnknown"],
-            }
+            },
         )
-        assert result.variables[0].data_type == sy.DataType.FLOAT64
-        assert result.variables[0].path == ["Tank1", "Pressure"]
-        assert not result.truncated
+        result = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
+        cmd = driver.join()
+        assert cmd.type == "browse_variables"
+        assert cmd.args == {"device": str(server.key), "node_id": "ns=2;s=Line1"}
+        assert [v.name for v in result.variables] == ["Tank"]
+        assert result.variables[0].data_type == sy.DataType.FLOAT32
+        assert result.variables[0].path == ["Line1", "Tank"]
+        assert result.truncated
         assert result.skipped == ["BadNodeIdUnknown"]
+
+    def test_browse_variables_error_reply(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        server, scan = new_scan(client, rack)
+        driver = ScanDriver(
+            client,
+            scan,
+            sy.status.VARIANT_ERROR,
+            "Failed to find variables",
+            "BadNodeIdUnknown",
+        )
+        with pytest.raises(
+            RuntimeError, match=r"^Failed to find variables: BadNodeIdUnknown$"
+        ):
+            client.opcua.servers.browse_variables(server)
+        driver.join()
 
     def test_create_invalid_endpoint(self, client: sy.Synnax, rack: sy.Rack) -> None:
         server = new_server(rack)
