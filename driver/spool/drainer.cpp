@@ -83,18 +83,50 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     return removed;
 }
 
-/// @brief writes fr, whose times name the time groups of reader by position, to a
-/// writer that opened on header.
-/// @param map the position in header of each time group of reader, from group_map.
-x::errors::Error write_placed(
+}
+
+std::pair<std::optional<std::vector<std::vector<std::uint32_t>>>, x::errors::Error>
+Drainer::group_indexes(const Header &header) const {
+    if (header.time_groups.empty()) return {std::nullopt, x::errors::NIL};
+    std::vector<std::uint32_t> unknown;
+    for (const auto key: header.channels)
+        if (!this->index_of.contains(key)) unknown.push_back(key);
+    if (!unknown.empty()) {
+        const auto [found, err] = this->cfg.client->channels.retrieve(
+            synnax::channel::Where{.key = unknown},
+            {},
+            this->canceler
+        );
+        if (err) return {std::nullopt, err};
+        for (const auto &ch: found)
+            this->index_of[ch.key] = ch.is_index ? ch.key : ch.index;
+    }
+    return {
+        spool::group_indexes(
+            header.time_groups,
+            header.channels,
+            [this](const std::uint32_t key) -> std::uint32_t {
+                const auto it = this->index_of.find(key);
+                return it == this->index_of.end() ? 0 : it->second;
+            }
+        ),
+        x::errors::NIL,
+    };
+}
+
+x::errors::Error Drainer::write_placed(
     synnax::framer::Writer &writer,
+    const Header &header,
     const Reader &reader,
     const std::vector<std::uint32_t> &map,
     const x::telem::Frame &fr
-) {
+) const {
     if (reader.header.time_groups.empty()) return writer.write(fr);
-    return writer.write(remap(fr, map));
-}
+    const auto placed = remap(fr, map);
+    const auto [indexes, err] = this->group_indexes(header);
+    if (err) return err;
+    if (!indexes) return writer.write(placed);
+    return writer.write(place_times(placed, *indexes));
 }
 
 Drainer::Removed &Drainer::Removed::operator+=(const Removed &other) {
@@ -280,9 +312,18 @@ bool Drainer::prune(Header &header) const {
 
 std::pair<synnax::framer::Writer, x::errors::Error>
 Drainer::open_writer(const Header &header, const x::telem::Timestamp start) const {
+    // A group whose channels have an index drains in the form of a writer of that
+    // index. The Core checks it by range, so it lands before samples that a writer
+    // stored later, as a writer of time groups cannot.
+    const auto [indexes, err] = this->group_indexes(header);
+    if (err) return {synnax::framer::Writer(), err};
+    auto channels = header.channels;
+    if (indexes)
+        for (const auto &group: *indexes)
+            channels.insert(channels.end(), group.begin(), group.end());
     return this->cfg.client->telem.open_writer(
         {
-            .channels = header.channels,
+            .channels = channels,
             .start = start,
             .authorities = {DRAIN_AUTHORITY},
             .subject =
@@ -294,7 +335,8 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
             .mode = synnax::framer::PersistOnly,
             .enable_auto_commit = false,
             .err_on_unauthorized = true,
-            .time_groups = header.time_groups,
+            .time_groups = indexes ? std::vector<std::vector<std::uint32_t>>{}
+                                   : header.time_groups,
         },
         this->canceler
     );
@@ -322,8 +364,9 @@ x::errors::Error Drainer::flush_each(
             err = open_err;
             if (!err) {
                 removed.deleted += keep_channels(header, reader, fr);
-                err = write_placed(
+                err = this->write_placed(
                     writer,
+                    header,
                     reader,
                     group_map(reader.header, header),
                     fr
@@ -393,7 +436,7 @@ x::errors::Error Drainer::flush(
     for (std::size_t i = 0; !err && i < frames.size(); i++) {
         if (frames[i].empty()) continue;
         removed[i].deleted = keep_channels(header, reader, frames[i]);
-        err = write_placed(w, reader, map, frames[i]);
+        err = this->write_placed(w, header, reader, map, frames[i]);
     }
     if (!err) err = w.commit().second;
     if (!err) {

@@ -104,7 +104,7 @@ public:
     /// belongs to it: by group when the time has one, else by clock.
     /// @param keep returns true for each channel key to keep.
     template<typename Predicate>
-    [[nodiscard]] Frame keep(Predicate &&keep) const {
+    [[nodiscard]] Frame keep(const Predicate &keep) const {
         Frame out;
         out.writer = this->writer;
         const auto n = this->size();

@@ -171,6 +171,28 @@ std::vector<std::uint32_t> group_map(const Header &from, const Header &to);
 /// x::telem::NO_GROUP.
 x::telem::Frame remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map);
 
+/// @brief the index channels of the time groups of a writer, for a writer that opens
+/// in index form: the index of each group among its keys, and the time of the group as
+/// the series of each index.
+/// @param channels the channels of the writer. An index among them is not repeated.
+/// @param index_of returns the index of a channel, the channel itself for an index, or
+/// 0 when the channel has no index or is unknown.
+/// @returns the indexes of each group of time_groups, each index under its first
+/// group, or nullopt when time_groups is empty or a channel of a group has no index.
+std::optional<std::vector<std::vector<std::uint32_t>>> group_indexes(
+    const std::vector<std::vector<std::uint32_t>> &time_groups,
+    const std::vector<std::uint32_t> &channels,
+    const std::function<std::uint32_t(std::uint32_t)> &index_of
+);
+
+/// @returns a shallow copy of fr with the time of each group of fr under each index of
+/// the group in indexes, from group_indexes, and with no times. An index that fr
+/// already holds keeps its series.
+x::telem::Frame place_times(
+    const x::telem::Frame &fr,
+    const std::vector<std::vector<std::uint32_t>> &indexes
+);
+
 /// @returns the time group of each channel of header, by key.
 std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &header);
 

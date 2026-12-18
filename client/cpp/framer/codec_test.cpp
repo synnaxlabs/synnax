@@ -920,9 +920,7 @@ x::telem::Frame read_back(
     Codec dec(requested, types);
     std::vector<uint8_t> out;
     EXPECT_NIL(enc.encode(frame, out));
-    auto [got, err] = dec.decode(out);
-    EXPECT_NIL(err);
-    return std::move(got);
+    return ASSERT_NIL_P(dec.decode(out));
 }
 
 /// @brief it should show a requested index as its channel and as the time of the data

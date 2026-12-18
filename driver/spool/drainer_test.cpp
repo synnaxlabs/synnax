@@ -1302,6 +1302,46 @@ TEST_F(DrainerTest, MovesTheTimesOfPrunedTimeGroupsOnce) {
     ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 12}));
 }
 
+/// @brief it should drain time groups whose channels have an index behind a live
+/// writer of that index, which stored later samples, and lose no frame.
+TEST_F(DrainerTest, DrainsTimeGroupsBehindALiveWriterOfTheirIndex) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto [other_index, other] = create_indexed_pair(*this->client);
+    {
+        auto live = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
+            {this->index.key, this->data.key},
+            start + 10 * x::telem::SECOND
+        )));
+        ASSERT_NIL(live.write(
+            pair_at(this->index, this->data, start + 10 * x::telem::SECOND, 9)
+        ));
+        ASSERT_NIL_P(live.commit());
+        ASSERT_NIL(live.close());
+    }
+    Header header = this->header(this->cluster);
+    header.channels = {this->data.key, other.key};
+    header.indexes = {0, 0};
+    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
+    header.time_groups = {{this->data.key}, {other.key}};
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 3; i++) {
+        const auto t = start + i * x::telem::SECOND;
+        x::telem::Frame fr(2);
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace(other.key, x::telem::Series(static_cast<float>(10 + i)));
+        fr.emplace_time(0, x::telem::Series(t));
+        fr.emplace_time(1, x::telem::Series(t + x::telem::MILLISECOND * 500));
+        frames.emplace_back(std::move(fr), std::vector<std::uint32_t>{});
+    }
+    this->write_spooled(header, frames);
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1, 2, 9}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 11, 12}));
+}
+
 /// @brief it should drain the time groups that the authority filter kept, with each
 /// time at the position of its group in the writer.
 TEST_F(DrainerTest, DrainsTheTimeGroupsThatTheAuthorityFilterKept) {

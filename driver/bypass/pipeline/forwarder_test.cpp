@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
 
 #include "gtest/gtest.h"
 
@@ -8771,6 +8772,82 @@ TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfAnOutageThroughTheBacklogWrit
             (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, t}, {1, t + 2}})
         );
     }
+}
+
+/// @brief it should open the backlog writer of an outage in index form when each time
+/// group has an index, so the Core takes it behind a live writer of that index, and
+/// put the time of each group under its index.
+TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageInIndexFormThroughTheBacklog) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
+         .channel_indexes = [] {
+             return std::unordered_map<std::uint32_t, std::uint32_t>{
+                 {1, 11},
+                 {2, 12},
+                 {3, 11},
+             };
+         }}
+    );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_NIL(forwarder.write(three_groups(1, x::telem::Timestamp(1000))));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 1);
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).channels,
+        (std::vector<synnax::channel::Key>{1, 2, 3, 11, 12})
+    );
+    EXPECT_TRUE(server->persist_only_configs.at(0).time_groups.empty());
+    const auto &fr = server->persisted->at(0);
+    EXPECT_EQ(*fr.channels, (std::vector<synnax::channel::Key>{1, 2, 3, 11, 12}));
+    EXPECT_TRUE(fr.times == nullptr || fr.times->empty());
+    // Channel 3 shares index 11 with channel 1, so the index takes the first time.
+    EXPECT_EQ(fr.at<std::int64_t>(11, 0), 1000);
+    EXPECT_EQ(fr.at<std::int64_t>(12, 0), 1001);
+}
+
+/// @brief it should open the backlog writer of an outage with its time groups when a
+/// channel of a group has no index.
+TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageWhenAGroupHasNoIndex) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
+         .channel_indexes = [] {
+             return std::unordered_map<std::uint32_t, std::uint32_t>{
+                 {1, 11},
+                 {2, 0},
+                 {3, 13},
+             };
+         }}
+    );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_NIL(forwarder.write(three_groups(1, x::telem::Timestamp(1000))));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 1);
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).channels,
+        (std::vector<synnax::channel::Key>{1, 2, 3})
+    );
+    EXPECT_EQ(
+        times_of(server->persisted->at(0)),
+        (std::vector<std::pair<std::uint32_t, std::int64_t>>{
+            {0, 1000},
+            {1, 1001},
+            {2, 1002},
+        })
+    );
 }
 
 /// @brief it should send the queued frames that the authority filter cut before its

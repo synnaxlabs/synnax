@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #ifndef _WIN32
@@ -2560,5 +2561,51 @@ TEST(EndTimestampTest, ReadsTheIndexOrTheTimeRange) {
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(end_timestamp(header, bare).has_value());
+}
+
+/// @brief it should give the index of each time group that the writer does not hold,
+/// each index under its first group.
+TEST(GroupIndexesTest, ListsTheIndexesThatTheWriterDoesNotHold) {
+    const std::unordered_map<std::uint32_t, std::uint32_t> known{
+        {1, 11},
+        {2, 12},
+        {3, 11},
+        {12, 12},
+    };
+    const auto index_of = [&](const std::uint32_t key) -> std::uint32_t {
+        const auto it = known.find(key);
+        return it == known.end() ? 0 : it->second;
+    };
+    const auto indexes = group_indexes({{1}, {2, 12}, {3}}, {1, 2, 12, 3}, index_of);
+    ASSERT_TRUE(indexes.has_value());
+    EXPECT_EQ(indexes.value(), (std::vector<std::vector<std::uint32_t>>{{11}, {}, {}}));
+}
+
+/// @brief it should give no indexes when a channel of a group has no index, or when
+/// there are no time groups.
+TEST(GroupIndexesTest, GivesNoIndexesForAGroupWithNoIndex) {
+    const auto index_of = [](const std::uint32_t key) -> std::uint32_t {
+        return key == 2 ? 0 : key + 10;
+    };
+    EXPECT_FALSE(group_indexes({{1}, {2}}, {1, 2}, index_of).has_value());
+    EXPECT_FALSE(group_indexes({}, {1, 2}, index_of).has_value());
+}
+
+/// @brief it should put the time of each group under its indexes, and keep an index
+/// series that the frame already holds.
+TEST(PlaceTimesTest, PutsTheTimeOfEachGroupUnderItsIndexes) {
+    x::telem::Frame fr(3);
+    fr.emplace(1, x::telem::Series(1.5f));
+    fr.emplace(2, x::telem::Series(2.5f));
+    fr.emplace(12, x::telem::Series(x::telem::Timestamp(7)));
+    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(5)));
+    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(6)));
+    const auto out = place_times(fr, {{11, 13}, {12}});
+    EXPECT_TRUE(out.times == nullptr || out.times->empty());
+    EXPECT_EQ(*out.channels, (std::vector<std::uint32_t>{1, 2, 12, 11, 13}));
+    EXPECT_EQ(out.at<std::int64_t>(11, 0), 5);
+    EXPECT_EQ(out.at<std::int64_t>(13, 0), 5);
+    EXPECT_EQ(out.at<std::int64_t>(12, 0), 7);
+    EXPECT_EQ(out.at<float>(1, 0), 1.5f);
 }
 }

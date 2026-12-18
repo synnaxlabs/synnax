@@ -18,6 +18,7 @@
 #include <system_error>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -889,6 +890,42 @@ remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map) {
         });
         for (auto &t: *out.times)
             t.group = move(t.group);
+    }
+    return out;
+}
+
+std::optional<std::vector<std::vector<std::uint32_t>>> group_indexes(
+    const std::vector<std::vector<std::uint32_t>> &time_groups,
+    const std::vector<std::uint32_t> &channels,
+    const std::function<std::uint32_t(std::uint32_t)> &index_of
+) {
+    if (time_groups.empty()) return std::nullopt;
+    const std::unordered_set<std::uint32_t> held(channels.begin(), channels.end());
+    std::unordered_set<std::uint32_t> placed;
+    std::vector<std::vector<std::uint32_t>> indexes(time_groups.size());
+    for (std::size_t g = 0; g < time_groups.size(); g++)
+        for (const auto key: time_groups[g]) {
+            const auto index = index_of(key);
+            if (index == 0) return std::nullopt;
+            if (held.contains(index) || !placed.insert(index).second) continue;
+            indexes[g].push_back(index);
+        }
+    return indexes;
+}
+
+x::telem::Frame place_times(
+    const x::telem::Frame &fr,
+    const std::vector<std::vector<std::uint32_t>> &indexes
+) {
+    const auto times = fr.times == nullptr ? 0 : fr.times->size();
+    x::telem::Frame out(fr.size() + times);
+    for (std::size_t i = 0; i < fr.size(); i++)
+        out.emplace(fr.channels->at(i), fr.series->at(i).shallow_copy());
+    if (times == 0) return out;
+    for (const auto &time: *fr.times) {
+        if (time.group >= indexes.size()) continue;
+        for (const auto index: indexes[time.group])
+            if (!out.contains(index)) out.emplace(index, time.series.shallow_copy());
     }
     return out;
 }

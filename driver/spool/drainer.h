@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "client/cpp/synnax.h"
@@ -121,6 +122,9 @@ class Drainer {
         Removed &operator+=(const Removed &other);
     };
     std::thread thread;
+    /// @brief the index of each channel that group_indexes looked up, by key. A
+    /// channel never changes its index. Only the drain thread uses it.
+    mutable std::unordered_map<std::uint32_t, std::uint32_t> index_of;
 
     void run();
     /// @brief waits for span or a stop. Returns false on a stop.
@@ -182,6 +186,23 @@ class Drainer {
     /// channel whose index the Core does not have.
     /// @returns true if it removed a channel.
     bool prune(Header &header) const;
+    /// @returns the index channels of each time group of header that the Core does
+    /// not get as channels of header, or nullopt when the header has no time groups
+    /// or a channel of a group has no index. Each index appears under its first group.
+    [[nodiscard]] std::
+        pair<std::optional<std::vector<std::vector<std::uint32_t>>>, x::errors::Error>
+        group_indexes(const Header &header) const;
+    /// @brief writes fr, whose times name the time groups of reader by position, to a
+    /// writer that opened on header. When each group of header has an index, the time
+    /// of each group goes under its indexes, as open_writer opened the writer.
+    /// @param map the position in header of each time group of reader, from group_map.
+    [[nodiscard]] x::errors::Error write_placed(
+        synnax::framer::Writer &writer,
+        const Header &header,
+        const Reader &reader,
+        const std::vector<std::uint32_t> &map,
+        const x::telem::Frame &fr
+    ) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
     void count(const Removed &removed);
 

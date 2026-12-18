@@ -55,11 +55,11 @@ struct MergedGroups {
 template<typename IndexOf>
 [[nodiscard]] MergedGroups merge_groups(
     const std::vector<std::vector<synnax::channel::Key>> &groups,
-    IndexOf &&index_of
+    const IndexOf &index_of
 ) {
     const auto n = static_cast<std::uint32_t>(groups.size());
     std::vector<std::uint32_t> root(n);
-    std::iota(root.begin(), root.end(), 0);
+    std::ranges::iota(root, std::uint32_t{0});
     const auto find = [&root](std::uint32_t g) {
         while (root[g] != g) {
             root[g] = root[root[g]];
@@ -489,7 +489,7 @@ private:
         thread_local std::vector<std::uint32_t> clocks;
         const bool grouped = origin != nullptr && !origin->time_groups.empty();
         const std::uint64_t writer = origin != nullptr ? origin->writer : 0;
-        std::optional<x::telem::Frame> stamped;
+        x::telem::Frame stamped;
         bool aligned = false;
         bool has_expired = false;
         {
@@ -507,7 +507,7 @@ private:
                         this->stamp_keys(frame, alignments, clocks);
                     aligned = true;
                 }
-                const bool pushed = grouped ? sub->filter_and_push(*stamped)
+                const bool pushed = grouped ? sub->filter_and_push(stamped)
                                             : sub->filter_and_push(
                                                   frame,
                                                   alignments,

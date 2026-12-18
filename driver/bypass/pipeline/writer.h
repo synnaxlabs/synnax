@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -342,6 +343,12 @@ public:
             this->bus,
             this->retrieve_channels
         );
+        forwarder_cfg.channel_indexes = [clock] {
+            std::unordered_map<std::uint32_t, std::uint32_t> known;
+            for (const auto &ch: clock->channels())
+                known[ch.key] = ch.is_index ? ch.key : ch.index;
+            return known;
+        };
         std::shared_ptr<SubjectFilter> filter;
         if (this->spool.spool != nullptr) {
             filter = std::make_shared<SubjectFilter>(this->states, cfg.subject);

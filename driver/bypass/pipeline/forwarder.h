@@ -24,6 +24,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -248,6 +249,45 @@ using ReadStored = std::function<
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
+/// @brief returns the index of each channel of a writer that is known, by key: the
+/// channel itself for an index, or 0 for a channel with no index. Called from the
+/// forwarder thread.
+using ChannelIndexes = std::function<
+    std::unordered_map<std::uint32_t, std::uint32_t>()>;
+
+/// @brief a writer that sends frames whose times name time groups to a Core writer
+/// that opened in index form: the time of each group goes under its indexes.
+class PlacedTimes final : public ::driver::pipeline::Writer {
+    std::unique_ptr<::driver::pipeline::Writer> inner;
+    std::vector<std::vector<std::uint32_t>> indexes;
+
+public:
+    PlacedTimes(
+        std::unique_ptr<::driver::pipeline::Writer> inner,
+        std::vector<std::vector<std::uint32_t>> indexes
+    ):
+        inner(std::move(inner)), indexes(std::move(indexes)) {}
+
+    [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
+        return this->inner->write(spool::place_times(fr, this->indexes));
+    }
+
+    [[nodiscard]] x::errors::Error
+    set_authority(const ::driver::pipeline::Authorities &authorities) override {
+        return this->inner->set_authority(authorities);
+    }
+
+    [[nodiscard]] x::errors::Error commit() override { return this->inner->commit(); }
+
+    [[nodiscard]] x::errors::Error close() override { return this->inner->close(); }
+
+    void cancel() override { this->inner->cancel(); }
+
+    [[nodiscard]] bool wait() override { return this->inner->wait(); }
+
+    void interrupt() override { this->inner->interrupt(); }
+};
+
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
@@ -327,6 +367,10 @@ struct ForwarderConfig {
     /// replay skips and counts the spooled frames in that range with one reopen. Null,
     /// or a failed read, skips one frame per reopen.
     ReadStored read_stored;
+    /// @brief the index of each channel of the writer. A writer that sends spooled
+    /// frames before the frames of the live writer opens in index form when each time
+    /// group has an index. Null opens it with the time groups.
+    ChannelIndexes channel_indexes;
     /// @brief keeps the channels of a frame that the forwarder may write, before the
     /// frame goes to the spool, and before a write queues it while the Core is
     /// unreachable. Null keeps all of them.
@@ -666,6 +710,7 @@ class Forwarder {
     /// frame. A replay drops the group from the later frames in its range.
     std::vector<std::pair<std::uint32_t, x::telem::TimeRange>> refused_ranges;
     const ReadStored read_stored;
+    const ChannelIndexes channel_indexes;
     /// @brief orders the frames of an outage on each channel across the forwarders
     /// and the drainer of the spool. Null without a spool.
     spool::Order *const order;
@@ -2206,6 +2251,54 @@ class Forwarder {
         return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err);
     }
 
+    /// @brief opens a writer that sends spooled frames at a start before the frames of
+    /// the live writer. When each time group of config has an index, it opens in index
+    /// form, since the Core refuses a writer of time groups that starts before the
+    /// samples of an index that the writer does not write.
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_spooled(
+        synnax::framer::WriterConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) {
+        std::optional<std::vector<std::vector<std::uint32_t>>> indexes;
+        if (this->channel_indexes != nullptr && !config.time_groups.empty()) {
+            const auto known = this->channel_indexes();
+            indexes = spool::group_indexes(
+                config.time_groups,
+                config.channels,
+                [&known](const std::uint32_t key) -> std::uint32_t {
+                    const auto it = known.find(key);
+                    return it == known.end() ? 0 : it->second;
+                }
+            );
+        }
+        if (!indexes) return this->server->open_writer(config, canceler);
+        const bool each = config.authorities.size() == config.channels.size() &&
+                          config.authorities.size() > 1;
+        for (std::size_t g = 0; g < indexes->size(); g++)
+            for (const auto index: indexes->at(g)) {
+                if (each) {
+                    const auto first = std::ranges::find(
+                        config.channels,
+                        config.time_groups[g].front()
+                    );
+                    config.authorities.push_back(
+                        first == config.channels.end()
+                            ? config.authorities.front()
+                            : config.authorities[first - config.channels.begin()]
+                    );
+                }
+                config.channels.push_back(index);
+            }
+        config.time_groups.clear();
+        auto [writer, err] = this->server->open_writer(config, canceler);
+        if (err) return {nullptr, err};
+        return {
+            std::make_unique<PlacedTimes>(std::move(writer), std::move(*indexes)),
+            x::errors::NIL,
+        };
+    }
+
     /// @returns true when the Core refuses a writer that starts at start as an overlap,
     /// so it holds a frame at start, and any other open error.
     std::pair<bool, x::errors::Error> held_at(const x::telem::Timestamp start) {
@@ -2230,7 +2323,7 @@ class Forwarder {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
         });
-        auto [writer, err] = this->server->open_writer(config, canceler);
+        auto [writer, err] = this->open_spooled(config, canceler);
         if (err) {
             if (err.matches(x::errors::OVERLAP)) return {true, x::errors::NIL};
             return {false, err};
@@ -2718,7 +2811,7 @@ class Forwarder {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
         });
-        auto [writer, err] = this->server->open_writer(config, canceler);
+        auto [writer, err] = this->open_spooled(config, canceler);
         if (!err) {
             for (const auto &fr: frames) {
                 err = map.empty() ? writer->write(fr)
@@ -2854,7 +2947,7 @@ class Forwarder {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
         });
-        auto [writer, open_err] = this->server->open_writer(config, canceler);
+        auto [writer, open_err] = this->open_spooled(config, canceler);
         if (open_err) {
             this->held_frames = 1;
             // The Core holds the first frames of the backlog, such as after a lost
@@ -3609,6 +3702,7 @@ public:
         clock(cfg.clock),
         open_canceler(std::move(open_canceler)),
         read_stored(cfg.read_stored),
+        channel_indexes(cfg.channel_indexes),
         order(cfg.spool != nullptr ? &cfg.spool->order() : nullptr),
         owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER) {
         this->thread = std::thread([this] { this->run(); });
