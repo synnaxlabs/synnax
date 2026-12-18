@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, NotFoundError, project, resource } from "@synnaxlabs/client";
+import { group, NotFoundError, project, type resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
