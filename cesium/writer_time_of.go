@@ -59,7 +59,7 @@ func (db *DB) timeOfClock(
 		return r.Segment.Clock, nil
 	}
 	if !spans {
-		clock, err := db.engine.state.HolderClock(source, start)
+		clock, err := db.engine.state.HolderClock(source, start, start)
 		if err != nil || clock != 0 {
 			return clock, err
 		}

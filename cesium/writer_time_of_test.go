@@ -305,6 +305,46 @@ var _ = Describe("Writers timed by a source", func() {
 		}),
 	)
 
+	It("Should fail Commit, Sync, and Close with an error that names the source when "+
+		"its writer closes with no stamp at start and no other writer of it is open, "+
+		"and keep the committed samples", func(ctx SpecContext) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7)))
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(w.Commit(ctx, nil)).Error().To(noSample())
+		Expect(w.Sync(ctx)).To(noSample())
+		Expect(w.Close(ctx)).To(noSample())
+		Expect(read(ctx, a)).To(BeEmpty())
+		stored := read(ctx, src)
+		Expect(stored).To(HaveLen(1))
+		Expect(stored[0]).To(MatchSeriesDataV(int64(sec(5)), int64(sec(6))))
+	})
+
+	It("Should store the samples at start when the source closes, then opens again "+
+		"and writes the stamp before the first Sync", func(ctx SpecContext) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7)))
+		Expect(s.Close(ctx)).To(Succeed())
+		s = openSource(ctx, 7)
+		stamp(ctx, s, idx, 7, 8)
+		Expect(s.Sync(ctx)).To(Succeed())
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(8) + 1))
+		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(1))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+		Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(8) + 1)))
+		Expect(reports).ToNot(Receive())
+	})
+
 	DescribeTable("Should refuse an open whose start is not a sample of the source",
 		func(ctx SpecContext, at telem.TimeStamp) {
 			writeSource(ctx, 10, 11, 12)

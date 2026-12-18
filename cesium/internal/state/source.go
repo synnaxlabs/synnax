@@ -18,10 +18,10 @@ import (
 )
 
 type holderClockRequest struct {
-	key   uint32
-	at    telem.TimeStamp
-	clock uint32
-	done  chan error
+	key         uint32
+	first, last telem.TimeStamp
+	clock       uint32
+	done        chan error
 }
 
 func (r *holderClockRequest) fail(err error) { r.done <- err }
@@ -29,7 +29,7 @@ func (r *holderClockRequest) fail(err error) { r.done <- err }
 func (r *holderClockRequest) run(s *State) {
 	if ch := s.core.channels[r.key]; ch != nil {
 		for _, c := range ch.claims {
-			if c.w != nil && !c.pinned && c.reaches(r.at, r.at) {
+			if c.w != nil && !c.pinned && c.reaches(r.first, r.last) {
 				r.clock = c.w.cfg.Clock
 				break
 			}
@@ -38,10 +38,15 @@ func (r *holderClockRequest) run(s *State) {
 	r.done <- nil
 }
 
-// HolderClock returns the clock of the open writer whose claim on key reaches at, or
-// zero when no open writer claims key at at.
-func (s *State) HolderClock(key uint32, at telem.TimeStamp) (uint32, error) {
-	r := &holderClockRequest{key: key, at: at, done: make(chan error, 1)}
+// HolderClock returns the clock of an open writer whose claim on key reaches a time
+// from first to last, or zero when no open writer claims key in that time.
+func (s *State) HolderClock(key uint32, first, last telem.TimeStamp) (uint32, error) {
+	r := &holderClockRequest{
+		key:   key,
+		first: first,
+		last:  last,
+		done:  make(chan error, 1),
+	}
 	if err := s.enqueue(r); err != nil {
 		return 0, err
 	}

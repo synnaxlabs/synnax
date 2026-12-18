@@ -358,6 +358,16 @@ func (p *placer) noSample() error {
 	return index.NewDiscontinuousStampError(p.start)
 }
 
+// orphaned returns true when the samples are ahead of the stamps of the source, and no
+// open writer of the source claims a time from start on, so none can write them.
+func (p *placer) orphaned() (bool, error) {
+	if p.source == 0 || !p.ahead || p.misplaced {
+		return false, nil
+	}
+	clock, err := p.e.state.HolderClock(p.source, p.start, telem.TimeStampMax)
+	return clock == 0, err
+}
+
 // checkSource stops the samples of a source that the DB deleted.
 func (p *placer) checkSource() {
 	if p.deleted != nil && !p.stopped {
@@ -707,7 +717,8 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 // sets the stamped prefix of each key: the ranges that the clock stamps whole, and the
 // count of the stamped samples of the next range. It holds every sample until the clock
 // stamps start at the anchor of the first sample, and for good when the clock stamps
-// another time there. An unstored writer skips a range that the clock does not stamp
+// another time there, or when no open writer of the source of the samples can stamp
+// it. An unstored writer skips a range that the clock does not stamp
 // whole, as it stores nothing that needs its stamps. stampBatch returns true when no
 // later commit can store the samples that it finds no stamp for.
 func (w *logWriter) stampBatch() (final bool, err error) {
@@ -721,6 +732,11 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 		if ended, err = w.stamps.ended(); err != nil {
 			return false, err
 		}
+		orphaned, err := w.stamps.orphaned()
+		if err != nil {
+			return false, err
+		}
+		ended = ended || orphaned
 		anchored, err := w.stamps.anchored()
 		if err != nil {
 			return false, err
