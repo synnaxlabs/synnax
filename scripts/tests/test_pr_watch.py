@@ -269,6 +269,16 @@ class TestWatcher:
         assert Watcher(root=tmp_path, read=down).poll_logged() is False
         assert "poll failed: HTTP 502" in capsys.readouterr().err
 
+    def test_a_poll_that_reads_no_pr_logs_why(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        Fleet("s1", root=tmp_path).add_prs([10758])
+        error = pr_board.error_row(10758, "could not read: connection reset by peer")
+        w = Watcher(root=tmp_path, read=Reader([error]))
+        assert w.poll_logged() is False
+        err = capsys.readouterr().err
+        assert "poll failed: no PR was read: could not read: connection reset" in err
+
     def test_a_second_watcher_skips_the_poll(self, tmp_path: Path) -> None:
         import fcntl
 

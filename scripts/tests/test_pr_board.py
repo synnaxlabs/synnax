@@ -114,6 +114,29 @@ class TestFetch:
         gh = FakeGitHub([{"repository": {"p1": None}}])
         assert pr_board.fetch([1], gh, sleep=no_sleep) == {}
 
+    def test_a_rollup_gone_on_a_later_page_raises(self) -> None:
+        # A push between the reads leaves the new head with no rollup.
+        pages = recorded()
+        pages[1]["repository"]["p10746_contexts"]["commits"]["nodes"][0]["commit"][
+            "statusCheckRollup"
+        ] = None
+        with pytest.raises(RuntimeError, match="#10746 lost its contexts"):
+            pr_board.fetch(
+                [10746, 10731, 4335, 10758], FakeGitHub(pages), sleep=no_sleep
+            )
+
+    def test_a_board_gives_error_rows_for_a_rollup_gone_on_a_later_page(
+        self, tmp_path: Path
+    ) -> None:
+        pages = recorded()
+        pages[1]["repository"]["p10746_contexts"]["commits"]["nodes"] = []
+        rows = pr_board.board(
+            [10746, 10731], query=FakeGitHub(pages), cache=Cache(tmp_path)
+        )
+        assert [r["error"] for r in rows] == [
+            "could not read: #10746 lost its contexts while paging"
+        ] * 2
+
     def test_it_batches_pull_requests_into_one_query_per_batch(self) -> None:
         numbers = list(range(1, 2 * pr_board.BATCH + 1))
         gh = FakeGitHub([{"repository": {f"p{n}": None for n in numbers}}])
@@ -599,6 +622,16 @@ class TestGhQuery:
         gh.fail("api graphql", "gh: HTTP 504")
         with pytest.raises(Transient):
             pr_board.gh_query("{}")
+
+    def test_a_reset_connection_is_transient(self, gh: FakeGH) -> None:
+        gh.fail(
+            "api graphql",
+            'Post "https://api.github.com/graphql": read tcp 10.0.0.1:5->1.2.3.4:443: '
+            "read: connection reset by peer",
+        )
+        with pytest.raises(Transient) as e:
+            pr_board.gh_query("{}")
+        assert not isinstance(e.value, RateLimited)
 
     def test_a_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:
         gh.fail("api graphql", "gh: API rate limit exceeded for user")
