@@ -304,12 +304,12 @@ source.
 
 The connect form asks the rack's Driver for the interfaces each backend finds, through a
 command to a CAN scan task that Phase 4 adds, as the OPC UA browser does with
-`BROWSE_COMMAND_TYPE` (`console/src/feature/opcua/device/scan.ts:130`). The CAN
-integration has no scan task today. The form lists each interface with its backend,
-adapter name, and serial number. Picking one fills the adapter. A user can still type a
-SocketCAN interface name. The Driver never creates a bus on its own, because a bus
-opened at the wrong bitrate puts error frames on a live bus. Until a Driver's platform
-has a backend, the Console says that CAN needs a Linux Driver.
+`BROWSE_COMMAND_TYPE` (`client/ts/src/opcua/server/browse.ts`). The CAN integration has
+no scan task today. The form lists each interface with its backend, adapter name, and
+serial number. Picking one fills the adapter. A user can still type a SocketCAN
+interface name. The Driver never creates a bus on its own, because a bus opened at the
+wrong bitrate puts error frames on a live bus. Until a Driver's platform has a backend,
+the Console says that CAN needs a Linux Driver.
 
 ### 4.7 Linux interface setup
 
