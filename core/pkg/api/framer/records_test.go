@@ -339,6 +339,23 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
+			"a range metadata action",
+			"sy_range_metadata_action_set",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newRange(ctx), newRange(ctx)
+				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.RangeMetadata.NewWriter(tx).Create(
+							ctx,
+							pairs(readable, denied)...,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
 			"a range metadata delete",
 			"sy_range_metadata_delete",
 			func(ctx SpecContext) (resource.ID, change) {
