@@ -30,7 +30,10 @@ from synnax.auth.client import (
     _SessionCreateRequest,
     _SessionCreateResponse,
 )
-from synnax.auth.oidc.client import _RetrieveResponse as _LinksResponse
+from synnax.auth.oidc.client import (
+    _LinkResponse,
+    _RetrieveResponse as _LinksResponse,
+)
 from synnax.auth.oidc.invite.client import (
     _CreateResponse as _CreateInviteResponse,
     _RetrieveResponse as _InvitesResponse,
@@ -1066,6 +1069,12 @@ class TestUsername:
 
 
 _PROVIDER = "https://accounts.example.com"
+_CREDENTIALS = sy.auth.OIDCCredentials(
+    provider="idp",
+    code="code",
+    verifier="verifier",
+    redirect_uri="http://127.0.0.1:4242/callback",
+)
 
 
 def _sent(transport: MockUnaryClient) -> Any:
@@ -1082,6 +1091,27 @@ class TestOIDC:
         assert fresh_client.auth.oidc.retrieve() == []
         subjects = [sy.user.resource_id(user.key)]
         assert fresh_client.auth.oidc.retrieve(subjects) == []
+
+    def test_link(self) -> None:
+        """Should send the credentials and return the new link."""
+        link = oidc.Link(
+            user=uuid4(), issuer=_PROVIDER, account="1234", label="hari@example.com"
+        )
+        transport = MockUnaryClient(responses=[_LinkResponse(link=link)])
+        assert oidc.Client(transport).link(_CREDENTIALS) == link
+        assert _sent(transport) == {
+            "credentials": {
+                "provider": "idp",
+                "code": "code",
+                "verifier": "verifier",
+                "redirect_uri": "http://127.0.0.1:4242/callback",
+            }
+        }
+
+    def test_link_refused(self, fresh_client: sy.Synnax) -> None:
+        """Should refuse a link while the Core accepts no provider."""
+        with pytest.raises(sy.ValidationError):
+            fresh_client.auth.oidc.link(_CREDENTIALS)
 
     def test_retrieve(self) -> None:
         """Should return the links the Core lists."""

@@ -357,7 +357,11 @@ await client.auth.oidc.unlink(...links.map((l) => l.key));
 </Client.Tabs>
 
 Removing a link ends its sessions. Leave out the subjects to list your own invites or
-links. A person links an account in a browser, so the Python client has no call for it.
+links. A person usually links an account in a browser. A program that has the
+authorization code from the provider can call `client.auth.oidc.link(credentials)` in
+Python or TypeScript. It raises `ProviderLinked` in Python, or `ProviderLinkedError` in
+TypeScript, when you already have an account of the provider linked, and
+`AccountLinked`, or `AccountLinkedError`, when the account is linked to another user.
 
 You cannot delete a role that a user holds. First give its users a different role.
 
