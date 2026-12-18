@@ -26,6 +26,7 @@ import {
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Access as PAccess } from "@synnaxlabs/pluto";
 import { binary, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -36,6 +37,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { createElement, Fragment, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -51,6 +53,7 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
 import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
@@ -68,6 +71,7 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   createTestClientWithGrants,
+  getBySelector,
   resolveFocusedTab,
 } from "@/testutil";
 
@@ -163,11 +167,15 @@ const renameRow = async (from: string): Promise<string> => {
   return renamed;
 };
 
-const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
+const renderChannelTree = async (
+  host: ReturnType<typeof hostChannels>,
+  extra?: ReactElement,
+) =>
   await renderLiveTree({
     client,
     root: HOST_ID,
     items: { ...Channel.TREE_ITEMS, ...host },
+    extra,
   });
 
 describe("channel/tree", () => {
@@ -192,6 +200,62 @@ describe("channel/tree", () => {
       expect(items).toHaveLength(1);
       expect(items[0].type).toBe("channel");
       expect(items[0].key).toBe(ch.key);
+    });
+  });
+
+  describe("drag into the layout", () => {
+    // A drag carries the plot item only once the plot grant has loaded.
+    const PLOT_GRANTED = "plot granted";
+    const GrantProbe = (): ReactElement | null =>
+      PAccess.useCreateGranted(lineplot.TYPE_RESOURCE_ID)
+        ? createElement("span", null, PLOT_GRANTED)
+        : null;
+    const layoutWithGrant = createElement(
+      Fragment,
+      null,
+      createElement(GrantProbe),
+      createElement(ProbeMosaic, { types: ["lineplot"] }),
+    );
+
+    it("should open a plot of a channel dropped on the layout", async () => {
+      const ch = await createChannel({
+        dataType: DataType.FLOAT32,
+        isIndex: false,
+        virtual: true,
+      });
+      const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
+      await screen.findByText("Create panel");
+      await screen.findByText(PLOT_GRANTED);
+      await userEvent.dragAndDrop(
+        await findTreeRow(ch.name),
+        getBySelector(document, ".console-mosaic--empty"),
+      );
+      const tab = await resolveFocusedTab(store, client);
+      if (tab?.variant !== "resource") throw new Error("no plot tab");
+      expect(tab.resource.type).toEqual("lineplot");
+      const plot = await client.lineplots.retrieve(tab.resource.key);
+      expect(plot.channels.y1).toEqual([ch.key]);
+    });
+
+    it("should open no plot of a channel a plot cannot draw", async () => {
+      const ch = await createChannel({
+        dataType: DataType.STRING,
+        isIndex: false,
+        virtual: true,
+      });
+      const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
+      await screen.findByText("Create panel");
+      await screen.findByText(PLOT_GRANTED);
+      await userEvent.dragAndDrop(
+        await findTreeRow(ch.name),
+        getBySelector(document, ".console-mosaic--empty"),
+      );
+      await expect(
+        waitFor(
+          () => expect(Session.Panel.selectSelected(store.getState())).toBeDefined(),
+          { timeout: 500 },
+        ),
+      ).rejects.toThrow();
     });
   });
 

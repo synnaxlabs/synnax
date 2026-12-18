@@ -171,16 +171,19 @@ export const UNPLOTTABLE_DATA_TYPES = [
   DataType.UUID,
 ];
 
-interface ChannelDrop {
+export interface ChannelDrop {
   /** @returns the channel items of a drag that the plot can draw. */
   filter: (items: Haul.Item[]) => Channel.HaulItem[];
   /** @returns whether a drag holds a channel that the plot can draw. */
   canDrop: Haul.CanDrop;
 }
 
-// A drop cannot wait for a fetch, so the check reads each data type from the cache. A
-// channel that the cache does not hold passes.
-const useChannelDrop = (): ChannelDrop => {
+/**
+ * Filters a drag down to the channels that a line plot can draw. A drop cannot wait for
+ * a fetch, so the check reads each data type from the cache. A channel that the cache
+ * does not hold passes.
+ */
+export const useChannelDrop = (): ChannelDrop => {
   const client = Synnax.use();
   const filter = (items: Haul.Item[]): Channel.HaulItem[] =>
     Channel.filterHaulItems(items).filter(({ key }) => {

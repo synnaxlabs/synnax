@@ -47,6 +47,18 @@ const overTabStrip = (el: HTMLElement, cursor: xy.XY): boolean => {
   return strip != null && box.contains(box.construct(strip), cursor);
 };
 
+/**
+ * @returns where a tab dropped at the cursor lands in a pane whose body is the element:
+ * an edge splits the pane, and the middle is "center".
+ */
+export const dropLocation = (el: HTMLElement, cursor: xy.XY): location.Location => {
+  const b = box.construct(el);
+  return insertLocation({
+    x: (cursor.x - box.left(b)) / box.width(b),
+    y: (cursor.y - box.top(b)) / box.height(b),
+  });
+};
+
 const resolveLocation = (
   el: HTMLElement,
   event: React.DragEvent,
@@ -54,11 +66,7 @@ const resolveLocation = (
   if (leafTabKeys(el).length === 0) return "center";
   const cursor = xy.construct(event.clientX, event.clientY);
   if (overTabStrip(el, cursor)) return "center";
-  const b = box.construct(el);
-  return insertLocation({
-    x: (cursor.x - box.left(b)) / box.width(b),
-    y: (cursor.y - box.top(b)) / box.height(b),
-  });
+  return dropLocation(el, cursor);
 };
 
 export interface LeafProps extends Omit<Flex.BoxProps, "onDrop" | "onDragOver"> {

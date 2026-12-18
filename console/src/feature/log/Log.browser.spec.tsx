@@ -7,10 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log, ranger } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  log,
+  panel,
+  ranger,
+} from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Access, Channel } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -22,6 +30,7 @@ import * as z from "zod";
 
 import { Log } from "@/feature/log";
 import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
+import { LinePlot } from "@/platform/lineplot";
 import { Range } from "@/platform/range";
 import { Session } from "@/session";
 import {
@@ -64,9 +73,36 @@ const RangeSource = ({ range }: { range: ranger.Payload }): ReactElement => {
   );
 };
 
+// Carries the plot item a channel drag gets, once the plot grant has loaded.
+const ChannelSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: "channel_source" });
+  const addPlotItem = LinePlot.useAddCreateHaulItem();
+  const granted = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
+  return (
+    <div
+      draggable
+      onDragStart={(event) =>
+        startDrag({
+          event,
+          items: addPlotItem([Channel.createHaulItem(channelKey)]),
+          preview: <Haul.Preview name="channel" />,
+        })
+      }
+      onDragEnd={(event) => onDragEnd(event.nativeEvent)}
+    >
+      {granted ? "channel source" : "channel pending"}
+    </div>
+  );
+};
+
 const renderLogPanel = async () => {
   const project = await createPanelProject(client);
   const lg = await client.logs.create({ project, name: uniqueName("log") });
+  const ch = await client.channels.create({
+    name: uniqueName("ch"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
   const rng = await client.ranges.create({
     name: uniqueName("range"),
     timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(10)),
@@ -101,13 +137,14 @@ const renderLogPanel = async () => {
     render(
       <HaulProvider>
         <RangeSource range={rng.payload} />
+        <ChannelSource channelKey={ch.key} />
         <ProbeMosaic types={["range"]} tabs={Log.TABS} />
       </HaulProvider>,
       { wrapper },
     );
   });
   await screen.findByText("No channels configured");
-  return { rng, store };
+  return { rng, store, ch, lg, p };
 };
 
 describe("Log tab content drop", () => {
@@ -125,6 +162,19 @@ describe("Log tab content drop", () => {
     });
   });
 
+  it("should add a channel dropped on a log and open no tab", async () => {
+    const { ch, lg, p } = await renderLogPanel();
+    await userEvent.dragAndDrop(
+      await screen.findByText("channel source"),
+      await screen.findByRole("log"),
+    );
+    await expect
+      .poll(async () => (await client.logs.retrieve({ key: lg.key })).channels)
+      .toEqual([expect.objectContaining({ channel: ch.key })]);
+    const { root } = await client.panels.retrieve(p.key);
+    expect(panel.tabs(root)).toHaveLength(1);
+  });
+
   it("should show the drop highlight above a log while a range is over it", async () => {
     await renderLogPanel();
     const target = await screen.findByRole("log");
@@ -133,12 +183,12 @@ describe("Log tab content drop", () => {
     });
     fireEvent.dragEnter(target);
     fireEvent.dragOver(target, { screenX: 1, screenY: 1 });
-    const content = target.closest(".pluto-panel-mosaic__content-drop");
-    if (content == null) throw new Error("no tab content");
     await expect
-      .poll(() => getComputedStyle(content, "::before").display)
-      .toBe("block");
-    const overlay = Number(getComputedStyle(content, "::before").zIndex);
+      .poll(() => document.querySelector("[data-drop-location]"))
+      .not.toBeNull();
+    const mask = document.querySelector("[data-drop-location]")!;
+    expect(getComputedStyle(mask).display).not.toBe("none");
+    const overlay = Number(getComputedStyle(mask).zIndex);
     expect(overlay).toBeGreaterThan(Number(getComputedStyle(target).zIndex) || 0);
   });
 });

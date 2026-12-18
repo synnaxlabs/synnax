@@ -93,14 +93,13 @@
     width: 100%;
     height: 100%;
 
-    /* The highlight sits above every layer of the content, which can be opaque. A
-       target in the content that takes the drag shows its own highlight instead. */
+    /* The mask stands in for the drop highlight. It sits above every layer of the
+       content, which can be opaque. */
     &::before {
         display: none;
     }
 
-    &[data-drag-over]:not(:has([data-drag-over]))::before {
-        display: block;
+    & > .pluto-mosaic__mask {
         z-index: 1000;
     }
 }
