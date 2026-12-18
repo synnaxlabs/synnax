@@ -15,8 +15,10 @@ import {
   type Bottom,
   CONTENT_PADDING,
   formatEntry,
+  indexAt,
   type Lines,
   moveView,
+  type Row,
   topOf,
 } from "@/log/aether/layout";
 import type { LogEntry } from "@/log/aether/telem/types";
@@ -90,22 +92,91 @@ export const locate = (entries: LogEntry[], entry: LogEntry): number => {
  */
 export const SELECT_ALL_END = Number.MAX_SAFE_INTEGER;
 
-/** The entries at the ends of the selection of whole lines, in any order. */
+/**
+ * The entries at the ends of the selection, in any order, and the characters of their
+ * lines where it starts and ends. A negative character selects the whole lines.
+ */
 export interface SelectionState {
   selectionStart: number;
   selectionEnd: number;
+  selectionStartChar: number;
+  selectionEndChar: number;
 }
 
-/** @returns the first and last selected entries, or null when nothing is selected. */
-export const selectedOf = ({
+/** A selection of whole lines, with no characters. */
+const WHOLE = { selectionStartChar: -1, selectionEndChar: -1 };
+
+/** A character past the end of any line. */
+export const LINE_END = Number.MAX_SAFE_INTEGER;
+
+/** A character of the line of an entry, as prefix and value show it. */
+export interface Point {
+  entry: number;
+  char: number;
+}
+
+/** The ends of a selection in order. */
+export interface Points {
+  start: Point;
+  end: Point;
+}
+
+/**
+ * @returns the selection as ordered points, or null when nothing is selected. A
+ * selection of whole lines runs from the first character of its first line to
+ * LINE_END of its last line.
+ */
+export const pointsOf = ({
   selectionStart,
   selectionEnd,
-}: SelectionState): [number, number] | null => {
+  selectionStartChar,
+  selectionEndChar,
+}: SelectionState): Points | null => {
   if (selectionStart < 0 || selectionEnd < 0) return null;
-  return [
-    Math.min(selectionStart, selectionEnd),
-    Math.max(selectionStart, selectionEnd),
-  ];
+  if (selectionStartChar < 0 || selectionEndChar < 0)
+    return {
+      start: { entry: Math.min(selectionStart, selectionEnd), char: 0 },
+      end: { entry: Math.max(selectionStart, selectionEnd), char: LINE_END },
+    };
+  const start = { entry: selectionStart, char: selectionStartChar };
+  const end = { entry: selectionEnd, char: selectionEndChar };
+  const reversed =
+    end.entry < start.entry || (end.entry === start.entry && end.char < start.char);
+  return reversed ? { start: end, end: start } : { start, end };
+};
+
+/**
+ * @returns the character nearest x of the line of entry, which row shows. A day row
+ * hits the start of the entry below it.
+ */
+export const charAt = (lines: Lines, row: Row, entry: LogEntry, x: number): number => {
+  if (row.day === true) return 0;
+  const column = (x - box.left(lines.region) - CONTENT_PADDING) / lines.charWidth;
+  const index = indexAt(row, column);
+  if (index < 0 && row.first) return Math.max(0, Math.round(column));
+  const { prefix } = formatEntry(lines, entry);
+  return prefix.length + row.start + Math.max(0, index);
+};
+
+/**
+ * @returns the selection after a drag that started at down moves to point. A drag
+ * back to its start returns to the line the press selected.
+ */
+export const dragTo = (
+  s: SelectionState,
+  down: Point,
+  point: Point,
+): SelectionState => {
+  const start = s.selectionStart;
+  const startChar = s.selectionStartChar >= 0 ? s.selectionStartChar : down.char;
+  if (point.entry === start && point.char === startChar)
+    return { selectionStart: start, selectionEnd: start, ...WHOLE };
+  return {
+    selectionStart: start,
+    selectionStartChar: startChar,
+    selectionEnd: point.entry,
+    selectionEndChar: point.char,
+  };
 };
 
 /**
@@ -136,10 +207,11 @@ export const pressAt = (
   entry: number,
   shift: boolean,
 ): SelectionState => {
-  if (shift) return { selectionStart: s.selectionStart, selectionEnd: entry };
-  const alone = s.selectionStart === entry && s.selectionEnd === entry;
+  if (shift) return { selectionStart: s.selectionStart, selectionEnd: entry, ...WHOLE };
+  const alone =
+    s.selectionStart === entry && s.selectionEnd === entry && s.selectionStartChar < 0;
   const target = alone ? -1 : entry;
-  return { selectionStart: target, selectionEnd: target };
+  return { selectionStart: target, selectionEnd: target, ...WHOLE };
 };
 
 /** The entries at the selection ends and at the bottom of the paused view. */
@@ -173,19 +245,29 @@ export const anchorsOf = (
 export const reanchor = (
   entries: LogEntry[],
   { start, end }: Anchors,
-  { selectionStart, selectionEnd }: SelectionState,
+  s: SelectionState,
 ): SelectionState | null => {
+  const { selectionStart, selectionEnd } = s;
   if (selectionStart < 0 || selectionEnd < 0 || (start == null && end == null))
     return null;
   const newStart = start == null ? selectionStart : locate(entries, start);
   const newEnd = end == null ? selectionEnd : locate(entries, end);
-  if (newStart < 0 && newEnd < 0) return { selectionStart: -1, selectionEnd: -1 };
+  if (newStart < 0 && newEnd < 0)
+    return { selectionStart: -1, selectionEnd: -1, ...WHOLE };
+  // An evicted point moves to the start of the oldest line.
+  const charOf = (located: number, char: number): number =>
+    located < 0 && char > 0 ? 0 : char;
   const next = {
     selectionStart: Math.max(0, newStart),
     selectionEnd: Math.max(0, newEnd),
+    selectionStartChar: charOf(newStart, s.selectionStartChar),
+    selectionEndChar: charOf(newEnd, s.selectionEndChar),
   };
   const same =
-    next.selectionStart === selectionStart && next.selectionEnd === selectionEnd;
+    next.selectionStart === selectionStart &&
+    next.selectionEnd === selectionEnd &&
+    next.selectionStartChar === s.selectionStartChar &&
+    next.selectionEndChar === s.selectionEndChar;
   return same ? null : next;
 };
 
@@ -202,14 +284,28 @@ export const selectionZ = z.object({ lines: z.array(lineZ), partial: z.boolean()
  */
 export interface Selection extends z.infer<typeof selectionZ> {}
 
-/** @returns the lines of the entries from first to last as a copy writes them. */
+/**
+ * @returns the selected text of the lines from start to end as a copy writes them. A
+ * line cut at its start leaves out the date that a copy adds. A line the selection
+ * holds no character of is left out.
+ */
 export const copyLines = (
   lines: Lines,
-  [first, last]: [number, number],
+  { start, end }: Points,
   valueColors: Record<string, color.Color>,
 ): Line[] =>
-  lines.entries.slice(first, last + 1).map((entry) => {
-    const { line, channelKey } = formatEntry(lines, entry, true);
-    const lineColor = valueColors[channelKey];
-    return { text: line, color: lineColor == null ? "" : color.hex(lineColor) };
+  lines.entries.slice(start.entry, end.entry + 1).flatMap((entry, i) => {
+    const from = i === 0 ? start.char : 0;
+    const to = start.entry + i === end.entry ? end.char : LINE_END;
+    const dated = formatEntry(lines, entry, true);
+    let text = dated.line;
+    if (from > 0 || to !== LINE_END) {
+      const plain = formatEntry(lines, entry);
+      // A cut that starts at or past the end of its line holds no character.
+      if (to <= from || (from > 0 && from >= plain.line.length)) return [];
+      if (from > 0) text = plain.line.slice(from, to);
+      else text = text.slice(0, to + dated.prefix.length - plain.prefix.length);
+    }
+    const lineColor = valueColors[dated.channelKey];
+    return [{ text, color: lineColor == null ? "" : color.hex(lineColor) }];
   });

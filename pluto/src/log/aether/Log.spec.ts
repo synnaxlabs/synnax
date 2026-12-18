@@ -88,10 +88,13 @@ const drive = (h: Handle<typeof log.Log>, testId: string, region: box.Box) => {
   return (overrides: Record<string, unknown>): void => {
     const { scrolling, wheelPos = 0, ...rest } = overrides;
     const leaf = h.component;
-    const { selectionStart, selectionEnd } = leaf.state;
+    const { selectionStart, selectionEnd, selectionStartChar, selectionEndChar } =
+      leaf.state;
     const input = {
       selectionStart,
       selectionEnd,
+      selectionStartChar,
+      selectionEndChar,
       ...rest,
       scrolling: leaf.state.scrolling,
     };
@@ -1234,6 +1237,7 @@ describe("log/aether/Log", () => {
       expect(leaf.state.selectionStart).toBe(89);
       leaf.drag(ABOVE);
       expect(leaf.state.selectionEnd).toBe(rowEntries(leaf)[0]);
+      expect(leaf.state.selectionEndChar).toBe(0);
     });
 
     it("should keep the end of a drag above the view on its top row", () => {
@@ -1266,6 +1270,8 @@ describe("log/aether/Log", () => {
       leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
       leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(99);
+      // The selection runs to the end of the line.
+      expect(leaf.state.selectionEndChar).toBe(Number.MAX_SAFE_INTEGER);
       expect(leaf.state.scrolling).toBe(false);
     });
 
@@ -2573,11 +2579,29 @@ describe("log/aether/Log", () => {
       expect(selection(leaf)).toEqual([-1, -1]);
     });
 
-    it("should start no drag from a click that clears its line", () => {
+    it("should drag from a click that clears its line", () => {
       const { leaf, at } = open(6, { selectionStart: 2, selectionEnd: 2 });
       leaf.press(at(2), false);
-      leaf.drag(at(4));
       expect(selection(leaf)).toEqual([-1, -1]);
+      leaf.drag(at(4));
+      expect(selection(leaf)).toEqual([2, 4]);
+    });
+
+    it("should select characters of the line a clearing click drags across", () => {
+      const entries = [makeEntry(0), { ...makeEntry(1), value: "abcdefghij" }];
+      const { leaf } = setup(entries, REGION_500, {
+        ...BARE,
+        selectionStart: 1,
+        selectionEnd: 1,
+      });
+      leaf.render();
+      const y = 6 + 1.5 * leaf.lineHeight;
+      leaf.press({ x: 20, y }, false);
+      // Three characters right of the press, at eight pixels a character.
+      leaf.drag({ x: 44, y });
+      const { selectionStartChar, selectionEndChar } = leaf.state;
+      expect(selection(leaf)).toEqual([1, 1]);
+      expect(selectionEndChar - selectionStartChar).toBe(3);
     });
 
     it("should move the end of a shift-click selection with the drag", () => {
@@ -2732,6 +2756,321 @@ describe("log/aether/Log", () => {
       });
       leaf.render();
       expect(leaf.selection().lines[0].color).toBe("");
+    });
+  });
+
+  describe("part of a line", () => {
+    // The recorder measures each character 8 pixels wide.
+    const CHAR = 8;
+    const PADDING = 6;
+    const BARE = { timestampsHidden: true, channelNamesHidden: true };
+    // 20 columns of text fit in the region.
+    const NARROW = box.construct(
+      { x: 0, y: 0 },
+      { width: PADDING * 2 + 6 + 20 * CHAR, height: 500 },
+    );
+
+    const valued = (...values: string[]): LogEntry[] =>
+      values.map((value, i) => ({ ...makeEntry(i), value }));
+
+    const at = (leaf: log.Log, row: number, column: number) => ({
+      x: PADDING + column * CHAR,
+      y: PADDING + (row + 0.5) * leaf.lineHeight,
+    });
+
+    // Drags from the left of row 0 to a fractional column of a row, and returns the
+    // character the drag ends on.
+    const hitAt = (
+      values: string[],
+      row: number,
+      column: number,
+      overrides: Record<string, unknown> = BARE,
+    ) => {
+      const { leaf } = setup(valued(...values), NARROW, overrides);
+      leaf.render();
+      leaf.press(at(leaf, 0, -1), false);
+      leaf.drag(at(leaf, row, column));
+      const { selectionEnd, selectionEndChar } = leaf.state;
+      return { entry: selectionEnd, char: selectionEndChar };
+    };
+
+    it("should hit the character nearest the pointer", () => {
+      expect(hitAt(["abcdef"], 0, 2.4)).toEqual({ entry: 0, char: 2 });
+      expect(hitAt(["abcdef"], 0, 2.6)).toEqual({ entry: 0, char: 3 });
+    });
+
+    it("should hit past the last character of a line", () => {
+      expect(hitAt(["abc"], 0, 15)).toEqual({ entry: 0, char: 3 });
+    });
+
+    it("should hit a character of the prefix", () => {
+      const names = { timestampsHidden: true, channelNamesHidden: false };
+      // The prefix is the channel's name and three spaces.
+      expect(hitAt(["abc"], 0, 1.2, names)).toEqual({ entry: 0, char: 1 });
+      expect(hitAt(["abc"], 0, 5.2, names)).toEqual({ entry: 0, char: 5 });
+    });
+
+    it("should give a wide character two columns", () => {
+      expect(hitAt(["日本ab"], 0, 4.2)).toEqual({ entry: 0, char: 2 });
+    });
+
+    it("should not split a surrogate pair", () => {
+      expect(hitAt(["😀ab"], 0, 1.1)).toEqual({ entry: 0, char: 2 });
+      expect(hitAt(["😀ab"], 0, 1.9)).toEqual({ entry: 0, char: 2 });
+    });
+
+    it("should hit the characters of a wrapped row", () => {
+      expect(hitAt(["a".repeat(25)], 1, 2.2)).toEqual({ entry: 0, char: 22 });
+    });
+
+    it("should hit the first character of a wrapped row from its indent", () => {
+      const names = { timestampsHidden: true, channelNamesHidden: false };
+      expect(hitAt(["a".repeat(40)], 1, 1.2, names)).toEqual({ entry: 0, char: 20 });
+    });
+
+    it("should hit a digit after the sign of a negative number", () => {
+      expect(hitAt(["-123"], 0, 0.2)).toEqual({ entry: 0, char: 1 });
+    });
+
+    it("should hit the last row for a pointer below the rows", () => {
+      expect(hitAt(["abc", "def"], 30, 1.2)).toEqual({ entry: 1, char: 1 });
+    });
+
+    it("should hit the start of the entry under a day row", () => {
+      const dated = { timestampsHidden: false, channelNamesHidden: true };
+      const { leaf } = setup(valued("abc"), NARROW, dated);
+      leaf.render();
+      leaf.press(at(leaf, 1, 4), false);
+      leaf.drag(at(leaf, 0, 4));
+      expect(leaf.state).toMatchObject({ selectionEnd: 0, selectionEndChar: 0 });
+    });
+
+    it("should select characters from a click to the pointer", () => {
+      const { leaf } = setup(valued("abcdef", "ghij"), NARROW, BARE);
+      leaf.render();
+      leaf.press(at(leaf, 0, 2), false);
+      leaf.drag(at(leaf, 1, 3));
+      expect(selectedText(leaf)).toBe("cdef\nghi");
+    });
+
+    it("should return to the whole line when a drag comes back to its start", () => {
+      const { leaf } = setup(valued("abcdef"), NARROW, BARE);
+      leaf.render();
+      leaf.press(at(leaf, 0, 2), false);
+      leaf.drag(at(leaf, 0, 4));
+      leaf.drag(at(leaf, 0, 2));
+      expect(leaf.state).toMatchObject({
+        selectionStart: 0,
+        selectionEnd: 0,
+        selectionStartChar: -1,
+        selectionEndChar: -1,
+      });
+    });
+
+    it("should select whole lines in a drag from a shift-click", () => {
+      const { leaf } = setup(valued("abcdef", "ghij", "klm"), NARROW, {
+        ...BARE,
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      leaf.render();
+      leaf.press(at(leaf, 1, 2), true);
+      leaf.drag(at(leaf, 2, 1));
+      expect(selectedText(leaf)).toBe("abcdef\nghij\nklm");
+    });
+
+    it("should select whole lines on select-all", () => {
+      const { leaf } = setup(valued("abc", "def"), NARROW, {
+        ...BARE,
+        selectionStart: 0,
+        selectionStartChar: 1,
+        selectionEnd: 0,
+        selectionEndChar: 2,
+      });
+      leaf.selectAll();
+      expect(leaf.state.selectionStartChar).toBe(-1);
+    });
+
+    it("should start a selection at the oldest line when its start is evicted", () => {
+      const entries = valued("abcdef", "ghijkl", "mnopqr");
+      const { leaf, source } = setup(entries, NARROW, {
+        ...BARE,
+        selectionStart: 0,
+        selectionStartChar: 4,
+        selectionEnd: 2,
+        selectionEndChar: 2,
+      });
+      source.setEntries(entries.slice(1));
+      source.notify();
+      expect(leaf.state).toMatchObject({
+        selectionStart: 0,
+        selectionStartChar: 0,
+        selectionEnd: 1,
+        selectionEndChar: 2,
+      });
+      expect(leaf.selection().lines.map(({ text }) => text)).toEqual(["ghijkl", "mn"]);
+    });
+
+    const copied = (
+      values: string[],
+      selection: Record<string, number>,
+      overrides: Record<string, unknown> = BARE,
+    ): string[] => {
+      const { leaf } = setup(valued(...values), NARROW, { ...overrides, ...selection });
+      return leaf.selection().lines.map(({ text }) => text);
+    };
+
+    it("should keep the whole lines of a selection when their text changes", () => {
+      const selection = {
+        selectionStart: 0,
+        selectionStartChar: 2,
+        selectionEnd: 0,
+        selectionEndChar: 4,
+      };
+      const { leaf, updateState } = setup(valued("abcdef"), NARROW, {
+        ...BARE,
+        ...selection,
+      });
+      updateState({ ...BARE });
+      expect(leaf.state.selectionStartChar).toBe(2);
+      updateState({ ...BARE, channelNamesHidden: false });
+      expect(leaf.state).toMatchObject({
+        selectionStart: 0,
+        selectionEnd: 0,
+        selectionStartChar: -1,
+        selectionEndChar: -1,
+      });
+    });
+
+    it("should copy part of a line", () => {
+      const selection = {
+        selectionStart: 0,
+        selectionStartChar: 2,
+        selectionEnd: 0,
+        selectionEndChar: 4,
+      };
+      expect(copied(["abcdef"], selection)).toEqual(["cd"]);
+    });
+
+    it("should cut the first and last lines of a selection", () => {
+      const selection = {
+        selectionStart: 2,
+        selectionStartChar: 2,
+        selectionEnd: 0,
+        selectionEndChar: 4,
+      };
+      expect(copied(["abcdef", "ghij", "klmnop"], selection)).toEqual([
+        "ef",
+        "ghij",
+        "kl",
+      ]);
+    });
+
+    it("should leave out a last line the selection ends at the start of", () => {
+      const selection = {
+        selectionStart: 0,
+        selectionStartChar: 2,
+        selectionEnd: 1,
+        selectionEndChar: 0,
+      };
+      const shown = { timestampsHidden: false, channelNamesHidden: true };
+      expect(copied(["abcdef", "ghij"], selection, shown)).toHaveLength(1);
+      expect(copied(["abcdef", "ghij"], selection)).toEqual(["cdef"]);
+    });
+
+    it("should leave out a first line the selection starts past the end of", () => {
+      const selection = {
+        selectionStart: 0,
+        selectionStartChar: 3,
+        selectionEnd: 1,
+        selectionEndChar: 2,
+      };
+      expect(copied(["abc", "defg"], selection)).toEqual(["de"]);
+    });
+
+    it("should keep a blank line of a whole-line selection", () => {
+      expect(copied(["a", "", "b"], { selectionStart: 0, selectionEnd: 2 })).toEqual([
+        "a",
+        "",
+        "b",
+      ]);
+    });
+
+    it("should copy nothing for an empty cut", () => {
+      const selection = {
+        selectionStart: 0,
+        selectionStartChar: 0,
+        selectionEnd: 0,
+        selectionEndChar: 0,
+      };
+      expect(copied(["abc"], selection)).toEqual([]);
+    });
+
+    it("should keep the date of a line cut only at its end", () => {
+      const shown = { timestampsHidden: false, channelNamesHidden: true };
+      const whole = copied(["abc"], { selectionStart: 0, selectionEnd: 0 }, shown);
+      const cut = copied(
+        ["abc"],
+        {
+          selectionStart: 0,
+          selectionStartChar: 0,
+          selectionEnd: 0,
+          // The time takes eight characters and three spaces.
+          selectionEndChar: 13,
+        },
+        shown,
+      );
+      expect(cut).toEqual([whole[0].slice(0, -1)]);
+    });
+
+    // Renders a selection over the values, and returns the x and width of each box.
+    const boxesOf = (values: string[], selection: Record<string, number>) => {
+      const { leaf, recorder } = setup(valued(...values), NARROW, {
+        ...BARE,
+        ...selection,
+      });
+      recorder.clear();
+      leaf.render();
+      return recorder.lower2d.calls
+        .filter(({ op }) => op === "rect")
+        .map(({ args }) => {
+          const [x, , width] = args as number[];
+          return [x, width];
+        });
+    };
+
+    it("should draw a selection box behind the selected characters", () => {
+      const boxes = boxesOf(["abcdef", "ghij", "klmnop"], {
+        selectionStart: 0,
+        selectionStartChar: 2,
+        selectionEnd: 2,
+        selectionEndChar: 3,
+      });
+      expect(boxes).toEqual([
+        [PADDING + 2 * CHAR, 4 * CHAR],
+        [0, box.width(NARROW)],
+        [PADDING, 3 * CHAR],
+      ]);
+    });
+
+    it("should give a wide character two columns of a selection box", () => {
+      const boxes = boxesOf(["日本ab"], {
+        selectionStart: 0,
+        selectionStartChar: 1,
+        selectionEnd: 0,
+        selectionEndChar: 3,
+      });
+      expect(boxes).toEqual([[PADDING + 2 * CHAR, 3 * CHAR]]);
+    });
+
+    it("should place a selection box after the sign of a negative number", () => {
+      const boxes = boxesOf(["-123"], {
+        selectionStart: 0,
+        selectionStartChar: 1,
+        selectionEnd: 0,
+        selectionEndChar: 3,
+      });
+      expect(boxes).toEqual([[PADDING, 2 * CHAR]]);
     });
   });
 

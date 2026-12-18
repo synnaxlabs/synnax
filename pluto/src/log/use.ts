@@ -41,6 +41,8 @@ export interface UseProps
         | "scrolling"
         | "selectionStart"
         | "selectionEnd"
+        | "selectionStartChar"
+        | "selectionEndChar"
         | "channelNames"
         | "channelDataTypes"
         | "channelColors"
