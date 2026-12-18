@@ -350,9 +350,9 @@ func BodyNoun(body *symbol.Symbol) string {
 	return "sequence"
 }
 
-// BodyName returns the words that name body in a diagnostic, with its name if it has
+// bodyName returns the words that name body in a diagnostic, with its name if it has
 // one.
-func BodyName(body *symbol.Symbol) string {
+func bodyName(body *symbol.Symbol) string {
 	if body.IsTemplate() {
 		return BodyNoun(body) + " '" + body.Name + "'"
 	}
@@ -372,7 +372,7 @@ func checkGoTo[T antlr.ParserRuleContext](
 	if holder == nil {
 		return true
 	}
-	noun, where := BodyNoun(holder), BodyName(holder)
+	noun, where := BodyNoun(holder), bodyName(holder)
 	variable, tail, err := ctx.Scope.CopyVariable(
 		ctx, name, symbol.WithoutUsageTracking,
 	)

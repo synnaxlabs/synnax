@@ -22,6 +22,7 @@ import (
 // stage or sequence moved to the top of that stage or sequence.
 func HoistArc(a Arc, cfgs ...parser.Config) Arc {
 	return rewriteText(a, func(src string) string {
+		src = formatter.SplitBodyLines(src, noStep, cfgs...)
 		return formatter.HoistDeclarations(src, noStep, cfgs...)
 	})
 }

@@ -98,9 +98,9 @@ func DeclaresCopy(ctx context.Context[parser.IVariableDeclarationContext]) bool 
 	return body != nil && call != nil
 }
 
-// DeclaresStep reports whether ctx declares a variable with a call or a body in braces
+// declaresStep reports whether ctx declares a variable with a call or a body in braces
 // in a sequence. The copy that the declaration makes is a step of that sequence.
-func DeclaresStep(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+func declaresStep(ctx context.Context[parser.IVariableDeclarationContext]) bool {
 	return parser.InSequence(ctx.AST) && DeclaresCopy(ctx)
 }
 
@@ -132,7 +132,7 @@ func stageCopy(
 // DeclareStep declares the variable of ctx if ctx declares a step. A sequence calls it
 // for each of its declarations first, so each line of the sequence can name the step.
 func DeclareStep(ctx context.Context[parser.IVariableDeclarationContext]) {
-	if !DeclaresStep(ctx) {
+	if !declaresStep(ctx) {
 		return
 	}
 	local := ctx.AST.LocalVariable()
@@ -151,7 +151,7 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 		return false
 	}
 	// DeclareStep declares the variable of a step.
-	step := DeclaresStep(ctx)
+	step := declaresStep(ctx)
 	if local.VariableBody() != nil {
 		if !step {
 			declareBodyVariable(ctx, local)

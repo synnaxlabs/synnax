@@ -299,6 +299,44 @@ var _ = Describe("Formatter", func() {
 		),
 	)
 
+	DescribeTable(
+		"SplitBodyLines",
+		func(input, split, hoisted string) {
+			Expect(formatter.SplitBodyLines(input, nil)).To(Equal(split))
+			Expect(formatter.HoistDeclarations(split, nil)).To(Equal(hoisted))
+		},
+		Entry(
+			"splits an item from the opening brace of a body with a late declaration",
+			"stage hold() { 1 -> out\n    limit := 5\n}",
+			"stage hold() {\n1 -> out\n    limit := 5\n}",
+			"stage hold() {\n    limit := 5\n1 -> out\n}",
+		),
+		Entry(
+			"splits the closing brace from a late declaration",
+			"stage hold() {\n    1 -> out\n    limit := 5 }",
+			"stage hold() {\n    1 -> out\n    limit := 5\n    }",
+			"stage hold() {\n    limit := 5\n    1 -> out\n    }",
+		),
+		Entry(
+			"splits a body on one line and drops the commas between its items",
+			"sequence main() { 1 -> out, x := 1, y := 2 }",
+			"sequence main() {\n1 -> out\nx := 1\ny := 2\n}",
+			"sequence main() {\nx := 1\ny := 2\n1 -> out\n}",
+		),
+		Entry(
+			"leaves a body with no late declaration alone",
+			"stage hold() { limit := 5\n    1 -> out }",
+			"stage hold() { limit := 5\n    1 -> out }",
+			"stage hold() { limit := 5\n    1 -> out }",
+		),
+		Entry(
+			"leaves content that does not parse alone",
+			"stage hold() { 1 -> out\n    limit := 5",
+			"stage hold() { 1 -> out\n    limit := 5",
+			"stage hold() { 1 -> out\n    limit := 5",
+		),
+	)
+
 	It("hoists once and then holds", func() {
 		input := "sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n    stage t {\n        true => next\n    }\n    b := 2\n    stage u {\n        wait(1s)\n    }\n}"
 		once := formatter.HoistDeclarations(input, nil)

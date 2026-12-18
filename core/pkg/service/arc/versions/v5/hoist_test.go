@@ -43,6 +43,12 @@ var _ = Describe("HoistArc", func() {
 		},
 		Entry("a call of a module function in a sequence", lateText, hoistedText),
 		Entry("a value in a stage", lateStageText, hoistedStageText),
+		Entry("a stage with a line on its opening brace",
+			"stage hold() { 1 -> out\n    limit := 5\n}",
+			"stage hold() {\n    limit := 5\n1 -> out\n}"),
+		Entry("a stage with the variable on its closing brace",
+			"stage hold() {\n    1 -> out\n    limit := 5 }",
+			"stage hold() {\n    limit := 5\n    1 -> out\n    }"),
 	)
 
 	It("Should rewrite the document of a stored Arc", func() {

@@ -3613,28 +3613,6 @@ var _ = Describe("A variable that is a step", func() {
 		return ctx.Child(body)
 	}
 
-	DescribeTable("DeclaresStep",
-		func(bCtx SpecContext, source string, expected bool) {
-			Expect(statement.DeclaresStep(analyze(bCtx, source))).To(Equal(expected))
-		},
-		Entry("a call of a stage in a sequence",
-			"sequence main() {\nv := vent()\n}", true),
-		Entry("a call of a sequence in a sequence",
-			"sequence main() {\nf := fill()\n}", true),
-		Entry("a stage in braces in a sequence",
-			"sequence main() {\nv := stage {\n}\n}", true),
-		Entry("a sequence in braces in a sequence",
-			"sequence main() {\nf := sequence {\nstage open {\n}\n}\n}", true),
-		Entry("a call of a stage at the top level", "v := vent()", false),
-		Entry("a second name of a parameter in a sequence",
-			"sequence main(p sequence) {\nw := p\n}", false),
-		Entry("a value in a sequence", "sequence main() {\nx := 1.0\n}", false),
-		Entry("a call of a function in a sequence",
-			"sequence main() {\nx := one()\n}", false),
-		Entry("a value with a type in a sequence",
-			"sequence main() {\nx f64 := 1.0\n}", false),
-	)
-
 	DescribeTable("DeclaresCopy",
 		func(bCtx SpecContext, source string, expected bool) {
 			Expect(statement.DeclaresCopy(analyze(bCtx, source))).To(Equal(expected))
@@ -3656,12 +3634,11 @@ var _ = Describe("A variable that is a step", func() {
 			"stage main() {\nx f64 := 1.0\n}", false),
 	)
 
-	DescribeTable("Should find a copy and no step for a variable in a stage",
+	DescribeTable("Should find a copy for a variable in a stage",
 		func(bCtx SpecContext, source, noun string) {
 			ctx := analyze(bCtx, source, "invalid assignment: a variable in a stage "+
 				"cannot hold a "+noun)
 			Expect(statement.DeclaresCopy(ctx)).To(BeTrue())
-			Expect(statement.DeclaresStep(ctx)).To(BeFalse())
 		},
 		Entry("a call of a stage", "stage main() {\nv := vent()\n}", "stage"),
 		Entry("a call of a sequence", "stage main() {\nv := fill()\n}", "sequence"),
