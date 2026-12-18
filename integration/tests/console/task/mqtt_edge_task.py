@@ -89,8 +89,10 @@ class MQTTEdgeTask(MQTTCase):
         assert tag.channel == self.channel, (
             f"The tag should publish {self.channel}, got {tag.channel}"
         )
-        assert tag.command_channel != 0, "Configure should create the command channel"
-        command = self.client.channels.retrieve(tag.command_channel)
+        assert isinstance(tag.command, mqtt.ChannelEdgeCommand), (
+            f"Configure should create the command channel, got {tag.command}"
+        )
+        command = self.client.channels.retrieve(tag.command.channel)
         assert command.name == COMMAND_CHANNEL, (
             f"The command channel should be '{COMMAND_CHANNEL}', got '{command.name}'"
         )
