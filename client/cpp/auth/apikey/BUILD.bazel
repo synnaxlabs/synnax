@@ -27,6 +27,7 @@ cc_library(
     deps = [
         "//client/cpp/auth:subject",
         "//client/cpp/resource",
+        "//freighter/cpp:freighter",
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/uuid",
@@ -51,6 +52,7 @@ cc_test(
     srcs = ["client_test.cpp"],
     deps = [
         ":apikey",
+        "//core/pkg/transport/grpc:auth_grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

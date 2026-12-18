@@ -119,6 +119,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//core/pkg/transport/grpc:channel_grpc",
+        "//core/pkg/transport/grpc:connectivity_grpc",
         "//freighter/cpp/grpc",
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",

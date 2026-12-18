@@ -74,6 +74,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
@@ -110,6 +111,7 @@ cc_test(
         "//client/cpp/framer",
         "//client/cpp/testutil",
         "//core/pkg/api/channel:channel_grpc",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
@@ -123,6 +125,7 @@ cc_test(
     deps = [
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
@@ -145,6 +148,7 @@ cc_test(
     srcs = ["iterator_stream_test.cpp"],
     deps = [
         "//client/cpp/framer",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
