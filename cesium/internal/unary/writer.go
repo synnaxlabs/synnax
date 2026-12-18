@@ -440,30 +440,39 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 			TimeRange: cfg.claimTimeRange(start),
 			Idle:      cfg.Start.IsZero(),
 			Open: func() (*sharedWriter, error) {
-				a, err := db.leadingAlignment.Next()
-				if err != nil {
-					return nil, err
-				}
-				cw := &sharedWriter{
-					tracker:      db.resolver.newTracker(),
-					sessionStart: start,
-					alignments:   db.leadingAlignment,
-					session:      &session{},
-					handleError:  db.cfg.ErrorHandler,
-				}
-				cw.storeAlignment(a)
-				domainCfg := cfg.domain()
-				domainCfg.OnRollover = cw.tracker.rollover
-				if cw.Writer, err = db.domain.OpenWriter(ctx, domainCfg); err != nil {
-					return nil, err
-				}
-				return cw, nil
+				return db.openShared(ctx, cfg, start)
 			},
 		},
 	); err != nil {
 		return nil, w.wrapError(err)
 	}
 	return w, nil
+}
+
+// openShared opens the domain writer that the writers of a claim from start share.
+func (db *DB) openShared(
+	ctx context.Context,
+	cfg WriterConfig,
+	start telem.TimeStamp,
+) (*sharedWriter, error) {
+	a, err := db.leadingAlignment.Next()
+	if err != nil {
+		return nil, err
+	}
+	cw := &sharedWriter{
+		tracker:      db.resolver.newTracker(),
+		sessionStart: start,
+		alignments:   db.leadingAlignment,
+		session:      &session{},
+		handleError:  db.cfg.ErrorHandler,
+	}
+	cw.storeAlignment(a)
+	domainCfg := cfg.domain()
+	domainCfg.OnRollover = cw.tracker.rollover
+	if cw.Writer, err = db.domain.OpenWriter(ctx, domainCfg); err != nil {
+		return nil, err
+	}
+	return cw, nil
 }
 
 // Write writes series to db in a domain that starts at start.
@@ -884,14 +893,7 @@ func (w *Writer) writeLocked(
 		a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
 	}
 	if !stored {
-		if !w.started {
-			if err = w.claim.Start(w.domainStart); err != nil {
-				return 0, err
-			}
-			w.started = true
-		}
-		w.noteWrite(dw, 0, 0, 0, false, false)
-		return a, nil
+		return a, w.noteUnstored(dw)
 	}
 	// Publish where the next write lands before this one is on disk, so a channel
 	// resolving its alignment against this one reserves the slot after this write
@@ -904,6 +906,19 @@ func (w *Writer) writeLocked(
 	notePlaced(dw, pairing{from: from, anchor: anchor, stamps: stamps}, placed)
 	w.noteWrite(dw, from, before, last, given, placed == own)
 	return a, nil
+}
+
+// noteUnstored notes a write that stores nothing, and starts the claim on the first
+// write of the writer.
+func (w *Writer) noteUnstored(dw *sharedWriter) error {
+	if !w.started {
+		if err := w.claim.Start(w.domainStart); err != nil {
+			return err
+		}
+		w.started = true
+	}
+	w.noteWrite(dw, 0, 0, 0, false, false)
+	return nil
 }
 
 // store writes the data of series to dw, and moves the high water mark of dw to mark.

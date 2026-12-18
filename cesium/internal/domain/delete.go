@@ -543,26 +543,10 @@ func validateDelete(start, end *deleteBound, idx *index) (bool, error) {
 		return false, nil
 	}
 
-	if *startOffset < 0 {
-		*startOffset = 0
-	}
-
-	if *endOffset < 0 {
-		*endOffset = 0
-	}
-
-	startPtrLen, endPtrLen := telem.Size(
-		idx.mu.pointers[startPosition].size,
-	), telem.Size(
-		idx.mu.pointers[endPosition].size,
-	)
-	if *startOffset > startPtrLen {
-		*startOffset = startPtrLen
-	}
-
-	if *endOffset > endPtrLen {
-		*endOffset = endPtrLen
-	}
+	startPtrLen := telem.Size(idx.mu.pointers[startPosition].size)
+	endPtrLen := telem.Size(idx.mu.pointers[endPosition].size)
+	*startOffset = min(max(*startOffset, 0), startPtrLen)
+	*endOffset = min(max(*endOffset, 0), endPtrLen)
 
 	// If the startPosition is greater than end position and there are samples in
 	// between.

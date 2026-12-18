@@ -846,6 +846,29 @@ func (s *State) grownView(seg *segEntry) *grown {
 	return &s.grown[len(s.grown)-1]
 }
 
+// checkClaims returns an error when a commit by w of key from first to last reaches a
+// claim that is not pinned and that w does not hold.
+func (c *keyEntry) checkClaims(
+	w *Writer,
+	key uint32,
+	first, last telem.TimeStamp,
+) error {
+	for _, o := range c.claims {
+		if o.w != w && !o.pinned && o.reaches(first, last) {
+			return errors.Wrapf(
+				o.held(key, claimed(first, last), true),
+				"commit of key %d from %d to %d reaches the claim of %s from %d",
+				key,
+				first,
+				last,
+				o.owner(),
+				o.start,
+			)
+		}
+	}
+	return nil
+}
+
 // checkVisible checks c against the views that the records before it leave, and grows
 // those views by c.
 func (s *State) checkVisible(w *Writer, c *log.Commit) error {
@@ -875,18 +898,8 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		ch := s.core.channels[seg.key]
 		// The claim of an open writer names its holder, so it comes before the stored
 		// data that the writer committed.
-		for _, o := range ch.claims {
-			if o.w != w && !o.pinned && o.reaches(first, last) {
-				return errors.Wrapf(
-					o.held(seg.key, claimed(first, last), true),
-					"commit of key %d from %d to %d reaches the claim of %s from %d",
-					seg.key,
-					first,
-					last,
-					o.owner(),
-					o.start,
-				)
-			}
+		if err := ch.checkClaims(w, seg.key, first, last); err != nil {
+			return err
 		}
 		if r, ok := ch.occupied(first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
