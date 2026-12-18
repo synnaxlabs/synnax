@@ -923,7 +923,7 @@ class TestControllerWrite:
         b = client.channels.create(
             name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
         )
-        with pytest.raises(sy.ValidationError, match="exactly one series"):
+        with pytest.raises(sy.ValidationError, match="holds both or neither"):
             with client.control.acquire(
                 name="shared", read=None, write=[a.key, b.key]
             ) as ctrl:
