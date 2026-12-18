@@ -24,7 +24,7 @@ import { Session } from "@/session";
 // Line carries only the channels the download pulls. The file names each channel by
 // its channel name, never the line's display label, so none is read.
 export interface Line {
-  channels: { x?: channel.Key; y: channel.Key };
+  channels: { x: channel.Key; y: channel.Key };
 }
 
 export interface Params {
@@ -35,9 +35,7 @@ export interface Params {
 
 const channelsOf = (lines: Line[]): channel.Key[] =>
   unique.unique(
-    lines
-      .flatMap((l) => [l.channels.y, l.channels.x])
-      .filter((v): v is channel.Key => v != null && v !== 0),
+    lines.flatMap((l) => [l.channels.y, l.channels.x]).filter((v) => v !== 0),
   );
 
 // Returns the end of the newest stored sample of the channel, or null when it stores
@@ -65,9 +63,7 @@ const readEdge = async (
 ): Promise<TimeStamp> => {
   const newest = await Promise.all(channels.map((k) => readNewest(client, k)));
   const ends = newest.filter((t): t is TimeStamp => t != null);
-  return ends.length === 0
-    ? TimeStamp.now()
-    : ends.reduce((a, b) => TimeStamp.max(a, b));
+  return ends.length === 0 ? TimeStamp.now() : TimeStamp.max(...ends);
 };
 
 /**

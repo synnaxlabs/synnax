@@ -3589,26 +3589,12 @@ func (p *Plugin) applyDefault(
 			zodType,
 			tsStringLiteral(defaultVal.StringValue),
 		), false
-	case resolution.ValueKindInt:
-		return intDefault(
-				zodType,
-				defaultVal.IntValue,
-				typeRef,
-				table,
-				data,
-				tsTypeOverride,
-			),
-			false
-	case resolution.ValueKindFloat:
-		return floatDefault(
-				zodType,
-				defaultVal.FloatValue,
-				typeRef,
-				table,
-				data,
-				tsTypeOverride,
-			),
-			false
+	case resolution.ValueKindInt, resolution.ValueKindFloat:
+		return fmt.Sprintf(
+			"%s.default(%s)",
+			zodType,
+			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
+		), false
 	case resolution.ValueKindBool:
 		return fmt.Sprintf("%s.default(%t)", zodType, defaultVal.BoolValue), false
 	case resolution.ValueKindIdent:
@@ -3644,32 +3630,50 @@ func literalDefault(
 	return fmt.Sprintf("%s.prefault(%s)", zodType, literal), true
 }
 
-func intDefault(
-	zodType string,
+// intDefaultLiteral renders the integer default value as a value of the TypeScript
+// type that the schema of typeRef outputs.
+func intDefaultLiteral(
 	value int64,
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	data *templateData,
 	tsTypeOverride string,
 ) string {
-	expr, ok := "", false
 	if tsTypeOverride == "" && !isStringTyped(typeRef, table, tsTypeOverride) {
-		expr, ok = tsTelemNumericDefault(
+		if expr, ok := tsTelemNumericDefault(
 			typeRef,
 			table,
 			data,
 			strconv.FormatInt(value, 10),
 			value == 0,
-		)
+		); ok {
+			return expr
+		}
 	}
-	if ok {
-		return fmt.Sprintf("%s.default(%s)", zodType, expr)
+	return intLiteral(value, typeRef, table, tsTypeOverride)
+}
+
+// floatDefaultLiteral renders the float default value as a value of the TypeScript
+// type that the schema of typeRef outputs.
+func floatDefaultLiteral(
+	value float64,
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	data *templateData,
+	tsTypeOverride string,
+) string {
+	if tsTypeOverride == "" {
+		if expr, ok := tsTelemNumericDefault(
+			typeRef,
+			table,
+			data,
+			fmt.Sprintf("%g", value),
+			value == 0,
+		); ok {
+			return expr
+		}
 	}
-	return fmt.Sprintf(
-		"%s.default(%s)",
-		zodType,
-		intLiteral(value, typeRef, table, tsTypeOverride),
-	)
+	return literal.Float(value)
 }
 
 // intLiteral renders value as a literal of the TypeScript type that the schema of
@@ -3689,30 +3693,6 @@ func intLiteral(
 		return strconv.FormatInt(value, 10) + "n"
 	}
 	return strconv.FormatInt(value, 10)
-}
-
-func floatDefault(
-	zodType string,
-	value float64,
-	typeRef resolution.TypeRef,
-	table *resolution.Table,
-	data *templateData,
-	tsTypeOverride string,
-) string {
-	expr, ok := "", false
-	if tsTypeOverride == "" {
-		expr, ok = tsTelemNumericDefault(
-			typeRef,
-			table,
-			data,
-			fmt.Sprintf("%g", value),
-			value == 0,
-		)
-	}
-	if ok {
-		return fmt.Sprintf("%s.default(%s)", zodType, expr)
-	}
-	return fmt.Sprintf("%s.default(%s)", zodType, literal.Float(value))
 }
 
 // identDefault appends an identifier default such as now, create, an enum member, or a
@@ -3841,9 +3821,9 @@ func (p *Plugin) tsDefaultLiteral(
 	case resolution.ValueKindString:
 		return tsStringLiteral(val.StringValue)
 	case resolution.ValueKindInt:
-		return intLiteral(val.IntValue, typeRef, table, tsTypeOverride)
+		return intDefaultLiteral(val.IntValue, typeRef, table, data, tsTypeOverride)
 	case resolution.ValueKindFloat:
-		return literal.Float(val.FloatValue)
+		return floatDefaultLiteral(val.FloatValue, typeRef, table, data, tsTypeOverride)
 	case resolution.ValueKindBool:
 		return strconv.FormatBool(val.BoolValue)
 	case resolution.ValueKindIdent:
