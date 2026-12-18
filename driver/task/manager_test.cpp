@@ -4374,8 +4374,14 @@ protected:
         manager->stop();
         if (thread.joinable()) thread.join();
         manager->close();
-        // Each test releases its stuck task when it ends, so a detached worker returns
-        // and the manager can be freed.
+        // A detached worker that is still running uses the manager, so the manager
+        // must outlive it.
+        x::defer::defer keep([this] {
+            if (manager->detached_worker_running()) {
+                [[maybe_unused]] const auto *const leaked = manager.release();
+            }
+        });
+        // Each test releases its stuck task when it ends, so a detached worker returns.
         ASSERT_EVENTUALLY_FALSE(manager->detached_worker_running());
     }
 };
