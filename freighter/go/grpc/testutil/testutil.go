@@ -18,7 +18,6 @@ import (
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/testutil"
@@ -75,7 +74,7 @@ func (h connBeginHandler) HandleConn(_ context.Context, s stats.ConnStats) {
 // reads the server preface, which the server writes before it starts its per-connection
 // goroutines.
 func StartServer(
-	bind func(grpc.ServiceRegistrar, *fgrpc.Pool),
+	bind func(grpc.ServiceRegistrar, *Pool),
 	opts ...grpc.ServerOption,
 ) address.Address {
 	ginkgo.GinkgoHelper()
@@ -85,10 +84,9 @@ func StartServer(
 	srv := grpc.NewServer(
 		append(opts, grpc.StatsHandler(connBeginHandler{began: &began}))...,
 	)
-	pool := testutil.DeferClose(fgrpc.OpenPool(
-		"",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	))
+	pool := testutil.DeferClose(
+		OpenPool(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	)
 	bind(srv, pool)
 	go func() {
 		defer ginkgo.GinkgoRecover()
@@ -108,16 +106,14 @@ func StartServer(
 }
 
 // Connect starts a server with StartServer, lets bind register the transports under
-// test, and returns a connection to the server from its pool. The connection goes back
-// to the pool when the current spec or container completes.
-func Connect(bind func(grpc.ServiceRegistrar)) *fgrpc.ClientConn {
+// test, and returns a connection to the server from its pool. The connection closes
+// when the current spec or container completes.
+func Connect(bind func(grpc.ServiceRegistrar)) *grpc.ClientConn {
 	ginkgo.GinkgoHelper()
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
+	var pool *Pool
+	addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
 		bind(reg)
 		pool = p
 	})
-	conn := testutil.MustSucceed(pool.Acquire(addr))
-	ginkgo.DeferCleanup(conn.Release)
-	return conn
+	return testutil.MustSucceed(pool.Acquire(addr))
 }

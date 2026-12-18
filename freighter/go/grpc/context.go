@@ -64,14 +64,3 @@ func parseServerContext(
 
 	return oCtx
 }
-
-func attachContext(ctx freighter.Context) freighter.Context {
-	var toAppend []string
-	for k, v := range ctx.Params {
-		if vStr, ok := v.(string); ok {
-			toAppend = append(toAppend, k, vStr)
-		}
-	}
-	ctx.Context = metadata.AppendToOutgoingContext(ctx.Context, toAppend...)
-	return ctx
-}
