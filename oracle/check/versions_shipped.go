@@ -63,25 +63,31 @@ func checkShipped(
 		if removed.Contains(livePath) {
 			continue
 		}
-		chain, target := shippedChains[livePath], livePath
-		if to, ok := renamed[livePath]; ok {
-			if _, clash := shippedChains[to]; clash {
+		chain := shippedChains[livePath]
+		target, isRenamed := renamed[livePath]
+		if !isRenamed {
+			target = livePath
+		} else {
+			if _, clash := shippedChains[target]; clash {
 				r.fail(Finding{
 					Path:     chain.Dir(),
 					Severity: SeverityError,
 					Message: fmt.Sprintf(
 						"%s is renamed to %s, which %s also shipped",
-						livePath, to, release.Tag,
+						livePath, target, release.Tag,
 					),
 				})
 				continue
 			}
-			target = to
 		}
 		for _, n := range chain.Numbers {
-			filePath := chain.FilePath(n) + ".oracle"
-			fail := r.shippedFail(release, filePath, livePath, n)
 			current, ok := chains[target]
+			// A renamed chain's old file is gone, so name the file at the new path.
+			filePath := chain.FilePath(n) + ".oracle"
+			if isRenamed && ok {
+				filePath = current.FilePath(n) + ".oracle"
+			}
+			fail := r.shippedFail(release, filePath, livePath, n)
 			if !ok || !slices.Contains(current.Numbers, n) {
 				fail("is gone")
 				continue

@@ -52,7 +52,7 @@ Channel struct {
 	)
 	var root, releaseRoot string
 
-	messages := func() []string {
+	findings := func() []check.Finding {
 		GinkgoHelper()
 		chains := MustSucceed(versions.Discover(root))
 		report := check.NewVersionsGate().Run(
@@ -69,8 +69,14 @@ Channel struct {
 				Shipped:  &check.Release{Tag: "core/v0.60.1", Root: releaseRoot},
 			},
 		)
-		msgs := make([]string, len(report.Findings))
-		for i, f := range report.Findings {
+		return report.Findings
+	}
+
+	messages := func() []string {
+		GinkgoHelper()
+		fs := findings()
+		msgs := make([]string, len(fs))
+		for i, f := range fs {
 			msgs[i] = f.Message
 		}
 		return msgs
@@ -556,6 +562,20 @@ Other struct {
 			Expect(messages()).To(ContainElement(
 				"schemas/synnax/channel v0 removes Channel, which core/v0.60.1 shipped",
 			))
+		})
+
+		It("Should name the file at the new path in a renamed chain's finding", func() {
+			write(root, renamedV0, `
+Other struct {
+    key uuid @key
+
+    @go marshal
+}
+`)
+			fs := findings()
+			Expect(fs).To(HaveLen(1))
+			Expect(fs[0].Path).To(Equal(renamedV0))
+			Expect(fs[0].FixHint).To(ContainSubstring(renamedV0))
 		})
 
 		It("Should fail a renamed chain that drops a shipped version", func() {
