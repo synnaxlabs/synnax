@@ -85,6 +85,13 @@ var ErrSourceDeleted = errors.Wrap(
 	"the source of the group was deleted",
 )
 
+// ErrTimeOfHandoff is the error of a Handoff that would move a key into or out of a
+// group that has TimeOf. The Handoff moves nothing.
+var ErrTimeOfHandoff = errors.Wrap(
+	errors.ErrUnsupported,
+	"a handoff moves no key into or out of a group with a source",
+)
+
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
 	// Groups sets the groups of the writer on the pointer log layout, each with a clock

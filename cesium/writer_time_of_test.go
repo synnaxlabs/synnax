@@ -427,4 +427,76 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
 		Expect(stored[0].Alignment).To(Equal(source.Alignment))
 	})
+
+	Describe("Handoff", func() {
+		// refused matches the refusal of a handoff of a, with source src.
+		refused := func() OmegaMatcher {
+			return SatisfyAll(
+				MatchError(cesium.ErrTimeOfHandoff),
+				Not(MatchError(cesium.ErrHandoffRefused)),
+				MatchError(ContainSubstring("channel <%d>", a)),
+				MatchError(ContainSubstring("source <%d>", src)),
+			)
+		}
+		// sourceOf holds the stamps of s under idx, s as the samples of src, and v as
+		// the samples of a.
+		sourceOf := func(s []telem.TimeStamp, v ...int64) cesium.Frame {
+			return telem.MultiFrame(
+				[]cesium.ChannelKey{idx, src, a},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(s...),
+					telem.NewSeriesV(seconds(s...)...),
+					telem.NewSeriesV(v...),
+				},
+			)
+		}
+
+		It("Should refuse to move a key into a group with a source, and move nothing",
+			func(ctx SpecContext) {
+				from := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{
+						{Index: idx, Keys: []cesium.ChannelKey{idx, src, a}},
+					},
+					Start: sec(10),
+				}))
+				MustSucceed2(
+					from.Write(ctx, sourceOf([]telem.TimeStamp{10, 11}, 1, 2), nil),
+				)
+				MustSucceed2(from.Commit(ctx, nil))
+				cfg := timeOf(10, a)
+				cfg.Inheriting = true
+				to := MustSucceed(db.OpenWriter(ctx, cfg))
+				Expect(db.Handoff(ctx, idx, from, to)).To(refused())
+				MustSucceed2(from.Write(ctx, sourceOf([]telem.TimeStamp{12}, 3), nil))
+				MustSucceed2(from.Commit(ctx, nil))
+				Expect(from.Close(ctx)).To(Succeed())
+				Expect(to.Close(ctx)).To(Succeed())
+				stored := read(ctx, a)
+				Expect(stored).To(HaveLen(1))
+				Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+			})
+
+		It("Should refuse to move a key out of a group with a source, and move nothing",
+			func(ctx SpecContext) {
+				writeSource(ctx, 10, 11, 12)
+				from := openTimeOf(ctx, 10, a)
+				MustSucceed2(from.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+				MustSucceed2(from.Commit(ctx, nil))
+				to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{
+						{Index: idx, Keys: []cesium.ChannelKey{idx, a}},
+					},
+					Start:      sec(13),
+					Inheriting: true,
+				}))
+				Expect(db.Handoff(ctx, idx, from, to)).To(refused())
+				MustSucceed2(from.Write(ctx, values([]cesium.ChannelKey{a}, 3), nil))
+				MustSucceed2(from.Commit(ctx, nil))
+				Expect(from.Close(ctx)).To(Succeed())
+				Expect(to.Close(ctx)).To(Succeed())
+				stored := read(ctx, a)
+				Expect(stored).To(HaveLen(1))
+				Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+			})
+	})
 })

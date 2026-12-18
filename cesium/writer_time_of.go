@@ -119,3 +119,17 @@ func (w *logWriter) moveClock(
 	w.clock = clock
 	return nil
 }
+
+// timeOfHandoff returns ErrTimeOfHandoff for key when old or next has a source.
+func timeOfHandoff(old, next *logWriter, key ChannelKey) error {
+	for _, g := range []*logWriter{old, next} {
+		if g.stamps != nil && g.stamps.source != 0 {
+			return channel.Wrap(key, errors.Wrapf(
+				ErrTimeOfHandoff,
+				"source <%d>",
+				g.stamps.source,
+			))
+		}
+	}
+	return nil
+}
