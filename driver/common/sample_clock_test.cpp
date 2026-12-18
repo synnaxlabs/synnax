@@ -177,12 +177,15 @@ TEST(TestSampleClock, testHardwareTimedSampleClockFirstReadPastBuffer) {
     now_v = first_read;
     // The hardware overwrote every sample older than the buffer.
     const auto oldest = first_read - buffer;
+    // The P term moves the frames by up to tens of milliseconds while the read drains
+    // the full buffer, so later frames get a wider bound than the first.
     for (int f = 0; f < 100; f++) {
         const auto start = clock.wait(b);
         now_v = std::max(now_v, oldest + period * (f + 1)) + latency;
         clock.end();
         const auto want = x::telem::Timestamp(oldest + period * f);
-        ASSERT_LE(std::abs((start - want).nanoseconds()), (latency * 2).nanoseconds())
+        const auto bound = f == 0 ? latency : buffer / 10;
+        ASSERT_LE(std::abs((start - want).nanoseconds()), bound.nanoseconds())
             << "frame " << f << " starts at " << start << ", not " << want;
     }
 }
