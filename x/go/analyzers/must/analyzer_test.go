@@ -231,6 +231,18 @@ var _ = Describe("Analyzer", func() {
 		)
 	})
 
+	It("Should replace Ok and Empty diagnostics checks with HaveNoDiagnostics", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "nodiag",
+		)
+	})
+
+	It("Should qualify HaveNoDiagnostics with a diagnostics testutil alias", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "diagalias",
+		)
+	})
+
 	It("Should not treat Expect on a Gomega value as the global Expect", func() {
 		analysistest.Run(GinkgoT(), analysistest.TestData(), must.Analyzer, "gomega")
 	})
