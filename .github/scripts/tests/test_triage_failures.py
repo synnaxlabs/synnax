@@ -876,7 +876,8 @@ class TestDispatchedNightly:
         [create] = fake.posted(r"issues$")
         assert f"title=Flaky test: {self.KEY}" in create
         assert slack(result) == (
-            f"*CI failures*\n• `{self.KEY}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
+            f"*CI failures*\n• `{self.KEY}`: 1 failure, "
+            f"<{URL}/actions/runs/1/job/5|job>"
         )
 
     def test_should_comment_on_the_issue_of_a_scheduled_failure(self) -> None:
