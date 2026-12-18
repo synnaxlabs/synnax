@@ -248,27 +248,27 @@ _PART_SIZE = 64
 _LONG = "x" * 1000
 
 
+def _encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
+    msg = Message(id=id_, message=message)
+    return JSONCodec().encode(WebsocketMessage[Message](type=type_, payload=msg))
+
+
 @pytest.fixture
 def parts_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
     """Serves a stream that sends a message in parts, then a whole message. The
     server sends the first part marker, then waits for the event before the rest."""
-    codec = JSONCodec()
     resume = threading.Event()
 
-    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
-        msg = Message(id=id_, message=message)
-        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
-
     def handler(ws: ServerConnection) -> None:
-        ws.send(encode("open", 0, ""))
-        encoded = encode("data", 1, _LONG)
+        ws.send(_encode("open", 0, ""))
+        encoded = _encode("data", 1, _LONG)
         for start in range(0, len(encoded), _PART_SIZE):
             end = start + _PART_SIZE
             if end < len(encoded):
                 ws.send('{"type":"part"}')
             resume.wait(5)
             ws.send(encoded[start:end])
-        ws.send(encode("data", 2, "done"))
+        ws.send(_encode("data", 2, "done"))
         for _ in ws:
             pass
 
@@ -282,16 +282,11 @@ def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
     """Returns the URL of a server that sends a message in two WebSocket fragments, the
     second one once the event is set, and then a second message.
     """
-    codec = JSONCodec()
     resume = threading.Event()
 
-    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
-        msg = Message(id=id_, message=message)
-        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
-
     def handler(ws: ServerConnection) -> None:
-        ws.send(encode("open", 0, ""))
-        encoded = encode("data", 1, _LONG)
+        ws.send(_encode("open", 0, ""))
+        encoded = _encode("data", 1, _LONG)
 
         def fragments() -> Iterator[bytes]:
             yield encoded[:_PART_SIZE]
@@ -299,7 +294,7 @@ def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
             yield encoded[_PART_SIZE:]
 
         ws.send(fragments())
-        ws.send(encode("data", 2, "done"))
+        ws.send(_encode("data", 2, "done"))
         for _ in ws:
             pass
 
@@ -333,11 +328,13 @@ def burst_endpoint(host: str) -> Iterator[URL]:
 
 @pytest.mark.asyncio
 class TestAsyncTimeout:
-    async def test_fragments(
-        self, fragments_endpoint: tuple[URL, threading.Event]
+    @pytest.mark.parametrize("endpoint", ["parts_endpoint", "fragments_endpoint"])
+    async def test_split_message(
+        self, request: pytest.FixtureRequest, endpoint: str
     ) -> None:
-        """Should keep the fragments of a message across a receive that times out."""
-        url, resume = fragments_endpoint
+        """Should keep the parts or fragments of a message across a receive that times
+        out."""
+        url, resume = request.getfixturevalue(endpoint)
         stream = await create_async_ws_client(url).stream("/", Message, Message)
         with pytest.raises(TimeoutError):
             await stream.receive(timeout=0.1)
@@ -392,20 +389,6 @@ class TestParts:
             await asyncio.wait_for(stream.receive(), 0.1)
         resume.set()
         assert await stream.receive() == Message(id=1, message=_LONG)
-        assert await stream.receive() == Message(id=2, message="done")
-        await stream.close()
-
-    @pytest.mark.asyncio
-    async def test_async_timeout(
-        self, parts_endpoint: tuple[URL, threading.Event]
-    ) -> None:
-        """Should keep the parts of a message across a receive that times out."""
-        url, resume = parts_endpoint
-        stream = await create_async_ws_client(url).stream("/", Message, Message)
-        with pytest.raises(TimeoutError):
-            await stream.receive(timeout=0.1)
-        resume.set()
-        assert await stream.receive(timeout=5) == Message(id=1, message=_LONG)
         assert await stream.receive() == Message(id=2, message="done")
         await stream.close()
 

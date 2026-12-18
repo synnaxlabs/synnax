@@ -15,7 +15,7 @@
 # the tags given. It fails when the Go toolchain holds a crypto/tls file that the overlay
 # was not made for.
 #
-#   core/go.sh build -tags console -o synnax .
+#   core/go.sh build -o synnax .
 
 set -euo pipefail
 

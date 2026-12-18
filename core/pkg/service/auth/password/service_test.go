@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -448,6 +449,82 @@ var _ = Describe("Service", func() {
 			},
 		)
 	})
+	Describe("Unapproved", func() {
+		var (
+			ownDB  *gorp.DB
+			ownSvc *password.Service
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ownDB = DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(ownDB.Run)
+			ownSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     aead,
+				DB:         ownDB,
+				WeakHashes: new(true),
+			}))
+		})
+		owner := func() resource.ID { return user.User{Key: uuid.New()}.ResourceID() }
+		DescribeTable(
+			"Should name each user whose hash is not PBKDF2",
+			func(ctx SpecContext, hash func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, ownDB, owner(), name, hash())
+				Expect(ownSvc.Unapproved(ctx, ownDB)).To(ContainElement(name))
+			},
+			Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+			Entry("bcrypt", func() []byte {
+				return MustSucceed(
+					bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+				)
+			}),
+		)
+		DescribeTable(
+			"Should not name a user whose hash is PBKDF2",
+			func(ctx SpecContext, hash func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, ownDB, owner(), name, hash())
+				Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
+			},
+			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
+			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
+		)
+		It("Should skip a record it cannot decrypt and name the others", func(
+			ctx SpecContext,
+		) {
+			name := uuid.New().String()
+			createHash(ctx, ownDB, owner(), name, argon2idHash(8, 1))
+			Expect(gorp.WrapWriter[password.Key, *password.Password](ownDB).Set(
+				ctx,
+				&password.Password{
+					Key:      uuid.New(),
+					Subject:  owner(),
+					Username: "unreadable",
+					Hash:     []byte("not sealed"),
+				},
+			)).To(Succeed())
+			names, err := ownSvc.Unapproved(ctx, ownDB)
+			Expect(err).To(MatchError(ContainSubstring("decrypt the stored hash")))
+			Expect(names).To(ContainElement(name))
+			Expect(names).ToNot(ContainElement("unreadable"))
+		})
+		It("Should not name a user that the service hashed", func(ctx SpecContext) {
+			ownUsers := MustOpen(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[user.Key, *user.User]{
+					DB:   ownDB,
+					Name: string(resource.TypeUser),
+				},
+			))
+			u := user.User{Key: uuid.New(), Name: "subject"}
+			Expect(ownUsers.NewCreate().Entry(&u).Exec(ctx, ownDB)).To(Succeed())
+			name := uuid.New().String()
+			Expect(ownDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return ownSvc.NewWriter(tx).
+					Set(ctx, u.ResourceID(), name, hash(ownSvc, "p"))
+			})).To(Succeed())
+			Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
+		})
+	})
 	Describe("Subject", func() {
 		It("Should delete the password when the subject is deleted", func(
 			ctx SpecContext,
@@ -762,12 +839,18 @@ var _ = Describe("Hash encryption", func() {
 		func(ctx SpecContext, hash []byte) {
 			oldDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(oldDB.Run)
-			p := password.Password{
-				Key: uuid.New(),
-				Subject: resource.ID{
-					Type: resource.TypeUser,
-					Key:  uuid.New().String(),
+			oldUsers := MustOpen(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[user.Key, *user.User]{
+					DB:   oldDB,
+					Name: string(resource.TypeUser),
 				},
+			))
+			u := user.User{Key: uuid.New(), Name: "old"}
+			Expect(oldUsers.NewCreate().Entry(&u).Exec(ctx, oldDB)).To(Succeed())
+			p := password.Password{
+				Key:      uuid.New(),
+				Subject:  u.ResourceID(),
 				Username: "old",
 				Hash:     hash,
 			}

@@ -295,10 +295,11 @@ const useLineBase = (params: LineParams): require.Require<DerivedLine, "label"> 
   const { data: chanName } = Channel.useResultName(
     yChannel > 0 ? { key: yChannel } : null,
   );
+  const deleted = Channel.useDeleted(yChannel);
   return {
     ...raw.line,
     ...resolved,
-    label: raw.line.label ?? chanName ?? "",
+    label: raw.line.label ?? (deleted ? Channel.DELETED_TEXT : (chanName ?? "")),
     isDefaultLabel: raw.line.label == null,
   };
 };

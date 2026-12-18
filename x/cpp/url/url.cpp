@@ -16,22 +16,10 @@
 namespace x::url {
 /// @brief joins the two paths together to form a valid url with a trailing slash.
 std::string join_paths(const std::string &a, const std::string &b) {
-    // Build result starting with "/" if a is empty, otherwise use a (adding "/" if
-    // needed)
-    std::string result;
-    if (a.empty()) {
-        result = "/";
-    } else {
-        result = (a[0] == '/') ? a : "/" + a;
-    }
-
-    if (b.empty()) {
-        if (result.back() != '/') result += '/';
-        return result;
-    }
-
+    std::string result = !a.empty() && a[0] == '/' ? a : "/" + a;
     if (result.back() != '/') result += '/';
-    result += (b[0] == '/') ? b.substr(1) : b;
+    if (b.empty()) return result;
+    result += b[0] == '/' ? b.substr(1) : b;
 
     if (result.back() != '/') result += '/';
     return result;

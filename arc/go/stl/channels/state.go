@@ -12,9 +12,11 @@ package channels
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -42,9 +44,10 @@ func (b buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 // ProgramState manages channel I/O buffers and index mapping.
 type ProgramState struct {
 	reads map[uint32]buffer
-	// writes holds this cycle's samples, except body writes to indexed channels.
+	// writes holds this cycle's samples, except the writes that unstamped holds.
 	writes map[uint32]telem.Series
-	// unstamped holds body writes to indexed channels until Flush stamps them.
+	// unstamped holds body writes to indexed channels, and every write to an index,
+	// until Flush stamps them.
 	unstamped map[uint32]telem.Series
 	// positions records where body writes fall among each channel's timestamped writes.
 	positions       map[uint32][]position
@@ -54,8 +57,10 @@ type ProgramState struct {
 	names map[uint32]string
 	// dataTypes holds the data type of each channel that a digest names.
 	dataTypes map[uint32]telem.DataType
-	// lastStamps holds the last timestamp flushed to each index.
-	lastStamps map[uint32]telem.TimeStamp
+	// lastStamps holds the last timestamp of each index.
+	lastStamps map[uint32]lastStamp
+	// reserved is the last timestamp that the clock of this cycle gave to a node.
+	reserved telem.TimeStamp
 	// writers counts the channels that wrote to each index this cycle. Flush reuses it.
 	writers map[uint32]int
 	// writeErr is the first body write error since the last TakeWriteError.
@@ -72,12 +77,13 @@ func NewProgramState(digests []Digest) *ProgramState {
 		indexes:    make(map[uint32]uint32),
 		names:      make(map[uint32]string),
 		dataTypes:  make(map[uint32]telem.DataType),
-		lastStamps: make(map[uint32]telem.TimeStamp),
+		lastStamps: make(map[uint32]lastStamp),
 		writers:    make(map[uint32]int),
 	}
 	for _, d := range digests {
 		ps.indexes[d.Key], ps.names[d.Key] = d.Index, d.Name
 		ps.dataTypes[d.Key] = d.DataType
+		ps.lastStamps[d.Index] = lastStamp{noStamp, noStamp}
 	}
 	return ps
 }
@@ -95,15 +101,21 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	}
 }
 
+// SetReserved sets the last timestamp that the clock of this cycle gave to a node, or
+// zero when it gave none. Call it after each scheduler cycle, before Flush. Flush does
+// not count the timestamps from now through last as supplied.
+func (ps *ProgramState) SetReserved(last telem.TimeStamp) { ps.reserved = last }
+
 // Flush extracts buffered channel writes into a frame and clears the write buffer. Only
 // channels written in the current cycle are flushed. A channel alone on its index gets
-// its samples in time order. Its body writes take the later of now and 1ns after the
-// last timestamp of the index. Samples with equal timestamps keep the order the program
-// wrote them in, and each moves 1ns after the one before it. Channels that share an
-// index are stamped from that same time, and only when none of them supplied
-// timestamps. Flush returns the highest stamp it synthesized, so the caller's clock can
-// resume above it, and reports whether anything was flushed. The highest stamp is zero
-// when nothing was synthesized.
+// its samples in time order, and samples with equal timestamps keep the order the
+// program wrote them in. Its body writes take the later of now and 1ns after the last
+// timestamp of the index. Channels that share an index are stamped from that same time,
+// and only when none of them supplied timestamps. A timestamp that is not after the
+// last one, in this cycle or a later one, moves to 1ns after it, unless the program
+// supplied it and it is below the last one that the program supplied. Flush returns the
+// highest stamp it synthesized, so the caller's clock can resume above it, and reports
+// whether anything was flushed. The highest stamp is zero when nothing was synthesized.
 func (ps *ProgramState) Flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
@@ -111,6 +123,7 @@ func (ps *ProgramState) Flush(
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}
+	ps.stampNamed()
 	highest := ps.stampIndexes(now)
 	flushed := false
 	for _, key := range ps.activeWriteKeys {
@@ -129,6 +142,47 @@ func (ps *ProgramState) Flush(
 	return fr, highest, flushed
 }
 
+// stampNamed gives the timestamps that the program wrote to an index by name this cycle
+// to the body writes of each channel on the index, when they are as many. When no
+// channel takes them, they replace the timestamps of the index's other writes, when
+// they are as many, or else follow them.
+func (ps *ProgramState) stampNamed() {
+	var taken set.Set[uint32]
+	for _, key := range ps.activeWriteKeys {
+		idx := ps.indexOf(key)
+		if idx == 0 {
+			continue
+		}
+		named, body := ps.unstamped[idx], ps.unstamped[key]
+		if len(named.Data) == 0 || named.Len() != body.Len() {
+			continue
+		}
+		ps.positions[key] = ps.positions[key][:0]
+		ps.stampWrite(key, idx, body, named, true)
+		body.Data = body.Data[:0]
+		ps.unstamped[key] = body
+		if taken == nil {
+			taken = make(set.Set[uint32])
+		}
+		taken.Add(idx)
+	}
+	for _, key := range ps.activeWriteKeys {
+		named := ps.unstamped[key]
+		if ps.indexes[key] != key || len(named.Data) == 0 {
+			continue
+		}
+		switch stamps := ps.writes[key]; {
+		case taken.Contains(key):
+		case stamps.Len() == named.Len():
+			copy(stamps.Data, named.Data)
+		default:
+			ps.appendWriteSeries(ps.writes, key, named)
+		}
+		named.Data = named.Data[:0]
+		ps.unstamped[key] = named
+	}
+}
+
 // stampIndexes gives every sample written this cycle a timestamp and returns the
 // highest timestamp it synthesized.
 func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeStamp) {
@@ -136,6 +190,11 @@ func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeSta
 	for _, key := range ps.activeWriteKeys {
 		if idx := ps.indexOf(key); idx != 0 {
 			ps.writers[idx]++
+		}
+	}
+	for idx, n := range ps.writers {
+		if n > 1 {
+			highest = max(highest, ps.breakTies(idx, noStamp, now))
 		}
 	}
 	for _, key := range ps.activeWriteKeys {
@@ -151,21 +210,7 @@ func (ps *ProgramState) stampIndexes(now telem.TimeStamp) (highest telem.TimeSta
 		}
 		highest = max(highest, last)
 	}
-	for idx, n := range ps.writers {
-		if n > 1 {
-			ps.recordLastStamp(idx)
-		}
-	}
 	return highest
-}
-
-// recordLastStamp raises the last stamp of idx to the highest timestamp written to idx
-// this cycle.
-func (ps *ProgramState) recordLastStamp(idx uint32) {
-	times := ps.writes[idx]
-	for i := range int(times.Len()) {
-		ps.lastStamps[idx] = max(ps.lastStamps[idx], times.ValueAt[telem.TimeStamp](i))
-	}
 }
 
 // stampAlone gives the body writes of key a timestamp and puts all of its samples in
@@ -178,7 +223,7 @@ func (ps *ProgramState) stampAlone(
 	data, times := ps.writes[key], ps.writes[idx]
 	var (
 		order   []int
-		highest telem.TimeStamp
+		highest = noStamp
 	)
 	if body := ps.unstamped[key]; len(body.Data) > 0 {
 		if len(times.Data) == 0 {
@@ -191,7 +236,7 @@ func (ps *ProgramState) stampAlone(
 			ps.activeWriteKeys = append(ps.activeWriteKeys, idx)
 		}
 		stamped, n := int(times.Len()), int(body.Len())
-		highest = max(now, ps.lastStamps[idx]+1)
+		highest = max(now, ps.lastStamps[idx].next)
 		times.Data = slices.Grow(times.Data, n*int(telem.TimestampT.Density()))
 		for range n {
 			times.Data = telem.ByteOrder.AppendUint64(times.Data, uint64(highest))
@@ -203,12 +248,8 @@ func (ps *ProgramState) stampAlone(
 		}
 	}
 	sortByTime(&data, &times, order)
-	highest = max(highest, breakTies(times))
-	if times.Len() > 0 {
-		ps.lastStamps[idx] = times.ValueAt[telem.TimeStamp](-1)
-	}
 	ps.writes[key], ps.writes[idx] = data, times
-	return highest
+	return max(highest, ps.breakTies(idx, highest, now))
 }
 
 // stampGroup appends key's body writes to its timestamped samples. When the shared
@@ -229,8 +270,11 @@ func (ps *ProgramState) stampGroup(
 	if count == 0 {
 		return 0
 	}
-	start := max(now, ps.lastStamps[idx]+1)
+	last := ps.lastStamps[idx]
+	start := max(now, last.next)
 	stamps := telem.Arrange(start, int(count), 1*telem.NanosecondTS)
+	last.next = start + telem.TimeStamp(count)
+	ps.lastStamps[idx] = last
 	stamps.Alignment = data.Alignment
 	stamps.TimeRange = data.TimeRange
 	ps.writes[idx] = stamps
@@ -323,17 +367,44 @@ func sortByTime(data, times *telem.Series, order []int) {
 	times.Data, data.Data = sortedStamps, sortedData
 }
 
-// breakTies moves each timestamp that does not exceed the one before it to 1ns after
-// that one. It returns the last timestamp it moved, or zero when it moved none.
-func breakTies(times telem.Series) (last telem.TimeStamp) {
-	stamps := unsafe.CastSlice[byte, telem.TimeStamp](times.Data)
-	for i := 1; i < len(stamps); i++ {
-		if stamps[i] <= stamps[i-1] {
-			stamps[i] = stamps[i-1] + 1
-			last = stamps[i]
+// noStamp is the timestamp of an index that has none yet. It is below every timestamp
+// that a program writes.
+const noStamp = telem.TimeStamp(math.MinInt64)
+
+// lastStamp holds what Flush wrote to an index in earlier cycles: next, 1ns after the
+// last timestamp, and supplied, the last one that the program supplied. Each is noStamp
+// until the index has one.
+type lastStamp struct{ supplied, next telem.TimeStamp }
+
+// breakTies moves each timestamp written to idx this cycle that is not after the last
+// one to 1ns after it, unless the program supplied it and it is below the last one that
+// the program supplied. The first one is checked against the last timestamp of idx. A
+// timestamp that the clock of this cycle gave to a node, or equal to made, the one that
+// the body writes to idx got, does not count as supplied. breakTies returns the last
+// timestamp it moved that the program did not supply, or zero when there is none.
+func (ps *ProgramState) breakTies(
+	idx uint32,
+	made, now telem.TimeStamp,
+) telem.TimeStamp {
+	var moved telem.TimeStamp
+	last := ps.lastStamps[idx]
+	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.writes[idx].Data)
+	for i, stamp := range stamps {
+		own := stamp >= now && stamp <= max(now, ps.reserved)
+		supplied := stamp != made && !own
+		if stamp < last.next && (!supplied || stamp >= last.supplied) {
+			stamps[i] = last.next
+			if !supplied {
+				moved = last.next
+			}
 		}
+		if supplied {
+			last.supplied = stamp
+		}
+		last.next = stamps[i] + 1
 	}
-	return last
+	ps.lastStamps[idx] = last
+	return moved
 }
 
 // clearReadsReallocThreshold is the backing array capacity above which
@@ -391,10 +462,10 @@ func (ps *ProgramState) TakeWriteError() error {
 	return err
 }
 
-// bodyWrites returns the buffer that body writes to key go into. Writes to an indexed
-// channel wait in unstamped until Flush gives them timestamps.
+// bodyWrites returns the buffer that body writes to key go into. Writes to an index or
+// an indexed channel wait in unstamped until Flush stamps them.
 func (ps *ProgramState) bodyWrites(key uint32) map[uint32]telem.Series {
-	if ps.indexOf(key) != 0 {
+	if ps.indexes[key] != 0 {
 		return ps.unstamped
 	}
 	return ps.writes
@@ -473,14 +544,39 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 		return err
 	}
 	idx := ps.indexOf(key)
-	if idx != 0 {
-		ps.markPosition(key, idx)
+	if idx == 0 {
+		// A flow into an index counts as a timestamp that the program wrote to it.
+		ps.appendWriteSeries(ps.bodyWrites(key), key, data)
+		return nil
 	}
-	ps.appendWriteSeries(ps.writes, key, data)
-	if idx != 0 {
-		ps.appendWriteSeries(ps.writes, idx, time)
-	}
+	ps.markPosition(key, idx)
+	ps.stampWrite(key, idx, data, time, false)
 	return nil
+}
+
+// stampWrite buffers data for key and time for idx. Channels that share idx write the
+// same samples of it. Where the samples of key meet samples of idx that another channel
+// wrote this cycle, idx keeps the later of the two timestamps, or the timestamp of time
+// when named.
+func (ps *ProgramState) stampWrite(
+	key, idx uint32,
+	data, time telem.Series,
+	named bool,
+) {
+	start := int(ps.writes[key].Len())
+	ps.appendWriteSeries(ps.writes, key, data)
+	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.writes[idx].Data)
+	incoming := unsafe.CastSlice[byte, telem.TimeStamp](time.Data)
+	shared := min(max(len(stamps)-start, 0), len(incoming))
+	for i, stamp := range incoming[:shared] {
+		if named {
+			stamps[start+i] = stamp
+		} else {
+			stamps[start+i] = max(stamps[start+i], stamp)
+		}
+	}
+	time.Data = time.Data[shared*int(telem.TimestampT.Density()):]
+	ps.appendWriteSeries(ps.writes, idx, time)
 }
 
 // convert returns data in the data type of the channel of key.
