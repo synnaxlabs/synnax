@@ -114,8 +114,8 @@ describe("Group search", () => {
       }),
     });
     searchTree(tok);
-    const delta = await findTreeRow(itemName(names.delta));
-    dragOnto(delta, await findTreeRow(itemName(ch.name)));
+    const match = await findTreeRow(itemName(ch.name));
+    dragOnto(await findTreeRow(itemName(names.delta)), match);
     await waitFor(async () =>
       expect(
         (await client.groups.retrieve({ parents: [group.resourceID(bravo)] })).map(
