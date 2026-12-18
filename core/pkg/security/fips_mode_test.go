@@ -65,7 +65,6 @@ var _ = Describe("ResolveFIPSMode", func() {
 
 var _ = Describe("SystemFIPS", func() {
 	It("Should read the FIPS mode of this computer", func() {
-		_, err := security.SystemFIPS()
-		Expect(err).ToNot(HaveOccurred())
+		MustSucceed(security.SystemFIPS())
 	})
 })

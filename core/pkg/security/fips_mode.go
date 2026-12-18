@@ -17,8 +17,7 @@ import (
 // ResolveFIPSMode returns whether FIPS mode is on for the --fips setting, nil when
 // nothing sets it, and the FIPS mode that system reports, such as SystemFIPS. It logs a
 // warning when system fails, which counts as not in FIPS mode, and when the system is
-// in
-// FIPS mode and the setting is false, which the next release refuses.
+// in FIPS mode and the setting is false, which the next release refuses.
 func ResolveFIPSMode(
 	ins alamos.Instrumentation,
 	setting *bool,

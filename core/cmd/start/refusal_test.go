@@ -78,9 +78,9 @@ func storeArgon2idUser(ctx context.Context, dir string, unreadable bool) {
 
 // runWithArgon2idUser starts and stops a Core to make its data, stores a user with an
 // Argon2id hash (and an unreadable password with unreadable), then starts the Core
-// again with --fips set to fips, when fips is not
-// nil, and with cfgs. Once the Core serves clients, it returns the logs of the second
-// start and a function that stops the Core, which the spec calls before it ends.
+// again with --fips set to fips, when fips is not nil, and with cfgs. Once the Core
+// serves clients, it returns the logs of the second start and a function that stops
+// the Core, which the spec calls before it ends.
 func runWithArgon2idUser(
 	ctx SpecContext,
 	fips *bool,
