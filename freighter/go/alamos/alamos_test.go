@@ -40,8 +40,7 @@ var _ = Describe("Falamos", func() {
 				},
 				finalizer,
 			))
-			_, ok := oCtx.Get("alamos-traceparent")
-			Expect(ok).To(BeTrue())
+			MustBeOK(oCtx.Get("alamos-traceparent"))
 
 			serverMw := MustSucceed(alamos.Middleware(alamos.Config{
 				Instrumentation: ins,
@@ -54,8 +53,7 @@ var _ = Describe("Falamos", func() {
 				},
 				finalizer,
 			))
-			_, ok = oCtx.Get("alamos-traceparent")
-			Expect(ok).To(BeTrue())
+			MustBeOK(oCtx.Get("alamos-traceparent"))
 		})
 	})
 
