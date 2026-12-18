@@ -335,6 +335,44 @@ TEST(HTTPScanTask, CheckSendsHealthCheckRequest) {
     mock.stop();
 }
 
+/// @brief it should send a POST health check again with its body after a 301 to the
+/// same origin.
+TEST(HTTPScanTask, CheckFollowsMovedRedirectWithBody) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/ping",
+                    .status_code = 301,
+                    .redirect_to = "/v2/ping",
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/v2/ping",
+                    .response_body = "{}",
+                },
+            },
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.health_check = {
+        .method = "POST",
+        .path = "/ping",
+        .body = R"({"check": "heartbeat"})",
+    };
+    const auto status = check(server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(status.details.connected);
+    const auto received = mock.received_requests();
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_EQ(received[1].path, "/v2/ping");
+    EXPECT_EQ(received[1].method, Method::POST);
+    EXPECT_EQ(received[1].body, R"({"check": "heartbeat"})");
+    mock.stop();
+}
+
 namespace {
 /// @returns the request that a mock server got from a health check of method with
 /// body and headers.
