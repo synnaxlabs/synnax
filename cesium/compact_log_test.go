@@ -320,7 +320,6 @@ var _ = Describe("Compaction on the pointer log", func() {
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Close(ctx)).To(Succeed())
 			}
-			clockFiles := files(jdx)
 			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
 			done := replaced(data, old)
 			deleteRange(ctx, data, 2, cut)
@@ -334,7 +333,10 @@ var _ = Describe("Compaction on the pointer log", func() {
 			switchHead()
 			Expect(reported()).To(BeEmpty())
 			want := kept([2]int{2, cut})
+			// A try that ends in a Kept writes a new file of the clock and removes it,
+			// so the files are read once the close stops the compactor.
 			closeDB(ctx)
+			clockFiles := files(jdx)
 			open(ctx)
 			Expect(values(ctx)).To(Equal(want))
 			Consistently(func() map[string]int64 { return files(jdx) }).
