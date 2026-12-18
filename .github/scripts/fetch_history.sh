@@ -12,16 +12,16 @@
 # Turns a depth 1 checkout into a partial clone with every branch, tag, and commit but no
 # old blobs. Git fetches an old blob when a command reads it. A checkout with a blob
 # filter instead fetches all blobs of the tree in one request that git never retries,
-# and GitHub drops that stream at times. A failed fetch runs again up to three attempts
-# in total.
+# and GitHub drops that stream at times. A fetch that moves under 1 KB/s for 60 s stops,
+# and a failed fetch runs again up to three attempts in total.
 # Usage: fetch_history.sh
 
 set -euo pipefail
 
 attempts=3
 attempt=1
-until git fetch --quiet --no-tags --no-recurse-submodules --filter=blob:none \
-    --unshallow origin \
+until git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --quiet --no-tags \
+    --no-recurse-submodules --filter=blob:none --unshallow origin \
     '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'; do
     if [ "$attempt" -eq "$attempts" ]; then
         echo "::error::git fetch of the history failed $attempts times"
