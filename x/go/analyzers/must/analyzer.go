@@ -72,7 +72,8 @@ func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		info := fileImportInfo(pass, file, testutilImport)
 		diagInfo := fileImportInfo(pass, file, diagTestutilImport)
-		if reportNoDiagnostics(pass, file, diagInfo.qualifier) {
+		if !testsDiagnostics(pass) &&
+			reportNoDiagnostics(pass, file, diagInfo.qualifier) {
 			reportMissingImport(pass, diagInfo)
 		}
 		var needsImport bool
@@ -522,6 +523,13 @@ func reportOK(
 	}
 	pass.Report(d)
 	return fixable
+}
+
+// testsDiagnostics reports whether pass is the diagnostics package or its tests, which
+// check Ok and Empty themselves.
+func testsDiagnostics(pass *analysis.Pass) bool {
+	path := pass.Pkg.Path()
+	return path == diagnosticsPkg || path == diagnosticsPkg+"_test"
 }
 
 // reportNoDiagnostics reports each Expect(d.Ok()) or Expect(d.Empty()) assertion that
