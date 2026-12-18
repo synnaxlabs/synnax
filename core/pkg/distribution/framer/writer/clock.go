@@ -281,7 +281,7 @@ func (e *clockEntry) handOff(
 			continue
 		}
 		if err != nil {
-			return nil, true, err
+			return nil, false, err
 		}
 		if !whole {
 			continue
