@@ -1680,7 +1680,7 @@ var _ = Describe("Writer", func() {
 					Expect(saved.PrimaryNamed).To(BeFalse())
 				})
 
-				It("Should pick a clearly faster input for an automatic primary", func(
+				It("Should pick the fastest input for an automatic primary", func(
 					ctx SpecContext,
 				) {
 					slow := stored(ctx, "slow", every(start, telem.Second, 17))
@@ -1715,57 +1715,24 @@ var _ = Describe("Writer", func() {
 					Expect(create(ctx, &c)).To(Succeed())
 					return c
 				}
-				// restart writes stamp to the index of ch with a new writer, so the
-				// newest stretch of ch holds 1 sample.
-				restart := func(
-					ctx SpecContext,
-					ch channel.Channel,
-					stamp telem.TimeStamp,
-				) {
-					GinkgoHelper()
-					w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-						Keys:           channel.Keys{ch.Index()},
-						Start:          stamp,
-						Sync:           new(true),
-						ControlSubject: control.Subject{Name: "primary_restart"},
-					}))
-					Expect(w.Write(frame.NewUnary(
-						ch.Index(),
-						telem.NewSeriesV(stamp),
-					))).To(BeTrue())
-					_, authorized := MustSucceed2(w.Commit())
-					Expect(authorized).To(BeTrue())
-					Expect(w.Close()).To(Succeed())
-				}
 
-				It("Should keep the primary when the text puts an input of the same "+
-					"rate first", func(ctx SpecContext) {
+				It("Should pick the first input in the text among inputs of the same "+
+					"rate", func(ctx SpecContext) {
 					a := stored(ctx, "a", every(start, telem.Second, 17))
-					stored(ctx, "b", every(start, telem.Second, 17))
+					b := stored(ctx, "b", every(start, telem.Second, 17))
 					c := createAutomatic(ctx, "return a + b")
 					Expect(c.Primary).To(Equal(new(a.Key())))
-					for range 3 {
-						_, repicks := apply(ctx, c.Key, setExpression("return b + a"))
-						Expect(repicks).To(BeEmpty())
-						Expect(retrieve(ctx, c.Output)[0].Primary).
-							To(Equal(new(a.Key())))
-						apply(ctx, c.Key, setExpression("return a + b"))
-					}
-				})
-
-				It("Should keep the primary beside an input whose interval is shorter "+
-					"by a tenth or less", func(ctx SpecContext) {
-					kept := stored(ctx, "kept", every(start, 100*telem.Millisecond, 17))
-					c := createAutomatic(ctx, "return kept")
-					stored(ctx, "near", every(start, 91*telem.Millisecond, 17))
-					_, repicks := apply(ctx, c.Key, setExpression("return kept + near"))
-					Expect(repicks).To(BeEmpty())
-					Expect(retrieve(ctx, c.Output)[0].Primary).
-						To(Equal(new(kept.Key())))
+					_, repicks := apply(ctx, c.Key, setExpression("return b + a"))
+					Expect(retrieve(ctx, c.Output)[0].Primary).To(Equal(new(b.Key())))
+					Expect(repicks).To(Equal([]calculation.Repick{{
+						Output: c.Output,
+						From:   a.Key(),
+						To:     new(b.Key()),
+					}}))
 				})
 
 				It(
-					"Should pick an input whose interval is shorter by more than a tenth",
+					"Should pick an input whose interval is shorter than the primary's",
 					func(ctx SpecContext) {
 						kept := stored(
 							ctx,
@@ -1776,7 +1743,7 @@ var _ = Describe("Writer", func() {
 						faster := stored(
 							ctx,
 							"faster",
-							every(start, 89*telem.Millisecond, 17),
+							every(start, 99*telem.Millisecond, 17),
 						)
 						_, repicks := apply(
 							ctx,
@@ -1793,28 +1760,7 @@ var _ = Describe("Writer", func() {
 					},
 				)
 
-				It("Should keep the primary when its newest stretch holds 1 sample",
-					func(ctx SpecContext) {
-						fast := stored(
-							ctx,
-							"fast",
-							every(start, 100*telem.Millisecond, 17),
-						)
-						stored(ctx, "slow", every(start, telem.Second, 17))
-						c := createAutomatic(ctx, "return fast + slow")
-						Expect(c.Primary).To(Equal(new(fast.Key())))
-						restart(ctx, fast, start.Add(60*telem.Second))
-						_, repicks := apply(
-							ctx,
-							c.Key,
-							setExpression("return slow + fast"),
-						)
-						Expect(repicks).To(BeEmpty())
-						Expect(retrieve(ctx, c.Output)[0].Primary).
-							To(Equal(new(fast.Key())))
-					})
-
-				It("Should pick a clearly faster input beside a primary whose every "+
+				It("Should pick a rated input beside a primary whose every "+
 					"stretch holds 1 sample", func(ctx SpecContext) {
 					stretches := make([][]telem.TimeStamp, 5)
 					for i := range stretches {

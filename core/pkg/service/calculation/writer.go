@@ -246,8 +246,7 @@ func outputError(format string, ch channel.Channel) error {
 // primary. An action that clears the primary makes it automatic. The save keeps a named
 // primary unless the new expression no longer reads it, or it has no clock beside a
 // read with one: then it picks, and the primary is automatic. It picks an automatic
-// primary on each save, keeps it unless the pick finds a clearly faster input, and
-// attaches a Repick when the pick replaces a primary.
+// primary on each save, and attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().

@@ -1674,8 +1674,8 @@ var _ = Describe("Graph", func() {
 		It("Should set no status when the expression reads the first primary input "+
 			"again", func(ctx SpecContext) {
 			openGraph(ctx)
-			createStored(ctx, "pc_again_a")
-			b := createStored(ctx, "pc_again_b")
+			a := createStored(ctx, "pc_again_a")
+			createStored(ctx, "pc_again_b")
 			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "pc_again_out",
 				Expression: "return pc_again_a + pc_again_b",
@@ -1689,9 +1689,8 @@ var _ = Describe("Graph", func() {
 				},
 			)
 			settle(ctx, "pc_again_settle")
-			// The second save keeps the automatic primary, since it is still a read.
 			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
-				To(Equal(new(b.Key())))
+				To(Equal(new(a.Key())))
 			_, ok := fetchStatus(ctx, out.Key())
 			Expect(ok).To(BeFalse())
 		})

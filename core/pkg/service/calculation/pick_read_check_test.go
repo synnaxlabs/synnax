@@ -280,10 +280,10 @@ var _ = Describe("Pick read failure checks", func() {
 			Expect(logs.All()).ToNot(ContainElement(failedReadWarning("fast")))
 		})
 
-		It("Should keep an automatic primary on a save whose reads fail", func(
+		It("Should pick the first stored input on a save whose reads fail", func(
 			ctx SpecContext,
 		) {
-			stored(ctx, "slow", telem.Second)
+			slow := stored(ctx, "slow", telem.Second)
 			fast := stored(ctx, "fast", 100*telem.Millisecond)
 			c := calculation.Calculation{
 				Output:     output(ctx, "out").Key(),
@@ -305,7 +305,7 @@ var _ = Describe("Pick read failure checks", func() {
 					return err
 				})
 			})).To(Succeed())
-			Expect(primaryOf(ctx, c.Key)).To(Equal(new(fast.Key())))
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
 			Expect(handledErrors()).
 				To(ConsistOf(failedRead("slow"), failedRead("fast")))
 		})
