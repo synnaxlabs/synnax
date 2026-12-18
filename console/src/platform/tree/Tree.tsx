@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/tree/Tree.css";
+
 import { NotFoundError, resource, type Synnax as Client } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
@@ -41,10 +43,11 @@ import {
   MenuCommandsContext,
   useContextMenus,
   useItems,
+  useRootItems,
 } from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
-import { DefaultItem, type Item } from "@/platform/tree/item";
+import { DefaultItem, type Drop, type Item } from "@/platform/tree/item";
 import { useMenu } from "@/platform/tree/menu";
 import { MatchProvider, type Search, type SearchAnswer } from "@/platform/tree/search";
 import { Store } from "@/platform/tree/store";
@@ -73,9 +76,16 @@ interface InternalProps
   className?: string;
 }
 
+interface DropTarget {
+  key: string;
+  Item: Item;
+}
+
 interface ContextValue extends DragAndDrop {
   store: Store.Store;
   root: resource.ID;
+  /** Returns the node that takes a drop on the node of the key. */
+  targetOf: (key: string) => DropTarget | null;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -109,13 +119,19 @@ const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   );
 };
 
-const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
+interface ResourceItemProps extends Base.ItemProps<string> {
+  /** The key of the node that takes a drop on the row. */
+  targetKey: string | undefined;
+  drop: Drop | undefined;
+}
+
+const ResourceItem = ({ onDrop: _, targetKey, drop, ...rest }: ResourceItemProps) => {
   const { itemKey } = rest;
   const id = resource.parseID(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
-  const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
-  const drop = Item.useDrop();
+  const { store, canDrop, onDrop, onDragStart, onDragEnd } =
+    useContext("Tree.itemRenderProp");
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
@@ -130,16 +146,23 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const onDropDrops = Haul.useDrop({
     type: Base.HAUL_TYPE,
     key: itemKey,
-    canDrop: ({ items: entities, source }) => {
+    canDrop: (state) => {
+      const { items: entities, source } = state;
       const keys = entities.map((item) => item.key);
       setDraggingOver(false);
-      if (source.type !== Base.HAUL_TYPE || keys.includes(itemKey)) return false;
+      if (
+        targetKey == null ||
+        source.type !== Base.HAUL_TYPE ||
+        keys.includes(itemKey) ||
+        !canDrop(targetKey, state)
+      )
+        return false;
       return Access.updateGranted({
         client,
         id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
       });
     },
-    onDrop: (props) => onDrop(itemKey, props, drop),
+    onDrop: (props) => (targetKey == null ? [] : onDrop(targetKey, props, drop)),
     onDragOver: () => setDraggingOver(true),
   });
 
@@ -162,12 +185,50 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   );
 };
 
+const TargetedItem = (props: Base.ItemProps<string>) => {
+  const { store, targetOf } = useContext("Tree.TargetedItem");
+  const targetKey = useSyncExternalStore(
+    store.subscribe,
+    () => targetOf(props.itemKey)?.key,
+  );
+  const Target =
+    (targetKey == null ? null : targetOf(props.itemKey)?.Item) ?? DefaultItem;
+  return (
+    <Target.OnDrop>
+      {(drop) => <ResourceItem {...props} targetKey={targetKey} drop={drop} />}
+    </Target.OnDrop>
+  );
+};
+
 const TreeItem = (props: Base.ItemProps<string>) =>
   Store.isMoreKey(props.itemKey) ? (
     <MoreItem {...props} />
   ) : (
-    <ResourceItem {...props} />
+    <TargetedItem {...props} />
   );
+
+interface RootDropProps {
+  drop: Drop | undefined;
+}
+
+// The empty space below the rows, which moves dropped items to the root.
+const RootDrop = ({ drop }: RootDropProps): ReactElement => {
+  const { root, canDrop, onDrop } = useContext("Tree.RootDrop");
+  const client = Synnax.use();
+  const key = resource.idToString(root);
+  const dropProps = Haul.useDropTarget({
+    type: Base.HAUL_TYPE,
+    key,
+    canDrop: (state) =>
+      canDrop(key, state) &&
+      Access.updateGranted({
+        client,
+        id: Base.filterHaulItems(state.items).map(({ key }) => resource.idZ.parse(key)),
+      }),
+    onDrop: (props) => onDrop(key, props, drop),
+  });
+  return <div className={CSS.BE("tree", "root-drop")} {...dropProps} />;
+};
 
 const itemRenderProp = Component.renderProp(TreeItem);
 
@@ -271,6 +332,7 @@ const Internal = ({
   const items = useItems();
   const contextMenus = useContextMenus();
   const resolveItem = (type: resource.Type): Item => items[type] ?? DefaultItem;
+  const rootItem = useRootItems()[root.type];
   const handleError = Status.useErrorHandler();
   const rootKey = resource.idToString(root);
   const create = () =>
@@ -348,6 +410,7 @@ const Internal = ({
     store,
     root,
     resolveItem,
+    rootItem,
     selectedRef,
     contract,
     getResource,
@@ -390,8 +453,21 @@ const Internal = ({
       : null;
   const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
+  // A drop on a node whose item takes none goes to the node's parent. A search match
+  // shows under the root, so its parent is the nearest of its ancestors.
+  const targetOf = (key: string): DropTarget | null => {
+    const Item = resolveItem(resource.parseID(key).type);
+    if (Item.droppable) return { key, Item };
+    const [parentID] = store.getAncestors(key);
+    if (parentID == null) return null;
+    const parent = resource.idToString(parentID);
+    const ParentItem =
+      parent === rootKey ? rootItem : resolveItem(resource.parseID(parent).type);
+    return ParentItem?.droppable === true ? { key: parent, Item: ParentItem } : null;
+  };
+
   return (
-    <Context value={{ store, root, ...dragAndDrop }}>
+    <Context value={{ store, root, targetOf, ...dragAndDrop }}>
       <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
       </MenuCommandsContext>
@@ -428,6 +504,12 @@ const Internal = ({
         {...copyProps}
         ref={combinedRef}
         onKeyDown={onKeyDown}
+        footer={
+          rootItem != null &&
+          shape.keys.length > 0 && (
+            <rootItem.OnDrop>{(drop) => <RootDrop drop={drop} />}</rootItem.OnDrop>
+          )
+        }
       >
         {itemRenderProp}
       </Base.Tree>
