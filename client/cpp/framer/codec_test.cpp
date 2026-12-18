@@ -879,6 +879,45 @@ TEST(CodecTimes, RoundTrip) {
     EXPECT_EQ(got.at<float>(10, 0), 1);
 }
 
+/// @brief it should write each time under the clock at the position of its group,
+/// whatever the order of the clock keys.
+TEST(CodecTimes, MapsGroupsByPositionNotKeyOrder) {
+    Codec enc({10}, {x::telem::FLOAT32_T});
+    Codec dec({10}, {x::telem::FLOAT32_T});
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 5));
+    fr.emplace_time(0, stamps({7}));
+    fr.emplace_time(1, stamps({8}));
+    std::vector<uint8_t> out;
+    ASSERT_NIL(enc.encode(fr, out, {9, 5}));
+    const auto got = ASSERT_NIL_P(dec.decode(out));
+    EXPECT_EQ(got.at<int64_t>(9, 0), 7);
+    EXPECT_EQ(got.at<int64_t>(5, 0), 8);
+}
+
+/// @brief it should encode one frame through two writers, each under its own clocks,
+/// and leave the frame as it was.
+TEST(CodecTimes, OneFrameThroughTwoWriters) {
+    x::telem::Frame fr(1);
+    fr.emplace(10, timed(1, 0));
+    fr.emplace_time(0, stamps({7}));
+    const auto decode_with = [&fr](const std::uint32_t clock) {
+        Codec enc({10}, {x::telem::FLOAT32_T});
+        Codec dec({10}, {x::telem::FLOAT32_T});
+        std::vector<uint8_t> out;
+        EXPECT_NIL(enc.encode(fr, out, {clock}));
+        return dec.decode(out);
+    };
+    const auto first = ASSERT_NIL_P(decode_with(5));
+    const auto second = ASSERT_NIL_P(decode_with(6));
+    EXPECT_EQ(first.at<int64_t>(5, 0), 7);
+    EXPECT_FALSE(first.contains(6));
+    EXPECT_EQ(second.at<int64_t>(6, 0), 7);
+    EXPECT_FALSE(second.contains(5));
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+}
+
 /// @brief it should send equal times of groups that share a clock once, in the same
 /// bytes as one time.
 TEST(CodecTimes, SendsEqualTimesOfSharedClockOnce) {

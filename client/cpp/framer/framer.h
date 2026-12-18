@@ -611,6 +611,9 @@ public:
     /// of samples.
     /// 4. When writing to an index, the series' for the index must have
     /// monotonically increasing int64 unix epoch timestamps.
+    /// 5. A time added with x::telem::Frame::emplace_time must name a group of
+    /// WriterConfig::time_groups by its position, once per frame, and hold timestamp
+    /// or int64 samples. The time follows rules 3 and 4 for the index of its group.
     ///
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
