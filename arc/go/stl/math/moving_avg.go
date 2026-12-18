@@ -137,14 +137,7 @@ func literalWindowValue(arg symbol.Argument) (value int64, ok bool) {
 	if err != nil {
 		return 0, false
 	}
-	switch v := parsed.Value.(type) {
-	case telem.TimeSpan:
-		value = int64(v)
-	case int64:
-		value = v
-	default:
-		return 0, false
-	}
+	value = telem.CastNumeric[int64](parsed.Value)
 	if parser.IsNegatedLiteral(arg.Expr) {
 		value = -value
 	}

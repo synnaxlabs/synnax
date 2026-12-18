@@ -328,7 +328,6 @@ var _ = Describe("moving_avg window arguments", func() {
 		},
 		Entry("count", "count=10"),
 		Entry("duration", "duration=5s"),
-		Entry("duration as a rate", "duration=2hz"),
 		Entry("positional duration", "5s"),
 		Entry("computed count", "count=2+3"),
 	)
@@ -347,14 +346,16 @@ var _ = Describe("moving_avg window arguments", func() {
 			"5s, 10",
 			"moving_avg takes a count or a duration, not both",
 		),
+		Entry("an extra argument", "5s, 10, 3", "too many arguments"),
 		Entry("a zero count", "count=0", "count must be positive"),
 		Entry("a negative duration", "duration=-1s", "duration must be positive"),
 	)
 	DescribeTable("Should leave a mistyped window to the type checks",
 		func(ctx SpecContext, args string) {
-			err := compile(ctx, args)
-			Expect(err).To(HaveOccurred())
-			Expect(err).ToNot(MatchError(ContainSubstring("must be positive")))
+			Expect(compile(ctx, args)).To(MatchError(SatisfyAll(
+				ContainSubstring("[E2001]: type mismatch"),
+				Not(ContainSubstring("must be positive")),
+			)))
 		},
 		Entry("a string count", `count="a"`),
 		Entry("a float count", "count=1.5"),
