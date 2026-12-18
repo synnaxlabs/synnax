@@ -26,9 +26,8 @@ seconds (default 60) in the `pr` folder of SYNNAX_AGENT_CACHE (default
 ~/.cache/synnax-agent), so parallel sessions share one API budget. On a rate limit, a
 server error, or a network error, the script backs off and retries each query (15 s,
 then 60 s). After a rate limit outlasts the retries, or a network error outlasts one
-retry, later queries fail at once. A query
-that still fails serves the stale cache, never ready. Every requested PR gets a row: an
-error row when it cannot be read.
+retry, later queries fail at once. A query that still fails serves the stale cache,
+never ready. Every requested PR gets a row: an error row when it cannot be read.
 """
 
 import argparse
