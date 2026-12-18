@@ -53,6 +53,7 @@ UNTIL = SINCE + timedelta(minutes=30)
 QUEUE = "gh-readonly-queue/main/pr-10735-39bcfc903e943677ac9038f32a44c3d96e23a07f"
 LOST = "The self-hosted runner: bot-3 lost communication with the server."
 BAZEL = "//driver/modbus/device:device_test                FAILED in 7.1s\n"
+GINKGO = "[FAILED] Expected &lt;float64&gt;: 1 to be zero-valued"
 LOCATOR = (
     "ERROR: Locator.wait_for: InvalidSelectorError: Error while parsing selector"
     " 'option[name=/^Radians/s$/i]' - unexpected symbol \"$\" at position 23 during"
@@ -482,6 +483,7 @@ class TestSweep:
         assert (
             text
             == f"*CI failures*\n• `{key}`: 2 failures, <{URL}/actions/runs/1/job/5|job>"
+            f". Error: `{GINKGO}`"
         )
 
     def test_should_put_the_error_of_the_test_in_its_issue(self) -> None:
@@ -901,7 +903,7 @@ class TestDispatchedNightly:
         assert f"title=Flaky test: {self.KEY}" in create
         assert slack(result) == (
             f"*CI failures*\n• `{self.KEY}`: 1 failure, "
-            f"<{URL}/actions/runs/1/job/5|job>"
+            f"<{URL}/actions/runs/1/job/5|job>. Error: `{GINKGO}`"
         )
 
     def test_should_comment_on_the_issue_of_a_scheduled_failure(self) -> None:
@@ -1205,15 +1207,88 @@ class TestDigest:
             " Error: `The action 'Test in WebKit' has timed out after 25 minutes.`"
         )
 
-    def test_should_put_one_job_that_failed_in_two_runs_on_one_line(self) -> None:
-        name = "Core / Test surface (windows)"
+    def test_should_keep_apart_jobs_of_one_name_in_two_workflows(self) -> None:
+        name = "Relay the failure"
         fake = self.main_api(
             {1: [job(5, name)], 3: [job(6, name)]}, "main.go:3:1: syntax error"
         )
         _, result = run_sweep(fake)
         assert slack(result) == (
             "*CI failures*\n"
-            f"• `Nightly / {name}`: 2 failures, <{URL}/actions/runs/1/job/6|job>"
+            f"• `Nightly / {name}`: 1 failure, <{URL}/actions/runs/1/job/6|job>\n"
+            f"• `CI / {name}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
+        )
+
+    def test_should_put_test_lines_before_job_lines(self) -> None:
+        fake = self.main_api(
+            {1: [job(5, "Integration / Test (ubuntu) / console-2")], 3: [job(6, "x")]},
+            "main.go:3:1: syntax error",
+            **{r"^repos/synnaxlabs/synnax/issues$": "77\n"},
+        )
+        fake.routes = {r"jobs/5/logs$": fixture("integration"), **fake.routes}
+        _, result = run_sweep(fake)
+        text = slack(result)
+        assert text is not None
+        assert [line[:12] for line in text.split("\n")[1:]] == [
+            "• `integrati",
+            "• `Nightly /",
+        ]
+
+    def test_should_fold_the_jobs_of_one_run_that_share_an_error(self) -> None:
+        jobs = [job(5, "TS / Test"), job(6, "Py / Test")]
+        fake = self.main_api({3: jobs}, STEP_TIMEOUT)
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures*\n"
+            f"• `Nightly`: 2 jobs failed: TS / Test, Py / Test, <{URL}/actions/runs/3"
+            "|run>. Error: `The action 'Test in WebKit' has timed out after 25"
+            " minutes.`"
+        )
+
+    def test_should_fold_the_jobs_of_a_run_past_the_line_cap(self) -> None:
+        jobs = [job(i, f"Job {i}") for i in range(5, 9)]
+        fake = self.main_api({3: jobs}, "")
+        logs = {rf"jobs/{i}/logs$": f"##[error]Step {i} broke.\n" for i in range(5, 9)}
+        fake.routes = {**logs, **fake.routes}
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures*\n"
+            "• `Nightly`: 4 jobs failed: Job 5, Job 6, Job 7, and 1 more, "
+            f"<{URL}/actions/runs/3|run>"
+        )
+
+    def test_should_name_the_first_of_many_failed_tests(self) -> None:
+        fake = self.main_api({1: [job(5, "TS / Test")]}, fixture("vitest_many"))
+        _, result = run_sweep(fake)
+        text = slack(result)
+        assert text is not None
+        assert text.endswith(
+            ". Error: `8 tests failed, first client/ts/src/ethercat/master/"
+            "where.spec.ts: live list order &gt; should order names by lower case`"
+        )
+
+    def test_should_keep_the_inline_code_of_an_error_with_backticks(self) -> None:
+        fake = self.main_api({1: [job(5, "lint / Go")]}, "##[error]Run `go vet` now\n")
+        _, result = run_sweep(fake)
+        text = slack(result)
+        assert text is not None
+        assert text.endswith(". Error: `Run 'go vet' now`")
+
+    def test_should_post_a_startup_failure(self) -> None:
+        fake = self.main_api({}, "")
+        failed = run(
+            3,
+            name="Nightly",
+            event="schedule",
+            conclusion="startup_failure",
+            head_branch="main",
+        )
+        fake.routes[r"workflows/nightly\.yaml/runs\?event=schedule"] = lines(failed)
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures*\n"
+            f"• `Nightly`: 1 failure, <{URL}/actions/runs/3|job>. Error: `startup"
+            " failure`"
         )
 
     def test_should_keep_a_test_apart_from_the_jobs_of_its_run(self) -> None:
@@ -1449,7 +1524,7 @@ class TestRepeats:
         return run_sweep(fake)[1]
 
     def post(self, name: str, at: datetime, n: int = 1) -> dict[str, dict[str, Any]]:
-        group = f"no test failed: {name}"
+        group = f"no test failed: CI: {name}"
         key = hashlib.sha256(group.encode()).hexdigest()[:16]
         return {key: {"at": at.isoformat(), "n": n}}
 

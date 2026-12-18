@@ -56,8 +56,10 @@ merge queue, since the queue tells its author, a known flake with an open issue 
 that rate, any other infra fault, a job that an earlier successful sweep handled, or a
 run it could not read. A failure that a digest posted in the last REPOST, or RUN_REPOST
 for a whole Nightly, is not posted again. Each line names one test or one job, its first
-error, and its job, or the open pull request that fixes it. When nothing qualifies, it
-does not post. Each sweep keeps the posted failures in an annotation for the next.
+error, its job, and the open pull request that fixes it. Test lines come first. The jobs
+of one run with no single test share a line when they share an error, and all share one
+line past MAX_JOB_LINES. When nothing qualifies, it does not post. Each sweep keeps the
+posted failures in an annotation for the next.
 
 It writes to <out>:
 
@@ -157,6 +159,8 @@ RERUN = "rerun"
 MAX_SLACK = 3_500
 # The longest error that one line shows.
 MAX_CAUSE = 160
+# The most lines that the jobs of one run with no single test get before they share one.
+MAX_JOB_LINES = 3
 # The job names that one line shows before it counts the rest.
 MAX_NAMES = 3
 RUN_FIELDS = (
@@ -219,7 +223,7 @@ class Failure:
         """Returns the key of the failures that share one digest line."""
         if self.test:
             return self.test.key()
-        key = f"{self.verdict.reason}: {self.job['name']}"
+        key = f"{self.verdict.reason}: {self.run['name']}: {self.job['name']}"
         # Each run of Merge - Auto is for its own pull request.
         return f"{key}: {self.verdict.error}" if _digested(self.run) else key
 
@@ -1007,6 +1011,16 @@ def _line(group: list[Failure], repo_url: str) -> str:
         jobs = _slack(names([f.job for f in group]))
         title = _title([run])
         return f"• `{_slack(title)}` {cause}: {jobs}, <{run['html_url']}|run>"
+    failed = list({f.group(): f.job for f in group}.values())
+    if len(failed) > 1:
+        run = first.run
+        causes = {_cause(f) for f in group}
+        line = (
+            f"• `{_slack(_title([run]))}`: {len(failed)} jobs failed: "
+            f"{_slack(names(failed))}, <{run['html_url']}|run>"
+        )
+        cause = causes.pop() if len(causes) == 1 else ""
+        return f"{line}. Error: `{_slack(cause)}`" if cause else line
     if first.test:
         name = first.test.key()
     elif first.job["name"] == first.run["name"]:
@@ -1036,13 +1050,27 @@ def _retried(failure: Failure) -> str:
 
 
 def _groups(shown: list[Failure]) -> list[list[Failure]]:
-    """Returns the failures of each digest line: one test, one job, or the infra faults
-    of one run."""
+    """Returns the failures of each digest line, tests first: one test, one job, the
+    jobs of one run with no single test that share an error or pass MAX_JOB_LINES, or
+    the infra faults of one run."""
     groups: dict[str, list[Failure]] = {}
     for f in shown:
         key = f"run {f.run['id']}" if f.category == "infra" else f.group()
         groups.setdefault(key, []).append(f)
-    return list(groups.values())
+    tests = [g for g in groups.values() if g[0].test]
+    infra = [g for g in groups.values() if g[0].category == "infra"]
+    runs: dict[int, list[list[Failure]]] = {}
+    for g in groups.values():
+        if not g[0].test and g[0].category != "infra":
+            runs.setdefault(g[0].run["id"], []).append(g)
+    jobs: list[list[Failure]] = []
+    for run in runs.values():
+        same: dict[str, list[Failure]] = {}
+        for g in run:
+            same.setdefault(_cause(g[0]) or g[0].group(), []).extend(g)
+        lines = list(same.values())
+        jobs += [[f for g in run for f in g]] if len(lines) > MAX_JOB_LINES else lines
+    return tests + jobs + infra
 
 
 @dataclass(kw_only=True)
