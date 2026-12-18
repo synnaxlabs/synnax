@@ -10,6 +10,8 @@
 #include <cmath>
 #include <numbers>
 #include <random>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -439,6 +441,52 @@ TEST(TestCommonReadTask, testGenerateIndexDataMultipleIndices) {
             x::telem::Timestamp(3000)
         );
     }
+}
+
+/// @brief two tasks sharing a frame can sample at different rates. A task with
+/// several index channels writes the same stamps to each of them.
+TEST(TestSampleClock, TimesEachTaskAtItsOwnRate) {
+    const auto slow_now = x::telem::SECOND * 3;
+    const auto fast_now = x::telem::SECOND * 8;
+    HardwareTimedSampleClock slow(config(slow_now));
+    auto fast_config = config(fast_now);
+    fast_config.sample_rate = x::telem::HERTZ * 4;
+    HardwareTimedSampleClock fast(fast_config);
+    x::breaker::Breaker cancel;
+
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(std::vector{11, 12}));
+    fr.emplace(2, x::telem::Series(std::vector{21, 22}));
+    fr.emplace(3, x::telem::Series(std::vector{31, 32, 33, 34}));
+    for (const auto key: {4, 5, 6}) {
+        x::telem::Series index(x::telem::TIMESTAMP_T, 4);
+        index.write(x::telem::Timestamp(1));
+        fr.emplace(key, std::move(index));
+    }
+
+    const auto fast_start = fast.wait(cancel);
+    generate_index_data(fr, {6}, fast_start, fast.end(), 4, 5);
+    const auto slow_start = slow.wait(cancel);
+    generate_index_data(fr, {4, 5}, slow_start, slow.end(), 2, 3);
+
+    ASSERT_EQ(fr.size(), 6);
+    for (const auto key: {4, 5}) {
+        ASSERT_EQ(fr.series->at(key - 1).size(), 2);
+        EXPECT_EQ(fr.at<x::telem::Timestamp>(key, 0), x::telem::Timestamp(slow_now));
+        EXPECT_EQ(
+            fr.at<x::telem::Timestamp>(key, 1),
+            x::telem::Timestamp(slow_now + x::telem::MILLISECOND * 500)
+        );
+    }
+    ASSERT_EQ(fr.series->at(5).size(), 4);
+    for (int i = 0; i < 4; i++)
+        EXPECT_EQ(
+            fr.at<x::telem::Timestamp>(6, i),
+            x::telem::Timestamp(fast_now + x::telem::MILLISECOND * (250 * i))
+        );
+    EXPECT_EQ(fr.at<int>(1, 1), 12);
+    EXPECT_EQ(fr.at<int>(2, 1), 22);
+    EXPECT_EQ(fr.at<int>(3, 3), 34);
 }
 
 /// @brief it should handle empty index keys without modification.

@@ -723,7 +723,9 @@ Codec::decode(const uint8_t *data, const size_t size) {
         const auto decode_series = [&](const channel::Key key) {
             x::telem::DataType dt = x::telem::TIMESTAMP_T;
             std::uint32_t clock = key;
-            if (const auto it = state->index.find(key); it != state->index.end()) {
+            const auto it = state->index.find(key);
+            const bool requested = it != state->index.end();
+            if (requested) {
                 const auto i = it->second;
                 dt = ag.data_types[i];
                 if (ordinal == next) {
@@ -774,6 +776,12 @@ Codec::decode(const uint8_t *data, const size_t size) {
                 const auto multiple = r.u32();
                 if (multiple > 1) s.alignment_multiple = multiple;
             }
+            if (!requested) {
+                if (frame.times == nullptr)
+                    frame.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+                frame.times->push_back(x::telem::GroupTime{.series = std::move(s)});
+                return;
+            }
             if (frame.channels == nullptr) {
                 frame.channels = std::make_unique<std::vector<channel::Key>>();
                 frame.series = std::make_unique<std::vector<x::telem::Series>>();
@@ -795,6 +803,7 @@ Codec::decode(const uint8_t *data, const size_t size) {
                 "remote ended the frame with the override for series " +
                 std::to_string(next) + " pending"
             };
+        frame.add_index_times();
         return {std::move(frame), x::errors::NIL};
     } catch (const Invalid &e) {
         if (state != nullptr) state->dec.dropped = true;

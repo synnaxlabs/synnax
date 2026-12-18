@@ -817,4 +817,140 @@ TEST(FrameTimes, ToProtoThrows) {
     f.clear();
     ASSERT_EQ(f.to_proto().keys_size(), 0);
 }
+
+/// @brief returns a series of v whose clock is clock.
+Series clocked(Series s, const std::uint32_t clock) {
+    s.clock = clock;
+    return s;
+}
+
+/// @brief returns a frame of a local writer: channels 1 and 2 in group 0, channel 3
+/// in group 1, and the time of both groups.
+Frame grouped_frame() {
+    auto f = Frame(3);
+    f.writer = 9;
+    f.groups = std::make_unique<std::vector<std::uint32_t>>();
+    f.emplace(1, Series(std::vector<float>{1, 2}));
+    f.emplace(2, Series(std::vector<float>{3, 4}));
+    f.emplace(3, Series(std::vector<float>{5}));
+    *f.groups = {0, 0, 1};
+    f.emplace_time(0, stamps({10, 20}));
+    f.emplace_time(1, stamps({30}));
+    return f;
+}
+
+/// @brief it should give a series that a frame with groups takes NO_GROUP.
+TEST(FrameGroups, EmplaceAddsNoGroup) {
+    auto f = grouped_frame();
+    f.emplace(4, Series(std::vector<float>{6}));
+    ASSERT_EQ(f.groups->size(), 4);
+    ASSERT_EQ(f.groups->at(3), NO_GROUP);
+    auto plain = Frame(1);
+    plain.emplace(1, Series(std::vector<float>{6}));
+    ASSERT_EQ(plain.groups, nullptr);
+}
+
+/// @brief it should carry the writer and the groups through each copy and move.
+TEST(FrameGroups, CopiesAndMoves) {
+    const auto f = grouped_frame();
+    const auto deep = f.deep_copy();
+    ASSERT_EQ(deep.writer, 9);
+    ASSERT_EQ(*deep.groups, (std::vector<std::uint32_t>{0, 0, 1}));
+    const auto shallow = f.shallow_copy();
+    ASSERT_EQ(shallow.writer, 9);
+    ASSERT_EQ(*shallow.groups, (std::vector<std::uint32_t>{0, 0, 1}));
+    auto source = grouped_frame();
+    Frame moved(std::move(source));
+    ASSERT_EQ(moved.writer, 9);
+    ASSERT_EQ(moved.groups->size(), 3);
+    Frame target;
+    target = std::move(moved);
+    ASSERT_EQ(target.writer, 9);
+    ASSERT_EQ(target.groups->size(), 3);
+}
+
+/// @brief it should empty the groups on clear and keep them in step after.
+TEST(FrameGroups, ClearAndReuse) {
+    auto f = grouped_frame();
+    f.clear();
+    ASSERT_TRUE(f.groups->empty());
+    f.emplace(5, Series(std::vector<float>{1}));
+    ASSERT_EQ(f.groups->size(), 1);
+}
+
+/// @brief it should keep the time of a group that still has a channel.
+TEST(FrameKeep, KeepsTheTimeOfAGroupWithAChannelLeft) {
+    const auto f = grouped_frame();
+    const auto kept = f.keep([](const std::uint32_t k) { return k != 2; });
+    ASSERT_EQ(*kept.channels, (std::vector<std::uint32_t>{1, 3}));
+    ASSERT_EQ(*kept.groups, (std::vector<std::uint32_t>{0, 1}));
+    ASSERT_EQ(kept.writer, 9);
+    ASSERT_EQ(kept.times->size(), 2);
+    ASSERT_EQ(kept.series->at(0).data(), f.series->at(0).data());
+}
+
+/// @brief it should drop the time of a group whose last channel goes.
+TEST(FrameKeep, DropsTheTimeOfAGroupWithNoChannelLeft) {
+    const auto f = grouped_frame();
+    const auto kept = f.keep([](const std::uint32_t k) { return k == 3; });
+    ASSERT_EQ(*kept.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(kept.times->size(), 1);
+    ASSERT_EQ(kept.times->at(0).group, 1);
+    ASSERT_EQ(kept.times->at(0).series.at<std::int64_t>(0), 30);
+}
+
+/// @brief it should keep a time with no group while a kept series names its clock.
+TEST(FrameKeep, KeepsATimeByClock) {
+    auto f = Frame(2);
+    f.emplace(1, clocked(Series(std::vector<float>{1}), 7));
+    f.emplace(2, clocked(Series(std::vector<float>{2}), 8));
+    f.times = std::make_unique<std::vector<GroupTime>>();
+    f.times->push_back(GroupTime{.series = clocked(stamps({5}), 7)});
+    f.times->push_back(GroupTime{.series = clocked(stamps({6}), 8)});
+    const auto kept = f.keep([](const std::uint32_t k) { return k == 2; });
+    ASSERT_EQ(kept.groups, nullptr);
+    ASSERT_EQ(kept.times->size(), 1);
+    ASSERT_EQ(kept.times->at(0).series.clock, 8);
+}
+
+/// @brief it should hold the time of an index that another series names as its clock,
+/// and keep the index among the channels.
+TEST(FrameIndexTimes, AddsAnIndexThatTimesAnotherSeries) {
+    auto f = Frame(3);
+    f.emplace(1, clocked(Series(std::vector<float>{1}), 2));
+    f.emplace(2, clocked(stamps({5}), 2));
+    f.emplace(3, clocked(stamps({6}), 3));
+    f.add_index_times();
+    ASSERT_EQ(f.size(), 3);
+    ASSERT_EQ(f.times->size(), 1);
+    ASSERT_EQ(f.times->at(0).group, NO_GROUP);
+    ASSERT_EQ(f.times->at(0).series.clock, 2);
+    ASSERT_EQ(f.times->at(0).series.data(), f.series->at(1).data());
+}
+
+/// @brief it should hold no time for an index read alone.
+TEST(FrameIndexTimes, AddsNoTimeForAnIndexAlone) {
+    auto f = Frame(1);
+    f.emplace(2, clocked(stamps({5}), 2));
+    f.add_index_times();
+    ASSERT_EQ(f.times, nullptr);
+}
+
+/// @brief it should decode the time of an index from the proto form, and send a time
+/// whose clock is no channel under its clock.
+TEST(FrameIndexTimes, ProtoRoundTrip) {
+    pb::Frame pb;
+    pb.add_keys(1);
+    *pb.add_series() = clocked(Series(std::vector<float>{1}), 2).to_proto();
+    pb.add_keys(2);
+    *pb.add_series() = clocked(stamps({5}), 2).to_proto();
+    const auto f = ASSERT_NIL_P(Frame::from_proto(pb));
+    ASSERT_EQ(f.size(), 2);
+    ASSERT_EQ(f.times->size(), 1);
+    ASSERT_EQ(f.to_proto().keys_size(), 2);
+    const auto kept = f.keep([](const std::uint32_t k) { return k == 1; });
+    const auto out = kept.to_proto();
+    ASSERT_EQ(out.keys_size(), 2);
+    ASSERT_EQ(out.keys(1), 2);
+}
 }

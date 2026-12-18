@@ -449,6 +449,9 @@ private:
     /// @brief decodes the frames of the iterator.
     Codec codec;
 
+    /// @brief the channels that the iterator reads.
+    std::vector<channel::Key> channels;
+
     /// @brief the error that stopped the iterator. Once set, every call returns it
     /// and sends nothing, since the stream may still hold responses to an earlier
     /// request.
