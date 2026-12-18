@@ -278,7 +278,7 @@ class TestTimeGroups:
         """Should refuse a time that a script gives to an arrival_timed write."""
         _, data = indexed_pair
         now = sy.Timestamp.now()
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
             data.write(now, [1.0], time=[now], arrival_timed=True)
 
     def test_dataframe_round_trip(

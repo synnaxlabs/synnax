@@ -457,12 +457,12 @@ class WriteFrameAdapter:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
         if TIME in frame.channels:
             frame = self._expand_time(frame)
-        elif len(self._open_clocks(frame.channels)) > 0:
-            stamps = datetime_index_of(channels_or_data)
-            if stamps is not None:
-                check_no_missing(stamps)
-                frame.append(TIME, Series(stamps))
-                frame = self._expand_time(frame)
+        elif (stamps := datetime_index_of(channels_or_data)) is not None and len(
+            self._open_clocks(frame.channels)
+        ) > 0:
+            check_no_missing(stamps)
+            frame.append(TIME, Series(stamps))
+            frame = self._expand_time(frame)
 
         for i, (col, series) in enumerate(
             zip(frame.channels, frame.series, strict=True)

@@ -214,12 +214,10 @@ export class Client {
     });
     try {
       if (isRecord) await w.write(channels);
-      else if (time != null)
-        await w.write(["time", ...channel.lookups(channels)] as channel.Name[], [
-          time,
-          data as CrudeSamples,
-        ]);
-      else await w.write(channels, data);
+      else if (time != null) {
+        const [lookup] = channel.lookups(channels);
+        await w.write({ time, [lookup]: data as CrudeSamples });
+      } else await w.write(channels, data);
     } catch (err) {
       // The write error is the cause; a close error would only hide it.
       await w.close().catch(() => {});

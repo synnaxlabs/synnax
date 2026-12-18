@@ -450,7 +450,12 @@ class Range(Payload, _Clients):
     ) -> None: ...
 
     @overload
-    def write(self, channels: Mapping[channel.Key | str, CrudeSeries]) -> None: ...
+    def write(
+        self,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        arrival_timed: bool = False,
+    ) -> None: ...
 
     def write(
         self,

@@ -358,6 +358,7 @@ class Client:
         start: CrudeTimestamp,
         channels: Mapping[channel.Key | str, CrudeSeries],
         *,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None: ...
 

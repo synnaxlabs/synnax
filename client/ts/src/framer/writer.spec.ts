@@ -220,7 +220,7 @@ describe("Writer", () => {
       const now = TimeStamp.now();
       await expect(
         data.write(now, new Float64Array([1]), { time: [now], arrivalTimed: true }),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow("takes its time on arrival");
     });
   });
 
