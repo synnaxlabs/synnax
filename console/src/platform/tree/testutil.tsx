@@ -517,8 +517,8 @@ export const itemName =
     el?.matches(".lyra-text:not(.lyra-tree__item)") === true && el.textContent === name;
 
 /** Finds the rendered tree row containing the given text. */
-export const findTreeRow = async (text: Matcher): Promise<Element> => {
-  const row = (await findTreeLabel(text)).closest(".lyra-tree__item");
+export const findTreeRow = async (text: Matcher): Promise<HTMLElement> => {
+  const row = (await findTreeLabel(text)).closest<HTMLElement>(".lyra-tree__item");
   if (row == null) throw new Error(`tree row for ${String(text)} not found`);
   return row;
 };
@@ -696,10 +696,17 @@ export const renderToolbar = async (
   return { store };
 };
 
+/**
+ * Returns the empty space below the rows of a tree, which takes drops on the root, or
+ * null when the tree has none.
+ */
+export const queryTreeRootDrop = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(".console-tree__root-drop");
+
 /** Finds the empty space below the rows of a tree, which takes drops on the root. */
 export const findTreeRootDrop = async (): Promise<HTMLElement> =>
   await waitFor(() => {
-    const area = document.querySelector<HTMLElement>(".console-tree__root-drop");
+    const area = queryTreeRootDrop();
     if (area == null) throw new Error("no root drop area");
     return area;
   });

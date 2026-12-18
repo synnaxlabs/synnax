@@ -117,9 +117,7 @@ export interface Item extends FC<ItemProps> {
    */
   droppable: boolean;
   drop?: Drop;
-  /** Returns the handler that moves dropped items into a node of this type. */
-  useDrop: () => Drop | undefined;
-  /** Renders its children with the handler that useDrop returns. */
+  /** Renders its children with the handler that moves dropped items into the node. */
   OnDrop: FC<OnDropProps>;
   haulItems: HaulItems;
   haulPreview: HaulPreview;
@@ -271,7 +269,6 @@ export const createItem = ({
   item.canDrop = canDrop;
   item.droppable = drop != null || useDrop != null;
   item.drop = drop;
-  item.useDrop = useItemDrop;
   item.OnDrop = OnDrop;
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
