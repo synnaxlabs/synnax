@@ -3621,30 +3621,20 @@ func (p *Plugin) applyDefault(
 			isString,
 		)
 	case resolution.ValueKindArray, resolution.ValueKindStruct:
-		return p.literalDefault(
-			zodType,
-			defaultVal,
-			typeRef,
-			table,
-			data,
-			tsTypeOverride,
-		)
+		literal := p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride)
+		return literalDefault(zodType, defaultVal, literal)
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
 }
 
-// literalDefault adds the array or struct literal defaultVal to zodType as a default,
-// and reports whether the default is a prefault.
-func (p *Plugin) literalDefault(
+// literalDefault adds literal, the rendered array or struct defaultVal, to zodType as
+// a default, and reports whether the default is a prefault.
+func literalDefault(
 	zodType string,
 	defaultVal resolution.ExpressionValue,
-	typeRef resolution.TypeRef,
-	table *resolution.Table,
-	data *templateData,
-	tsTypeOverride string,
+	literal string,
 ) (string, bool) {
-	literal := p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride)
 	if defaultVal.Kind == resolution.ValueKindArray {
 		method := arrayDefaultMethod(defaultVal)
 		return fmt.Sprintf("%s.%s(%s)", zodType, method, literal), method == "prefault"
