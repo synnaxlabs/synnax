@@ -23,7 +23,7 @@ import (
 // errNoClockKeys is the error of an open that needs a new clock on a DB with no
 // WithClockKeys.
 var errNoClockKeys = errors.New(
-	"cesium: no clock keys for a group that continues no clock",
+	"no clock keys for a group that continues no clock",
 )
 
 // logGroup is a group of an open on the pointer log layout.
