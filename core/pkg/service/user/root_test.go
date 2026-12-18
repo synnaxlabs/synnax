@@ -212,6 +212,16 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(logIn(ctx, "gamma", "x")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
+	It("Should promote a user that holds the username in another case", func(
+		ctx SpecContext,
+	) {
+		before := createUser(ctx, "Delta", "x", false)
+		after := provision(ctx, "delta", "p")
+		Expect(after.Key).To(Equal(before.Key))
+		Expect(after.RootUser).To(BeTrue())
+		Expect(rootUsers(ctx)).To(HaveLen(1))
+		MustSucceed(logIn(ctx, "delta", "p"))
+	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
 		prev := provision(ctx, "old-root", "p")
 		next := createUser(ctx, "gamma", "x", false)

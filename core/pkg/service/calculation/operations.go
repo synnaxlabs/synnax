@@ -33,7 +33,7 @@ func sameOperations(a, b Calculation) bool {
 	return slices.EqualFunc(a.Operations, b.Operations, func(x, y Operation) bool {
 		wx, wy := windowOf(x), windowOf(y)
 		return x.Type() == y.Type() &&
-			wx.Duration == wy.Duration &&
+			lo.FromPtr(wx.Duration) == lo.FromPtr(wy.Duration) &&
 			lo.FromPtr(wx.Reset) == lo.FromPtr(wy.Reset)
 	})
 }

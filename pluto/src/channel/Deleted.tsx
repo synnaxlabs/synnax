@@ -74,10 +74,10 @@ const watchDeleted = (
 const NONE: ReadonlySet<channel.Key> = new Set();
 
 /**
- * @returns true once the Core holds no channel with one of keys, as useDeleted reads
- * each. keys can change in number.
+ * @returns the keys of the channels that the Core no longer holds, as useDeleted reads
+ * each of keys. keys can change in number.
  */
-export const useAnyDeleted = (keys: channel.Key[]): boolean => {
+export const useDeletedKeys = (keys: channel.Key[]): ReadonlySet<channel.Key> => {
   const client = Synnax.use();
   const watched = useMemoDeepEqual(
     [...new Set(keys.filter(primitive.isNonZero))].sort((a, b) => a - b),
@@ -98,7 +98,16 @@ export const useAnyDeleted = (keys: channel.Key[]): boolean => {
     );
     return () => stops.forEach((stop) => stop());
   }, [client, watched]);
-  return watched.some((key) => deleted.has(key));
+  return deleted;
+};
+
+/**
+ * @returns true once the Core holds no channel with one of keys, as useDeleted reads
+ * each. keys can change in number.
+ */
+export const useAnyDeleted = (keys: channel.Key[]): boolean => {
+  const deleted = useDeletedKeys(keys);
+  return keys.some((key) => deleted.has(key));
 };
 
 export interface DeletedProps {

@@ -216,7 +216,7 @@ func insertTabClamped(
 	if index != nil && *index >= 0 && *index <= at {
 		at = *index
 	}
-	if err = insertTabAt(root, leafPath, tab, at); err != nil {
+	if err := insertTabAt(root, leafPath, tab, at); err != nil {
 		return nil, err
 	}
 	if index != nil {

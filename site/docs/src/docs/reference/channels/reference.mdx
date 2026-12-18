@@ -157,10 +157,11 @@ the values of one calculated channel.
   as `sy.calculation.AvgOperation`.
 </Field.Item>
 
-<Field.Item label="Window" field="duration" type="TimeSpan" default="0">
-  The time after which `min`, `max`, or `avg` resets. The Console treats a number
-  without a unit as seconds. In TypeScript, use `TimeSpan.seconds(10)` for ten seconds.
-  A duration of zero (`TimeSpan.ZERO` in TypeScript) disables timed resets only.
+<Field.Item label="Window" field="duration" type="TimeSpan">
+  The time after which `min`, `max`, or `avg` resets. It must be greater than zero. The
+  Console treats a number without a unit as seconds. In TypeScript, use
+  `TimeSpan.seconds(10)` for ten seconds. Leave out `duration` to disable timed resets
+  only. In the Console, a window of `0s` does the same.
 </Field.Item>
 
 <Field.Item label="Reset channel" field="reset" type="number">

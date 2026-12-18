@@ -310,7 +310,9 @@ var _ = Describe("Access", func() {
 							Path: []string{"operations"},
 							Value: []calculation.Operation{{
 								Variant: calculation.AvgOperation{
-									Window: calculation.Window{Duration: telem.Second},
+									Window: calculation.Window{
+										Duration: new(telem.Second),
+									},
 								},
 							}},
 						}),

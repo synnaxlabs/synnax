@@ -928,6 +928,41 @@ TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
     ASSERT_NIL(writer->close());
 }
 
+/// @brief it should stamp the clocks that the Driver kept on the disk when a task
+/// starts while the Core is unreachable, and clock 0 for a channel it never saw.
+TEST(WriterTest, StampsKeptClocksWhileTheCoreIsUnreachable) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_clocks_" + x::uuid::create().to_string());
+    std::filesystem::create_directories(dir);
+    x::defer::defer remove([&dir] { std::filesystem::remove_all(dir); });
+    {
+        const auto kept = ASSERT_NIL_P(Clocks::open(dir / CLOCKS_FILE, "cluster"));
+        synnax::channel::Channel ch;
+        ch.key = 2;
+        ch.index = 1;
+        ASSERT_NIL(kept->set({ch}));
+    }
+    auto bus = std::make_shared<Bus>(
+        ASSERT_NIL_P(Clocks::open(dir / CLOCKS_FILE, "cluster"))
+    );
+    auto sub = bus->subscribe({2, 3});
+    auto factory = unreachable_core(
+        bus,
+        std::make_shared<control::States>(),
+        unreachable
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {2, 3}}, nullptr));
+    x::telem::Frame fr(2);
+    fr.emplace(2, x::telem::Series(1.0f));
+    fr.emplace(3, x::telem::Series(2.0f));
+    ASSERT_NIL(writer->write(fr));
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_EQ(received.series->at(0).clock, 1);
+    ASSERT_EQ(received.series->at(1).clock, 0);
+    ASSERT_NIL(writer->close());
+}
+
 /// @brief a source that sends a set number of frames, then empty ones.
 class BoundedSource final : public ::driver::pipeline::Source {
 public:

@@ -125,6 +125,13 @@ class TestRackClient:
         with pytest.raises(sy.NotFoundError):
             client.racks.retrieve(key=rack.key)
 
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a rack by one key that is not in a list"""
+        rack = client.racks.create(name="test")
+        client.racks.delete(rack.key)
+        with pytest.raises(sy.NotFoundError):
+            client.racks.retrieve(key=rack.key)
+
     def test_delete_rack_attached(self, client: sy.Synnax) -> None:
         """Should raise a validation error if devices are attached to the rack"""
         rack = client.racks.create(name="test")
