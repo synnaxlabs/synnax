@@ -158,8 +158,8 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 // of the old layout to skip. That is one with a meta.json that the conversion skipped
 // as the old layout's Open does: one that is invalid or unread, or of a channel whose
 // index the conversion skipped. It is also one with old data files and no meta.json, on
-// which the old layout's Open fails. It reports false for a virtual channel and for one that
-// the old layout ignores.
+// which the old layout's Open fails. It reports false for a virtual channel and for one
+// that the old layout ignores.
 func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	exists, err := db.fs.Exists(path.Join(dir, meta.File))
