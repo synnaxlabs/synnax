@@ -115,6 +115,11 @@ export const stringifyNumber = (
   // toExponential rounds the exact value. Rounding can carry the value to the next
   // power of ten, so the digits are placed by the exponent after rounding: 9.999 at
   // precision 1 in scientific becomes "1.0ᴇ1", not "10.0ᴇ0".
-  const extra = notation === "engineering" ? engineeringShift(decompose(value).exp) : 0;
+  // The shift comes from the finest rounding any shift needs. When that rounding
+  // carries, each coarser one carries too, so the padded digits are exact zeros.
+  const extra =
+    notation === "engineering"
+      ? engineeringShift(decompose(value, precision + 2).exp)
+      : 0;
   return placePoint(decompose(value, precision + extra), notation, precision);
 };

@@ -251,6 +251,24 @@ const TEST_CASES: TestCase[] = [
     },
   },
   {
+    number: 1e-6,
+    precision: 14,
+    expected: {
+      standard: "0.00000100000000",
+      scientific: "1.00000000000000ᴇ-6",
+      engineering: "999.99999999999995ᴇ-9",
+    },
+  },
+  {
+    number: 1e-7,
+    precision: 14,
+    expected: {
+      standard: "0.00000010000000",
+      scientific: "1.00000000000000ᴇ-7",
+      engineering: "100.00000000000000ᴇ-9",
+    },
+  },
+  {
     number: 1n,
     precision: 0,
     expected: { standard: "1", scientific: "1ᴇ0", engineering: "1ᴇ0" },
