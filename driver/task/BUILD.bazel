@@ -49,7 +49,10 @@ cc_library(
 cc_test(
     name = "task_test",
     srcs = ["manager_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/errors",
         "//client/cpp/status",

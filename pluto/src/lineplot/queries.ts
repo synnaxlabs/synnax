@@ -9,7 +9,7 @@
 
 import { type color, lineplot, NotFoundError, type project } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { array, color as xcolor, DataType, type require, verbs } from "@synnaxlabs/x";
+import { array, color as xcolor, type require, verbs } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -68,7 +68,6 @@ const shouldDisplayAxis = (
   channels: lineplot.Channels,
 ): boolean => {
   if (key === "x1" || key === "y1") return true;
-  if (key === "x2") return channels.x2 !== 0;
   return channels[key].length > 0;
 };
 
@@ -96,7 +95,9 @@ export interface AxisParams {
 }
 
 export const useAxis = Scope.bindHook(
-  createSelector<lineplot.Axis, AxisParams>(({ axes }, { axisKey }) => axes[axisKey]),
+  createSelector<lineplot.XAxis | lineplot.YAxis, AxisParams>(
+    ({ axes }, { axisKey }) => axes[axisKey],
+  ),
 );
 
 // DerivedLine is a stored line with its render color resolved for the theme, ready for
@@ -230,42 +231,14 @@ export const useXAxisChannel = Scope.bindHook(
   ),
 );
 
-interface XAxisBaseReturn {
-  axis: lineplot.Axis;
-  channel: lineplot.Channels[lineplot.XAxisKey];
-}
-
-const useXAxisBase = createSelector<XAxisBaseReturn, XAxisParams>(
-  ({ axes, channels }, { axisKey }) => ({
-    axis: axes[axisKey],
-    channel: channels[axisKey],
-  }),
-  (a, b) => a.axis === b.axis && a.channel === b.channel,
+// useXAxis returns the x-axis configuration, with the kind the Core keeps in step with
+// the x channel.
+export const useXAxis = Scope.bindHook(
+  createSelector<lineplot.XAxis, XAxisParams>(({ axes }, { axisKey }) => axes[axisKey]),
 );
 
-const useResolvedXAxis = (params: XAxisParams): lineplot.Axis => {
-  const { axis, channel } = useXAxisBase({
-    key: params.key,
-    axisKey: params.axisKey,
-  });
-  const { data: dataType } = Channel.useResultDataType(
-    channel > 0 ? { key: channel } : null,
-  );
-  if (axis.type != null) return axis;
-  let type: lineplot.TickType = "linear";
-  if (channel == 0 || dataType == null || dataType.equals(DataType.TIMESTAMP))
-    type = "time";
-  return { ...axis, type };
-};
-
-// useXAxis returns the x-axis configuration with its tick type resolved:
-// a null stored type is derived from the plotted channel's data type (timestamp
-// maps to time, otherwise linear), defaulting to time while the channel loads.
-// A non-null stored type is an explicit user override.
-export const useXAxis = Scope.bindHook(useResolvedXAxis);
-
 interface YAxisReturn {
-  axis: lineplot.Axis;
+  axis: lineplot.YAxis;
   channels: lineplot.Channels[lineplot.YAxisKey];
   lineKeys: string[];
 }

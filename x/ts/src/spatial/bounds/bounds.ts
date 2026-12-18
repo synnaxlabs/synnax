@@ -104,10 +104,11 @@ export const equals = <T extends numeric.Value = number>(
   const b = asGiven(_b);
   return a.lower === b.lower && a.upper === b.upper;
 };
-/** @returns a, with lower and upper swapped when lower is greater. */
+/** @returns the bounds, with lower and upper swapped when lower is greater. */
 export const makeValid = <T extends numeric.Value = number>(
-  a: Bounds<T>,
+  crude: Crude<T>,
 ): Bounds<T> => {
+  const a = Array.isArray(crude) ? asGiven(crude) : crude;
   if (a.lower > a.upper) return { lower: a.upper, upper: a.lower };
   return a;
 };

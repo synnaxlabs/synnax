@@ -1436,6 +1436,45 @@ var _ = Describe("Layer", func() {
 		},
 	)
 
+	It(
+		"Should store nothing under a wrong secrets key on the first start after upgrade",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			alice := userv0.User{Key: uuid.New(), Username: "alice"}
+			hash := MustSucceed(
+				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+			)
+			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
+				Set(ctx, &ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
+			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+			Expect(
+				gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &alice),
+			).
+				To(Succeed())
+			Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
+				ctx,
+				&authv0.SecureCredentials{Username: "alice", Password: hash},
+			)).To(Succeed())
+			// the secrets of the Core before the upgrade, under the right key
+			Expect(secret.CheckEncryptionKey(ctx, node.DB, secret.EncryptionKey{1})).
+				To(Succeed())
+			Expect(svclayer.Open(ctx, node, service.LayerConfig{
+				SecretsKey: secret.EncryptionKey{2},
+			})).Error().To(MatchError(ContainSubstring(
+				"the secrets key does not match the key that encrypted",
+			)))
+			Expect(node.DB.Get([]byte("sy_password_data_key"))).
+				Error().To(MatchError(query.ErrNotFound))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
+				Variant: auth.PasswordProof{
+					Credentials: auth.Credentials{Username: "alice", Password: "p"},
+				},
+			}))
+			Expect(session.Subject).To(Equal(alice.ResourceID()))
+		},
+	)
+
 	// Regression: the composition pass converts data staged by services that open
 	// after the panel table (project layouts, task re-key mapping). Running the
 	// conversion inside the panel table's own chain silently produced zero panels,

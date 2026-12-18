@@ -142,14 +142,14 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return openCipher(ctx, db, k, "sy_secret_data_key")
+	return OpenCipher(ctx, db, k, "sy_secret_data_key")
 }
 
-// openCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
+// OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key, so callers must not
 // make first calls for the same dataKeyKey at once. It returns an error when k cannot
 // decrypt the stored data key.
-func openCipher(
+func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,

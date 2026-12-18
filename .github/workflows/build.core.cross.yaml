@@ -125,7 +125,7 @@ jobs:
           GOOS: ${{ matrix.goos }}
           OUT: ${{ runner.temp }}/core
         run: |
-          go build -o "$OUT/synnax$EXE" .
+          ./go.sh build -o "$OUT/synnax$EXE" .
           if [ "$FREIGHTER" = true ]; then
             go -C ../freighter/integration build -o "$OUT/freighter$EXE" .
           fi

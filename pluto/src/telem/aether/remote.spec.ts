@@ -280,6 +280,23 @@ describe("remote", () => {
         .toBe(`valve ${NEWEST}: open, 3.5 bar!`);
     });
 
+    it("should read a bytes channel as text", async () => {
+      const core = createCore({ text: (i) => `sample ${i}` });
+      const { key } = core.data[0];
+      core.retype(key, DataType.BYTES);
+      const source = createString(connect(core), key);
+      await expect.poll(() => source.value().data, POLL).toBe(`sample ${NEWEST}`);
+    });
+
+    // A one-byte sample must read as its text "7", not as its byte value 55.
+    it("should read the text of a bytes channel as a number", async () => {
+      const core = createCore({ text: () => "7" });
+      const { key } = core.data[0];
+      core.retype(key, DataType.BYTES);
+      const source = createNumber(connect(core), key);
+      await expect.poll(() => source.value().data, POLL).toBe(7);
+    });
+
     it("should read a numeric channel as text", async () => {
       const core = createCore();
       const { key } = core.data[0];

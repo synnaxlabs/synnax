@@ -1496,6 +1496,73 @@ TEST_F(TaskManagerTest, AnswersAStartSentWhileItBoots) {
     EXPECT_TRUE(s.details.running);
 }
 
+/// @brief a task that writes no status and records its stop.
+class StopFlagTask final : public Task {
+    const std::shared_ptr<std::atomic<bool>> stopped;
+
+public:
+    explicit StopFlagTask(std::shared_ptr<std::atomic<bool>> stopped):
+        stopped(std::move(stopped)) {}
+
+    [[nodiscard]] std::string name() const override { return "stop flag"; }
+
+    void exec(synnax::task::Command &, x::breaker::Breaker &) override {}
+
+    void stop(bool) override { *this->stopped = true; }
+};
+
+/// @brief builds stop flag tasks, and runs at_boot from the boot of the factories,
+/// after the task manager read the tasks.
+class BootHookFactory final : public Factory {
+    const std::function<void()> at_boot;
+
+public:
+    const std::shared_ptr<std::atomic<bool>>
+        stopped = std::make_shared<std::atomic<bool>>(false);
+
+    explicit BootHookFactory(std::function<void()> at_boot):
+        at_boot(std::move(at_boot)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->at_boot();
+        return {};
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        return {std::make_unique<StopFlagTask>(this->stopped), true};
+    }
+};
+
+/// @brief it should remove a task deleted after it read the tasks and before it
+/// served.
+TEST_F(TaskManagerTest, RemovesATaskDeletedWhileItBoots) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    store_status(client, task, synnax::status::VARIANT_SUCCESS, "Started task", true);
+    auto factory = std::make_unique<BootHookFactory>([&] {
+        // The boot deploy writes this status after it checks the stored config, so a
+        // delete after it reaches the task manager only through the stream.
+        WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+            return s.message == "Task stopped";
+        });
+        ASSERT_NIL(rack.tasks.del(task.key));
+    });
+    const auto stopped = factory->stopped;
+    start_manager(std::move(factory));
+    ASSERT_EVENTUALLY_TRUE(stopped->load());
+}
+
 /// @brief it should stop a task with no live instance left running when the Core
 /// connection dropped, and say that the connection dropped, not that the Driver
 /// restarted.

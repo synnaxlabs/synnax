@@ -113,33 +113,34 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class EdgeTag(BaseModel):
-    """Is a single tag published by a Sparkplug B edge node task.
+class NoneEdgeCommand(BaseModel):
+    """Rejects writes to the tag."""
 
-    Attributes:
-        key: Uniquely identifies the tag within the task.
-        disabled: Is true when the tag is excluded from the task.
-        name: Is the Sparkplug B name of the tag.
-        channel: Is the Synnax channel whose value the tag publishes.
-        tag_type: Is the Sparkplug B data type the tag is published as.
-        command_channel: Is the Synnax channel that takes values written to the tag.
-            Zero when the tag rejects writes.
-        command_channel_name: Is the name of the command channel that the Console
-            creates at configure when the tag has none. Absent when the tag rejects
-            writes.
+    type: Literal["none"] = "none"
+
+
+class ChannelEdgeCommand(BaseModel):
+    """Writes values written to the tag to an existing channel."""
+
+    type: Literal["channel"] = "channel"
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+
+
+class CreateEdgeCommand(BaseModel):
+    """Names a command channel that does not exist yet. The Console creates it at
+    configure and stores its key in a channel command. The Core refuses to configure a
+    tag that still holds this command.
     """
 
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    disabled: bool = False
-    name: str = ""
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    tag_type: SparkplugDataType = "double"
-    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    command_channel_name: str | None = None
+    type: Literal["create"] = "create"
+    name: str = Field(min_length=1)
 
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+
+# Is how an edge tag takes values written to it.
+EdgeCommand = Annotated[
+    NoneEdgeCommand | ChannelEdgeCommand | CreateEdgeCommand,
+    Field(discriminator="type"),
+]
 
 
 class PlainReadEntry(BaseReadEntry):
@@ -206,24 +207,24 @@ WriteTarget = Annotated[
 ]
 
 
-class EdgeConfig(task.StartConfig):
-    """Configures a Sparkplug B edge node task, which publishes Synnax channels as the
-    tags of one edge node and writes inbound tag commands to Synnax channels.
+class EdgeTag(BaseModel):
+    """Is a single tag published by a Sparkplug B edge node task.
 
     Attributes:
-        device: Is the key of the MQTT broker to publish to, if any.
-        group: Is the Sparkplug group ID of the edge node.
-        edge_node: Is the Sparkplug edge node ID.
-        authority: Is the control authority, from 0 to 255, of the writes that inbound
-            tag commands make.
-        tags: Contains the tags the edge node publishes.
+        key: Uniquely identifies the tag within the task.
+        disabled: Is true when the tag is excluded from the task.
+        name: Is the Sparkplug B name of the tag.
+        channel: Is the Synnax channel whose value the tag publishes.
+        tag_type: Is the Sparkplug B data type the tag is published as.
+        command: Is how the tag takes values written to it.
     """
 
-    device: broker.Key | None = None
-    group: str = ""
-    edge_node: str = ""
-    authority: control.Authority = Field(default=control.Authority(0), ge=0, le=255)
-    tags: list[EdgeTag] = Field(default_factory=list)
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    name: str = ""
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    tag_type: SparkplugDataType = "double"
+    command: EdgeCommand = Field(default_factory=lambda: NoneEdgeCommand(type="none"))
 
     @_override
     def __hash__(self) -> int:
@@ -258,6 +259,30 @@ class WriteConfig(task.StartConfig):
 
     device: broker.Key | None = None
     targets: list[WriteTarget] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class EdgeConfig(task.StartConfig):
+    """Configures a Sparkplug B edge node task, which publishes Synnax channels as the
+    tags of one edge node and writes inbound tag commands to Synnax channels.
+
+    Attributes:
+        device: Is the key of the MQTT broker to publish to, if any.
+        group: Is the Sparkplug group ID of the edge node.
+        edge_node: Is the Sparkplug edge node ID.
+        authority: Is the control authority, from 0 to 255, of the writes that inbound
+            tag commands make.
+        tags: Contains the tags the edge node publishes.
+    """
+
+    device: broker.Key | None = None
+    group: str = ""
+    edge_node: str = ""
+    authority: control.Authority = Field(default=control.Authority(0), ge=0, le=255)
+    tags: list[EdgeTag] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

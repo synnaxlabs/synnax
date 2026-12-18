@@ -72,33 +72,67 @@ type ScanConfigZSchema = typeof scanConfigZSchema;
 export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-const edgeTagZSchema = z.object({
-  /** key uniquely identifies the tag within the task. */
-  key: z.string().default(id.create),
-  /** disabled is true when the tag is excluded from the task. */
-  disabled: z.boolean().default(false),
-  /** name is the Sparkplug B name of the tag. */
-  name: z.string().default(""),
-  /** channel is the Synnax channel whose value the tag publishes. */
-  channel: channel.keyZ.default(0),
-  /** tagType is the Sparkplug B data type the tag is published as. */
-  tagType: sparkplugDataTypeZ.default("double"),
-  /**
-   * commandChannel is the Synnax channel that takes values written to the tag. Zero
-   * when the tag rejects writes.
-   */
-  commandChannel: channel.keyZ.default(0),
-  /**
-   * commandChannelName is the name of the command channel that the Console creates at
-   * configure when the tag has none. Absent when the tag rejects writes.
-   */
-  commandChannelName: zod.nullToUndefined(z.string()),
+
+const noneEdgeCommandZSchema = z.object({
+  type: z.literal("none"),
 });
-type EdgeTagZSchema = typeof edgeTagZSchema;
-export interface EdgeTagZ extends EdgeTagZSchema {}
-/** EdgeTag is a single tag published by a Sparkplug B edge node task. */
-export const edgeTagZ: EdgeTagZ = edgeTagZSchema;
-export interface EdgeTag extends z.infer<typeof edgeTagZ> {}
+type NoneEdgeCommandZSchema = typeof noneEdgeCommandZSchema;
+export interface NoneEdgeCommandZ extends NoneEdgeCommandZSchema {}
+/** NoneEdgeCommand rejects writes to the tag. */
+export const noneEdgeCommandZ: NoneEdgeCommandZ = noneEdgeCommandZSchema;
+export interface NoneEdgeCommand extends z.infer<typeof noneEdgeCommandZ> {}
+
+const channelEdgeCommandZSchema = z.object({
+  type: z.literal("channel"),
+  /** channel is the Synnax channel that takes values written to the tag. */
+  channel: channel.keyZ,
+});
+type ChannelEdgeCommandZSchema = typeof channelEdgeCommandZSchema;
+export interface ChannelEdgeCommandZ extends ChannelEdgeCommandZSchema {}
+/** ChannelEdgeCommand writes values written to the tag to an existing channel. */
+export const channelEdgeCommandZ: ChannelEdgeCommandZ = channelEdgeCommandZSchema;
+export interface ChannelEdgeCommand extends z.infer<typeof channelEdgeCommandZ> {}
+
+const createEdgeCommandZSchema = z.object({
+  type: z.literal("create"),
+  /** name is the name of the command channel to create. */
+  name: z.string().min(1, "Name is required"),
+});
+type CreateEdgeCommandZSchema = typeof createEdgeCommandZSchema;
+export interface CreateEdgeCommandZ extends CreateEdgeCommandZSchema {}
+/**
+ * CreateEdgeCommand names a command channel that does not exist yet. The Console
+ * creates it at configure and stores its key in a channel command. The Core refuses to
+ * configure a tag that still holds this command.
+ */
+export const createEdgeCommandZ: CreateEdgeCommandZ = createEdgeCommandZSchema;
+export interface CreateEdgeCommand extends z.infer<typeof createEdgeCommandZ> {}
+
+export const EDGE_COMMAND_TYPES = ["none", "channel", "create"] as const;
+const edgeCommandTypeZSchema = z.enum(EDGE_COMMAND_TYPES);
+type EdgeCommandTypeZSchema = typeof edgeCommandTypeZSchema;
+export interface EdgeCommandTypeZ extends EdgeCommandTypeZSchema {}
+export const edgeCommandTypeZ: EdgeCommandTypeZ = edgeCommandTypeZSchema;
+export type EdgeCommandType = z.infer<typeof edgeCommandTypeZ>;
+
+const edgeCommandZSchema = z.discriminatedUnion("type", [
+  noneEdgeCommandZ,
+  channelEdgeCommandZ,
+  createEdgeCommandZ,
+]);
+type EdgeCommandZSchema = typeof edgeCommandZSchema;
+export interface EdgeCommandZ extends EdgeCommandZSchema {}
+/** EdgeCommand is how an edge tag takes values written to it. */
+export const edgeCommandZ: EdgeCommandZ = edgeCommandZSchema;
+export type EdgeCommand = NoneEdgeCommand | ChannelEdgeCommand | CreateEdgeCommand;
+
+export const EDGE_COMMAND_SCHEMAS: {
+  [K in EdgeCommandType]: z.ZodType<Extract<EdgeCommand, { type: K }>>;
+} = {
+  none: noneEdgeCommandZ,
+  channel: channelEdgeCommandZ,
+  create: createEdgeCommandZ,
+};
 
 const plainReadEntryZSchema = baseReadEntryZ.extend({
   type: z.literal("plain"),
@@ -249,18 +283,25 @@ export const WRITE_TARGET_SCHEMAS: {
   plain: plainWriteTargetZ,
   sparkplug: sparkplugWriteTargetZ,
 };
-
-const edgeConfigZSchema = task.startConfigZ.extend({
-  device: zod.nullToUndefined(mqttBroker.keyZ),
-  group: z.string().default(""),
-  edgeNode: z.string().default(""),
-  authority: control.authorityZ.default(0),
-  tags: edgeTagZ.array().default(() => []),
+const edgeTagZSchema = z.object({
+  /** key uniquely identifies the tag within the task. */
+  key: z.string().default(id.create),
+  /** disabled is true when the tag is excluded from the task. */
+  disabled: z.boolean().default(false),
+  /** name is the Sparkplug B name of the tag. */
+  name: z.string().default(""),
+  /** channel is the Synnax channel whose value the tag publishes. */
+  channel: channel.keyZ.default(0),
+  /** tagType is the Sparkplug B data type the tag is published as. */
+  tagType: sparkplugDataTypeZ.default("double"),
+  /** command is how the tag takes values written to it. */
+  command: edgeCommandZ.prefault({ type: "none" }),
 });
-type EdgeConfigZSchema = typeof edgeConfigZSchema;
-export interface EdgeConfigZ extends EdgeConfigZSchema {}
-export const edgeConfigZ: EdgeConfigZ = edgeConfigZSchema;
-export interface EdgeConfig extends z.infer<typeof edgeConfigZ> {}
+type EdgeTagZSchema = typeof edgeTagZSchema;
+export interface EdgeTagZ extends EdgeTagZSchema {}
+/** EdgeTag is a single tag published by a Sparkplug B edge node task. */
+export const edgeTagZ: EdgeTagZ = edgeTagZSchema;
+export interface EdgeTag extends z.infer<typeof edgeTagZ> {}
 
 const readConfigZSchema = task.persistConfigZ.extend({
   device: zod.nullToUndefined(mqttBroker.keyZ),
@@ -279,3 +320,15 @@ type WriteConfigZSchema = typeof writeConfigZSchema;
 export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
+
+const edgeConfigZSchema = task.startConfigZ.extend({
+  device: zod.nullToUndefined(mqttBroker.keyZ),
+  group: z.string().default(""),
+  edgeNode: z.string().default(""),
+  authority: control.authorityZ.default(0),
+  tags: edgeTagZ.array().default(() => []),
+});
+type EdgeConfigZSchema = typeof edgeConfigZSchema;
+export interface EdgeConfigZ extends EdgeConfigZSchema {}
+export const edgeConfigZ: EdgeConfigZ = edgeConfigZSchema;
+export interface EdgeConfig extends z.infer<typeof edgeConfigZ> {}

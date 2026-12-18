@@ -898,10 +898,8 @@ func (l *live) end() {
 type streamer struct {
 	requests *confluence.Stream[framer.StreamerRequest]
 	routines io.Closer
-	// acked closes once the streamer opens or closes. err is set before, when it
-	// closes first.
+	// acked closes once the streamer opens or closes.
 	acked chan struct{}
-	err   error
 }
 
 // close waits for the streamer to exit after it ends its requests. An exit caused by
@@ -920,9 +918,9 @@ type opening struct {
 	err      error
 }
 
-// ready asks run for a streamer and waits until it opens or ctx ends. It returns the
-// error of the streamer that it replaces, or of the open. It must not be called after
-// stop.
+// ready asks run for a streamer and waits until it opens or closes, or ctx ends. It
+// returns the error of the streamer that it replaces, or of the open. It must not be
+// called after stop.
 func (l *live) ready(ctx context.Context) error {
 	opened := make(chan opening)
 	l.opens <- opened
@@ -932,7 +930,7 @@ func (l *live) ready(ctx context.Context) error {
 	}
 	select {
 	case <-o.streamer.acked:
-		return o.streamer.err
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -1008,14 +1006,11 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 	l.mu.Lock()
 	l.closed = false
 	l.mu.Unlock()
-	sCtx.Go(func(ctx context.Context) error {
+	sCtx.Go(func(context.Context) error {
 		defer l.end()
-		if _, ok := <-responses.Outlet(); !ok {
-			s.err = errors.Join(
-				errors.New("the live stream closed before opening"),
-				ctx.Err(),
-			)
-		}
+		// A streamer that closes before its ack fails the attempt as any closed
+		// streamer does.
+		<-responses.Outlet()
 		close(s.acked)
 		for res := range responses.Outlet() {
 			l.receive(res.Frame)

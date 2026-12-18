@@ -78,6 +78,9 @@ class WriteTaskSink final : public common::Sink {
     std::vector<Request> requests;
     /// @brief the message writer of each enabled endpoint.
     std::vector<driver::icd::Writer> writers;
+    /// @brief true for each enabled endpoint that may get a command again after the
+    /// device may have run it, parallel to writers.
+    std::vector<bool> idempotent;
     RetryConfig retry_cfg;
     /// @brief guards retries and stopping.
     std::mutex mu;
@@ -103,12 +106,15 @@ public:
     /// @param processor the shared HTTP processor for executing requests.
     /// @param requests the request of each enabled endpoint, parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
+    /// @param idempotent true for each enabled endpoint that may get a command again
+    /// after the device may have run it, as idempotent_endpoints returns them.
     /// @param retry_cfg how the sink sends a command again after a temporary failure.
     WriteTaskSink(
         std::vector<synnax::channel::Key> cmd_keys,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
         std::vector<driver::icd::Writer> writers,
+        std::vector<bool> idempotent,
         RetryConfig retry_cfg = {}
     );
 
@@ -122,7 +128,9 @@ public:
     /// frame, and the other endpoints still send theirs. After a temporary failure,
     /// the sink sends the latest command of the endpoint again in the background, with
     /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
-    /// command, or the retry window ends.
+    /// command, or the retry window ends. A command that reached the device is sent
+    /// again only when its endpoint is idempotent, or after a 408, 429, or 503, since
+    /// the device may have run it. Otherwise the sink drops it.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
     /// failure. Its type is that of the first failure that is not temporary. When a
@@ -176,6 +184,11 @@ build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 );
+
+/// @returns true for each enabled endpoint that may get a command again after the
+/// device may have run it: an endpoint marked idempotent, or one whose method is.
+[[nodiscard]] std::vector<bool>
+idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints);
 
 /// @brief builds the request of each enabled write endpoint. A request carries the
 /// content type of the message format of its writer.

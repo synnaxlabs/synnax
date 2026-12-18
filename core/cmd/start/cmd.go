@@ -134,7 +134,7 @@ func run(cmd *cobra.Command, opts Options) error {
 		}
 	})
 
-	cfg, err := GetCoreConfigFromViper(ins)
+	cfg, err := GetCoreConfigFromViper(ins, defaultServiceConfigPath)
 	if err != nil {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
@@ -194,8 +194,12 @@ func readLicenseKey() (string, error) {
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
 // the defaults. This is used by the Windows service to start the Core with the config
-// loaded from a YAML file.
-func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
+// loaded from a YAML file. serviceConfigPath is the config file of the Core service,
+// or an empty string for none.
+func GetCoreConfigFromViper(
+	ins alamos.Instrumentation,
+	serviceConfigPath string,
+) (CoreConfig, error) {
 	factoryCfg := cert.BuildCertFactoryConfig(ins)
 	listeners, err := listener.Parse()
 	if err != nil {
@@ -211,12 +215,87 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	if err != nil {
 		return CoreConfig{}, errors.Mark(err, validate.ErrValidation)
 	}
-	var secretsKey secret.EncryptionKey
-	if v := viper.GetString(FlagSecretsKey); v != "" {
-		if secretsKey, err = secret.ParseEncryptionKey(v); err != nil {
-			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", FlagSecretsKey)
-		}
+	secretsKey, err := secretsKeyFromViper()
+	if err != nil {
+		return CoreConfig{}, err
 	}
+	durations, err := durationsFromViper()
+	if err != nil {
+		return CoreConfig{}, err
+	}
+	taskWorkerCount, err := taskWorkerCountFromViper()
+	if err != nil {
+		return CoreConfig{}, err
+	}
+	oidcProviders, err := parseOIDCProviders()
+	if err != nil {
+		return CoreConfig{}, err
+	}
+	fips, err := fipsFromViper(ins, serviceConfigPath)
+	if err != nil {
+		return CoreConfig{}, err
+	}
+	cfg := configFromFlags(ins)
+	cfg.fips = fips
+	cfg.licenseKey = licenseKey
+	cfg.listeners = listeners
+	cfg.certFactoryConfig = factoryCfg
+	cfg.secretsKey = secretsKey
+	cfg.slowConsumerTimeout = durations[FlagSlowConsumerTimeout]
+	cfg.sessionIdleTimeout = durations[FlagSessionIdleTimeout]
+	cfg.idempotencyTTL = durations[FlagIdempotencyTTL]
+	cfg.apiKeyMaxLifetime = durations[FlagKeyMaxLifetime]
+	cfg.taskOpTimeout = durations[FlagTaskOpTimeout]
+	cfg.taskPollInterval = durations[FlagTaskPollInterval]
+	cfg.taskShutdownTimeout = durations[FlagTaskShutdownTimeout]
+	cfg.taskWorkerCount = taskWorkerCount
+	cfg.oidcProviders = oidcProviders
+	return defaultCoreConfig().Override(cfg), nil
+}
+
+// configFromFlags returns a CoreConfig with each setting that viper holds as a plain
+// value, which needs no parsing.
+func configFromFlags(ins alamos.Instrumentation) CoreConfig {
+	return CoreConfig{
+		Instrumentation: ins,
+		insecure:        new(viper.GetBool(FlagInsecure)),
+		debug:           new(viper.GetBool(instrumentation.FlagDebug)),
+		autoCert:        new(viper.GetBool(cert.FlagAutoCert)),
+		memBacked:       new(viper.GetBool(FlagMem)),
+		dataPath:        viper.GetString(FlagData),
+		secretsKeyFile:  viper.GetString(FlagSecretsKeyFile),
+		secretsDir:      viper.GetString(FlagSecretsDir),
+		streamPartSize:  viper.GetInt(FlagStreamPartSize),
+		rootCredentials: auth.Credentials{
+			Username: viper.GetString(FlagUsername),
+			Password: viper.GetString(FlagPassword),
+		},
+		noDriver:             new(viper.GetBool(FlagNoDriver)),
+		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
+		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
+		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
+		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
+		authMethods:          authMethodsFromViper(),
+		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
+	}
+}
+
+// secretsKeyFromViper returns the parsed secrets key flag, or a zero key when it is
+// empty.
+func secretsKeyFromViper() (secret.EncryptionKey, error) {
+	v := viper.GetString(FlagSecretsKey)
+	if v == "" {
+		return secret.EncryptionKey{}, nil
+	}
+	key, err := secret.ParseEncryptionKey(v)
+	if err != nil {
+		return key, errors.Wrapf(err, "invalid --%s", FlagSecretsKey)
+	}
+	return key, nil
+}
+
+// durationsFromViper returns the value of each duration flag, by flag name.
+func durationsFromViper() (map[string]time.Duration, error) {
 	durations := make(map[string]time.Duration)
 	for _, flag := range []string{
 		FlagSlowConsumerTimeout,
@@ -229,59 +308,26 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	} {
 		d, err := duration.Parse(viper.GetString(flag))
 		if err != nil {
-			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", flag)
+			return nil, errors.Wrapf(err, "invalid --%s", flag)
 		}
 		durations[flag] = d
 	}
+	return durations, nil
+}
+
+// taskWorkerCountFromViper returns the task worker count flag, which must fit in a
+// uint8.
+func taskWorkerCountFromViper() (uint8, error) {
 	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
 	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
-		return CoreConfig{}, errors.Wrapf(
+		return 0, errors.Wrapf(
 			validate.ErrValidation,
 			"--%s %d is out of range",
 			FlagTaskWorkerCount,
 			taskWorkerCount,
 		)
 	}
-	oidcProviders, err := parseOIDCProviders()
-	if err != nil {
-		return CoreConfig{}, err
-	}
-	return defaultCoreConfig().Override(CoreConfig{
-		Instrumentation:     ins,
-		insecure:            new(viper.GetBool(FlagInsecure)),
-		fips:                new(viper.GetBool(FlagFIPS)),
-		debug:               new(viper.GetBool(instrumentation.FlagDebug)),
-		autoCert:            new(viper.GetBool(cert.FlagAutoCert)),
-		licenseKey:          licenseKey,
-		memBacked:           new(viper.GetBool(FlagMem)),
-		listeners:           listeners,
-		dataPath:            viper.GetString(FlagData),
-		secretsKey:          secretsKey,
-		secretsKeyFile:      viper.GetString(FlagSecretsKeyFile),
-		secretsDir:          viper.GetString(FlagSecretsDir),
-		slowConsumerTimeout: durations[FlagSlowConsumerTimeout],
-		streamPartSize:      viper.GetInt(FlagStreamPartSize),
-		sessionIdleTimeout:  durations[FlagSessionIdleTimeout],
-		idempotencyTTL:      durations[FlagIdempotencyTTL],
-		apiKeyMaxLifetime:   durations[FlagKeyMaxLifetime],
-		rootCredentials: auth.Credentials{
-			Username: viper.GetString(FlagUsername),
-			Password: viper.GetString(FlagPassword),
-		},
-		noDriver:             new(viper.GetBool(FlagNoDriver)),
-		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
-		taskOpTimeout:        durations[FlagTaskOpTimeout],
-		taskPollInterval:     durations[FlagTaskPollInterval],
-		taskShutdownTimeout:  durations[FlagTaskShutdownTimeout],
-		taskWorkerCount:      uint8(taskWorkerCount),
-		certFactoryConfig:    factoryCfg,
-		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
-		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
-		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
-		oidcProviders:        oidcProviders,
-		authMethods:          authMethodsFromViper(),
-		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
-	}), nil
+	return uint8(taskWorkerCount), nil
 }
 
 func parseOIDCProviders() ([]oidc.Provider, error) {

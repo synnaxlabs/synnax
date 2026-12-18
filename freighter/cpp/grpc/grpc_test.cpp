@@ -731,6 +731,24 @@ TEST(testGRPC, testErrFromStatusMapsCodes) {
     }
 }
 
+/// @brief it should map each TLS error for a reply that is not TLS to NO_TLS, and other
+/// TLS errors to UNREACHABLE.
+TEST(testGRPC, testErrFromStatusMapsNoTLS) {
+    const std::vector<std::pair<std::string, x::errors::Error>> cases = {
+        {"error:0A00010B:SSL routines::wrong version number", NO_TLS},
+        {"error:0A0000C6:SSL routines::packet length too long", NO_TLS},
+        {"error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER", NO_TLS},
+        {"error:0A000086:SSL routines::certificate verify failed", UNREACHABLE},
+        {"error:0A000139:SSL routines::record layer failure", UNREACHABLE},
+    };
+    for (const auto &[msg, expected]: cases) {
+        const auto err = priv::err_from_status(
+            ::grpc::Status(::grpc::StatusCode::UNAVAILABLE, msg)
+        );
+        ASSERT_EQ(err.type(), expected.type()) << msg;
+    }
+}
+
 /// @brief it should return nil for an ok status.
 TEST(testGRPC, testErrFromStatusOk) {
     ASSERT_NIL(priv::err_from_status(::grpc::Status::OK));

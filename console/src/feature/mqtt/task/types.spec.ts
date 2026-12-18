@@ -388,7 +388,7 @@ describe("MQTT Edge Task", () => {
         name: "",
         channel: 0,
         tagType: "double",
-        commandChannel: 0,
+        command: { type: "none" },
         disabled: false,
       });
     });

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -95,11 +96,14 @@ var _ = Describe("Channel references", func() {
 				Project: &proj.Key,
 				Name:    "detach",
 				Channels: lineplot.Channels{
-					X1: x,
+					X1: &x,
 					Y1: []channel.Key{gone, kept},
 					Y2: []channel.Key{y2},
 				},
 			})
+			plot.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
+			plot.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
+			plot.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
@@ -134,6 +138,11 @@ var _ = Describe("Channel references", func() {
 				v8.LineKey(plot.Key, lineplot.YAxisKeyY2, y2, 0),
 			}))
 			Expect(res.Lines[0].StrokeWidth).To(Equal(7.0))
+			Expect(res.Axes.X1.Kind).To(Equal(lineplot.XAxisKind{
+				Variant: lineplot.TimeXAxisKind{Mode: lineplot.TimeModeAbsolute},
+			}))
+			Expect(res.Axes.X1.Bounds).To(BeNil())
+			Expect(res.Axes.X1.ManualBounds).To(Equal(lineplot.ManualBounds{}))
 		},
 	)
 

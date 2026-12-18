@@ -32,8 +32,10 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
   pass.
 - The `preview` label deploys a live Core with the Console for the PR, and each push
   while the label stays deploys it again. Add it when the PR changes the Console UI or
-  needs a live Core to review. `preview/docs`, `preview/foundation`, `preview/landing`,
-  and `preview/portal` do the same for each site on Vercel.
+  needs a live Core to review. Add `preview/devices` too when the review needs the
+  Driver with simulated devices and tasks. Such a preview uses twice the memory.
+  `preview/docs`, `preview/foundation`, `preview/landing`, and `preview/portal` do the
+  same for each site on Vercel.
 - A PR never bumps a version. Every manifest carries `0.0.0`, and Release resolves each
   version from Git tags.
 
