@@ -15,7 +15,13 @@ from freighter import Empty, UnaryClient
 from synnax import group as group_, task
 from synnax.group import member as group_member
 from synnax.opcua.server import actions_gen
-from synnax.opcua.server.browse import BROWSE_COMMAND_TYPE, SCAN_TYPE, BrowseResult
+from synnax.opcua.server.browse import (
+    BROWSE_COMMAND_TYPE,
+    BROWSE_VARIABLES_COMMAND_TYPE,
+    SCAN_TYPE,
+    BrowseResult,
+    BrowseVariablesResult,
+)
 from synnax.opcua.server.types_gen import (
     Cursor,
     Key,
@@ -263,15 +269,67 @@ class Client:
         :raises TimeoutError: If the Driver does not answer in time.
         :raises ValueError: If the client was built without the task client.
         """
+        status, data = self._execute_scan_command(
+            server,
+            BROWSE_COMMAND_TYPE,
+            {"node_id": node_id, "field": field},
+            timeout,
+        )
+        warning = status.description if status.variant == VARIANT_WARNING else None
+        return BrowseResult.model_validate(
+            {
+                "nodes": data.get("channels") or [],
+                "truncated": data.get("truncated", False),
+                "warning": warning,
+            }
+        )
+
+    def browse_variables(
+        self,
+        server: Key | Server,
+        *,
+        node_id: str = "",
+        timeout: CrudeTimeSpan = 30,
+    ) -> BrowseVariablesResult:
+        """Lists the variables under a node at any depth, through objects but not
+        through variables, with the OPC UA scan task of the rack of the server.
+
+        :param server: The server, or its key.
+        :param node_id: The ID of the node to search under. Empty searches the Objects
+            folder of the server.
+        :param timeout: How long to wait for the Driver to answer.
+        :returns: The variables under the node.
+        :raises NotFoundError: If the server does not exist, or if its rack has no OPC
+            UA scan task.
+        :raises RuntimeError: If the Driver cannot search the node.
+        :raises TimeoutError: If the Driver does not answer in time.
+        :raises ValueError: If the client was built without the task client.
+        """
+        _, data = self._execute_scan_command(
+            server, BROWSE_VARIABLES_COMMAND_TYPE, {"node_id": node_id}, timeout
+        )
+        return BrowseVariablesResult.model_validate(
+            {
+                "variables": data.get("channels") or [],
+                "truncated": data.get("truncated", False),
+                "skipped": data.get("skipped") or [],
+            }
+        )
+
+    def _execute_scan_command(
+        self,
+        server: Key | Server,
+        type_: str,
+        args: dict[str, str],
+        timeout: CrudeTimeSpan,
+    ) -> tuple[task.Status, dict[str, Any]]:
         if self._tasks is None:
-            raise ValueError("browse needs a client built with the task client")
+            raise ValueError(f"{type_} needs a client built with the task client")
         if not isinstance(server, Server):
             server = self.retrieve(server)
         scan = self._tasks.retrieve(type=SCAN_TYPE, rack=server.rack, one=True)
         status = scan.execute_command_sync(
-            BROWSE_COMMAND_TYPE,
-            args={"device": str(server.key), "node_id": node_id, "field": field},
-            timeout=timeout,
+            type_, args={"device": str(server.key), **args}, timeout=timeout
         )
         if status.variant == VARIANT_ERROR:
             raise RuntimeError(
@@ -281,12 +339,5 @@ class Client:
             )
         data = status.details.data if status.details is not None else None
         if not isinstance(data, dict):
-            raise RuntimeError("The Driver answered the browse without its nodes")
-        warning = status.description if status.variant == VARIANT_WARNING else None
-        return BrowseResult.model_validate(
-            {
-                "nodes": data.get("channels") or [],
-                "truncated": data.get("truncated", False),
-                "warning": warning,
-            }
-        )
+            raise RuntimeError(f"The Driver answered the {type_} command with no data")
+        return status, data

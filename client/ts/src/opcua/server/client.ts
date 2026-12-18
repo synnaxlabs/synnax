@@ -7,15 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, type record, TimeSpan } from "@synnaxlabs/x";
 
 import { group } from "@/group";
 import { createOf, reduceAll } from "@/opcua/server/actions";
 import {
   BROWSE_COMMAND_TYPE,
+  BROWSE_VARIABLES_COMMAND_TYPE,
   type BrowseParams,
   type BrowseResult,
   browseResultZ,
+  type BrowseVariablesParams,
+  type BrowseVariablesResult,
+  browseVariablesResultZ,
   SCAN_TYPE,
   scanSchemas,
 } from "@/opcua/server/browse";
@@ -63,6 +67,14 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {
   tasks: task.Client;
+}
+
+type ServerRef = Key | { key: Key; rack: rack.Key };
+
+interface ScanCommand {
+  type: string;
+  args: record.Unknown;
+  timeout: CrudeTimeSpan;
 }
 
 /**
@@ -122,9 +134,44 @@ export class Client extends statused.Client<
    * or once the timeout passes.
    */
   async browse(
-    server: Key | { key: Key; rack: rack.Key },
+    server: ServerRef,
     { nodeId = "", field = "", timeout = TimeSpan.seconds(10) }: BrowseParams = {},
   ): Promise<BrowseResult> {
+    const reply = await this.executeScanCommand(server, {
+      type: BROWSE_COMMAND_TYPE,
+      args: { node_id: nodeId, field },
+      timeout,
+    });
+    const result: BrowseResult = browseResultZ.parse(reply.details.data);
+    if (reply.variant === "warning") result.warning = reply.description;
+    return result;
+  }
+
+  /**
+   * Lists the variables under a node at any depth, through objects but not through
+   * variables, with the OPC UA scan task of the rack of the server.
+   * @param server - The server, or its key.
+   * @throws {NotFoundError} if the server does not exist, or if its rack has no OPC UA
+   * scan task.
+   * @throws {Error} with the status of the reply if the Driver cannot search the node,
+   * or once the timeout passes.
+   */
+  async browseVariables(
+    server: ServerRef,
+    { nodeId = "", timeout = TimeSpan.seconds(30) }: BrowseVariablesParams = {},
+  ): Promise<BrowseVariablesResult> {
+    const reply = await this.executeScanCommand(server, {
+      type: BROWSE_VARIABLES_COMMAND_TYPE,
+      args: { node_id: nodeId },
+      timeout,
+    });
+    return browseVariablesResultZ.parse(reply.details.data);
+  }
+
+  private async executeScanCommand(
+    server: ServerRef,
+    { type, args, timeout }: ScanCommand,
+  ): Promise<task.Status<(typeof scanSchemas)["statusData"]>> {
     const { key, rack } =
       typeof server === "string" ? await this.retrieve(server) : server;
     const scan = await this.tasks.retrieve({
@@ -134,13 +181,11 @@ export class Client extends statused.Client<
       schemas: scanSchemas,
     });
     const reply = await scan.executeCommandSync({
-      type: BROWSE_COMMAND_TYPE,
-      args: { device: key, node_id: nodeId, field },
+      type,
+      args: { device: key, ...args },
       timeout,
     });
     if (reply.variant === "error") throw status.toError(reply);
-    const result: BrowseResult = browseResultZ.parse(reply.details.data);
-    if (reply.variant === "warning") result.warning = reply.description;
-    return result;
+    return reply;
   }
 }

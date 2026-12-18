@@ -48,18 +48,6 @@ const scannedNodeZ = scannedNodeFieldsZ.transform(withKey);
 
 export interface ScannedNode extends z.infer<typeof scannedNodeZ> {}
 
-// A variable that a search under a folder found, with its browse path below it.
-const foundNodeZ = scannedNodeFieldsZ
-  .extend({ path: z.array(z.string()) })
-  .transform(withKey);
-
-export const browseVariablesResponseZ = z.object({
-  channels: z.array(foundNodeZ),
-  truncated: z.boolean(),
-  /** Why each object under the folder that failed to browse was skipped. */
-  skipped: z.array(z.string()),
-});
-
 export const nodeDetailsZ = z.object({
   node: scannedNodeZ,
   nodeClass: z.string(),

@@ -137,6 +137,38 @@ class TestServerClient:
         assert result.nodes[1].data_type is None
         assert not result.truncated
 
+    def test_browse_variables_missing_server(self, client: sy.Synnax) -> None:
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse_variables(uuid4())
+
+    def test_browse_variables_without_scan_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        server = client.opcua.servers.create(new_server(rack))
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.browse_variables(server)
+
+    def test_browse_variables_paths(self) -> None:
+        result = opcua.server.BrowseVariablesResult.model_validate(
+            {
+                "variables": [
+                    {
+                        "node_id": "ns=2;s=Tank1.Pressure",
+                        "name": "Pressure",
+                        "node_class": "Variable",
+                        "data_type": "float64",
+                        "is_array": False,
+                        "path": ["Tank1", "Pressure"],
+                    }
+                ],
+                "skipped": ["BadNodeIdUnknown"],
+            }
+        )
+        assert result.variables[0].data_type == sy.DataType.FLOAT64
+        assert result.variables[0].path == ["Tank1", "Pressure"]
+        assert not result.truncated
+        assert result.skipped == ["BadNodeIdUnknown"]
+
     def test_create_invalid_endpoint(self, client: sy.Synnax, rack: sy.Rack) -> None:
         server = new_server(rack)
         server.connection.endpoint = "http://localhost:4840"

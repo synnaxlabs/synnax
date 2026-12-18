@@ -21,20 +21,22 @@ export const scanSchemas = {
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 
+const nodeFieldsZ = z.object({
+  nodeId: z.string(),
+  name: z.string(),
+  nodeClass: z.string(),
+  dataType: z.string(),
+  isArray: z.boolean(),
+  field: z.string().default(""),
+});
+
+const toNode = <N extends z.infer<typeof nodeFieldsZ>>({ dataType, ...rest }: N) => ({
+  ...rest,
+  dataType: dataType === "" ? undefined : new DataType(dataType),
+});
+
 /** A node that a browse found under its parent. */
-export const nodeZ = z
-  .object({
-    nodeId: z.string(),
-    name: z.string(),
-    nodeClass: z.string(),
-    dataType: z.string(),
-    isArray: z.boolean(),
-    field: z.string().default(""),
-  })
-  .transform(({ dataType, ...rest }) => ({
-    ...rest,
-    dataType: dataType === "" ? undefined : new DataType(dataType),
-  }));
+export const nodeZ = nodeFieldsZ.transform(toNode);
 
 export interface Node {
   /** The ID of the node, such as ns=2;s=Tank1. */
@@ -73,5 +75,43 @@ export interface BrowseParams {
   /** The member of the structure value of the node whose members to list. */
   field?: string;
   /** How long to wait for the Driver to answer. Defaults to 10 seconds. */
+  timeout?: CrudeTimeSpan;
+}
+
+export const BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables";
+
+const variableZ = nodeFieldsZ.extend({ path: z.array(z.string()) }).transform(toNode);
+
+/** A variable that a search found under a node. */
+export interface Variable extends Node {
+  /** The browse names of the nodes from the searched node to the variable. */
+  path: string[];
+}
+
+export const browseVariablesResultZ = z
+  .object({
+    channels: z.array(variableZ),
+    truncated: z.boolean().default(false),
+    skipped: z.array(z.string()).default([]),
+  })
+  .transform(({ channels, truncated, skipped }) => ({
+    variables: channels,
+    truncated,
+    skipped,
+  }));
+
+/** The variables under a node, at any depth. */
+export interface BrowseVariablesResult {
+  variables: Variable[];
+  /** Whether the Driver stopped at a limit before it found every variable. */
+  truncated: boolean;
+  /** Why the Driver could not browse each object that it skipped. */
+  skipped: string[];
+}
+
+export interface BrowseVariablesParams {
+  /** The ID of the node to search under. Defaults to the Objects folder. */
+  nodeId?: string;
+  /** How long to wait for the Driver to answer. Defaults to 30 seconds. */
   timeout?: CrudeTimeSpan;
 }

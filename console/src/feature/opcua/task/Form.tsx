@@ -244,22 +244,19 @@ const findVariables = async (
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
-  const args = Device.targetArgs(target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
-    const { channels, truncated, skipped } = await Device.executeScanCommand(
-      client,
-      target.rack,
-      {
-        type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
-        args: { ...args, node_id: folder.nodeId },
-        schema: Device.browseVariablesResponseZ,
+    const { variables, truncated, skipped } =
+      await client.opcua.servers.browseVariables(target, {
+        nodeId: folder.nodeId,
         timeout: SEARCH_TIMEOUT,
-      },
-    );
-    channels.forEach(({ path, ...node }) =>
-      search.nodes.push({ ...node, name: [folder.name, ...path].join("_") }),
+      });
+    variables.forEach(({ path, ...node }) =>
+      search.nodes.push({
+        ...Device.toScannedNode(node),
+        name: [folder.name, ...path].join("_"),
+      }),
     );
     search.truncated ||= truncated;
     search.skipped.push(...skipped);
