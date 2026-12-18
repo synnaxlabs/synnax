@@ -208,6 +208,30 @@ var _ = Describe("Leftovers of the old layout", func() {
 		Expect(disk.Exists("1-DELETE-7")).To(BeFalse())
 	})
 
+	It("Should clean every channel directory when the removal of a truncate copy "+
+		"fails, and remove that copy at the next open", func(ctx SpecContext) {
+		id := convert(ctx)
+		// The directory of key 3 sorts after the directory of key 2, which holds the
+		// copy.
+		const orphan = "3/00000000000000ff.seg"
+		writeInPlace(disk, orphan, []byte{1})
+		errs := make(chan error, 1)
+		db, closeDB := openConverted(
+			ctx,
+			WrapFaultyFS(disk, WithFailRemove("2/1-5.truncated.tmp")),
+			cesium.WithIdentity(id),
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		)
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		Expect(errs).To(Receive(beMarked(cesium.ErrCleanFailed)))
+		Expect(disk.Exists(orphan)).To(BeFalse())
+		Expect(disk.Exists("9-DELETE-77")).To(BeTrue())
+		closeDB()
+		reopen(ctx, id)
+		Expect(disk.Exists("2/1-5.truncated.tmp")).To(BeFalse())
+		Expect(disk.Exists("9-DELETE-77")).To(BeFalse())
+	})
+
 	It("Should remove the renamed directories and the truncate copies at an open "+
 		"that holds the identity, and keep every other leftover and each skipped "+
 		"directory", func(ctx SpecContext) {

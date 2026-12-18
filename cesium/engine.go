@@ -864,10 +864,11 @@ func segmentFile(name string) bool {
 // snapshot nor a live record in a part names, and cuts each named segment file to its
 // committed length. It leaves the directory of a key that a part it cannot read can
 // hold, and sends the error of each such part to the error handler. It handles the
-// leftovers of the old layout in each channel directory through leftover. Last, unless
-// the open converted, it removes the directories that an old delete renamed. The old
-// layout reads no file that goes, so an undo after the pass loses no sample. The
-// checkpointer cleans the root.
+// files of old compactions in each channel directory through oldCompaction. Last,
+// unless the open converted, it removes the copies of old truncates and the directories
+// that an old delete renamed, so a leftover that it fails to remove stops no cleanup of
+// a segment file. The old layout reads no file that goes, so an undo after the pass
+// loses no sample. The checkpointer cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[uint64]int64)
 	keep := func(key ChannelKey, seg state.Segment) {
@@ -906,7 +907,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	var detached []string
+	var detached, copies []string
 	for _, info := range infos {
 		if !info.IsDir() {
 			continue
@@ -920,11 +921,17 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 			continue
 		}
 		_, stored := slices.BinarySearch(keys, key)
-		if err = e.orphansOf(key, stored, named, olds); err != nil {
+		if copies, err = e.orphansOf(key, stored, named, olds, copies); err != nil {
 			return err
 		}
 	}
-	if e.converted || len(detached) == 0 {
+	if e.converted {
+		return nil
+	}
+	if err = e.removeCopies(copies); err != nil {
+		return err
+	}
+	if len(detached) == 0 {
 		return nil
 	}
 	for _, name := range detached {
@@ -994,27 +1001,31 @@ func (e *engine) scanSegments(
 // that named gives its identity. stored is true when the head or a part holds a
 // segment of key, and olds holds the old data files that a live segment names. The
 // conversion skipped the directory of any other key, or found no sample in it, so the
-// pass changes no leftover there, and only the open that converts logs them.
+// pass changes no leftover there, and only the open that converts logs them. It returns
+// copies with the copies of old truncates in the directory added.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
 	named map[uint64]int64,
 	olds set.Set[string],
-) error {
+	copies []string,
+) ([]string, error) {
 	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
-		return err
+		return copies, err
 	}
 	changed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
 		if stored || e.converted {
-			moved, err := e.leftover(name, infos, olds)
-			if err != nil {
-				return err
+			switch {
+			case strings.HasSuffix(name, truncatedTmpSuffix):
+				copies = append(copies, name)
+			case strings.HasSuffix(name, convert.TempSuffix),
+				strings.HasSuffix(name, convert.GCSuffix):
+				changed = e.oldCompaction(name, infos, olds) || changed
 			}
-			changed = changed || moved
 		}
 		if !segmentFile(name) {
 			continue
@@ -1025,44 +1036,43 @@ func (e *engine) orphansOf(
 			// No read opens a file that neither the state nor a part names, so no read
 			// handle needs a close first.
 			if err = e.fs.Remove(name); err != nil {
-				return err
+				return copies, err
 			}
 			changed = true
 			continue
 		}
 		if info.Size() > end {
 			if err = e.cut(name, end); err != nil {
-				return err
+				return copies, err
 			}
 		}
 	}
 	if changed {
-		return e.fs.SyncDir(dir)
+		return copies, e.fs.SyncDir(dir)
 	}
-	return nil
+	return copies, nil
 }
 
 // truncatedTmpSuffix is the suffix of the copy of the bytes that an old truncate cuts,
 // which it renames once whole. The data file still holds those bytes.
 const truncatedTmpSuffix = ".truncated.tmp"
 
-// leftover handles name, a file of a channel directory among infos, when it is a
-// leftover of the old layout, and reports whether it changed the directory. Unless the
-// open converted, it removes the copy of an old truncate. It never removes a file of an
-// old compaction.
-func (e *engine) leftover(
-	name string,
-	infos []xfs.FileInfo,
-	olds set.Set[string],
-) (bool, error) {
-	switch {
-	case !e.converted && strings.HasSuffix(name, truncatedTmpSuffix):
-		return true, e.fs.Remove(name)
-	case strings.HasSuffix(name, convert.TempSuffix),
-		strings.HasSuffix(name, convert.GCSuffix):
-		return e.oldCompaction(name, infos, olds), nil
+// removeCopies removes copies, the copies of old truncates that orphansOf found, and
+// syncs the directory of each.
+func (e *engine) removeCopies(copies []string) error {
+	for i, name := range copies {
+		if err := e.fs.Remove(name); err != nil {
+			return err
+		}
+		dir := path.Dir(name)
+		if i+1 < len(copies) && path.Dir(copies[i+1]) == dir {
+			continue
+		}
+		if err := e.fs.SyncDir(dir); err != nil {
+			return err
+		}
 	}
-	return false, nil
+	return nil
 }
 
 // oldCompaction handles name, a file of an old compaction among infos, the files of its
