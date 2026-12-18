@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { label, NotFoundError, query, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -256,6 +256,31 @@ describe("Label.Settings", () => {
     await search(l.name);
     await createTestClient().labels.delete(l.key);
     expect(await screen.findByText("No labels")).toBeTruthy();
+  });
+
+  it("should create a label while the list still holds a deleted label", async () => {
+    const l = await createLabel();
+    await renderLabels();
+    await search(l.name);
+    await clickAndSettle("Create label");
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+      target: { value: createTestLabelName(client) },
+    });
+    // The label's own cache takes the delete before the list does, so the create
+    // renders each line again in that gap.
+    const created = new Promise<void>((resolve) => {
+      const release = client.labels.watch(l.key).onChange(() => {
+        if (!query.Deleted.matches(client.labels.watch(l.key).getCached())) return;
+        release();
+        act(() => fireEvent.click(screen.getByRole("button", { name: "Create" })));
+        resolve();
+      });
+    });
+    await createTestClient().labels.delete(l.key);
+    await created;
+    await waitFor(() =>
+      expect(screen.queryByRole("option", { name: l.name })).toBeNull(),
+    );
   });
 
   it("should not let a user who cannot edit labels change or create them", async () => {
