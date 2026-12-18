@@ -611,10 +611,10 @@ public:
 
     ErrorFrameSource(
         std::vector<x::errors::Error> script,
-        x::errors::Error after,
+        const x::errors::Error &after,
         Authorities auth = {}
     ):
-        script(std::move(script)), after(std::move(after)), auth(std::move(auth)) {}
+        script(std::move(script)), after(after), auth(std::move(auth)) {}
 
     x::errors::Error read(
         x::breaker::Breaker &,
