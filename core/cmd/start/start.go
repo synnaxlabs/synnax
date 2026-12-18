@@ -63,8 +63,13 @@ type CoreConfig struct {
 	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
-	Version  string
-	insecure *bool
+	Version string
+	// ServiceReady returns the channels that close once the service layer can take
+	// clients. The Core opens its server after each one closes.
+	//
+	// [OPTIONAL] - Defaults to the readiness of the Driver and the signals writer.
+	ServiceReady func(*service.Layer) []<-chan struct{}
+	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -104,6 +109,7 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		Version:            version.Get(),
+		ServiceReady:       serviceReady,
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
@@ -216,7 +222,12 @@ func checkIntegrations(v *validate.Validator, field string, values []string) {
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
-		Version:         override.String(c.Version, other.Version),
+		Version: override.String(c.Version, other.Version),
+		ServiceReady: override.If(
+			c.ServiceReady,
+			other.ServiceReady,
+			other.ServiceReady != nil,
+		),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -447,17 +458,18 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
-	if !b.lifetimes.Await(
-		runCtx,
-		b.service.Driver.Ready(),
-		b.service.Signals.Ready(),
-	) {
+	if !b.lifetimes.Await(runCtx, b.cfg.ServiceReady(b.service)...) {
 		return nil
 	}
 	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {
 		return err
 	}
 	return b.serve(runCtx, c.ready)
+}
+
+// serviceReady returns the readiness of the Driver and of the signals writer of l.
+func serviceReady(l *service.Layer) []<-chan struct{} {
+	return []<-chan struct{}{l.Driver.Ready(), l.Signals.Ready()}
 }
 
 // boot holds what one Run of a Core opens.

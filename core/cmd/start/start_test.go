@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -91,6 +92,22 @@ var _ = Describe("Core", func() {
 			Expect(core.Ready()).ToNot(BeClosed())
 			Expect(filepath.Join(data, "VERSION")).ToNot(BeAnExistingFile())
 			Expect(filepath.Join(data, "cesium")).ToNot(BeAnExistingFile())
+		})
+
+		It("Should end a Core that waits for its services", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, true)
+			awaiting := make(chan struct{})
+			core := newCore(start.CoreConfig{
+				ServiceReady: func(*service.Layer) []<-chan struct{} {
+					close(awaiting)
+					return []<-chan struct{}{make(chan struct{})}
+				},
+			})
+			errs := runCore(ctx, core)
+			Eventually(awaiting).WithTimeout(startTimeout).Should(BeClosed())
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Expect(core.Ready()).ToNot(BeClosed())
 		})
 
 		It("Should end a Core that serves clients, and do nothing after", func(
