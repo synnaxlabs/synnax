@@ -54,10 +54,13 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 		return emitKindCast(ctx, from, to)
 	}
 	// The wider of the two types holds the value while it converts. On a tie, the
-	// source type keeps the sign that the value was read with.
+	// source type keeps the sign that the value was read with. A signed source scales
+	// as signed, also when the target is a wider unsigned type.
 	wide := to
 	if width(from) >= width(to) {
 		wide = from
+	} else if from.IsSignedInteger() && to.IsUnsignedInteger() {
+		wide = lo.Ternary(to.Is64Bit(), types.I64(), types.I32())
 	}
 	wide.Unit = from.Unit
 	if err := emitKindCast(ctx, from, wide); err != nil {
