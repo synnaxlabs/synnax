@@ -168,14 +168,14 @@ const normalizeIdentifier = (body: string): string => {
   return `${type}=${identifier}`;
 };
 
-// A URI with a malformed escape, such as a bare '%', reads as written.
-const decodeNamespace = (encoded: string): string => {
-  try {
-    return decodeURIComponent(encoded);
-  } catch {
-    return encoded;
-  }
-};
+// Decodes each run of %XX escapes as UTF-8 with U+FFFD for bad bytes, and keeps any
+// other '%' as written, as Python's unquote does.
+const decodeNamespace = (encoded: string): string =>
+  encoded.replace(/(?:%[0-9a-fA-F]{2})+/g, (run) =>
+    new TextDecoder().decode(
+      Uint8Array.from(run.slice(1).split("%"), (h) => parseInt(h, 16)),
+    ),
+  );
 
 // The form that the Core stores a node ID in: no namespace for namespace 0, nsu=<uri>
 // for a namespace URI, and ns=<index> only while the binding is unresolved.
