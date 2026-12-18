@@ -13,6 +13,14 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Power } from "@/schematic/node/power";
+import {
+  equals,
+  expectHandlesInBox,
+  hiddenWhen,
+  lookOf,
+  parseDrawing,
+  specOf,
+} from "@/schematic/testutil";
 
 /** TEST is the battery and test electronics, in the board's order. */
 const TEST = [
@@ -98,37 +106,12 @@ const handlesOf = (name: string): Array<[string, location.Outer]> =>
     ["2", "right"],
   ];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const parse = (spec: schematic.symbol.Spec): Document =>
-  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-
-const at = (state: string, value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state,
-  values: [value],
-});
-
-/** hidden returns when each look hides the part with the key. */
-const hidden = (spec: schematic.symbol.Spec, part: string) =>
-  spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected a look keyed ${key}`);
-  return look;
-};
-
 /** handleAt returns where the handle with the key sits in the drawing, in its units. */
 const handleAt = (
   spec: schematic.symbol.Spec,
   key: string,
 ): { x: number; y: number } => {
-  const [, , w, h] = (parse(spec).documentElement.getAttribute("viewBox") ?? "")
+  const [, , w, h] = (parseDrawing(spec).documentElement.getAttribute("viewBox") ?? "")
     .split(" ")
     .map(Number);
   const handle = spec.handles.find((hd) => hd.key === key);
@@ -166,16 +149,11 @@ describe("Power", () => {
 
     it("should put each handle where its wires end", () => {
       expect(spec.handles.map((h) => [h.key, h.orientation])).toEqual(handlesOf(name));
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
 
     it(`should draw in at most ${SHAPES} shapes, with no mask or clip path`, () => {
-      const svg = parse(spec);
+      const svg = parseDrawing(spec);
       expect(
         svg.querySelectorAll("path, circle, ellipse, rect, line, polygon, text").length,
       ).toBeLessThanOrEqual(SHAPES);
@@ -190,7 +168,7 @@ describe("Power", () => {
     });
 
     it("should set each word's quiet ink and type in its own style", () => {
-      for (const text of parse(spec).querySelectorAll("text")) {
+      for (const text of parseDrawing(spec).querySelectorAll("text")) {
         const style = text.getAttribute("style") ?? "";
         expect(style).toMatch(/fill: var\(--pluto-gray-l7\)/);
         expect(style).toMatch(/font-size: [\d.]+px/);
@@ -236,8 +214,8 @@ describe("Power", () => {
     "should close %s while on and open it while off",
     (name) => {
       const spec = specOf(name);
-      expect(hidden(spec, "on")).toEqual([at("active", 0)]);
-      expect(hidden(spec, "off")).toEqual([at("active", 1)]);
+      expect(hiddenWhen(spec, "on")).toEqual([equals("active", 0)]);
+      expect(hiddenWhen(spec, "off")).toEqual([equals("active", 1)]);
       expect(spec.parts.map((p) => p.name)).toEqual(
         expect.arrayContaining(["Closed", "Open"]),
       );
@@ -252,8 +230,8 @@ describe("Power", () => {
 
   it("should part the element of a fuse while it is on, which is while blown", () => {
     const spec = specOf("fuse");
-    expect(hidden(spec, "on")).toEqual([at("active", 0)]);
-    expect(hidden(spec, "off")).toEqual([at("active", 1)]);
+    expect(hiddenWhen(spec, "on")).toEqual([equals("active", 0)]);
+    expect(hiddenWhen(spec, "off")).toEqual([equals("active", 1)]);
     expect(spec.parts.map((p) => p.name)).toEqual(
       expect.arrayContaining(["Blown", "Intact"]),
     );
@@ -267,7 +245,7 @@ describe("Power", () => {
       const lit = spec.looks.filter((l) => l.part === "lit" || l.part === "glow");
       expect(lit.length).toBeGreaterThan(0);
       for (const look of lit) {
-        expect(look.when).toEqual(at("active", 1));
+        expect(look.when).toEqual(equals("active", 1));
         expect(look.stroke ?? look.fill).toEqual(entry);
       }
     },
@@ -277,7 +255,7 @@ describe("Power", () => {
     "should light the fan of %s in the brightest ink while on",
     (name) => {
       const look = lookOf(specOf(name), "fan");
-      expect(look.when).toEqual(at("active", 1));
+      expect(look.when).toEqual(equals("active", 1));
       expect(look.stroke).toMatchObject({ type: "color" });
     },
   );
@@ -306,7 +284,9 @@ describe("Power", () => {
       const { motion } = lookOf(spec, "front");
       if (motion?.type !== "move") throw new Error("expected a move");
       const width = Number(
-        (parse(spec).documentElement.getAttribute("viewBox") ?? "").split(" ")[2],
+        (parseDrawing(spec).documentElement.getAttribute("viewBox") ?? "").split(
+          " ",
+        )[2],
       );
       expect(motion.from).toEqual({ x: 0, y: 0 });
       expect(motion.to.x * width).toBeCloseTo(46, 1);
