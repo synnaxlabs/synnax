@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -31,31 +32,32 @@ const rewriteFast telem.Size = 1 << 55
 
 type rewriteImage struct {
 	strict, lossy *fault.FS
-	// acked is true for an image taken after the delete returned.
-	acked bool
+	// wants are the values that the image may hold.
+	wants [][]float64
 }
 
 // rewriteImages takes a strict and a lossy crash image of disk after each call that
-// changes it, while armed.
+// changes it, while it expects values.
 type rewriteImages struct {
 	mu    sync.Mutex
 	disk  *fault.FS
-	armed bool
-	acked bool
+	wants [][]float64
 	list  []rewriteImage
 	err   error
 }
 
-func (im *rewriteImages) set(armed, acked bool) {
+// expect takes images from now on, each of which holds one of wants. With no wants, it
+// stops.
+func (im *rewriteImages) expect(wants ...[]float64) {
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	im.armed, im.acked = armed, acked
+	im.wants = wants
 }
 
 func (im *rewriteImages) take() {
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	if !im.armed || im.err != nil {
+	if len(im.wants) == 0 || im.err != nil {
 		return
 	}
 	key := uint64(len(im.list)) + 1
@@ -76,7 +78,7 @@ func (im *rewriteImages) take() {
 	}
 	im.list = append(
 		im.list,
-		rewriteImage{strict: strict, lossy: lossy, acked: im.acked},
+		rewriteImage{strict: strict, lossy: lossy, wants: im.wants},
 	)
 }
 
@@ -152,6 +154,42 @@ func (f *rewriteFile) Sync() error {
 	return err
 }
 
+// check opens each image, and expects it to hold one of its wants, also once every
+// rewrite ended, with the data segment files that segments gives for those values.
+func (im *rewriteImages) check(
+	ctx context.Context,
+	segments func(values []float64) int,
+) {
+	GinkgoHelper()
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	Expect(im.err).ToNot(HaveOccurred())
+	Expect(len(im.list)).To(BeNumerically(">", 20))
+	for i, image := range im.list {
+		for _, disk := range []*fault.FS{image.strict, image.lossy} {
+			By(fmt.Sprintf("image %d, lossy %v", i, disk == image.lossy))
+			r := &waitDB{
+				disk:   disk,
+				fs:     disk,
+				clock:  timetestutil.NewClock(time.Unix(1_000_000, 0)),
+				rate:   rewriteFast,
+				nudges: 100,
+			}
+			r.open(ctx)
+			got := r.read(ctx)
+			Expect(slices.ContainsFunc(image.wants, func(want []float64) bool {
+				return slices.Equal(got, want)
+			})).To(BeTrue(), "%d samples", len(got))
+			r.drain(ctx)
+			Expect(r.read(ctx)).To(Equal(got))
+			Expect(waitSegments(r.files())).To(Equal(segments(got)))
+			Expect(r.errors()).To(BeEmpty())
+			r.close(ctx)
+		}
+		im.list[i] = rewriteImage{}
+	}
+}
+
 var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 	It("Should open each image with the samples that the delete left, or all of "+
 		"them before it returned, and rewrite the segment again with no file left "+
@@ -175,56 +213,21 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 		w.write(ctx, all...)
 		w.switchHead(ctx)
 		before := w.files()
-		im.set(true, false)
+		cut, whole := waitValues(all, waitCut1), waitValues(all)
+		im.expect(cut, whole)
 		Expect(w.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{waitData},
 			waitCut1,
 		)).To(Succeed())
-		im.set(true, true)
+		im.expect(cut)
 		w.drain(ctx)
-		im.set(false, true)
-		cut, whole := waitValues(all, waitCut1), waitValues(all)
+		im.expect()
 		Expect(w.read(ctx)).To(Equal(cut))
 		files := w.files()
 		Expect(waitSegments(files)).To(Equal(3))
 		Expect(files).ToNot(Equal(before), "the rewrite of the cut segment")
 		w.close(ctx)
-		im.mu.Lock()
-		defer im.mu.Unlock()
-		Expect(im.err).ToNot(HaveOccurred())
-		Expect(len(im.list)).To(BeNumerically(">", 20))
-		for i := range im.list {
-			for _, lossy := range []bool{false, true} {
-				image := im.list[i].strict
-				if lossy {
-					image = im.list[i].lossy
-				}
-				By(fmt.Sprintf("image %d, lossy %v, delete returned %v",
-					i, lossy, im.list[i].acked))
-				r := &waitDB{
-					disk:   image,
-					fs:     image,
-					clock:  timetestutil.NewClock(time.Unix(1_000_000, 0)),
-					rate:   rewriteFast,
-					nudges: 100,
-				}
-				r.open(ctx)
-				got := r.read(ctx)
-				wants := [][]float64{cut}
-				if !im.list[i].acked {
-					wants = append(wants, whole)
-				}
-				Expect(slices.ContainsFunc(wants, func(want []float64) bool {
-					return slices.Equal(got, want)
-				})).To(BeTrue(), "%d samples", len(got))
-				r.drain(ctx)
-				Expect(r.read(ctx)).To(Equal(got))
-				Expect(waitSegments(r.files())).To(Equal(3))
-				Expect(r.errors()).To(BeEmpty())
-				r.close(ctx)
-			}
-			im.list[i] = rewriteImage{}
-		}
+		im.check(ctx, func([]float64) int { return 3 })
 	})
 })

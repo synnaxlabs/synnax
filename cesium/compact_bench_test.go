@@ -186,8 +186,27 @@ func (c *compactBench) prepare(i, size int) (middle, whole telem.TimeRange) {
 		telem.NewSeries([]telem.TimeStamp{last}),
 		telem.NewSeries([]int64{0}),
 	)
+	c.encoded(size)
 	quarter := telem.TimeStamp(n/4) * telem.MillisecondTS
 	return (first + quarter).Range(first + 3*quarter), first.Range(last + 1)
+}
+
+// encoded waits until the compactor stores the sealed clock of size stamp bytes as
+// progressions, so that a timed rewrite of the data is the only one in progress.
+func (c *compactBench) encoded(size int) {
+	c.b.Helper()
+	for {
+		infos, err := c.root.List("1")
+		if err != nil {
+			c.b.Fatal(err)
+		}
+		if !slices.ContainsFunc(infos, func(f os.FileInfo) bool {
+			return f.Size() >= int64(size)
+		}) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (c *compactBench) delete(keys []cesium.ChannelKey, tr telem.TimeRange) {
@@ -228,10 +247,10 @@ type latencyShape struct {
 
 // BenchmarkCompactLatency measures each auto-commit Write of a live writer on the OS
 // file system while the compactor rewrites a 64 MiB segment whose middle half a delete
-// took out, at each rate. At rate=off no segment is a candidate, and the window runs
-// for a second after the same delete. It reports the p50, p99, and max of the times of
-// the Writes that start in the windows, and their count. The time of an iteration runs
-// from the return of the delete to the unlink of the old file.
+// took out, at each rate. At rate=off no segment is a candidate of a rewrite, and the
+// window runs for a second after the same delete. It reports the p50, p99, and max of
+// the times of the Writes that start in the windows, and their count. The time of an
+// iteration runs from the return of the delete to the unlink of the old file.
 func BenchmarkCompactLatency(b *testing.B) {
 	shapes := []latencyShape{
 		{name: "1ch-1kHz", channels: 1, samples: 1},
@@ -253,7 +272,7 @@ func BenchmarkCompactLatency(b *testing.B) {
 
 func benchmarkCompactLatency(b *testing.B, shape latencyShape, rate telem.Size) {
 	b.Helper()
-	// No dead share is above 1, so a threshold of 1 makes no candidate.
+	// No dead share is above 1, so a threshold of 1 makes no candidate of a rewrite.
 	gc := cesium.GCConfig{Threshold: 1}
 	if rate > 0 {
 		gc = cesium.GCConfig{Rate: rate}

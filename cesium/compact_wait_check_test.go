@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"strconv"
@@ -76,15 +77,17 @@ func waitValues(commits []int, cuts ...telem.TimeRange) []float64 {
 // its bytes dead, at rate bytes a second on a clock that moves only when the spec moves
 // it. Each commit seals its own segment. The DB opens on fs, which writes to disk.
 type waitDB struct {
-	disk   *fault.FS
-	fs     xfs.FS
-	rate   telem.Size
-	clock  *timetestutil.Clock
-	db     *cesium.DB
-	stop   func()
-	nudges int
-	mu     sync.Mutex
-	errs   []error
+	disk *fault.FS
+	fs   xfs.FS
+	rate telem.Size
+	// samples is the number of samples of each commit, or waitSamples when 0.
+	samples int
+	clock   *timetestutil.Clock
+	db      *cesium.DB
+	stop    func()
+	nudges  int
+	mu      sync.Mutex
+	errs    []error
 }
 
 func (w *waitDB) open(ctx context.Context) {
@@ -129,10 +132,11 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 		Clock:    waitIndex,
 		Start:    waitStamp(commits[0], 0),
 	}))
+	samples := cmp.Or(w.samples, waitSamples)
 	for _, i := range commits {
-		stamps := make([]telem.TimeStamp, waitSamples)
-		values := make([]float64, waitSamples)
-		for j := range waitSamples {
+		stamps := make([]telem.TimeStamp, samples)
+		values := make([]float64, samples)
+		for j := range samples {
 			stamps[j], values[j] = waitStamp(i, j), waitValue(i, j)
 		}
 		MustSucceed2(wr.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -267,15 +271,16 @@ func waitNewest(fs xfs.FS) uint64 {
 }
 
 // openWaiting opens a DB with three commits, where the rewrite of the data segment of
-// commit 1, which waitCut1 cut, is done copying and waits on its rate. It returns the
-// files from before the cut.
+// commit 1, which waitCut1 cut, is done copying and waits on its rate. The rewrites
+// that encode the clock segments end before the cut, since the compactor rewrites one
+// segment at a time, the oldest first. It returns the files from before the cut.
 func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	GinkgoHelper()
 	disk := MustSucceed(fault.New(fault.Config{}))
 	w := &waitDB{
 		disk:  disk,
 		fs:    disk,
-		rate:  1,
+		rate:  rewriteFast,
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)
@@ -286,6 +291,10 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 		cesium.Channel{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
 	)).To(Succeed())
 	w.write(ctx, 0, 1, 2)
+	w.drain(ctx)
+	w.close(ctx)
+	w.rate = 1
+	w.open(ctx)
 	w.switchHead(ctx)
 	before := w.files()
 	Expect(waitSegments(before)).To(Equal(3))

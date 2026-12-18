@@ -48,6 +48,8 @@ var _ = Describe("Compaction on the pointer log", func() {
 		idx    cesium.ChannelKey
 		data   cesium.ChannelKey
 		text   cesium.ChannelKey
+		// fake is the clock of the Rate specs, or nil.
+		fake *timetestutil.Clock
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
@@ -83,7 +85,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		return slices.Clone(errs)
 	}
 	BeforeEach(func() {
-		fs, clock, gc, errs = xfs.NewMem(), xtime.Real, cesium.GCConfig{}, nil
+		fs, clock, gc, errs, fake = xfs.NewMem(), xtime.Real, cesium.GCConfig{}, nil, nil
 		ended = Succeed()
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -127,14 +129,30 @@ var _ = Describe("Compaction on the pointer log", func() {
 		}
 		return out
 	}
+	// encoded waits, when the clock holds n stamps, 2 blocks or more, until the
+	// compactor stores them as progressions in one block. It advances the fake clock of
+	// the Rate specs.
+	encoded := func(n int) {
+		GinkgoHelper()
+		if n < 2<<13 {
+			return
+		}
+		Eventually(func() []int64 {
+			if fake != nil && fake.Pending() > 0 {
+				fake.Advance(time.Second)
+			}
+			return slices.Collect(maps.Values(files(idx)))
+		}).Should(ContainElement(int64(65_540)))
+	}
 	// sealed writes s to key in a segment that a later write far past the span bound
-	// seals, and returns the name of its file.
+	// seals, waits until the clock is encoded, and returns the name of its file.
 	sealed := func(ctx context.Context, key cesium.ChannelKey, s, last telem.Series) string {
 		GinkgoHelper()
 		write(ctx, key, s, 0)
 		write(ctx, key, last, 1<<22)
 		names := slices.Sorted(maps.Keys(files(key)))
 		Expect(names).To(HaveLen(2))
+		encoded(int(s.Len()))
 		return names[0]
 	}
 	// replaced returns a function that reports whether the file old of key is gone and
@@ -183,15 +201,30 @@ var _ = Describe("Compaction on the pointer log", func() {
 		return out
 	}
 	last := telem.NewSeries([]int64{-1})
+	// blocks samples of int64 fill 3 blocks, and a delete of the samples from 2 to cut
+	// leaves one block live, so its rewrite frees two of them.
+	const blocks, cut = 3 << 13, 2 + 2<<13
+	// kept returns the integers from 0 to blocks that no range of dead holds, then -1.
+	kept := func(dead ...[2]int) []int64 {
+		var out []int64
+		for i := range blocks {
+			if !slices.ContainsFunc(dead, func(d [2]int) bool {
+				return i >= d[0] && i < d[1]
+			}) {
+				out = append(out, int64(i))
+			}
+		}
+		return append(out, -1)
+	}
 
 	It("Should rewrite a segment that a delete leaves past the dead share with its "+
 		"live samples", func(ctx SpecContext) {
-		old := sealed(ctx, data, telem.NewSeries(count(10)), last)
+		old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
 		done := replaced(data, old)
-		deleteRange(ctx, data, 2, 6)
+		deleteRange(ctx, data, 2, cut)
 		Eventually(done).Should(BeTrue())
-		Expect(files(data)).To(ConsistOf(int64(6*8), int64(8)))
-		want := []int64{0, 1, 6, 7, 8, 9, -1}
+		Expect(files(data)).To(ConsistOf(int64(65_540), int64(8)), "padded to a block")
+		want := kept([2]int{2, cut})
 		Expect(values(ctx)).To(Equal(want))
 		closeDB(ctx)
 		open(ctx)
@@ -210,18 +243,19 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 	It("Should rewrite a segment that a delete cut while open, once a later write "+
 		"seals it", func(ctx SpecContext) {
-		write(ctx, data, telem.NewSeries(count(10)), 0)
+		write(ctx, data, telem.NewSeries(count(blocks)), 0)
 		names := slices.Collect(maps.Keys(files(data)))
 		Expect(names).To(HaveLen(1))
 		old := names[0]
-		deleteRange(ctx, data, 2, 6)
+		deleteRange(ctx, data, 2, cut)
 		write(ctx, data, last, 1<<22)
+		encoded(blocks)
 		Eventually(func() bool {
 			now := files(data)
-			_, kept := now[old]
-			return !kept && len(now) == 2
+			_, held := now[old]
+			return !held && len(now) == 2
 		}).Should(BeTrue())
-		Expect(values(ctx)).To(Equal([]int64{0, 1, 6, 7, 8, 9, -1}))
+		Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
 	})
 
 	Context("Threshold at open", func() {
@@ -229,13 +263,16 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 		It("Should rewrite a segment that passes the threshold of the next open",
 			func(ctx SpecContext) {
-				old := sealed(ctx, data, telem.NewSeries(count(10)), last)
-				deleteRange(ctx, data, 2, 6)
+				old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+				deleteRange(ctx, data, 2, cut)
+				Consistently(func() map[string]int64 { return files(data) }).
+					Should(HaveKey(old))
 				closeDB(ctx)
 				gc = cesium.GCConfig{}
 				open(ctx)
-				Eventually(replaced(data, old)).Should(BeTrue())
-				Expect(values(ctx)).To(Equal([]int64{0, 1, 6, 7, 8, 9, -1}))
+				Eventually(func() map[string]int64 { return files(data) }).
+					Should(SatisfyAll(Not(HaveKey(old)), HaveLen(2)))
+				Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
 			})
 	})
 
@@ -278,17 +315,17 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 	It("Should keep a segment that fails a block check, report it once, and keep it "+
 		"out of the rewrites until the next open", func(ctx SpecContext) {
-		const n = 20_000
-		old := sealed(ctx, data, telem.NewSeries(count(n)), last)
+		old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
 		dir := strconv.FormatUint(uint64(data), 10)
 		f := MustSucceed(fs.Open(dir+"/"+old, os.O_RDWR))
-		MustSucceed(f.WriteAt([]byte{0xFF, 0xFF}, 70_000))
+		// The bytes are in the third block, which holds the live samples.
+		MustSucceed(f.WriteAt([]byte{0xFF, 0xFF}, 140_000))
 		Expect(f.Close()).To(Succeed())
-		deleteRange(ctx, data, 0, n/2)
+		deleteRange(ctx, data, 0, 2<<13)
 		Eventually(reported).Should(ConsistOf(MatchError(ContainSubstring(
 			"failed a block check, so it is not rewritten until the next open",
 		))))
-		deleteRange(ctx, data, n/2, n/2+10)
+		deleteRange(ctx, data, 2<<13, 2<<13+10)
 		Consistently(reported).Should(HaveLen(1))
 		Expect(files(data)).To(HaveKey(old))
 		Expect(files(data)).To(HaveLen(2))
@@ -303,16 +340,20 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 		It("Should keep the segment, report it once, and rewrite the later "+
 			"candidates", func(ctx SpecContext) {
-			const n = 20_000
-			old := sealed(ctx, data, telem.NewSeries(count(n)), last)
-			write(ctx, text, telem.NewSeries([]string{"a", "b", "c"}), 2<<22)
+			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+			strs := []string{
+				strings.Repeat("a", 200<<10),
+				strings.Repeat("b", 200<<10),
+				"c",
+			}
+			write(ctx, text, telem.NewSeries(strs), 2<<22)
 			write(ctx, text, telem.NewSeries([]string{"z"}), 3<<22)
 			oldText := slices.Sorted(maps.Keys(files(text)))[0]
 			dir := strconv.FormatUint(uint64(data), 10)
 			faulty.SetOptions(WithFailReadAt(dir + "/" + old))
 			done := replaced(text, oldText)
-			deleteRange(ctx, data, 0, n/2)
-			deleteRange(ctx, text, 2<<22+1, 2<<22+2)
+			deleteRange(ctx, data, 0, 2<<13)
+			deleteRange(ctx, text, 2<<22, 2<<22+2)
 			Eventually(done).Should(BeTrue())
 			Eventually(reported).Should(ConsistOf(SatisfyAll(
 				MatchError(ErrFault),
@@ -320,13 +361,11 @@ var _ = Describe("Compaction on the pointer log", func() {
 					"failed a read, so it is not rewritten until the next open",
 				)),
 			)))
-			deleteRange(ctx, data, n/2, n/2+10)
+			deleteRange(ctx, data, 2<<13, 2<<13+10)
 			Consistently(reported).Should(HaveLen(1))
 			Expect(files(data)).To(HaveKey(old))
 			faulty.SetOptions()
-			Expect(samples(ctx, text)).To(Equal([][]byte{
-				[]byte("a"), []byte("c"), []byte("z"),
-			}))
+			Expect(samples(ctx, text)).To(Equal([][]byte{[]byte("c"), []byte("z")}))
 		})
 	})
 
@@ -339,9 +378,13 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 		It("Should report the segment once, rewrite the later candidates, and "+
 			"rewrite the segment once its file opens", func(ctx SpecContext) {
-			const n = 20_000
-			old := sealed(ctx, data, telem.NewSeries(count(n)), last)
-			write(ctx, text, telem.NewSeries([]string{"a", "b", "c"}), 2<<22)
+			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+			strs := []string{
+				strings.Repeat("a", 200<<10),
+				strings.Repeat("b", 200<<10),
+				"c",
+			}
+			write(ctx, text, telem.NewSeries(strs), 2<<22)
 			write(ctx, text, telem.NewSeries([]string{"z"}), 3<<22)
 			oldText := slices.Sorted(maps.Keys(files(text)))[0]
 			closeDB(ctx)
@@ -349,30 +392,27 @@ var _ = Describe("Compaction on the pointer log", func() {
 			faulty.SetOptions(WithFailOpen(dir + "/" + old))
 			open(ctx)
 			textDone := replaced(text, oldText)
-			deleteRange(ctx, data, 0, n/2)
-			deleteRange(ctx, text, 2<<22+1, 2<<22+2)
+			deleteRange(ctx, data, 0, 2<<13)
+			deleteRange(ctx, text, 2<<22, 2<<22+2)
 			Eventually(textDone).Should(BeTrue())
 			Eventually(reported).Should(ConsistOf(SatisfyAll(
 				MatchError(ErrFault),
 				MatchError(ContainSubstring("so a later pass tries it again")),
 			)))
-			deleteRange(ctx, data, n/2, n/2+10)
+			deleteRange(ctx, data, 2<<13, 2<<13+10)
 			Consistently(reported).Should(HaveLen(1))
 			Expect(files(data)).To(HaveKey(old))
 			faulty.SetOptions()
 			done := replaced(data, old)
-			deleteRange(ctx, data, n/2+10, n/2+20)
+			deleteRange(ctx, data, 2<<13+10, 2<<13+20)
 			Eventually(done).Should(BeTrue())
-			Expect(values(ctx)).To(Equal(append(count(n)[n/2+20:], -1)))
+			Expect(values(ctx)).To(Equal(append(count(blocks)[2<<13+20:], -1)))
 			Expect(reported()).To(HaveLen(1))
 		})
 	})
 
 	Describe("Rate", func() {
-		var (
-			fake *timetestutil.Clock
-			base int
-		)
+		var base int
 		BeforeEach(func() {
 			fake = timetestutil.NewClock(time.Unix(1, 0))
 			clock, gc = fake, cesium.GCConfig{Rate: 1 << 20}
@@ -420,6 +460,153 @@ var _ = Describe("Compaction on the pointer log", func() {
 				return !kept && len(now) == 2
 			}).Should(BeTrue())
 			Expect(values(ctx)).To(Equal(append(count(n)[n/2:], -1)))
+			Expect(reported()).To(BeEmpty())
+		})
+
+		// all returns the key of each segment file of the clock and the data, by name.
+		all := func() map[string]cesium.ChannelKey {
+			GinkgoHelper()
+			out := make(map[string]cesium.ChannelKey)
+			for _, key := range []cesium.ChannelKey{idx, data} {
+				for name := range files(key) {
+					out[name] = key
+				}
+			}
+			return out
+		}
+		// rewrites advances the clock until n files that before does not hold replace n
+		// that it holds. It returns the names of the new files in the order that the
+		// compactor made them, and their keys.
+		rewrites := func(before map[string]cesium.ChannelKey, n int) (
+			[]string,
+			[]cesium.ChannelKey,
+		) {
+			GinkgoHelper()
+			names := make([]string, 0, n)
+			keys := make([]cesium.ChannelKey, 0, n)
+			Eventually(func() bool {
+				if fake.Pending() > 0 {
+					fake.Advance(time.Second)
+				}
+				now := all()
+				names, keys = names[:0], keys[:0]
+				for _, name := range slices.Sorted(maps.Keys(now)) {
+					if _, ok := before[name]; !ok {
+						names, keys = append(names, name), append(keys, now[name])
+					}
+				}
+				return len(names) == n && len(now) == len(before)
+			}).Should(BeTrue())
+			return names, keys
+		}
+
+		It("Should free the space of a delete before it encodes an older clock", func(
+			ctx SpecContext,
+		) {
+			write(ctx, data, telem.NewSeries(count(blocks)), 0)
+			write(ctx, data, last, 1<<22)
+			deleteRange(ctx, data, 2, cut)
+			closeDB(ctx)
+			before := all()
+			open(ctx)
+			_, keys := rewrites(before, 2)
+			Expect(keys).To(Equal([]cesium.ChannelKey{data, idx}))
+			Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
+			Expect(reported()).To(BeEmpty())
+		})
+
+		It("Should free the space of a new delete before it encodes the next clock",
+			func(ctx SpecContext) {
+				for i := range 3 {
+					write(ctx, data, telem.NewSeries(count(blocks)), i<<22)
+				}
+				write(ctx, data, last, 3<<22)
+				closeDB(ctx)
+				before := all()
+				open(ctx)
+				Eventually(func() map[string]int64 { return files(idx) }).
+					Should(HaveLen(5), "the first clock waits on the rate")
+				deleteRange(ctx, data, 2, cut)
+				_, keys := rewrites(before, 4)
+				Expect(keys).To(Equal([]cesium.ChannelKey{idx, data, idx, idx}))
+				Expect(reported()).To(BeEmpty())
+			})
+
+		It("Should write a clock that a delete cut once, as progressions", func(
+			ctx SpecContext,
+		) {
+			write(ctx, data, telem.NewSeries(count(blocks)), 0)
+			write(ctx, data, last, 1<<22)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{idx, data},
+				stamp(2).Range(stamp(2+1<<13)),
+			)).To(Succeed())
+			closeDB(ctx)
+			before := all()
+			open(ctx)
+			names, keys := rewrites(before, 2)
+			Expect(keys).To(Equal([]cesium.ChannelKey{idx, data}))
+			Expect(files(idx)).To(HaveKeyWithValue(names[0], int64(65_540)))
+			id := func(name string) uint64 {
+				GinkgoHelper()
+				hex := strings.TrimSuffix(name, ".seg")
+				return MustSucceed(strconv.ParseUint(hex, 16, 64))
+			}
+			Expect(id(names[1])).To(Equal(id(names[0]) + 1))
+			Expect(values(ctx)).To(Equal(kept([2]int{2, 2 + 1<<13})))
+			Expect(reported()).To(BeEmpty())
+		})
+
+		It("Should encode one clock in a pass that a new delete waits for", func(
+			ctx SpecContext,
+		) {
+			for i := range 2 {
+				write(ctx, data, telem.NewSeries(count(blocks)), i<<22)
+			}
+			write(ctx, data, last, 2<<22)
+			deleteRange(ctx, data, 2, cut)
+			closeDB(ctx)
+			before := all()
+			open(ctx)
+			Eventually(func() map[string]int64 { return files(data) }).
+				Should(HaveLen(4), "the rewrite of the data waits on the rate")
+			deleteRange(ctx, data, 1<<22+2, 1<<22+cut)
+			_, keys := rewrites(before, 4)
+			Expect(keys).To(Equal([]cesium.ChannelKey{data, idx, data, idx}))
+			Expect(reported()).To(BeEmpty())
+		})
+
+		It("Should encode a clock while deletes keep changing the one before it", func(
+			ctx SpecContext,
+		) {
+			for i := range 2 {
+				write(ctx, data, telem.NewSeries(count(blocks)), i<<22)
+			}
+			write(ctx, data, last, 2<<22)
+			closeDB(ctx)
+			clocks := slices.Sorted(maps.Keys(files(idx)))
+			open(ctx)
+			next := 2
+			Eventually(func() map[string]int64 {
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{idx, data},
+					stamp(next).Range(stamp(next+1)),
+				)).To(Succeed())
+				next++
+				if fake.Pending() > 0 {
+					fake.Advance(time.Second)
+				}
+				return files(idx)
+			}).ShouldNot(HaveKey(clocks[1]))
+			// Once the deletes stop, the tries wrap around to the first clock.
+			Eventually(func() map[string]int64 {
+				if fake.Pending() > 0 {
+					fake.Advance(time.Second)
+				}
+				return files(idx)
+			}).ShouldNot(HaveKey(clocks[0]))
 			Expect(reported()).To(BeEmpty())
 		})
 

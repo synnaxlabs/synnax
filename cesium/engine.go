@@ -43,6 +43,8 @@ const (
 	logSwitchInterval = 24 * time.Hour
 	// blockCacheSize is the budget of the cache of checked blocks that readers share.
 	blockCacheSize = 64 << 20
+	// stampSize is the stream bytes of one stamp of a clock.
+	stampSize = 8
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -169,9 +171,10 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		e.stored.Add(ch.Key)
 	}
 	if e.state, err = state.Open(state.Config{
-		Versions:   set.New[uint16](segmentVersion),
+		Versions:   set.New[uint16](segmentVersion, segment.ProgressionVersion),
 		Version:    segmentVersion,
 		Threshold:  o.gcCfg.Threshold,
+		Block:      segment.BlockSize,
 		EntryLimit: e.entryLimit,
 		Append:     e.append,
 		Executor:   e.exec,
@@ -720,6 +723,13 @@ func (e *engine) segmentReader() *segment.Reader {
 	if !e.readsChecked {
 		return nil
 	}
+	return e.decoder()
+}
+
+// decoder returns a reader of the pool whether or not reads are checked, for the stamps
+// of a version 2 segment, which only a reader decodes. Its reads check each block. The
+// caller gives it back with giveSegmentReader.
+func (e *engine) decoder() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -744,6 +754,7 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		ID:       seg.ID,
 		DataType: seg.DataType,
 		Clock:    seg.Clock,
+		Version:  seg.Version,
 		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
 		Key:      key,
 		Length:   int64(seg.Length),

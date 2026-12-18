@@ -60,7 +60,7 @@ var _ = Describe("Rewrite", func() {
 	Describe("Candidates", func() {
 		It("Should return each candidate with its key and durable record", func() {
 			Expect(s.Candidates()).To(Equal([]state.Candidate{
-				{Key: 6, Segment: segments(s.Channel(6))[0]},
+				{Key: 6, Segment: segments(s.Channel(6))[0], Reclaimable: true},
 			}))
 		})
 

@@ -10,9 +10,11 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"io"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -29,6 +31,9 @@ const rewriteChunk = 1 << 20
 // lengthSize is the size of the length that starts a variable-density sample.
 const lengthSize = 4
 
+// errNoFit stops the first read of an encoding that takes more than its limit.
+var errNoFit = errors.New("progressions do not fit")
+
 // compactor rewrites the candidates of the state into new segments that hold only their
 // live bytes, one segment at a time. Each job of a rewrite runs on the executor: it
 // reads, checks, and copies at most rewriteChunk live bytes of the old segment, and
@@ -40,6 +45,8 @@ type compactor struct {
 	// failed holds the segments whose file failed a read or a block check, which stay
 	// out of the rewrites until the next open.
 	failed set.Set[uint64]
+	// tried is the last segment that a pass tried only to encode.
+	tried uint64
 	// unopened holds the candidates whose file failed to open since the last open of
 	// it, so that each failure goes to the error handler once.
 	unopened set.Set[uint64]
@@ -58,12 +65,15 @@ type rewrite struct {
 	old  state.Segment
 	src  segment.Committed
 	file io.ReaderAt
-	w    *segment.Writer
+	// sink takes the live bytes of a read in order.
+	sink func([]byte) error
 	// ptrs are the pointers of the copy, at their offsets in the new segment.
 	ptrs []log.Pointer
-	// ptr is the pointer of the next live byte, and done the bytes of it copied.
+	// ptr is the pointer of the next live byte, done the bytes of it copied, and out
+	// the live bytes of the read so far.
 	ptr  int
 	done int64
+	out  int64
 	// read counts the stream bytes that the jobs read.
 	read int64
 }
@@ -120,16 +130,41 @@ func (c *compactor) run(ctx context.Context) {
 // The next candidate does not meet it.
 var errSourceFailed = errors.New("failed to read the file of the segment")
 
-// pass rewrites each candidate of the state. It ends at the first failure that the next
-// candidate would meet too, such as a refused log write, and at the end of ctx.
+// pass rewrites the candidates of the state in rising order of identity: first each one
+// that a rewrite frees enough of, then the ones that a rewrite only encodes. It ends
+// between two of the latter once a signal waits, so that run frees the space of a new
+// delete first. The next pass goes on after the last of them that it tried, and wraps
+// around, so a clock that deletes keep changing holds up no other. It ends at the first
+// failure that the next candidate would meet too, such as a refused log write, and at
+// the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
 	cands, err := c.e.state.Candidates()
 	if err != nil {
 		return err
 	}
+	rank := func(cand state.Candidate) int {
+		switch {
+		case cand.Reclaimable:
+			return 0
+		case cand.Segment.ID > c.tried:
+			return 1
+		default:
+			return 2
+		}
+	}
+	slices.SortStableFunc(cands, func(a, b state.Candidate) int {
+		return cmp.Compare(rank(a), rank(b))
+	})
+	encoding := false
 	for _, cand := range cands {
 		if c.failed.Contains(cand.Segment.ID) {
 			continue
+		}
+		if !cand.Reclaimable {
+			if encoding && len(c.wake) > 0 {
+				return nil
+			}
+			encoding, c.tried = true, cand.Segment.ID
 		}
 		if err = c.rewrite(ctx, cand); err != nil {
 			return err
@@ -139,11 +174,14 @@ func (c *compactor) pass(ctx context.Context) error {
 }
 
 // rewrite copies the live bytes of cand into a new segment, then replaces cand with it,
-// and asks for the removal of the old file. It does nothing when the state no longer
-// holds cand, or when its file fails to open. A stale Replace removes the new file and
-// returns nil. A segment whose file fails a read or a block check goes to the error
-// handler once and stays out of the rewrites until the next open. Any other error ends
-// the pass. A Replace that the log refused and does not hold removes the new file too.
+// and asks for the removal of the old file. A candidate of encoding whose progressions
+// do not fit, and that no rewrite frees enough of, gets a Kept mark in place of a copy.
+// It does nothing when the state no longer holds cand, or when its file fails to open.
+// A stale Replace removes the new file and returns nil. A segment whose file fails a
+// read or a block check goes to the
+// error handler once and stays out of the rewrites until the next open. Any other error
+// ends the pass. A Replace that the log refused and does not hold removes the new file
+// too.
 // After any other failure of a Replace the file stays, since the log can hold the
 // Replace, and the next open removes it when the log does not.
 func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
@@ -162,7 +200,7 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	if err != nil {
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
-	r, err := c.copyLive(ctx, cand, id, file)
+	r, encoded, err := c.copyLive(ctx, cand, id, file)
 	if errors.Is(err, errSourceFailed) {
 		c.skip(cand.Segment.ID, err)
 		return nil
@@ -170,13 +208,22 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	if err != nil {
 		return errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID)
 	}
-	err = c.e.state.Replace(r)
+	switch {
+	case r == nil:
+		err = c.e.state.Keep(cand.Segment)
+	case encoded:
+		err = c.e.state.Encode(r)
+	default:
+		err = c.e.state.Replace(r)
+	}
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, state.ErrStale) && r == nil:
+		return nil
 	case errors.Is(err, state.ErrStale):
 		return errors.Mark(c.remove(cand.Key, id), ErrCleanFailed)
-	case errors.Is(err, state.ErrNotLogged):
+	case errors.Is(err, state.ErrNotLogged) && r != nil:
 		return errors.Join(
 			errors.Wrapf(err, "rewrite of segment %d failed", cand.Segment.ID),
 			errors.Mark(c.remove(cand.Key, id), ErrCleanFailed),
@@ -243,59 +290,41 @@ func (c *compactor) remove(key ChannelKey, id uint64) error {
 	)
 }
 
-// copyLive copies the live bytes of cand from its file into the new segment id, syncs
-// the new file, and returns the Replace of cand by it. It removes the file on an error.
-func (c *compactor) copyLive(
-	ctx context.Context,
-	cand state.Candidate,
-	id uint64,
-	file io.ReaderAt,
-) (*log.Replace, error) {
-	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(cand.Key, id))
-	if err != nil {
-		return nil, err
-	}
-	src := c.e.committed(cand.Key, cand.Segment)
-	cfg := src.Config
-	cfg.ID = id
-	w, err := segment.NewWriter(dst, cfg)
-	var ptrs []log.Pointer
-	if err == nil {
-		ptrs, err = c.copyJobs(
-			ctx,
-			rewrite{old: cand.Segment, src: src, file: file, w: w},
-		)
-	}
-	if err == nil {
-		err = c.e.budget.Sync([]*segment.Handle{dst})
-	}
-	if err = errors.Join(err, dst.Close()); err != nil {
-		return nil, errors.Join(err, c.remove(cand.Key, id))
-	}
-	length, tailCRC := w.Commit()
-	return &log.Replace{
-		Old:      cand.Segment.ID,
-		New:      id,
-		Length:   length,
-		TailCRC:  tailCRC,
-		Pointers: ptrs,
-	}, nil
-}
-
-// copyJobs runs the jobs of r on the executor, one at a time, and paces them by the
-// limiter. It returns the pointers of the copy.
-func (c *compactor) copyJobs(ctx context.Context, r rewrite) ([]log.Pointer, error) {
-	r.ptrs = make([]log.Pointer, r.old.Pointers.Len())
-	for i, p := range r.old.Pointers.All() {
-		r.ptrs[i] = log.Pointer{
+// logPointers returns the log records of ps and the count of the bytes they hold.
+func logPointers(ps state.Pointers) (out []log.Pointer, live int64) {
+	out = make([]log.Pointer, ps.Len())
+	for i, p := range ps.All() {
+		out[i] = log.Pointer{
 			Length:    p.Length,
 			Samples:   p.Samples,
 			Alignment: uint64(p.Alignment),
 			First:     int64(p.First),
 			Last:      int64(p.Last),
 		}
+		live += int64(p.Length)
 	}
-	c.job = r
+	return out, live
+}
+
+// copyLive writes the live bytes of cand into the new segment id, and returns the
+// Replace of cand by it, and whether the new segment holds progressions. A candidate of
+// encoding is first written as version 2, which must take at most half of its live
+// bytes. When that does not fit and no rewrite frees enough of cand, copyLive returns a
+// nil Replace. Otherwise the copy is padded to whole blocks. The file of a returned
+// Replace is synced, and each other file that copyLive writes is removed.
+func (c *compactor) copyLive(
+	ctx context.Context,
+	cand state.Candidate,
+	id uint64,
+	file io.ReaderAt,
+) (*log.Replace, bool, error) {
+	c.job = rewrite{
+		old:  cand.Segment,
+		src:  c.e.committed(cand.Key, cand.Segment),
+		file: file,
+	}
+	var live int64
+	c.job.ptrs, live = logPointers(cand.Segment.Pointers)
 	defer func() {
 		c.job = rewrite{}
 		c.rd.Reset()
@@ -304,17 +333,120 @@ func (c *compactor) copyJobs(ctx context.Context, r rewrite) ([]log.Pointer, err
 			c.buf = make([]byte, rewriteChunk)
 		}
 	}()
+	if cand.Encodable {
+		r, err := c.write(
+			cand.Key,
+			id,
+			segment.ProgressionVersion,
+			func(w *segment.Writer) (bool, error) { return c.encode(ctx, w, live/2) },
+		)
+		if err != nil {
+			return nil, false, err
+		}
+		if r != nil || !cand.Reclaimable {
+			return r, true, nil
+		}
+	}
+	r, err := c.write(
+		cand.Key,
+		id,
+		cand.Segment.Version,
+		func(w *segment.Writer) (bool, error) {
+			if err := c.readLive(ctx, w.Write); err != nil {
+				return false, err
+			}
+			return true, w.Pad()
+		},
+	)
+	return r, false, err
+}
+
+// write creates the file of the new segment id of key at version, fills it with fill,
+// and syncs it. It returns the Replace of the old segment of the rewrite in progress by
+// it, or a nil Replace when fill reports that the result does not fit. It removes the
+// file when it returns no Replace.
+func (c *compactor) write(
+	key ChannelKey,
+	id uint64,
+	version uint16,
+	fill func(w *segment.Writer) (bool, error),
+) (*log.Replace, error) {
+	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(key, id))
+	if err != nil {
+		return nil, err
+	}
+	cfg := c.job.src.Config
+	cfg.ID, cfg.Version = id, version
+	w, err := segment.NewWriter(dst, cfg)
+	fits := false
+	if err == nil {
+		fits, err = fill(w)
+	}
+	if err == nil && fits {
+		err = c.e.budget.Sync([]*segment.Handle{dst})
+	}
+	if err = errors.Join(err, dst.Close()); err != nil || !fits {
+		return nil, errors.Join(err, c.remove(key, id))
+	}
+	length, tailCRC := w.Commit()
+	return &log.Replace{
+		Old:      c.job.old.ID,
+		New:      id,
+		Length:   length,
+		TailCRC:  tailCRC,
+		Pointers: slices.Clone(c.job.ptrs),
+	}, nil
+}
+
+// encode writes the stamps of the live pointers of the clock segment of the rewrite in
+// progress to w as version 2, in two read passes. It reports false when the result
+// would take more than limit stream bytes, or the stamps do not rise.
+func (c *compactor) encode(
+	ctx context.Context,
+	w *segment.Writer,
+	limit int64,
+) (bool, error) {
+	enc := segment.NewEncoder(w, limit)
+	err := c.readLive(ctx, func(p []byte) error {
+		if err := enc.Add(p); err != nil {
+			return err
+		}
+		if !enc.Fits() {
+			return errNoFit
+		}
+		return nil
+	})
+	if errors.Is(err, errNoFit) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if fits, err := enc.Rewind(); err != nil || !fits {
+		return false, err
+	}
+	if err = c.readLive(ctx, enc.Add); err != nil {
+		return false, err
+	}
+	return true, enc.Close()
+}
+
+// readLive reads the live bytes of the old segment of the rewrite in progress, in jobs
+// on the executor that the limiter paces, and gives them to sink in order. It sets the
+// offset of each pointer of the copy to that of its first byte in this read.
+func (c *compactor) readLive(ctx context.Context, sink func([]byte) error) error {
+	c.job.sink, c.job.ptr, c.job.done, c.job.out = sink, 0, 0, 0
 	for c.job.ptr < len(c.job.ptrs) {
 		read := c.job.read
 		c.e.exec(c.step)
 		if err := <-c.stepped; err != nil {
-			return nil, err
+			return err
 		}
 		if err := c.pace(ctx, c.job.read-read); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return c.job.ptrs, nil
+	return nil
 }
 
 // copyChunk is one job of the rewrite in progress. It reads, checks, and copies the
@@ -351,11 +483,12 @@ func (c *compactor) copyChunk() error {
 			buf = c.buf[:n]
 		}
 		if j.done == 0 {
-			j.ptrs[j.ptr].Offset = uint32(j.w.Len())
+			j.ptrs[j.ptr].Offset = uint32(j.out)
 		}
-		if err := j.w.Write(buf); err != nil {
+		if err := j.sink(buf); err != nil {
 			return err
 		}
+		j.out += int64(len(buf))
 		used += len(buf)
 		if j.done += int64(len(buf)); j.done == int64(p.Length) {
 			j.ptr, j.done = j.ptr+1, 0
