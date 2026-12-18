@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -52,20 +53,44 @@ constexpr std::chrono::milliseconds DEFAULT_TIMEOUT = std::chrono::seconds(1);
 /// @brief the time between the checks of an eventual assertion by default.
 constexpr std::chrono::milliseconds DEFAULT_INTERVAL{1};
 
+/// @brief the most that one sleep of an eventual assertion counts toward its timeout
+/// beyond its interval. A longer sleep means the process stalled, so the code under
+/// test did not run either.
+constexpr std::chrono::milliseconds MAX_SLEEP_OVERSHOOT{10};
+
+/// @brief the clock that an eventual assertion reads and sleeps on.
+struct Clock {
+    std::function<std::chrono::steady_clock::time_point()> now = [] {
+        return std::chrono::steady_clock::now();
+    };
+    std::function<void(std::chrono::milliseconds)> sleep =
+        [](const std::chrono::milliseconds d) { std::this_thread::sleep_for(d); };
+};
+
 /// @brief checks condition every interval until it returns true or timeout elapses.
+/// Time that the process stalls in a sleep does not count toward timeout.
 /// @returns success if condition returned true, or a failure that holds
 /// failure_message() if timeout elapsed first.
 inline ::testing::AssertionResult eventually(
     const std::function<bool()> &condition,
     const std::function<std::string()> &failure_message,
     const std::chrono::milliseconds timeout = DEFAULT_TIMEOUT,
-    const std::chrono::milliseconds interval = DEFAULT_INTERVAL
+    const std::chrono::milliseconds interval = DEFAULT_INTERVAL,
+    const Clock &clock = {}
 ) {
-    const auto start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::duration elapsed{0};
+    auto polled = clock.now();
     while (!condition()) {
-        if (std::chrono::steady_clock::now() - start >= timeout)
+        const auto checked = clock.now();
+        elapsed += checked - polled;
+        if (elapsed >= timeout)
             return ::testing::AssertionFailure() << failure_message();
-        std::this_thread::sleep_for(interval);
+        clock.sleep(interval);
+        polled = clock.now();
+        elapsed += std::min<std::chrono::steady_clock::duration>(
+            polled - checked,
+            interval + MAX_SLEEP_OVERSHOOT
+        );
     }
     return ::testing::AssertionSuccess();
 }
