@@ -718,9 +718,9 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 // count of the stamped samples of the next range. It holds every sample until the clock
 // stamps start at the anchor of the first sample, and for good when the clock stamps
 // another time there, or when no open writer of the source of the samples can stamp
-// it. An unstored writer skips a range that the clock does not stamp
-// whole, as it stores nothing that needs its stamps. stampBatch returns true when no
-// later commit can store the samples that it finds no stamp for.
+// it. An unstored writer skips a range that the clock does not stamp whole, as it
+// stores nothing that needs its stamps. stampBatch returns true when no later commit
+// can store the samples that it finds no stamp for.
 func (w *logWriter) stampBatch() (final bool, err error) {
 	if w.stamps == nil {
 		return false, nil

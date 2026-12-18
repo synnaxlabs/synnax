@@ -37,11 +37,10 @@ import (
 // frame that holds a series of the group holds its stamps under that key.
 //
 // A group with TimeOf writes sample k of each key at the stamp of sample k of the
-// source
-// from Start, on the clock of the source at that sample. When the source moves to
-// another clock, or its alignment does not go on, the commit splits there, and each key
-// starts a new segment on the new clock. Writer.Clocks returns the clock of the source
-// at Start, and each series that a write returns names the clock of its samples.
+// source from Start, on the clock of the source at that sample. When the source moves
+// to another clock, or its alignment does not go on, the commit splits there, and each
+// key starts a new segment on the new clock. Writer.Clocks returns the clock of the
+// source at Start, and each series that a write returns names the clock of its samples.
 type Group struct {
 	// Index identifies the channel that supplies the timestamps. No group without an
 	// Index can write an index channel.
