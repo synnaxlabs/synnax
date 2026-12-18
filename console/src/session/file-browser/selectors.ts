@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { rack } from "@synnaxlabs/client";
+import { useSelector } from "react-redux";
 
 import { SLICE_NAME, type StoreState } from "@/session/file-browser/slice";
-import { Select } from "@/session/select";
 
 const NO_FOLDERS: string[] = [];
 
@@ -19,4 +19,4 @@ const selectRecent = (state: StoreState, rack: rack.Key): string[] =>
 
 /** @returns the folders of the files picked on the rack, newest first. */
 export const useSelectRecent = (rack: rack.Key): string[] =>
-  Select.useMemo((state: StoreState) => selectRecent(state, rack), [rack]);
+  useSelector((state: StoreState) => selectRecent(state, rack));

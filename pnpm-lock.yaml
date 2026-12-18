@@ -531,9 +531,6 @@ catalogs:
     prettier-plugin-toml:
       specifier: ^4.1.0
       version: 4.1.0
-    proxy-memoize:
-      specifier: 2.0.3
-      version: 2.0.3
     react:
       specifier: ^19.3.1
       version: 19.3.1
@@ -1085,9 +1082,6 @@ importers:
       posthog-js:
         specifier: 'catalog:'
         version: 1.450.1(@types/react@19.3.0)(react@19.3.1)
-      proxy-memoize:
-        specifier: 'catalog:'
-        version: 2.0.3
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -8292,12 +8286,6 @@ packages:
 
   property-information@7.2.0:
     resolution: {integrity: sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg==}
-
-  proxy-compare@2.4.0:
-    resolution: {integrity: sha512-FD8KmQUQD6Mfpd0hywCOzcon/dbkFP8XBd9F1ycbKtvVsfv6TsFUKJ2eC0Iz2y+KzlkdT1Z8SY6ZSgm07zOyqg==}
-
-  proxy-memoize@2.0.3:
-    resolution: {integrity: sha512-PpZzfNsZbOI89phkaq2BP6OfG7/0RDKYKEwTSlIikcWZ5ODN/dRzrHfg1zPMtlZY6FJRmrHamJ1ol2gIc+bruQ==}
 
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
@@ -15878,12 +15866,6 @@ snapshots:
       signal-exit: 3.0.7
 
   property-information@7.2.0: {}
-
-  proxy-compare@2.4.0: {}
-
-  proxy-memoize@2.0.3:
-    dependencies:
-      proxy-compare: 2.4.0
 
   punycode@2.3.1: {}
 

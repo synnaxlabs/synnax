@@ -9,7 +9,7 @@
 
 import type { Dispatch } from "@reduxjs/toolkit";
 import type { Color } from "@synnaxlabs/lyra/color";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 
 import {
   type Action,
@@ -17,12 +17,11 @@ import {
   SLICE_NAME,
   type StoreState,
 } from "@/session/color/slice";
-import { Select } from "@/session/select";
 
 const selectContext = (state: StoreState): Color.ContextState =>
   state[SLICE_NAME].context;
 
-const useSelectContext = (): Color.ContextState => Select.useMemo(selectContext, []);
+const useSelectContext = (): Color.ContextState => useSelector(selectContext);
 
 /** @returns props that keep the Color provider's color state in the session. */
 export const useProviderProps = (): Color.ProviderProps => {

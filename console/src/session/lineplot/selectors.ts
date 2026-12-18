@@ -11,7 +11,7 @@ import type { lineplot as client } from "@synnaxlabs/client";
 import { LinePlot, type Viewport } from "@synnaxlabs/pluto";
 import type { lineplot } from "@synnaxlabs/pluto/ether";
 import type { record } from "@synnaxlabs/x";
-import { useStore } from "react-redux";
+import { shallowEqual, useSelector, useStore } from "react-redux";
 
 import {
   type ControlState,
@@ -26,7 +26,6 @@ import {
   type ToolbarTab,
   ZERO_STATE,
 } from "@/session/lineplot/slice";
-import { Select } from "@/session/select";
 import { Window } from "@/session/window";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
@@ -35,10 +34,13 @@ export interface KeyedSelectorParams extends record.Keyed<client.Key> {
   state: StoreState;
 }
 
-const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useSelector = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
-    Select.useMemo((state: StoreState) => selector({ state, key }), [key]);
-  return LinePlot.Scope.bindHook(useSelector);
+const createSelector = <R>(
+  selector: (params: KeyedSelectorParams) => R,
+  equalityFn?: (a: R, b: R) => boolean,
+) => {
+  const useSelect = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
+    useSelector((state: StoreState) => selector({ state, key }), equalityFn);
+  return LinePlot.Scope.bindHook(useSelect);
 };
 
 const selectState = ({ state, key }: KeyedSelectorParams): State =>
@@ -70,7 +72,7 @@ const selectHidden = (params: KeyedSelectorParams): Hidden => {
 };
 
 /** Selects the items of the plot that do not show. */
-export const useSelectHidden = createSelector(selectHidden);
+export const useSelectHidden = createSelector(selectHidden, shallowEqual);
 
 const selectIsolation = (params: KeyedSelectorParams): Isolation | null =>
   selectState(params).isolation;
