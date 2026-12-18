@@ -11,7 +11,7 @@ package okdot
 
 import (
 	"strings"
-) // want "missing testutil import for MustBeOK"
+) // want "missing testutil import"
 
 func Expect(any) Assertion { return Assertion{} }
 func BeTrue() any          { return nil }

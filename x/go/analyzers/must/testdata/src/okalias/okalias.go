@@ -29,6 +29,7 @@ func (Gomega) Expect(any) Assertion { return Assertion{} }
 
 func get() (int, bool)            { return 0, true }
 func getTwo() (int, string, bool) { return 0, "", true }
+func write() (int, bool, error)   { return 0, true, nil }
 func getInts() (int, int)         { return 0, 0 }
 
 func flagged() {
@@ -66,6 +67,9 @@ func notFlagged() {
 
 	_, _, ok3 := getTwo()
 	Expect(ok3).To(BeTrue())
+
+	_, skipped := xtestutil.MustSucceed2(write())
+	Expect(skipped).To(BeTrue())
 
 	_, n := getInts()
 	Expect(n).To(BeTrue())
