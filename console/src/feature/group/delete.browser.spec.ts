@@ -7,23 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, NotFoundError, project, type resource } from "@synnaxlabs/client";
+import {
+  channel,
+  DataType,
+  group,
+  NotFoundError,
+  project,
+  type resource,
+  schematic,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { LinePlot } from "@/feature/lineplot";
 import { Panel } from "@/feature/panel";
 import { Schematic } from "@/feature/schematic";
+import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
   findModalButton,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
 
@@ -66,22 +78,44 @@ const createLinePlot = async (proj: project.Project, g: group.Group) => {
   return p;
 };
 
+const groupResource = (g: group.Group) =>
+  createResource(group.resourceID(g.key), g.name);
+
+interface RenderMenuOptions {
+  items?: Tree.Items;
+  as?: Client;
+  rootID?: resource.ID;
+  resources?: Tree.Resource[];
+  menu?: Tree.ContextMenu;
+}
+
 const renderMenu = async (
   proj: project.Project,
   g: group.Group,
-  items: Tree.Items = ITEMS,
+  {
+    items = ITEMS,
+    as = client,
+    rootID = project.resourceID(proj.key),
+    resources = [groupResource(g)],
+    menu = Item.ContextMenu,
+  }: RenderMenuOptions = {},
 ) => {
   const reports: Report[] = [];
-  assertDefined(Item.ContextMenu);
-  await renderTreeContextMenu(Item.ContextMenu, {
-    client,
-    resources: [createResource(group.resourceID(g.key), g.name)],
-    rootID: project.resourceID(proj.key),
+  assertDefined(menu);
+  await renderTreeContextMenu(menu, {
+    client: as,
+    resources,
+    rootID,
     items,
     baseOverrides: {
       handleError: (error, heading) => {
-        if (typeof error === "function") void error();
-        else reports.push({ error, heading });
+        if (typeof error !== "function") {
+          reports.push({ error, heading });
+          return;
+        }
+        Promise.resolve(error()).catch((e: unknown) =>
+          reports.push({ error: e, heading }),
+        );
       },
     },
   });
@@ -154,13 +188,15 @@ describe("deleting a group", () => {
     const s = await createSchematic(proj, g);
     const p = await createLinePlot(proj, g);
     const reports = await renderMenu(proj, g, {
-      ...ITEMS,
-      schematic: Tree.createItem({
-        typeName: "Schematic",
-        delete: async () => {
-          throw new Error("refused");
-        },
-      }),
+      items: {
+        ...ITEMS,
+        schematic: Tree.createItem({
+          typeName: "Schematic",
+          delete: async () => {
+            throw new Error("refused");
+          },
+        }),
+      },
     });
     await confirmDelete(g, "1 group, 1 schematic, 1 line plot");
     await waitFor(() => expect(reports).toHaveLength(1));
@@ -186,5 +222,80 @@ describe("deleting a group", () => {
     await renderMenu(proj, g);
     expect(await screen.findByText("Ungroup")).toBeTruthy();
     await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
+  });
+  it("should count a selected resource inside a selected group once", async () => {
+    const proj = await createProject();
+    const g = await createGroup(project.resourceID(proj.key));
+    const s = await createSchematic(proj, g);
+    const { mixed } = PlatformGroup.TREE_CONTEXT_MENUS;
+    await renderMenu(proj, g, {
+      menu: mixed,
+      resources: [
+        groupResource(g),
+        createResource(schematic.resourceID(s.key), s.name),
+      ],
+    });
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText("Are you sure you want to delete 2 resources?");
+    await screen.findByText("1 group, 1 schematic. This action cannot be undone.");
+    await act(async () => {
+      fireEvent.click(findModalButton("Delete"));
+    });
+    await expectGroupGone(g.key);
+    await expect(client.schematics.retrieve(s.key)).rejects.toThrow(NotFoundError);
+  });
+
+  it("should not offer delete to a user who cannot delete a resource inside", async () => {
+    const proj = await createProject();
+    const g = await createGroup(project.resourceID(proj.key));
+    await createSchematic(proj, g);
+    const as = await createTestClientWithGrants(client, {
+      retrieve: [
+        group.TYPE_RESOURCE_ID,
+        schematic.TYPE_RESOURCE_ID,
+        project.TYPE_RESOURCE_ID,
+      ],
+      delete: [group.TYPE_RESOURCE_ID],
+    });
+    await renderMenu(proj, g, { as });
+    expect(await screen.findByText("Ungroup")).toBeTruthy();
+    await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
+  });
+
+  it("should not offer delete for a channel group with channels", async () => {
+    const g = await client.groups.create({ scope: "channel", name: uniqueName("g") });
+    await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: g.key,
+    });
+    const ChannelItem = Group.createTreeItems([Channel.GROUP_MEMBER]).group;
+    await renderMenu(await createProject(), g, {
+      menu: ChannelItem.ContextMenu,
+      rootID: channel.TYPE_RESOURCE_ID,
+      items: { group: ChannelItem, ...Channel.TREE_ITEMS },
+    });
+    expect(await screen.findByText("Ungroup")).toBeTruthy();
+    await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
+  });
+
+  it("should keep a resource moved out of the group while the prompt is open", async () => {
+    const proj = await createProject();
+    const g = await createGroup(project.resourceID(proj.key));
+    const s = await createSchematic(proj, g);
+    const reports = await renderMenu(proj, g);
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText("1 group, 1 schematic. This action cannot be undone.");
+    await client.schematics.setGroup(s.key, null);
+    await act(async () => {
+      fireEvent.click(findModalButton("Delete"));
+    });
+    await waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0].heading).toBe("Failed to delete resources");
+    expect((await client.schematics.retrieve(s.key)).key).toBe(s.key);
+    expect(
+      (await client.groups.retrieve({ key: [g.key] })).map(({ key }) => key),
+    ).toEqual([g.key]);
   });
 });
