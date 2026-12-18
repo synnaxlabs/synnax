@@ -43,8 +43,10 @@ const createPlan = async (
   items: Items,
   selected: resource.ID[],
 ): Promise<Plan | null> => {
+  const types = [...new Set(selected.map(({ type }) => type))];
+  if (types.some((type) => items[type]?.delete == null)) return null;
   const contents = await Promise.all(
-    [...new Set(selected.map(({ type }) => type))].map(async (type) => {
+    types.map(async (type) => {
       const keys = selected.filter((id) => id.type === type).map(({ key }) => key);
       return (await items[type]?.contents?.({ client, keys })) ?? [];
     }),
@@ -90,25 +92,35 @@ const runBatches = async (
   });
 };
 
+const sameIDs = (a: resource.ID[], b: resource.ID[]): boolean => {
+  const keys = new Set(resource.idToString(a));
+  return a.length === b.length && b.every((id) => keys.has(resource.idToString(id)));
+};
+
+export interface UseDeleteSelectionOptions {
+  /** False skips the plan, and with it the read of the contents. */
+  enabled?: boolean;
+}
+
 /**
  * Returns the handler that deletes the selection and everything inside it after one
  * prompt, or null when the selection cannot be deleted. A selection of only empty
- * containers deletes with no prompt. Resources that hold others
- * delete last, and stay when anything inside them fails.
+ * containers deletes with no prompt. Resources that hold others delete last, and stay
+ * when anything inside them fails.
  */
-export const useDeleteSelection = ({
-  selection: { ids },
-  state,
-  client,
-  store,
-  handleError,
-}: ContextMenuProps): (() => void) | null => {
+export const useDeleteSelection = (
+  { selection: { ids }, state, client, store, handleError }: ContextMenuProps,
+  { enabled = true }: UseDeleteSelectionOptions = {},
+): (() => void) | null => {
   const items = useItems();
   const [plan, setPlan] = useState<Plan | null>(null);
   const idKeys = resource.idToString(ids);
+  const selectionGranted = Access.useDeleteGranted(ids);
+  const planned = enabled && selectionGranted;
   useAsyncEffect(
     async (signal) => {
       setPlan(null);
+      if (!planned) return;
       try {
         const next = await createPlan(client, items, ids);
         if (!signal.aborted) setPlan(next);
@@ -117,7 +129,7 @@ export const useDeleteSelection = ({
           handleError(e, "Failed to retrieve the resources to delete");
       }
     },
-    [client, items, idKeys.join()],
+    [client, items, planned, idKeys.join()],
   );
   const granted = Access.useDeleteGranted(plan?.ids ?? ids);
   const resources = useResources(state, ids);
@@ -131,6 +143,11 @@ export const useDeleteSelection = ({
   return () =>
     handleError(async () => {
       if (!plan.empty && !(await confirm(resources))) return;
+      const current = await createPlan(client, items, ids);
+      if (current == null || !sameIDs(plan.ids, current.ids))
+        throw new Error(
+          "The contents changed while the prompt was open. Open the menu again.",
+        );
       const inner = plan.batches.filter(({ holds }) => !holds);
       const failures = await runBatches(inner, { client, store });
       if (failures.length === 0)

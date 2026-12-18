@@ -177,10 +177,10 @@ export const createTreeItems = (
     const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasDeletePermission = Access.useDeleteGranted(ids);
     const { update: ungroupInBatch } = ungroup.useUpdate();
-    const handleDelete = Tree.useDeleteSelection(props);
     // A channel group's name is part of each channel path in it, so its delete plans
     // through the Core.
     const inChannels = rootID.type === "channel";
+    const handleDelete = Tree.useDeleteSelection(props, { enabled: !inChannels });
     const openPlan = Impact.useDialog();
     const createEmptyGroup = PlatformGroup.useCreateEmpty({
       parent: ids[0],
@@ -248,7 +248,10 @@ export const createTreeItems = (
           </Menu.Item>
         )}
         {!inChannels && handleDelete != null && (
-          <ContextMenu.DeleteItem onClick={handleDelete} />
+          <>
+            <Menu.Divider />
+            <ContextMenu.DeleteItem onClick={handleDelete} />
+          </>
         )}
         <Menu.Divider />
         <ContextMenu.ReloadConsoleItem />
