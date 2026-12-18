@@ -414,7 +414,8 @@ jobs:
       contents: read
       id-token: write
       pull-requests: read
-    timeout-minutes: 30
+    # The host command waits up to 35 minutes behind a burst of deploys.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -449,7 +450,8 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    timeout-minutes: 30
+    # The host command waits up to 35 minutes behind a burst of deploys.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
