@@ -2313,6 +2313,20 @@ var _ = Describe("Read", func() {
 			},
 		)
 
+		It("Should cut the lost first stamp of an index pointer whose time range "+
+			"starts below zero", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(-20, 30, 20))
+			// A corrupt index.domain gives the last stamp to both pointers. The first
+			// keeps the stamps before the start of the second, and its first stamp is
+			// past that start.
+			root.pointers(1, old{-10, 30, 1, 0, 24}, old{25, 30, 1, 16, 8})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[0], 0)).To(Equal(
+				[]state.Pointer{ptr(20, 20, 1, 1, 16, 8, 1)},
+			))
+		})
+
 		It("Should cut a data pointer whose start a search finds at a position that "+
 			"an earlier data pointer took", func() {
 			root.channel(idx(1))
