@@ -2208,8 +2208,9 @@ var _ = Describe("Writer", func() {
 			w := inheriting(100, 5)
 			id := MustSucceed(first.NewSegment(5))
 			n := MustSucceed(first.NewAlignment())
-			Expect(first.Commit(nil, commit(2, n, 0, 100, 110, slot(id, 16)))).Error().
-				To(Succeed())
+			c := commit(2, n, 0, 100, 110, slot(id, 16))
+			Expect(first.Commit(nil, c)).Error().To(Succeed())
+			durable(create(id, 5, 5), c)
 			Expect(first.Close()).To(Succeed())
 			Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 			Expect(w.Unclaimed(5)).To(Succeed())
