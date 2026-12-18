@@ -60,3 +60,86 @@ export const expectHandlesInBox = (spec: schematic.symbol.Spec): void => {
     expect(position.y).toBeLessThanOrEqual(1);
   }
 };
+
+/** @returns the look of spec with the key. */
+export const lookOf = (
+  spec: schematic.symbol.Spec,
+  key: string,
+): schematic.symbol.Look => {
+  const look = spec.looks.find((l) => l.key === key);
+  if (look == null) throw new Error(`expected a look keyed ${key}`);
+  return look;
+};
+
+/** @returns the drawing of spec as an SVG document. */
+export const parseDrawing = (spec: schematic.symbol.Spec): Document =>
+  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+
+/** @returns the condition that holds while state equals value. */
+export const equals = (state: string, value: number): schematic.symbol.Condition => ({
+  type: "equals",
+  state,
+  values: [value],
+});
+
+/** @returns when each look of spec hides the part with the key. */
+export const hiddenWhen = (spec: schematic.symbol.Spec, part: string) =>
+  spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
+
+/** The keys of the built-in switch and pump enumerations. */
+export const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
+export const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
+
+/** ON and OFF hold while the active state of a symbol is on or off. */
+export const ON = equals("active", 1);
+export const OFF = equals("active", 0);
+
+/** @returns the active state that a switching symbol reads through the enumeration. */
+export const switchState = (
+  enumeration: string = SWITCH_ENUMERATION,
+): schematic.symbol.State => ({
+  type: "enumeration",
+  key: "active",
+  name: "State",
+  enumeration,
+  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
+  default: 0,
+});
+
+/** @returns the commands that set the active state of a symbol to 0 and to 1. */
+export const switchCommands = (
+  deactivate: string,
+  activate: string,
+): schematic.symbol.Command[] => [
+  {
+    key: "deactivate",
+    name: deactivate,
+    state: "active",
+    value: { type: "fixed", value: 0 },
+  },
+  {
+    key: "activate",
+    name: activate,
+    state: "active",
+    value: { type: "fixed", value: 1 },
+  },
+];
+
+/** Expects each medium of symbols filled, and each wall stroked, in the node color. */
+export const expectMediaInNodeColor = (symbols: readonly string[]): void => {
+  for (const name of symbols) {
+    const spec = specOf(name);
+    const solid = spec.looks.find((l) => l.key === "solid");
+    if (solid != null)
+      expect({ name, solid }).toEqual({
+        name,
+        solid: { key: "solid", part: "solid", fill: { type: "node" } },
+      });
+    const wall = spec.looks.find((l) => l.key === "wall");
+    if (wall != null)
+      expect({ name, wall }).toEqual({
+        name,
+        wall: { key: "wall", part: "wall", stroke: { type: "node" } },
+      });
+  }
+};
