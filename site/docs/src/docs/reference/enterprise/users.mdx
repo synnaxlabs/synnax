@@ -94,6 +94,20 @@ the **Sign-in** dialog, then click **Create password**.
 Under **Password** in the **Sign-in** dialog, enter the new **Username** and click **Set
 username**.
 
+### Username rules
+
+A username follows the `UsernameCaseMapped` profile of
+[RFC 8265](https://www.rfc-editor.org/rfc/rfc8265):
+
+- It cannot contain spaces, control characters, or invisible characters.
+- It can have at most 64 characters.
+- Letter case does not count. `Alice` and `alice` are the same username, so the Core
+  refuses one when a different user has the other. You can log in with any case.
+
+The Core keeps the case that you type. It checks the rules when you create or change a
+username. A username from before these rules that breaks them still logs in, but only
+when you type it exactly.
+
 ### Set a password
 
 1. In the **Sign-in** dialog, under **Password**, enter the **New password**. For your
@@ -110,7 +124,7 @@ An invite lets a person log in as a user for the first time, through a provider 
 a new password. The Core makes invites when it accepts provider login, or when it
 accepts passwords and the user has no password yet.
 
-<Client.Tabs exclude={["python"]}>
+<Client.Tabs>
 
   <Fragment slot="console">
 
@@ -122,6 +136,32 @@ accepts passwords and the user has no password yet.
 The dialog shows when the invite expires. Click **Replace invite** to make a new invite,
 or click **Revoke** to end it. The Console gives only a code, with no link, when the
 Core has a loopback address, uses CNSA 2.0, or has no TLS and does not accept passwords.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+# The search ranks users by the closest match, so check the result.
+found = client.users.retrieve(search_term="Jane Doe", limit=1)
+if len(found) == 0 or found[0].name != "Jane Doe":
+    raise ValueError("no user Jane Doe")
+jane = found[0]
+token, invite = client.auth.oidc.invites.create(jane.key)
+print(f"Send this code to Jane: {token}")
+print(f"The invite expires at {invite.expiry}")
+
+# To see the live invite of the user:
+live = client.auth.oidc.invites.retrieve([sy.user.resource_id(jane.key)])
+
+# To revoke the invite:
+client.auth.oidc.invites.delete(invite.key)
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
 
   </Fragment>
 
@@ -152,7 +192,7 @@ holds no token.
 </Client.Tabs>
 
 An invite works one time and expires 24 hours after it is made. A new invite of a user
-ends the old one. The Python client cannot make invites.
+ends the old one.
 
 ### Create an API key
 
@@ -187,7 +227,11 @@ change, so run `sy login` again.
 
 Create a user with a role, then give it a password:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'See "Register a user" and "Set a password" for the Console steps.',
+  }}
+>
 
   <Fragment slot="python">
 
@@ -226,7 +270,7 @@ or `client.users.changeUsername(key, username)` in TypeScript. To delete users, 
 
 Set the password of another user, or your own with your current password:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: 'See "Set a password" for the Console steps.' }}>
 
   <Fragment slot="python">
 
@@ -268,7 +312,15 @@ the example invites a new user. On a Core that accepts provider accounts, you ca
 list and remove links. An invite works once, for 24 hours. The token is the only copy of
 its secret, so keep it private:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+To invite a user, see [invite a user](#invite-a-user). In the **Sign-in** dialog of a
+user, **Provider accounts** lists the linked accounts. Click <Icon.Delete /> (**Unlink
+account**) next to an account to remove its link, then click **Unlink**.
+
+  </Fragment>
 
   <Fragment slot="python">
 

@@ -33,36 +33,45 @@ const complexSchema = z.object({
   status: z.enum(["active", "inactive", "pending"]),
 });
 
+type Status = z.infer<typeof complexSchema>["status"];
+
+const ROOT_TIME = aether.createContextKey<number>("rootTime");
+const ROOT_VALUE = aether.createContextKey<number>("rootValue");
+const L1_VALUE = aether.createContextKey<number>("l1Value");
+const L2_VALUE = aether.createContextKey<number>("l2Value");
+const L1_STATUS = aether.createContextKey<Status>("l1Status");
+const L2_STATUS = aether.createContextKey<Status>("l2Status");
+
 class BenchRoot extends aether.Composite<typeof complexSchema, {}, BenchL1> {
   override schema = complexSchema;
   override afterUpdate(ctx: aether.Context): void {
-    ctx.set("rootTime", TimeStamp.now().milliseconds);
-    ctx.set("rootValue", this.state.value);
+    ctx.set(ROOT_TIME, TimeStamp.now().milliseconds);
+    ctx.set(ROOT_VALUE, this.state.value);
   }
 }
 
 class BenchL1 extends aether.Composite<typeof complexSchema, {}, BenchL2> {
   override schema = complexSchema;
   override afterUpdate(ctx: aether.Context): void {
-    const rootValue = ctx.getOptional<number>("rootValue") ?? 0;
-    ctx.set("l1Value", rootValue * 2);
-    ctx.set("l1Status", this.state.status);
+    const rootValue = ctx.getOptional(ROOT_VALUE) ?? 0;
+    ctx.set(L1_VALUE, rootValue * 2);
+    ctx.set(L1_STATUS, this.state.status);
   }
 }
 
 class BenchL2 extends aether.Composite<typeof complexSchema, {}, BenchL3> {
   override schema = complexSchema;
   override afterUpdate(ctx: aether.Context): void {
-    const l1Value = ctx.getOptional<number>("l1Value") ?? 0;
-    ctx.set("l2Value", l1Value * 1.5);
-    ctx.set("l2Status", this.state.status);
+    const l1Value = ctx.getOptional(L1_VALUE) ?? 0;
+    ctx.set(L2_VALUE, l1Value * 1.5);
+    ctx.set(L2_STATUS, this.state.status);
   }
 }
 
 class BenchL3 extends aether.Leaf<typeof complexSchema, { computedValue: number }> {
   override schema = complexSchema;
   override afterUpdate(ctx: aether.Context): void {
-    const l2Value = ctx.getOptional<number>("l2Value") ?? 0;
+    const l2Value = ctx.getOptional(L2_VALUE) ?? 0;
     this.internal.computedValue = l2Value + this.state.value;
   }
 }
@@ -74,7 +83,7 @@ class BenchL3 extends aether.Leaf<typeof complexSchema, { computedValue: number 
 class SparseRoot extends aether.Composite<typeof complexSchema, {}, SparseMid> {
   override schema = complexSchema;
   override afterUpdate(ctx: aether.Context): void {
-    ctx.set("rootValue", this.state.value);
+    ctx.set(ROOT_VALUE, this.state.value);
   }
 }
 
@@ -90,7 +99,7 @@ class SparseLeaf extends aether.Leaf<typeof complexSchema, { computedValue: numb
   override schema = complexSchema;
   override afterUpdate(ctx: aether.Context): void {
     if (this.state.value % 15 !== 0) return;
-    this.internal.computedValue = ctx.getOptional<number>("rootValue") ?? 0;
+    this.internal.computedValue = ctx.getOptional(ROOT_VALUE) ?? 0;
   }
 }
 

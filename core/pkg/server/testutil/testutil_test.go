@@ -16,14 +16,17 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/server/testutil"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Branch", func() {
 	It("Should serve each request with its handler", func() {
 		b := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
-			Security:  server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{
+				Address: xnet.Address{Host: "localhost", Port: new(uint16(0))},
+			}},
+			Security: server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&testutil.Branch{
 				Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.WriteHeader(http.StatusTeapot)
@@ -35,7 +38,7 @@ var _ = Describe("Branch", func() {
 		tr := &http.Transport{DisableKeepAlives: true}
 		DeferCleanup(tr.CloseIdleConnections)
 		res := MustSucceed((&http.Client{Transport: tr}).Get(
-			"http://" + b.Addresses()[0].String(),
+			"http://" + xnet.HostPort(b.Addresses()[0], 0),
 		))
 		Expect(res.Body.Close()).To(Succeed())
 		Expect(res.StatusCode).To(Equal(http.StatusTeapot))
