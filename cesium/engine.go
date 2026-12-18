@@ -167,30 +167,7 @@ func openEngine(
 	if err != nil {
 		return nil, nil, err
 	}
-	e := &engine{
-		Instrumentation: o.Instrumentation,
-		errorHandler:    o.errorHandler,
-		clearHandler:    o.clearHandler,
-		fs:              o.fs,
-		clock:           o.clock,
-		partSize:        int(o.partSize),
-		exec:            o.executor,
-		ready:           make(chan struct{}),
-		deletes:         make(chan struct{}, 1),
-		unstored:        telem.NewAlignmentCounter(telem.LeadingDomain),
-		readsChecked:    o.readsChecked,
-		reserve:         o.logDeleteReserve,
-		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
-		cover:           newCover(),
-		appends:         newAppendGate(),
-		drained:         make(chan struct{}),
-		logStopped:      make(chan struct{}),
-	}
-	if o.readsChecked {
-		e.blocks = segment.NewCache(blockCacheSize)
-	}
-	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
-	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
+	e := newEngine(o)
 	bounds := state.Bounds{Length: int64(o.fileSize)}.OrDefault()
 	created := snapshot == nil
 	if created {
@@ -199,27 +176,11 @@ func openEngine(
 		}
 	}
 	e.db, e.converted = r.db, created && old
-	e.stored = set.New[ChannelKey]()
-	for _, ch := range snapshot.Channels {
-		e.stored.Add(ch.Key)
-	}
+	e.stored = storedKeys(snapshot)
 	// A head whose sealed segment records pass the part size, such as the head of a
 	// conversion, asks for a switch, which moves them to a part.
 	sealedSize, oversized := checkpoint.Oversized(snapshot, e.partSize)
-	if e.state, err = state.Open(state.Config{
-		Versions:   set.New[uint16](0, segmentVersion),
-		Version:    segmentVersion,
-		Append:     e.append,
-		Executor:   e.exec,
-		OnHead:     e.onHead,
-		OnDead:     e.pushDead,
-		Preload:    e.preload,
-		Bounds:     bounds,
-		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
-		After:      e.drained,
-		Generation: r.head.Generation,
-		Parts:      r.parts.Parts(),
-	}, snapshot); err != nil {
+	if err = e.openState(o, r, snapshot, bounds); err != nil {
 		return nil, nil, err
 	}
 	// A conversion whose state breaks a rule leaves the root to the old layout, so
@@ -257,6 +218,60 @@ func openEngine(
 	// Readers see the recovered state before Run.
 	e.orphanHead = e.state.EndReplay()
 	return e, e.orphanHead, nil
+}
+
+// newEngine returns an engine of o with no state.
+func newEngine(o *options) *engine {
+	e := &engine{
+		Instrumentation: o.Instrumentation,
+		errorHandler:    o.errorHandler,
+		clearHandler:    o.clearHandler,
+		fs:              o.fs,
+		clock:           o.clock,
+		partSize:        int(o.partSize),
+		exec:            o.executor,
+		ready:           make(chan struct{}),
+		deletes:         make(chan struct{}, 1),
+		unstored:        telem.NewAlignmentCounter(telem.LeadingDomain),
+		readsChecked:    o.readsChecked,
+		reserve:         o.logDeleteReserve,
+		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
+		cover:           newCover(),
+		appends:         newAppendGate(),
+		drained:         make(chan struct{}),
+		logStopped:      make(chan struct{}),
+	}
+	if o.readsChecked {
+		e.blocks = segment.NewCache(blockCacheSize)
+	}
+	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
+	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
+	return e
+}
+
+// openState opens the state of e on snapshot, the state of the head that r picked.
+func (e *engine) openState(
+	o *options,
+	r *recovery,
+	snapshot *state.Snapshot,
+	bounds state.Bounds,
+) error {
+	var err error
+	e.state, err = state.Open(state.Config{
+		Versions:   set.New[uint16](0, segmentVersion),
+		Version:    segmentVersion,
+		Append:     e.append,
+		Executor:   e.exec,
+		OnHead:     e.onHead,
+		OnDead:     e.pushDead,
+		Preload:    e.preload,
+		Bounds:     bounds,
+		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
+		After:      e.drained,
+		Generation: r.head.Generation,
+		Parts:      r.parts.Parts(),
+	}, snapshot)
+	return err
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
@@ -997,11 +1012,27 @@ func (e *engine) orphans(
 		return err
 	}
 	e.countOldFiles(files, unread)
-	infos, err := e.fs.List("")
+	detached, copies, err := e.sweepDirs(keys, unread, named, checked, olds)
 	if err != nil {
 		return err
 	}
-	var detached, copies []string
+	return e.removeOld(copies, detached)
+}
+
+// sweepDirs runs orphansOf on each channel directory of a key that unread does not
+// hold, and returns the directories that an old delete renamed and the copies of old
+// truncates.
+func (e *engine) sweepDirs(
+	keys []ChannelKey,
+	unread set.Set[ChannelKey],
+	named map[uint64]int64,
+	checked set.Set[uint64],
+	olds set.Set[string],
+) (detached, copies []string, err error) {
+	infos, err := e.fs.List("")
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, info := range infos {
 		if !info.IsDir() {
 			continue
@@ -1023,24 +1054,39 @@ func (e *engine) orphans(
 			olds,
 			copies,
 		); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
+	return detached, copies, nil
+}
+
+// removeOld removes the copies of old truncates and the directories that an old delete
+// renamed, unless the open converted.
+func (e *engine) removeOld(copies, detached []string) error {
 	if e.converted {
 		return nil
 	}
-	if err = e.removeCopies(copies); err != nil {
+	if err := e.removeCopies(copies); err != nil {
 		return err
 	}
 	if len(detached) == 0 {
 		return nil
 	}
 	for _, name := range detached {
-		if err = e.fs.Remove(name); err != nil {
+		if err := e.fs.Remove(name); err != nil {
 			return err
 		}
 	}
 	return e.fs.SyncDir("")
+}
+
+// storedKeys returns the keys of the channels of snapshot.
+func storedKeys(snapshot *state.Snapshot) set.Set[ChannelKey] {
+	keys := set.New[ChannelKey]()
+	for _, ch := range snapshot.Channels {
+		keys.Add(ch.Key)
+	}
+	return keys
 }
 
 // scanSegments calls f with each live record of keys in one load. A switch can move
