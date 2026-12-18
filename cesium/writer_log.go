@@ -279,7 +279,10 @@ func (db *DB) newLogGroup(cfg WriterConfig, i int) (logGroup, error) {
 	}
 	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := db.readLogChannels(w, cfg, i)
-	return logGroup{w: w, cfg: stateCfg}, err
+	if err != nil {
+		return logGroup{}, err
+	}
+	return logGroup{w: w, cfg: stateCfg}, nil
 }
 
 // readLogChannels reads the channel of each key of cfg, the group at index i of an
