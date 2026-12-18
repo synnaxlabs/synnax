@@ -474,8 +474,7 @@ func (c *Cache) Clocks(ch *state.Channel) ([]uint32, error) {
 // range, whose pointers reach the stamps from first to last, in rising order of
 // identity. Only a search for Neighbors reads records outside the range. With
 // cachedOnly, it reads no part, and returns false when the cache lacks a part or
-// records
-// that it needs. It returns the errors of Range.
+// records that it needs. It returns the errors of Range.
 func (c *Cache) Reaching(
 	p *state.Preload,
 	ch *state.Channel,
@@ -535,6 +534,7 @@ func (c *Cache) Next(
 		return state.Ref{}, false, err
 	}
 	found := next.Pointer.Samples != 0
+	marked := latestKills(ch.Kills)
 	for _, hp := range ch.Parts[lo:hi] {
 		p, ok := c.named(hp.ID)
 		if !ok {
@@ -547,7 +547,6 @@ func (c *Cache) Next(
 		if err != nil {
 			return state.Ref{}, false, err
 		}
-		marked := latestKills(ch.Kills)
 		for low, i := range b.from(from) {
 			if found && next.Pointer.First <= low {
 				break

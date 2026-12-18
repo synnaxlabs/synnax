@@ -416,9 +416,10 @@ func (e *engine) checkpointed() {
 }
 
 // parted hands the state what a head holds: the tags of the records in its parts, the
-// part range of each key, and its parts. As the state publishes them, cover takes the
-// parts that the head dropped, which reads registered before then may still use. The
-// checkpoint owner calls it at each head that commits, so it also calls checkpointed.
+// part range of each key, its parts, and the kills that it carries. As the state
+// publishes them, cover takes the parts that the head dropped, which reads registered
+// before then may still use. The checkpoint owner calls it at each head that commits,
+// so it also calls checkpointed.
 func (e *engine) parted(
 	generation uint64,
 	tags []state.Tag,

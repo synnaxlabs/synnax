@@ -57,8 +57,7 @@ type switchWrites struct {
 // pass the part size, or when s tags one with a part that the last head does not name,
 // so that the new part replaces the stale tag. The head holds the rest, with the part
 // range of each key and the kills that no part took. plan returns an error when the
-// part
-// identities run out.
+// part identities run out.
 func (o *Owner) plan(generation uint64, s *state.Snapshot) (plan, error) {
 	pl := plan{
 		index: &Index{

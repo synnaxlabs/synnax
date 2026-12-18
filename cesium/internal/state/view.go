@@ -478,8 +478,12 @@ func (c *keyEntry) publish() {
 	c.pub.Store(ch)
 }
 
-// overlaps checks direct overlap. The visible check also tests gaps after it has
-// the pointers on each side from parts and retained segments.
+// overlaps returns the first pointer of c, in the durable view or the visible one, that
+// shares a stamp with [first, last], and false when there is none. With no pre, the
+// visible view also gives the time after a pointer that it goes on with, as Channel.At
+// does, with First at the start of that time. With pre, the records of pre stand for
+// the segments that a part holds, and preloads.overlaps checks that time after a
+// pointer.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,

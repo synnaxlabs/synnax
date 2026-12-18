@@ -1101,6 +1101,57 @@ var _ = Describe("Part cache", func() {
 					Error().
 					To(MatchError(ContainSubstring("which its head does not name")))
 			})
+
+			// before returns what Before returns for key 6 and end in the parts of the
+			// head of generation 2, whose one part starts at stamp 10.
+			before := func(end telem.TimeStamp) (bool, error) {
+				mu.Lock()
+				parts := heads[2]
+				mu.Unlock()
+				return c.Cache().Before(
+					&state.Channel{Key: 6, Parts: parts, Oldest: 1, Newest: 1},
+					end,
+				)
+			}
+
+			DescribeTable(
+				"Should report whether a range ends before every part of a key",
+				func(end telem.TimeStamp, want bool) {
+					switchTo(2, stored(data(4, 5, 10)))
+					Expect(before(end)).To(Equal(want))
+				},
+				Entry(
+					"an end before the first stamp of the part",
+					telem.TimeStamp(9),
+					true,
+				),
+				Entry(
+					"an end at the first stamp of the part",
+					telem.TimeStamp(10),
+					true,
+				),
+				Entry(
+					"an end after the first stamp of the part",
+					telem.TimeStamp(11),
+					false,
+				),
+			)
+
+			It("Should read only the bounds that the head names, with no part file",
+				func() {
+					switchTo(2, stored(data(4, 5, 10)))
+					Expect(fs.Remove(partFile)).To(Succeed())
+					Expect(before(10)).To(BeTrue())
+					Expect(before(11)).To(BeFalse())
+				})
+
+			It("Should refuse a part that the cache does not name", func() {
+				switchTo(2, stored(data(4, 5, 10)))
+				Expect(c.Cache().Before(&state.Channel{
+					Key: 6, Parts: []state.Part{{ID: 9}}, Oldest: 9, Newest: 9,
+				}, 10)).Error().
+					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
+			})
 		})
 	}
 
