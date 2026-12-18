@@ -278,10 +278,14 @@ func (e *engine) create(
 	return &state.Snapshot{}, nil, nil
 }
 
-// commit writes snapshot, the state that create returned, as head 1 over the file of
-// log 1, whose header the log writes at its start.
+// commit has the caller store the identity that create drew, then writes snapshot, the
+// state that create returned, as head 1 over the file of log 1, whose header the log
+// writes at its start.
 func (r *recovery) commit(o *options, snapshot *state.Snapshot) error {
 	if err := log.Prepare(o.fs, 1, o.logFileSize); err != nil {
+		return err
+	}
+	if err := o.identityStore(r.db); err != nil {
 		return err
 	}
 	if err := checkpoint.Write(o.fs, r.db, 1, snapshot); err != nil {

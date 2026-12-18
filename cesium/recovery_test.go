@@ -41,7 +41,7 @@ var _ = Describe("Recovery", func() {
 		return cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -126,7 +126,9 @@ var _ = Describe("Recovery", func() {
 
 	DescribeTable("Should convert a root that holds the old layout",
 		func(ctx SpecContext, empty ...string) {
-			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+			old := MustSucceed(
+				cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs)),
+			)
 			Expect(old.CreateChannel(ctx, cesium.Channel{
 				Key:      1,
 				IsIndex:  true,
@@ -175,7 +177,10 @@ var _ = Describe("Recovery", func() {
 				MatchError("a newer version of Synnax wrote this data, and this "+
 					"version cannot read it, so start the newer version"),
 			)
-			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(beRefused)
+			Expect(
+				cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs)),
+			).Error().
+				To(beRefused)
 			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
 			Expect(names()).To(Equal(before))
 			if headless {
@@ -331,7 +336,7 @@ var _ = Describe("Recovery", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
@@ -364,7 +369,7 @@ var _ = Describe("Recovery", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
@@ -385,7 +390,7 @@ var _ = Describe("Recovery", func() {
 		Expect(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(size),
 		)).Error().To(MatchError(validate.ErrValidation))
@@ -401,7 +406,7 @@ var _ = Describe("Recovery", func() {
 		Expect(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30+1),
@@ -410,7 +415,7 @@ var _ = Describe("Recovery", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
@@ -539,7 +544,7 @@ var _ = Describe("Recovery", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithFileSizeCap(16*telem.Byte),

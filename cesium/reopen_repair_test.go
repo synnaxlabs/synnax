@@ -85,7 +85,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		root = xfs.NewMem()
 		notices = make(chan error, 12)
 		opts = []cesium.Option{
-			cesium.WithFS(root),
+			cesium.WithFS(root), heldIdentity(MustSucceed(root.Sub("db"))),
 			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
@@ -137,9 +137,13 @@ var _ = Describe("Repair of a short data segment", func() {
 		start := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
 		fault.offset, fault.refusals = start, 1
 		timers = make(chan *time.Timer, 8)
-		config := append(opts,
+		config := append(
+			opts,
 			cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
-			cesium.WithFS(reopenFS{FS: root, fault: fault}),
+			cesium.WithFS(
+				reopenFS{FS: root, fault: fault},
+			),
+			heldIdentity(MustSucceed(root.Sub("db"))),
 		)
 		db = MustSucceed(cesium.Open(ctx, "db", config...))
 		var cause, pending error
@@ -264,7 +268,15 @@ var _ = Describe("Repair of a short data segment", func() {
 			}
 			fs := reopenFS{FS: root, fault: fault}
 			db := MustSucceed(
-				cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...),
+				cesium.Open(
+					ctx,
+					"db",
+					append(
+						opts,
+						cesium.WithFS(fs),
+						heldIdentity(MustSucceed(fs.Sub("db"))),
+					)...,
+				),
 			)
 			closeDB := run(ctx, db)
 			defer closeDB()

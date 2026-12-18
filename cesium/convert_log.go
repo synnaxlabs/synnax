@@ -67,7 +67,7 @@ func convertRoot(
 	unread := make([]UnreadFile, len(plan.Unread))
 	for i, f := range plan.Unread {
 		unread[i] = UnreadFile{
-			Channel:   ChannelKey(f.Key),
+			Channel:   f.Key,
 			Name:      f.Name,
 			TimeRange: f.TimeRange,
 		}

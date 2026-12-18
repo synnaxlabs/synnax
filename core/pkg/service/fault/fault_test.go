@@ -102,6 +102,9 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/missing_file/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
+				"storage_fault/converted",
+				"storage_fault/moved_aside",
+				"storage_fault/unread",
 				"channel_kept_data",
 			} {
 				if err := w.Set(ctx, &status.Status[any]{
@@ -124,11 +127,17 @@ var _ = Describe("Reporter", func() {
 			_, err := raised(ctx, "storage_fault/remove")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		Expect(raised(ctx, "storage_fault/clean")).Error().
-			To(MatchError(query.ErrNotFound))
-		Expect(raised(ctx, "storage_fault/place/9")).Error().
-			To(MatchError(query.ErrNotFound))
+		for _, key := range []string{
+			"storage_fault/clean",
+			"storage_fault/place/9",
+			"storage_fault/converted",
+			"storage_fault/moved_aside",
+		} {
+			Expect(raised(ctx, key)).Error().To(MatchError(query.ErrNotFound), key)
+		}
 		Expect(raised(ctx, "storage_fault/checkpoint")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/unread")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
@@ -445,42 +454,45 @@ var _ = Describe("Reporter", func() {
 			"a conversion",
 			errors.Mark(errors.New("converted"), storage.ErrConverted),
 			"storage_fault/converted",
-			"Converted the telemetry files to a new storage layout",
+			"An undo loses the telemetry of the new storage layout",
 			SatisfyAll(
-				ContainSubstring("An undo of this update goes back to the old files"),
-				ContainSubstring("the telemetry written after the update is lost"),
+				ContainSubstring("The next undo goes back to the old files"),
+				ContainSubstring("loses the telemetry written after that update"),
 				ContainSubstring("with the suffix .undone"),
+				ContainSubstring("clears after the next update"),
 			),
 		),
 		Entry(
 			"old files that the conversion left unread",
 			errors.Mark(
-				errors.New("left these files unread: 1/index.domain (channel 1, "+
-					"time range unknown)"),
+				errors.New("the conversion left these files unread: 1/index.domain "+
+					"(channel 1, time range unknown)"),
 				storage.ErrUnread,
 			),
 			"storage_fault/unread",
 			"Skipped old telemetry files that could not be read",
 			SatisfyAll(
-				ContainSubstring("their samples are not in the new layout"),
-				ContainSubstring("The files stay in place"),
+				ContainSubstring("their samples are not in the new storage layout"),
+				ContainSubstring("Keep the files to read them"),
+				ContainSubstring("then delete this status"),
 				ContainSubstring("1/index.domain (channel 1, time range unknown)"),
 			),
 		),
 		Entry(
-			"a conversion again",
+			"files that an undo moved aside",
 			errors.Mark(
-				errors.New(
-					"moved the files aside with the suffix .00000000000000ab.undone",
-				),
-				storage.ErrConvertedAgain,
+				errors.New("the names of the files that an undo moved aside end with "+
+					".00000000000000ab.undone or .00000000000000cd.undone"),
+				storage.ErrMovedAside,
 			),
-			"storage_fault/converted_again",
-			"Converted the telemetry files again",
+			"storage_fault/moved_aside",
+			"Found telemetry files that an undo moved aside",
 			SatisfyAll(
-				ContainSubstring("an undo of an earlier update did not remove"),
-				ContainSubstring("served no data from them after this update started"),
-				ContainSubstring(".00000000000000ab.undone"),
+				ContainSubstring("no Core reads them"),
+				ContainSubstring("and from each channel directory in it"),
+				ContainSubstring("clears once they are gone"),
+				ContainSubstring("end with .00000000000000ab.undone or "+
+					".00000000000000cd.undone"),
 			),
 		),
 	)

@@ -325,6 +325,48 @@ var _ = Describe("Power loss", func() {
 		Expect(stopped).To(BeNumerically(">", 20))
 	})
 
+	It("Should leave no file of an uncommitted conversion once the undo that a power "+
+		"loss cut short runs again", func(ctx SpecContext) {
+		base := MustSucceed(fault.New(fault.Config{}))
+		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(base, "0.62.0")))
+		stop := GoRun(ctx, l.Run)
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		before := MustSucceed(samplesOf(ctx, l))
+		Expect(stop()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		cfg := diskConfig(base, "0.63.0")
+		cfg.PointerLogEnabled = new(true)
+		l = MustSucceed(storage.OpenLayer(ctx, cfg))
+		Expect(l.TS.Identity().Converted).To(BeTrue())
+		Expect(l.Close(ctx)).To(Succeed())
+		base.Writeback()
+		failEachSync(
+			base,
+			func(disk *fault.FS) error {
+				_, err := diskBackups(disk).Undo()
+				return err
+			},
+			func(disk *fault.FS) {
+				GinkgoHelper()
+				if diskExists(disk, updateMarkerFile) ||
+					diskExists(disk, restoreMarkerFile) {
+					MustSucceed(diskBackups(disk).Undo())
+				}
+				for _, dir := range []string{"", "1", "2"} {
+					Expect(names(disk, path.Join(diskDir, "cesium", dir))).ToNot(
+						ContainElement(MatchRegexp(
+							`\.(head|log|part|seg|chk|undone)$|^channel$`,
+						)),
+					)
+				}
+				l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.62.0")))
+				Expect(samplesOf(ctx, l)).To(Equal(before))
+				Expect(l.Close(ctx)).To(Succeed())
+			},
+		)
+	})
+
 	It("Should leave a failed update that the next start undoes, or the whole "+
 		"undo with the failed version", func(ctx SpecContext) {
 		base := MustSucceed(fault.New(fault.Config{}))

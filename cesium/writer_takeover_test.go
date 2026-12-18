@@ -58,7 +58,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) {

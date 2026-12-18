@@ -68,7 +68,8 @@ type BackupsConfig struct {
 	// [OPTIONAL] - Defaults to xfs.Default.
 	FS xfs.FS
 	// KVFS is the file system of the key-value store. It also locks Dirname, so that a
-	// restore and a Core never run on the data at once.
+	// restore and a Core never run on the data at once. A restore also reads the
+	// metadata stores through it.
 	//
 	// [OPTIONAL] - Defaults to vfs.Default.
 	KVFS vfs.FS

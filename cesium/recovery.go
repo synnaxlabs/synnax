@@ -229,6 +229,24 @@ func (r *recovery) newestHead(skip ...error) (checkpoint.Header, bool, error) {
 	return checkpoint.Header{}, false, nil
 }
 
+// logEmpty reports whether the log of generation holds no frame, from the identity in
+// its own header, since no head names one.
+func (r *recovery) logEmpty(generation uint64) (bool, error) {
+	b, ok, err := r.read(generation)
+	if err != nil || !ok {
+		return true, err
+	}
+	db, ok := log.HeaderDB(b)
+	if !ok {
+		return true, nil
+	}
+	if _, _, ok = r.header(b, db, generation); !ok {
+		return true, nil
+	}
+	_, err = log.DecodeFrame(b[log.FramesStart:], db, generation, log.FramesStart)
+	return err != nil, nil
+}
+
 // identity returns the identity of the database whose heads and logs r lists, and the
 // name of the file it read it from: the newest head that passes its checks, else the
 // newest log whose header passes. A file of a format that only a newer version reads
@@ -281,6 +299,11 @@ func (r *recovery) checkLogs() error {
 	h, ok, err := r.newestHead()
 	if err != nil || !ok {
 		return err
+	}
+	// An undo that stopped after it renamed the logs leaves the heads of another
+	// database, which pickHead would refuse.
+	if h.DB != r.held {
+		return identityError(h.DB, r.held)
 	}
 	if lost, err = r.lostLog(h.Generation, h.DB); err != nil || lost == 0 {
 		return err

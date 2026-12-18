@@ -189,7 +189,15 @@ var _ = Describe("Pending pointer log recovery", func() {
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
 		}
 		first := MustSucceed(
-			cesium.Open(ctx, "db", append(opts, cesium.WithFS(root))...),
+			cesium.Open(
+				ctx,
+				"db",
+				append(
+					opts,
+					cesium.WithFS(root),
+					heldIdentity(MustSucceed(root.Sub("db"))),
+				)...,
+			),
 		)
 		work, stop := context.WithCancel(ctx)
 		defer stop()
@@ -230,8 +238,12 @@ var _ = Describe("Pending pointer log recovery", func() {
 		}
 		timers = make(chan *time.Timer, 8)
 		notices = make(chan error, 8)
-		opts = append(opts,
-			cesium.WithFS(reopenFS{FS: root, fault: fault}),
+		opts = append(
+			opts,
+			cesium.WithFS(
+				reopenFS{FS: root, fault: fault},
+			),
+			heldIdentity(MustSucceed(root.Sub("db"))),
 			cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
 			cesium.WithErrorHandler(func(err error) { notices <- err }),
 		)
@@ -399,7 +411,15 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(log.NextMagic(b, 0, log.FramesStart)).To(Equal(int64(-1)))
 		Expect(MustSucceed(dir.Stat(log.Name(1))).Size()).To(Equal(size))
 		next := MustOpenContext(
-			cesium.Open(ctx, "db", append(opts, cesium.WithFS(root))...),
+			cesium.Open(
+				ctx,
+				"db",
+				append(
+					opts,
+					cesium.WithFS(root),
+					heldIdentity(MustSucceed(root.Sub("db"))),
+				)...,
+			),
 		)
 		read(ctx, next)
 		id := MustBeOk(log.HeaderDB(b))

@@ -43,15 +43,18 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	)
 	BeforeEach(func() { DeferCleanup(func() { fs, key, last = nil, 0, 0 }) })
 	BeforeEach(func() { fs, key = xfs.NewMem(), GenerateChannelKey() })
-	open := func(ctx context.Context) (*cesium.DB, error) {
-		return cesium.Open(
-			ctx,
-			"",
+	// open opens the database with the identity that the root holds, or with opts in
+	// its place.
+	open := func(ctx context.Context, opts ...cesium.Option) (*cesium.DB, error) {
+		if len(opts) == 0 {
+			opts = []cesium.Option{heldIdentity(fs)}
+		}
+		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-		)
+		}, opts...)...)
 	}
 	// session opens the database, runs fn on it, and closes it.
 	session := func(ctx context.Context, fn func(db *cesium.DB)) {
@@ -691,9 +694,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 
 	It("Should read the newest head once when no log is lost", func(ctx SpecContext) {
 		commitTo(ctx, 2)
+		id, _ := MustSucceed2(cesium.RootIdentity(fs))
 		var reads atomic.Int64
 		fs = headReadFS{FS: fs, reads: &reads}
-		db := MustSucceed(open(ctx))
+		db := MustSucceed(open(ctx, cesium.WithIdentity(id)))
 		Expect(reads.Load()).To(BeEquivalentTo(1))
 		Expect(db.Close(ctx)).To(Succeed())
 	})

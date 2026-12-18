@@ -50,7 +50,7 @@ var _ = Describe("Part reads", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(mem),
+			cesium.WithFS(mem), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -292,7 +292,7 @@ var _ = Describe("Clock parts", func() {
 			mem := fs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			db := MustSucceed(cesium.Open(
-				ctx, "", cesium.WithFS(mem), cesium.WithPointerLog(),
+				ctx, "", cesium.WithFS(mem), heldIdentity(mem), cesium.WithPointerLog(),
 				cesium.WithClock(clock), cesium.WithPartSize(telem.Byte),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -443,7 +443,7 @@ var _ = Describe("Part reopen", func() {
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -494,7 +494,7 @@ var _ = Describe("Part keep", func() {
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(gate),
+				cesium.WithFS(gate), heldIdentity(gate),
 				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -590,7 +590,7 @@ var _ = Describe("Part keep", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(mem),
+			cesium.WithFS(mem), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -664,7 +664,7 @@ var _ = Describe("Deletes over parts", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(mem),
+			cesium.WithFS(mem), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -779,7 +779,7 @@ var _ = Describe("Channel deletes over parts", func() {
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(mem),
+					cesium.WithFS(mem), heldIdentity(mem),
 					cesium.WithPointerLog(),
 					cesium.WithClock(clock),
 					cesium.WithLogFileSize(minLogFileSize),
@@ -1356,7 +1356,7 @@ var _ = Describe("Claims over parts", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(mem),
+			cesium.WithFS(mem), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -1638,7 +1638,7 @@ var _ = Describe("Claims in a stretch over parts", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(mem),
+			cesium.WithFS(mem), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),

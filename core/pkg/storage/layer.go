@@ -331,8 +331,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l = &Layer{}
 	var (
-		update *Update
-		ts     *cesium.DB
+		update  *Update
+		ts      *cesium.DB
+		backups *Backups
 	)
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() {
@@ -376,7 +377,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if !*cfg.InMemory {
-		if update, err = checkData(cfg, kvFS, tsFS); !ok(err, nil) {
+		if backups, update, err = checkData(cfg, kvFS, tsFS); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -396,15 +397,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		gorp.WithWaitWarning(cfg.GorpWaitWarning),
 	)
 
-	// Open the time-series engine with the identity of its database, which the Core
-	// stores before it serves, so that an open of files it did not write refuses.
-	held, err := readIdentity(l.KV)
-	if err != nil {
-		return nil, err
-	}
-	ts, err = openTS(ctx, cfg, tsFS, held)
+	ts, err = openTS(ctx, cfg, tsFS, l.KV)
 	if errors.Is(err, cesium.ErrIdentity) && update.converts() {
-		ts, err = convertAgain(ctx, cfg, tsFS, held)
+		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
 	}
 	if errors.Is(err, cesium.ErrIdentity) {
 		err = errors.Wrap(err, identityRefusal)
@@ -413,13 +408,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	l.TS = ts
-	id := l.TS.Identity()
-	if id.DB != 0 && id.DB != held {
-		if err = writeIdentity(ctx, l.KV, id.DB); err != nil {
-			return nil, err
-		}
-	}
-	reportConversion(cfg, id)
+	reportConversion(cfg, backups, tsFS, l.TS.Identity())
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.PointerLogEnabled = *cfg.PointerLogEnabled
@@ -554,7 +543,7 @@ Is there another Synnax node using the same directory?
 // wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
 // disk that is not mounted. It undoes an update that did not commit, and starts an
 // update of data that an older Core opened.
-func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
+func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Backups, *Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
@@ -562,29 +551,30 @@ func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
 		KVFS:            kvFS,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = backups.checkRestore(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Without its metadata, all the data would look new, or like data that no channel
 	// names.
 	if err = backups.checkMounted(); errors.Is(err, errNoData) {
-		return nil, errors.Mark(errors.Newf(
+		return nil, nil, errors.Mark(errors.Newf(
 			"%s. To start with no data, move the data directory away",
 			err.Error(),
 		), errNoData)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if *cfg.UpdateDisabled {
-		return nil, backups.checkCommitted(cfg.Version)
+		return backups, nil, backups.checkCommitted(cfg.Version)
 	}
 	if err = backups.checkUpdate(cfg.Version); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return backups.checkVersion(cfg)
+	update, err := backups.checkVersion(cfg)
+	return backups, update, err
 }
 
 // ErrLocked is returned when another process holds the data directory. An open after
@@ -671,13 +661,14 @@ func (cfg LayerConfig) report(err error) {
 	}
 }
 
-// openTS opens the time-series engine on fs, for a caller that holds the database
-// identity held, or 0 for none.
+// openTS opens the time-series engine on fs with the database identity that db stores,
+// so that an open of files that the metadata store does not record refuses. When the
+// engine makes or converts a database, db stores its new identity.
 func openTS(
 	ctx context.Context,
 	cfg LayerConfig,
 	fs xfs.FS,
-	held uint64,
+	db kv.DB,
 ) (*cesium.DB, error) {
 	if cfg.TSEngine != TSEngineCesium {
 		return nil, errors.Newf(
@@ -685,10 +676,17 @@ func openTS(
 			cfg.TSEngine,
 		)
 	}
+	held, err := readIdentity(db)
+	if err != nil {
+		return nil, err
+	}
 	opts := []cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
 		cesium.WithIdentity(held),
+		cesium.WithIdentityStore(func(id uint64) error {
+			return writeIdentity(ctx, db, id)
+		}),
 	}
 	if cfg.ErrorHandler != nil {
 		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))

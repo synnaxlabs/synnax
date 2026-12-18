@@ -130,7 +130,7 @@ func (r *partRoot) tryOpen(ctx context.Context) (*cesium.DB, error) {
 	return cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(r.unreadFS),
+		cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
 		cesium.WithPointerLog(),
 		cesium.WithClock(r.clock),
 		cesium.WithLogFileSize(minLogFileSize),

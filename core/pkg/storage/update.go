@@ -54,8 +54,9 @@ func (u *Update) Commit() error {
 // Core of version To then refuses the data until Backups.Retry. Undo returns an error
 // that names cause and the Core version to run. When ctx is done, the start stopped on
 // request, so Undo records no failure and returns cause, and the next start of version
-// To updates the data again. Call Undo only after the Layer that started the update
-// closes.
+// To updates the data again. Undo removes the time-series files that the update
+// converted, since the old files hold each of their samples. Call Undo only after the
+// Layer that started the update closes.
 func (u *Update) Undo(ctx context.Context, cause error) error {
 	if ctx.Err() != nil {
 		if _, err := u.backups.Restore(u.backup); err != nil {
@@ -128,9 +129,11 @@ func failedUpdateError(version, recorded string, cause error) error {
 // the data when current is the version of a failed update. The caller holds the lock on
 // the data directory.
 func (b *Backups) checkUpdate(current string) error {
-	marker, err := xfs.ReadFile(b.fs, updateMarkerFile)
-	if err == nil {
-		backup, version, _ := strings.Cut(string(marker), "\n")
+	backup, version, pending, err := b.pendingUpdate()
+	if err != nil {
+		return err
+	}
+	if pending {
 		b.cfg.L.Warn(
 			"the last start stopped before it committed the update, so this start "+
 				"undoes it",
@@ -139,8 +142,6 @@ func (b *Backups) checkUpdate(current string) error {
 		if err = b.undo(backup, version, b.restore); err != nil {
 			return errors.Wrapf(err, "failed to undo the update to Core %s", version)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	failed, err := b.failedVersion()
 	if err != nil || failed != current {
@@ -151,6 +152,20 @@ func (b *Backups) checkUpdate(current string) error {
 		return err
 	}
 	return failedUpdateError(current, recorded, nil)
+}
+
+// pendingUpdate returns the backup before the update that did not commit yet, and the
+// version of that update. pending is false when there is none.
+func (b *Backups) pendingUpdate() (backup, version string, pending bool, err error) {
+	marker, err := xfs.ReadFile(b.fs, updateMarkerFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	backup, version, _ = strings.Cut(string(marker), "\n")
+	return backup, version, true, nil
 }
 
 // failedVersion returns the version of the last failed update, or an empty string when

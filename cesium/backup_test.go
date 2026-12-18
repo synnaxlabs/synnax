@@ -134,8 +134,8 @@ var _ = Describe("Meta backup", func() {
 		)
 
 		It(
-			"Should return no files for a database on the pointer log, whose undo keeps "+
-				"its files",
+			"Should return no files for a database on the pointer log, whose undo "+
+				"keeps its files",
 			func(ctx SpecContext) {
 				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
 				stop := StartRun(db.Run)
@@ -190,7 +190,9 @@ var _ = Describe("Meta backup", func() {
 		)
 
 		It("Should report an incomplete head", func() {
-			Expect(MustSucceed(fs.Open("1.head", os.O_CREATE)).Close()).To(Succeed())
+			Expect(
+				MustSucceed(fs.Open("0000000000000001.head", os.O_CREATE)).Close(),
+			).To(Succeed())
 			Expect(cesium.HoldsHead(fs)).To(BeTrue())
 		})
 	})
@@ -379,7 +381,10 @@ var _ = Describe("Meta backup", func() {
 		var (
 			rootFile    = regexp.MustCompile(`^[0-9a-f]{16}\.[a-z]+$`)
 			channelFile = regexp.MustCompile(`^(channel|[0-9a-f]{16}\.[a-z]+)$`)
+			// id is the identity of the database that the last convert made.
+			id uint64
 		)
+		BeforeEach(func() { id = 0 })
 		// logFiles returns the paths of the files of the pointer log layout in fs.
 		logFiles := func(fs xfs.FS) []string {
 			GinkgoHelper()
@@ -405,8 +410,8 @@ var _ = Describe("Meta backup", func() {
 		}
 		// convert takes the metadata of the old layout out of fs and writes three
 		// samples at start seconds to metaIndexCh and metaDataCh on the pointer log,
-		// with the identity that src draws. It returns the files of the pointer log
-		// layout in fs.
+		// with the identity that src draws, which it keeps in id. It returns the files
+		// of the pointer log layout in fs.
 		convert := func(
 			ctx context.Context,
 			fs xfs.FS,
@@ -419,6 +424,7 @@ var _ = Describe("Meta backup", func() {
 				Expect(fs.Remove(file)).To(Succeed())
 			}
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
+			id = db.Identity().DB
 			stop := StartRun(db.Run)
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
@@ -622,6 +628,23 @@ var _ = Describe("Meta backup", func() {
 				Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
 			}
 			expectOld(ctx, fs)
+		})
+
+		It("Should list the suffix of each undo whose files the root holds, in rising "+
+			"order", func(ctx SpecContext) {
+			writeOld(fs)
+			Expect(cesium.UndoneSuffixes(fs)).To(BeEmpty())
+			convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			first := id
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			convert(ctx, fs, rand.NewPCG(3, 4), 20)
+			second := id
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			suffixes := []string{
+				fmt.Sprintf(".%016x.undone", min(first, second)),
+				fmt.Sprintf(".%016x.undone", max(first, second)),
+			}
+			Expect(cesium.UndoneSuffixes(fs)).To(Equal(suffixes))
 		})
 
 		It(

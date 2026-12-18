@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -163,6 +164,35 @@ func (f *unsteadyFile) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
+// errHeadStopped is the error of headStopFS.
+var errHeadStopped = errors.New("stopped once head 1 exists")
+
+// headStopFS fails each open of log 1 once head 1 exists, as a start that stops after
+// Cesium commits head 1 and before its open returns. When early is true, it fails each
+// open of log 1, as a start that stops before Cesium stores the identity.
+type headStopFS struct {
+	xfs.FS
+	early bool
+}
+
+func (f headStopFS) Sub(dir string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(dir)
+	if err != nil {
+		return nil, err
+	}
+	return headStopFS{FS: sub, early: f.early}, nil
+}
+
+func (f headStopFS) Open(name string, flag int) (xfs.File, error) {
+	if name == "0000000000000001.log" {
+		headed, err := f.Exists("0000000000000001.head")
+		if err != nil || headed || f.early {
+			return nil, errors.Join(errHeadStopped, err)
+		}
+	}
+	return f.FS.Open(name, flag)
+}
+
 var _ = Describe("Cesium identity", func() {
 	It("Should store the identity of a new database and open with it", func(
 		ctx SpecContext,
@@ -200,6 +230,8 @@ var _ = Describe("Cesium identity", func() {
 		write(ctx, l, 100, indexCh.Key, dataCh.Key)
 		Expect(closeLayer()).To(Succeed())
 
+		Expect(newBackups(dir).LosesTelemetry(onlyBackup(dir))).To(BeTrue())
+		Expect(newBackups(dir).LosesTelemetry("0000000001-0.10.0")).To(BeFalse())
 		Expect(MustSucceed(newBackups(dir).Undo()).Backup.Version).To(Equal("0.62.0"))
 		l, closeLayer = MustSucceed2(openOnLog(ctx, cfg))
 		again := l.TS.Identity()
@@ -211,6 +243,37 @@ var _ = Describe("Cesium identity", func() {
 		Expect(undoneIn(xfs.Default, dir)).To(ContainElement(
 			fmt.Sprintf("0000000000000001.head.%016x.undone", id.DB),
 		))
+	})
+
+	It("Should lose no telemetry in the undo of an update that did not commit", func(
+		ctx SpecContext,
+	) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.Close(ctx)).To(Succeed())
+		_, closeLayer := MustSucceed2(openOnLog(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		))
+		Expect(closeLayer()).To(Succeed())
+		name, marker := onlyBackup(dir), filepath.Join(dir, updateMarkerFile)
+		loses := func() bool {
+			GinkgoHelper()
+			return MustSucceed(newBackups(dir).LosesTelemetry(name))
+		}
+		Expect(marker).ToNot(BeAnExistingFile())
+		Expect(loses()).To(BeTrue())
+		writeFile(marker, name+"\n0.63.0")
+		Expect(loses()).To(BeFalse())
+
+		By("Finding the loss when the marker names another backup, or does not read")
+		writeFile(marker, "0000000001-0.10.0\n0.63.0")
+		Expect(loses()).To(BeTrue())
+		Expect(os.Remove(marker)).To(Succeed())
+		Expect(os.Mkdir(marker, 0o750)).To(Succeed())
+		Expect(loses()).To(BeTrue())
 	})
 
 	It("Should back up no Cesium file of the pointer log, and keep every Cesium file "+
@@ -235,6 +298,7 @@ var _ = Describe("Cesium identity", func() {
 			To(HaveEach(HavePrefix("kv/")))
 		files := entries(filepath.Join(dir, "cesium"))
 
+		Expect(newBackups(dir).LosesTelemetry(onlyBackup(dir))).To(BeFalse())
 		Expect(MustSucceed(newBackups(dir).Undo()).OrphanedDir).To(BeEmpty())
 		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
 		l, closeLayer = MustSucceed2(openOnLog(
@@ -269,31 +333,113 @@ var _ = Describe("Cesium identity", func() {
 			markedBy(storage.ErrConverted),
 			And(
 				markedBy(storage.ErrUnread),
-				MatchError(ContainSubstring("1/1.domain (channel 1, from ")),
+				MatchError(HavePrefix("the conversion left these files unread: "+
+					"1/1.domain (channel 1, from ")),
 			),
 		))
 	})
 
-	It("Should report a conversion with no unread file once, and nothing at a reopen",
-		func(ctx SpecContext) {
-			dir := newDataDir()
-			l := openLayer(ctx, dir, "0.62.0")
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-			write(ctx, l, 1, indexCh.Key, dataCh.Key)
-			Expect(l.Close(ctx)).To(Succeed())
+	It("Should open after an update with no backup that stopped once the conversion "+
+		"committed its head", func(ctx SpecContext) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		before := MustSucceed(samplesOf(ctx, l))
+		Expect(l.Close(ctx)).To(Succeed())
+		cfg := storage.LayerConfig{
+			Dirname:              dir,
+			Version:              "0.63.0",
+			UpdateBackupDisabled: new(true),
+		}
+		stopped := cfg
+		stopped.TSFS = headStopFS{FS: xfs.Default}
+		Expect(openOnLog(ctx, stopped)).Error().To(MatchError(errHeadStopped))
+		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		Expect(storedIdentity(l)).To(Equal(l.TS.Identity().DB))
+		Expect(samplesOf(ctx, l)).To(Equal(before))
+		Expect(closeLayer()).To(Succeed())
+	})
+
+	It("Should report at each start that the next undo loses telemetry, and nothing "+
+		"once a later update backs up the new layout", func(ctx SpecContext) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.Close(ctx)).To(Succeed())
+		start := func(v string) []error {
+			GinkgoHelper()
 			var h handled
-			cfg := storage.LayerConfig{
+			_, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
 				Dirname:      dir,
-				Version:      "0.63.0",
+				Version:      v,
 				ErrorHandler: h.handle,
-			}
+			}))
+			Expect(closeLayer()).To(Succeed())
+			return h.all()
+		}
+		Expect(start("0.63.0")).To(ConsistOf(markedBy(storage.ErrConverted)))
+		Expect(start("0.63.0")).To(ConsistOf(markedBy(storage.ErrConverted)))
+		Expect(start("0.64.0")).To(BeEmpty())
+		Expect(start("0.64.0")).To(BeEmpty())
+	})
+
+	It("Should report nothing on the old layout when the next undo keeps it", func(
+		ctx SpecContext,
+	) {
+		dir := newDataDir()
+		Expect(openLayer(ctx, dir, "0.62.0").Close(ctx)).To(Succeed())
+		var h handled
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:      dir,
+			Version:      "0.63.0",
+			ErrorHandler: h.handle,
+		}))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(newBackups(dir).NextUndo()).To(Equal(onlyBackup(dir)))
+		Expect(h.all()).To(BeEmpty())
+	})
+
+	It("Should report at each start the files that an undo moved aside, until they "+
+		"are gone", func(ctx SpecContext) {
+		dir := newDataDir()
+		l := openLayer(ctx, dir, "0.62.0")
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.Close(ctx)).To(Succeed())
+		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		suffix := fmt.Sprintf(".%016x.undone", l.TS.Identity().DB)
+		Expect(closeLayer()).To(Succeed())
+		Expect(MustSucceed(newBackups(dir).Undo()).Backup.Version).To(Equal("0.62.0"))
+		start := func() []error {
+			GinkgoHelper()
+			var h handled
+			cfg.ErrorHandler = h.handle
 			_, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 			Expect(closeLayer()).To(Succeed())
-			Expect(h.all()).To(ConsistOf(markedBy(storage.ErrConverted)))
-			_, closeLayer = MustSucceed2(openOnLog(ctx, cfg))
-			Expect(closeLayer()).To(Succeed())
-			Expect(h.all()).To(HaveLen(1))
-		})
+			return h.all()
+		}
+		movedAside := And(
+			markedBy(storage.ErrMovedAside),
+			MatchError(
+				"the names of the files that an undo moved aside end with "+suffix,
+			),
+		)
+		Expect(start()).To(ConsistOf(movedAside, markedBy(storage.ErrConverted)))
+		Expect(start()).To(ConsistOf(movedAside, markedBy(storage.ErrConverted)))
+		Expect(filepath.WalkDir(
+			filepath.Join(dir, "cesium"),
+			func(name string, _ os.DirEntry, err error) error {
+				if err != nil || !strings.HasSuffix(name, suffix) {
+					return err
+				}
+				return os.Remove(name)
+			},
+		)).To(Succeed())
+		Expect(start()).To(ConsistOf(markedBy(storage.ErrConverted)))
+	})
 
 	It("Should move aside the files of an earlier conversion that an undo by an older "+
 		"Core left, and convert again, inside an update that converts",
@@ -330,7 +476,7 @@ var _ = Describe("Cesium identity", func() {
 			Expect(closeLayer()).To(Succeed())
 			Expect(h.all()).To(ConsistOf(
 				And(
-					markedBy(storage.ErrConvertedAgain),
+					markedBy(storage.ErrMovedAside),
 					MatchError(ContainSubstring(fmt.Sprintf(".%016x.undone", first))),
 				),
 				markedBy(storage.ErrConverted),
@@ -365,7 +511,9 @@ var _ = Describe("Cesium identity", func() {
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(And(
 			markedBy(cesium.ErrIdentity),
 			MatchError(ContainSubstring("synnax repair --convert")),
-			MatchError(ContainSubstring("synnax repair --adopt")),
+			MatchError(ContainSubstring("'synnax repair --adopt' after a lost or "+
+				"restored metadata store, or after a start on another telemetry "+
+				"directory, which keeps the files")),
 		))
 		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
 		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())
