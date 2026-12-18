@@ -585,10 +585,12 @@ func repairRanges(r repair, ch *state.Channel) []state.Range {
 }
 
 // A time range can cover a pointer on another clock. Cut only the matching
-// alignments, one pointer at a time, with the clock last.
+// alignments, one pointer at a time, with the clock last. The state takes the
+// Tombstones of a key in an entry only from the last range down.
 func (e *engine) repairRecords(r repair) ([]*log.Tombstone, error) {
 	var ts []*log.Tombstone
 	for _, ch := range r.keys {
+		from := len(ts)
 		for _, ref := range repairRanges(r, ch) {
 			p := ref.Pointer
 			if ref.Segment.Clock != r.clock.Key || p.Alignment >= r.hi ||
@@ -601,6 +603,7 @@ func (e *engine) repairRecords(r repair) ([]*log.Tombstone, error) {
 			}
 			ts = append(ts, t)
 		}
+		slices.Reverse(ts[from:])
 	}
 	return ts, nil
 }
