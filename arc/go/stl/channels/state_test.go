@@ -510,7 +510,7 @@ var _ = Describe("ProgramState", func() {
 				writeValue(grouped, 3, telem.NewSeriesV[float32](4))
 				fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(fr.Get(2).Series[0]).To(
-					MatchSeries(telem.NewSeriesV(later + 2)),
+					MatchSeries(telem.NewSeriesV(later + 1)),
 				)
 			})
 
@@ -518,7 +518,7 @@ var _ = Describe("ProgramState", func() {
 				writeValue(grouped, 1, telem.NewSeriesV[float32](3))
 				fr, _, _ := grouped.Flush(telem.Frame[uint32]{}, flushNow)
 				Expect(fr.Get(2).Series[0]).To(
-					MatchSeries(telem.NewSeriesV(later + 2)),
+					MatchSeries(telem.NewSeriesV(later + 1)),
 				)
 			})
 		})

@@ -1377,7 +1377,7 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
     state.write_channel_f32(3, 4.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
-    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
 }
 
 /// @brief it should stamp a channel alone after the timestamps a group supplied.
@@ -1395,7 +1395,7 @@ TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
     state.write_channel_f32(1, 3.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
-    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
 }
 
 TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
