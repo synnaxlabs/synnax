@@ -21,6 +21,7 @@ import yaml
 import triage_failures
 from failure_log import FailedTest
 from triage_failures import (
+    HITL_LAST_HOUR,
     HOLD_TTL,
     MAX_TESTS,
     MAX_TRIES,
@@ -88,6 +89,7 @@ def run(id: int = 1, **fields: Any) -> dict[str, Any]:
         "run_attempt": 1,
         "head_branch": QUEUE,
         "head_sha": "39bcfc9",
+        "created_at": "2026-12-09T14:50:00Z",
         "updated_at": "2026-12-09T15:10:00Z",
         "html_url": f"{URL}/actions/runs/{id}",
         "workflow_id": 7,
@@ -1088,6 +1090,76 @@ class TestHITL:
             f" rerun: {HITL_JOB}, <{URL}/actions/runs/1|run>"
         )
 
+    def sweep(self, log: str, id: int = 1, **fields: Any) -> Result:
+        """Returns a sweep of one failed HITL run id, whose job 5 has log."""
+        failed = hitl(id, **fields)
+        source = HITL if failed["event"] == "schedule" else HITL_DISPATCHED
+        fake = api(
+            [],
+            [],
+            log,
+            **{source: lines(failed), rf"runs/{id}/jobs": lines(job(5, HITL_JOB))},
+        )
+        return run_sweep(fake)[1]
+
+    @staticmethod
+    def busy(pid: int) -> str:
+        """Returns the log of a run that found the station's hardware in use."""
+        return (
+            "##[group]Run the hardware check\n"
+            "##[error]These programs use the station's hardware: DEWEsoft.exe"
+            f" (PID {pid}, session 1). Close them, then run the workflow again.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+
+    @staticmethod
+    def kept(result: Result) -> dict[str, dict[str, Any]]:
+        """Returns the posts that a sweep keeps after it posts the digest of result."""
+        post = digest(result, URL)
+        assert post is not None
+        return record({}, post.sent, UNTIL)
+
+    @pytest.mark.parametrize(
+        ("fields", "posts"),
+        [
+            pytest.param({"created_at": "2026-12-09T06:07:00Z"}, False, id="first"),
+            pytest.param({"created_at": "2026-12-09T08:40:00Z"}, False, id="second"),
+            pytest.param({"created_at": "2026-12-09T10:07:00Z"}, True, id="last"),
+            pytest.param(
+                {"created_at": "2026-12-09T06:07:00Z", "event": "workflow_dispatch"},
+                True,
+                id="dispatched",
+            ),
+        ],
+    )
+    def test_should_post_hardware_in_use_only_from_the_last_attempt(
+        self, fields: dict[str, Any], posts: bool
+    ) -> None:
+        result = self.sweep(self.busy(4120), **fields)
+        assert [f.category for f in result.failures] == ["new"]
+        assert (slack(result) is not None) == posts
+
+    def test_should_not_post_hardware_in_use_again_for_a_new_pid(self) -> None:
+        posts = self.kept(self.sweep(self.busy(4120)))
+        result = self.sweep(self.busy(5388), event="workflow_dispatch")
+        repeats(result, posts, UNTIL + timedelta(hours=2))
+        assert digest(result, URL) is None
+
+    def test_should_have_the_last_attempt_at_the_last_hour(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "test.hitl.yaml").read_text()
+        crons = [s["cron"] for s in yaml.safe_load(text)[True]["schedule"]]
+        assert max(int(c.split()[1]) for c in crons) == HITL_LAST_HOUR
+
+    def test_should_post_the_infra_faults_of_one_day_once(self) -> None:
+        disk = fixture("disk_full")
+        posts = self.kept(self.sweep(disk, created_at="2026-12-09T06:07:00Z"))
+        later = self.sweep(disk, 2, created_at="2026-12-09T08:07:00Z")
+        repeats(later, posts, UNTIL + timedelta(hours=2))
+        assert digest(later, URL) is None
+        next_day = self.sweep(disk, 3, created_at="2026-12-10T06:07:00Z")
+        repeats(next_day, posts, UNTIL + timedelta(hours=16))
+        assert slack(next_day) is not None
+
 
 class TestMergeAuto:
     """Merge - Auto posts the job and its first error, one line per error."""
@@ -1154,6 +1226,21 @@ class TestMergeAuto:
         fake = self.fake(fixture("merge_auto"))
         run_sweep(fake)
         assert fake.posted(r"issues") == []
+
+    def test_should_post_the_same_error_of_another_pull_request(self) -> None:
+        merge = fixture("merge_auto")
+        _, first = run_sweep(self.fake(merge))
+        post = digest(first, URL)
+        assert post is not None
+        posts = record({}, post.sent, UNTIL)
+        _, again = run_sweep(self.fake(merge))
+        repeats(again, posts, UNTIL + timedelta(hours=2))
+        assert digest(again, URL) is None
+        _, other = run_sweep(self.fake(merge))
+        for f in other.failures:
+            f.run = {**f.run, "display_title": "Merge - Auto #12600"}
+        repeats(other, posts, UNTIL + timedelta(hours=2))
+        assert slack(other) is not None
 
 
 class TestDigest:

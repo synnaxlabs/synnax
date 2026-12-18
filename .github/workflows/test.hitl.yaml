@@ -21,7 +21,8 @@ on:
     # Off the hour, when GitHub drops the most scheduled runs.
     - cron: "7 6 * * *" # after the nightly build frees the bots
     - cron: "7 8 * * *"
-    - cron: "7 10 * * *" # the last attempt
+    # The last attempt. The digest posts a busy station only from this hour.
+    - cron: "7 10 * * *"
   workflow_dispatch:
 
 permissions:

@@ -49,17 +49,21 @@ new failure of one test; a new job failure with no single test; and a known flak
 no open issue and no open fix. From Test - HITL and Merge - Auto, it posts each failed
 test and each job failure with no single test, and a line of the conductor cases that
 passed on their retry. A job failure with no single test there gets one line per error.
+A scheduled Test - HITL attempt before the last of its day that found the station's
+hardware in use does not post, since a person can free the station before the next.
 From any run, it posts a known flake whose issue reaches RATE failures in RATE_WINDOW
 during this sweep. A Nightly, Test - HITL, or Merge - Auto run with only infra faults
-that the sweep does not rerun gets one line, one time. It does not post a failure in the
-merge queue, since the queue tells its author, a known flake with an open issue below
-that rate, any other infra fault, a job that an earlier successful sweep handled, or a
-run it could not read. A failure that a digest posted in the last REPOST, or RUN_REPOST
-for a whole Nightly, is not posted again. Each line names one test or one job, its first
-error, its job, and the open pull request that fixes it. Test lines come first. The jobs
-of one run with no single test share a line when they share an error, and all share one
-line past MAX_JOB_LINES. When nothing qualifies, it does not post. Each sweep keeps the
-posted failures in an annotation for the next.
+that the sweep does not rerun gets one line, one time, and the Test - HITL attempts of
+one UTC day share that line. It does not post a failure in the merge queue, since the
+queue tells its author, a known flake with an open issue below that rate, any other
+infra fault, a job that an earlier successful sweep handled, or a run it could not
+read. A failure that a digest posted in the last REPOST, or RUN_REPOST for a whole
+Nightly or HITL day, is not posted again. A Merge - Auto failure is a repeat only of
+the same pull request. Each line names one test or one job, its first error, its job,
+and the open pull request that fixes it. Test lines come first. The jobs of one run
+with no single test share a line when they share an error, and all share one line past
+MAX_JOB_LINES. When nothing qualifies, it does not post. Each sweep keeps the posted
+failures in an annotation for the next.
 
 It writes to <out>:
 
@@ -111,8 +115,16 @@ REPOST = timedelta(hours=24)
 MAX_POSTED = 100
 # Workflows of a push to main that are not builds or tests.
 IGNORED = ("agent.", "dispatch.", "relay.", "report.", "merge.", "review.", "label.")
+HITL = "test.hitl.yaml"
+MERGE_AUTO = "merge.auto.yaml"
 # The workflows whose every failure on main the digest posts, and that file no issues.
-DIGESTED = ("test.hitl.yaml", "merge.auto.yaml")
+DIGESTED = (HITL, MERGE_AUTO)
+# The UTC hour of the last scheduled attempt of Test - HITL in a day.
+HITL_LAST_HOUR = 10
+# The error of a HITL run that found the station's hardware in use, and the PID and
+# user that it gives for each program.
+HARDWARE = "These programs use the station's hardware: "
+_HOLDER = re.compile(r" \(PID \d+, [^)]*\)")
 GATES = ("OK", "Fail fast", "Wake the shepherd")
 FAILED = ("failure", "timed_out")
 RUN_FAILED = (*FAILED, "startup_failure")
@@ -165,7 +177,7 @@ MAX_JOB_LINES = 3
 MAX_NAMES = 3
 RUN_FIELDS = (
     "{id, name, path, event, status, conclusion, run_attempt, head_branch, head_sha,"
-    " updated_at, html_url, workflow_id, display_title}"
+    " created_at, updated_at, html_url, workflow_id, display_title}"
 )
 _QUEUE = re.compile(r"^gh-readonly-queue/[^/]+/pr-(\d+)-")
 _QUEUE_PR = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
@@ -224,8 +236,25 @@ class Failure:
         if self.test:
             return self.test.key()
         key = f"{self.verdict.reason}: {self.run['name']}: {self.job['name']}"
-        # Each run of Merge - Auto is for its own pull request.
-        return f"{key}: {self.verdict.error}" if _digested(self.run) else key
+        if not _digested(self.run):
+            return key
+        error = self.verdict.error
+        # A program gets a new PID when it starts again.
+        if error.startswith(HARDWARE):
+            error = _HOLDER.sub("", error)
+        return f"{key}: {error}"
+
+    def waits(self) -> bool:
+        """Returns True if the failure is of a scheduled HITL attempt before the last
+        of its day that found the station's hardware in use. A person can free the
+        station before the next attempt."""
+        run = self.run
+        return (
+            _workflow(run) == HITL
+            and run["event"] == "schedule"
+            and self.verdict.error.startswith(HARDWARE)
+            and _time(run["created_at"]).hour < HITL_LAST_HOUR
+        )
 
 
 @dataclass(kw_only=True)
@@ -312,14 +341,23 @@ def posted(api: Api, repo: str) -> dict[str, dict[str, Any]]:
 
 
 def _key(failure: Failure) -> str:
-    """Returns the key of the post of failure. The infra faults of a run share one."""
+    """Returns the key of the post of failure. The infra faults of a run share one, and
+    those of the HITL attempts of one UTC day share one, since each attempt is a new
+    run. Each run of Merge - Auto is for its own pull request, so its key holds the run
+    name."""
+    run = failure.run
     if failure.category == "infra":
-        return f"run {failure.run['id']}"
-    return hashlib.sha256(failure.group().encode()).hexdigest()[:16]
+        if _workflow(run) == HITL:
+            return f"day {HITL} {_time(run['created_at']).date()}"
+        return f"run {run['id']}"
+    group = failure.group()
+    if _workflow(run) == MERGE_AUTO:
+        group += f": {run['display_title']}"
+    return hashlib.sha256(group.encode()).hexdigest()[:16]
 
 
 def _kept(key: str) -> timedelta:
-    return RUN_REPOST if key.startswith("run ") else REPOST
+    return RUN_REPOST if key.startswith(("run ", "day ")) else REPOST
 
 
 def repeats(
@@ -380,9 +418,14 @@ def watched(run: Run, since: datetime, until: datetime) -> bool:
     )
 
 
+def _workflow(run: Run) -> str:
+    """Returns the file name of the workflow of run."""
+    return str(run["path"].split("/")[-1])
+
+
 def _digested(run: Run) -> bool:
     """Returns True if run is of a workflow in DIGESTED, on main."""
-    return run["path"].split("/")[-1] in DIGESTED and run["head_branch"] == "main"
+    return _workflow(run) in DIGESTED and run["head_branch"] == "main"
 
 
 def _nightly(run: Run) -> bool:
@@ -952,7 +995,7 @@ def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
             continue
         reported = _reported(f.run)
         if f.category == "new" or _digested(f.run):
-            f.alert = reported
+            f.alert = reported and not f.waits()
             continue
         if not f.test:
             continue
