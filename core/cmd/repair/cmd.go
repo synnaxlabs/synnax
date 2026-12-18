@@ -47,9 +47,8 @@ const longText = "" +
 	"lacks the telemetry written between the update and the undo."
 
 // NewCmd returns the command that settles a mismatch of the telemetry files of a Core
-// and its metadata store. The command opens the data directory that it resolves with
-// cfgs.
-func NewCmd(cfgs ...storage.LayerConfig) *cobra.Command {
+// and its metadata store.
+func NewCmd() *cobra.Command {
 	// Only the flags set these, never an environment variable or a configuration file:
 	// they choose what to write and skip the question.
 	var yes, adopts, converts bool
@@ -75,9 +74,9 @@ func NewCmd(cfgs ...storage.LayerConfig) *cobra.Command {
 			ctx, in, w := cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout()
 			return service.AsOwner(dir, func() error {
 				if adopts {
-					return adopt(ctx, in, w, yes, dir, cfgs...)
+					return adopt(ctx, in, w, yes, dir)
 				}
-				return convert(in, w, yes, dir, cfgs...)
+				return convert(in, w, yes, dir)
 			})
 		},
 	}
@@ -116,16 +115,9 @@ var errNoTerminal = errors.Wrap(
 const mismatchText = "The telemetry files belong to a database other than the one " +
 	"that the metadata store\nrecords.\n\n"
 
-// adopt makes the metadata store of the data directory dir, opened with cfgs, record
-// the database of the telemetry files. It asks as settle does.
-func adopt(
-	ctx context.Context,
-	in io.Reader,
-	w io.Writer,
-	yes bool,
-	dir string,
-	cfgs ...storage.LayerConfig,
-) error {
+// adopt makes the metadata store of the data directory dir record the database of the
+// telemetry files. It asks as settle does.
+func adopt(ctx context.Context, in io.Reader, w io.Writer, yes bool, dir string) error {
 	return settle(
 		in,
 		w,
@@ -139,21 +131,14 @@ func adopt(
 		"Keep the telemetry files?",
 		func(ok func() bool) (string, error) {
 			return "Adopted the telemetry files. The metadata store records their " +
-				"database now.", storage.Adopt(ctx, ok, layerConfigs(dir, cfgs)...)
+				"database now.", storage.Adopt(ctx, ok, layerConfig(dir))
 		},
 	)
 }
 
 // convert moves aside the files of the new storage layout in the data directory dir,
-// opened with cfgs, so the next start converts the old files again. It asks as settle
-// does.
-func convert(
-	in io.Reader,
-	w io.Writer,
-	yes bool,
-	dir string,
-	cfgs ...storage.LayerConfig,
-) error {
+// so the next start converts the old files again. It asks as settle does.
+func convert(in io.Reader, w io.Writer, yes bool, dir string) error {
 	return settle(
 		in,
 		w,
@@ -166,7 +151,7 @@ func convert(
 			"Core wrote\nafter an undo of the update that converted the files.\n",
 		"Move the files aside?",
 		func(ok func() bool) (string, error) {
-			suffix, err := storage.MoveAside(ok, layerConfigs(dir, cfgs)...)
+			suffix, err := storage.MoveAside(ok, layerConfig(dir))
 			return "Moved the files of the new storage layout aside, with the suffix " +
 				suffix + ".\nThe next start that opens the data converts the old " +
 				"files again.", err
@@ -174,9 +159,9 @@ func convert(
 	)
 }
 
-// layerConfigs returns cfgs with the data directory dir and the version of this Core.
-func layerConfigs(dir string, cfgs []storage.LayerConfig) []storage.LayerConfig {
-	return append(cfgs, storage.LayerConfig{Dirname: dir, Version: version.Get()})
+// layerConfig returns the configuration of the data directory dir for this Core.
+func layerConfig(dir string) storage.LayerConfig {
+	return storage.LayerConfig{Dirname: dir, Version: version.Get()}
 }
 
 // settle runs act. Once act finds that it has something to change, it calls its

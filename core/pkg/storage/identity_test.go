@@ -536,8 +536,9 @@ var _ = Describe("Cesium identity", func() {
 		cfg.PointerLogEnabled = new(true)
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(And(
 			markedBy(cesium.ErrIdentity),
-			MatchError(ContainSubstring("start it on the metadata store and the "+
-				"telemetry directory of the same Core")),
+			MatchError(ContainSubstring("'synnax repair --convert' after an undo")),
+			MatchError(ContainSubstring("'synnax repair --adopt' after a lost or "+
+				"restored metadata store")),
 		))
 		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
 		Expect(undoneIn(xfs.Default, dir)).To(BeEmpty())
