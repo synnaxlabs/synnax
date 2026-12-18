@@ -25,12 +25,7 @@ const (
 // AddFlags adds the instrumentation flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolP(FlagVerbose, "v", false, "Log at the debug level")
-	cmd.Flags().Bool(
-		FlagDebug,
-		false,
-		"Serve profiling routes with no login, use development logging, and turn "+
-			"on debug logs in the embedded Driver. Do not use it in production",
-	)
+	cmd.Flags().Bool(FlagDebug, false, "Use development logging")
 	cmd.Flags().String(
 		FlagLogFilePath,
 		"",

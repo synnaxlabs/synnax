@@ -22,6 +22,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("AddFlags", func() {
+	It("Should describe only development logging in the debug help", func() {
+		cmd := &cobra.Command{}
+		instrumentation.AddFlags(cmd)
+		usage := cmd.Flags().Lookup(instrumentation.FlagDebug).Usage
+		Expect(usage).To(Equal("Use development logging"))
+	})
+})
+
 var _ = Describe("Configure", func() {
 	AfterEach(viper.Reset)
 

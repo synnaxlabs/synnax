@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
@@ -54,6 +55,14 @@ var _ = Describe("AddFlags", func() {
 		flag := cmd.Flags().Lookup(start.FlagIdempotencyTTL)
 		Expect(flag).ToNot(BeNil())
 		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
+	})
+
+	It("Should name the profiling routes and Driver logs in the debug help", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		usage := cmd.Flags().Lookup(instrumentation.FlagDebug).Usage
+		Expect(usage).To(ContainSubstring("profiling routes"))
+		Expect(usage).To(ContainSubstring("embedded Driver"))
 	})
 })
 
