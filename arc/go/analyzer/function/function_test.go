@@ -342,6 +342,17 @@ var _ = Describe("Function Analyzer", func() {
 			Entry("a trigger", `func foo() {x f32 bogus} {}`),
 			Entry("an output", `func foo() (a f32 bogus) { a = 1.0 }`),
 		)
+		DescribeTable("should report a stage or sequence as the type of a parameter",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal(
+					"invalid stage or sequence declaration: only a stage or sequence "+
+						"can have a stage or sequence parameter",
+				))
+			},
+			Entry("a stage", `func foo(s stage) {}`),
+			Entry("a sequence", `func foo(x f32, s sequence) {}`),
+			Entry("a stage with a default", `func foo(s stage = 1) {}`),
+		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
 				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
@@ -1505,6 +1516,19 @@ var _ = Describe("Input lists", func() {
 			Expect(inputs).To(BeEmpty())
 		})
 
+		It("Should append a stage and a sequence input with no default", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "target", Type: types.Stage()},
+				{Name: "run", Type: types.Sequence()},
+			}))
+		})
+
 		It("Should keep an input with a default of the wrong type as optional", func(
 			bCtx SpecContext,
 		) {
@@ -1560,6 +1584,23 @@ var _ = Describe("Input lists", func() {
 			}))
 			function.AddInputsToScope(ctx, nil, scope)
 			Expect(scope.Children()).To(BeEmpty())
+		})
+
+		It("Should add a stage and a sequence input with no default", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, list, scope)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			target := MustSucceed(scope.Resolve(bCtx, "target"))
+			Expect(target.Kind).To(Equal(symbol.KindInput))
+			Expect(target.Type).To(Equal(types.Stage()))
+			run := MustSucceed(scope.Resolve(bCtx, "run"))
+			Expect(run.Type).To(Equal(types.Sequence()))
+			Expect(run.DefaultValue).To(BeNil())
 		})
 
 		DescribeTable("rejections",
