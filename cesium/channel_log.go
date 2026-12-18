@@ -76,11 +76,11 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
 // the error handler, and the key loads as torn. A failed sync of the removals goes to
 // the error handler, and the next Open removes a directory whose removal did not last.
-// On a key with segments, and on a directory with the meta.json of the old layout and
-// no channel file that the conversion skipped, loadChannels skips the directory, keeps
-// its files, and sends an error that wraps ErrMetaInvalid to the error handler. The
-// directory of a virtual channel or of a channel that the old layout ignores loads as
-// torn, with no error.
+// On a key with segments, and on a directory with no channel file that the conversion
+// skipped, one with old data files and no meta.json or with the meta.json of the old
+// layout, loadChannels skips the directory, keeps its files, and sends an error that
+// wraps ErrMetaInvalid to the error handler. The directory of a virtual channel or of a
+// channel that the old layout ignores loads as torn, with no error.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -142,10 +142,12 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 }
 
 // oldDirSkips reports whether the directory of key, which holds no channel file, is one
-// of the old layout that the conversion skipped as the old layout's Open does: one with
-// old data files and no meta.json, or with a meta.json that is invalid or unread, or of
-// a channel whose index the conversion skipped. It reports false for a virtual channel
-// and for one that the old layout ignores.
+// of the old layout to skip. That is one with a meta.json that the conversion skipped
+// as the old layout's Open does: one that is invalid or unread, or of a channel whose
+// index
+// the conversion skipped. It is also one with old data files and no meta.json, on which
+// the old layout's Open fails. It reports false for a virtual channel and for one that
+// the old layout ignores.
 func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	exists, err := db.fs.Exists(path.Join(dir, meta.File))
