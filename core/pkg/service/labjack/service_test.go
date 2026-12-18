@@ -343,6 +343,32 @@ var _ = Describe("Service", func() {
 		})
 
 		DescribeTable(
+			"Should fit an import to the model of its device",
+			func(ctx SpecContext, version imex.Version) {
+				key := legacyKeys["T8"]
+				if version == versions.Latest {
+					key = legacy.TypedKey(key).String()
+				}
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device": key,
+						"channels": []any{map[string]any{
+							"type": "analog", "key": "ai", "port": "AIN0",
+							"range": 10, "neg_chan": 1,
+							"scale": map[string]any{"type": "none"},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(out["channels"]).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("range", BeNumerically("==", 11)),
+					Not(HaveKey("neg_chan")),
+				)))
+			},
+			Entry("a v2 export", v2.Version),
+			Entry("a current export", versions.Latest),
+		)
+
+		DescribeTable(
 			"Should clear a device that the Core does not hold on import",
 			func(ctx SpecContext, version imex.Version) {
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
