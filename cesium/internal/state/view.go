@@ -298,13 +298,7 @@ func (c *keyEntry) checkViews() {
 	)
 	visSpan, durSpan := noSpan(), noSpan()
 	for _, s := range c.segs {
-		if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
-			panic(errors.Newf("state: durable view of segment %d runs past its "+
-				"visible view", s.vis.ID))
-		}
-		if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
-			panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
-		}
+		s.checkViews()
 		visSpan, durSpan = visSpan.join(s.visSpan), durSpan.join(s.dur.span)
 		if s.vis.Sealed {
 			sealed = append(sealed, s.vis)
@@ -313,20 +307,6 @@ func (c *keyEntry) checkViews() {
 		}
 		vis = append(vis, s.vis)
 		dur = append(dur, Segment{ID: s.vis.ID, Pointers: s.dur.pointers})
-		if (!s.vis.Sealed || !s.dur.sealed) &&
-			shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
-			panic(errors.Newf("state: views of segment %d can add to one array",
-				s.vis.ID))
-		}
-		for _, ptrs := range []Pointers{s.vis.Pointers, s.dur.pointers} {
-			for i := 1; i < ptrs.Len(); i++ {
-				prev := ptrs.At(i - 1)
-				if ptrs.At(i).Offset < prev.Offset+prev.Length {
-					panic(errors.Newf("state: pointers of segment %d are out of "+
-						"stream order", s.vis.ID))
-				}
-			}
-		}
 	}
 	if c.visSpan != visSpan || c.durSpan != durSpan {
 		panic(errors.Newf("state: span of key %d is stale", c.key))
@@ -345,6 +325,31 @@ func (c *keyEntry) checkViews() {
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
+		}
+	}
+}
+
+// checkViews panics when the views or spans of s break an invariant.
+func (s *segEntry) checkViews() {
+	if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
+		panic(errors.Newf("state: durable view of segment %d runs past its "+
+			"visible view", s.vis.ID))
+	}
+	if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
+		panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
+	}
+	if (!s.vis.Sealed || !s.dur.sealed) &&
+		shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
+		panic(errors.Newf("state: views of segment %d can add to one array",
+			s.vis.ID))
+	}
+	for _, ptrs := range []Pointers{s.vis.Pointers, s.dur.pointers} {
+		for i := 1; i < ptrs.Len(); i++ {
+			prev := ptrs.At(i - 1)
+			if ptrs.At(i).Offset < prev.Offset+prev.Length {
+				panic(errors.Newf("state: pointers of segment %d are out of "+
+					"stream order", s.vis.ID))
+			}
 		}
 	}
 }

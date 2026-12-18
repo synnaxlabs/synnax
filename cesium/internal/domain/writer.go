@@ -342,27 +342,9 @@ func (w *Writer) commit(
 	ctx, span := w.T.Prod(ctx, "commit")
 	defer span.End()
 
-	if w.closed {
-		return span.Error(ErrWriterClosed)
-	}
-	if w.presetEnd && end.After(w.End) {
-		return span.Error(errors.Newf(
-			"commit timestamp %v cannot be greater than preset end timestamp %v: exceeded by a time span of %v",
-			end,
-			w.End,
-			w.End.Span(end),
-		))
-	}
-
-	length := w.internal.Len() - (w.len - size)
-	if size > w.len || length < w.committed {
-		return span.Error(errors.Wrapf(
-			validate.ErrValidation,
-			"commit size %d must be from %d to %d bytes",
-			size,
-			w.len-w.internal.Len()+w.committed,
-			w.len,
-		))
+	length, err := w.commitLength(end, size)
+	if err != nil {
+		return span.Error(err)
 	}
 	if length == 0 {
 		return nil
@@ -378,7 +360,6 @@ func (w *Writer) commit(
 	}
 	var carried []byte
 	if switchingFile {
-		var err error
 		if carried, err = w.uncommitted(length); err != nil {
 			return span.Error(err)
 		}
@@ -402,6 +383,34 @@ func (w *Writer) commit(
 	}
 
 	return nil
+}
+
+// commitLength returns the committed length of the file after a commit of size bytes
+// at end. It returns an error when the writer is closed, when end is after a preset
+// end, or when size is out of range.
+func (w *Writer) commitLength(end telem.TimeStamp, size int64) (int64, error) {
+	if w.closed {
+		return 0, ErrWriterClosed
+	}
+	if w.presetEnd && end.After(w.End) {
+		return 0, errors.Newf(
+			"commit timestamp %v cannot be greater than preset end timestamp %v: exceeded by a time span of %v",
+			end,
+			w.End,
+			w.End.Span(end),
+		)
+	}
+	length := w.internal.Len() - (w.len - size)
+	if size > w.len || length < w.committed {
+		return 0, errors.Wrapf(
+			validate.ErrValidation,
+			"commit size %d must be from %d to %d bytes",
+			size,
+			w.len-w.internal.Len()+w.committed,
+			w.len,
+		)
+	}
+	return length, nil
 }
 
 // index inserts or updates ptr in the index, persisting it when shouldPersist is true.

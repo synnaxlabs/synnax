@@ -72,15 +72,12 @@ func (i *Domain) Distance(
 		}
 		err = span.EndWith(err, ErrDiscontinuous)
 	}()
-
 	iter := i.DB.OpenCursor(domain.IteratorConfig{Bounds: tr})
 	defer func() { err = errors.Combine(err, iter.Close()) }()
-
 	effectiveDomainTR, ok, err := i.seekDistanceStart(ctx, &iter, tr, continuous)
 	if err != nil || !ok {
 		return approx, err
 	}
-
 	// Open a new reader on the domain at the start of the range.
 	r, err := iter.OpenReader(ctx)
 	if err != nil {
@@ -91,13 +88,11 @@ func (i *Domain) Distance(
 			err = errors.Combine(err, r.Close())
 		}
 	}()
-
 	startApprox, err := i.search(tr.Start, r)
 	if err != nil {
 		return approx, err
 	}
 	approx.StartExact = startApprox.Exact()
-
 	if iter.TimeRange().ContainsStamp(tr.End) || tr.End == iter.TimeRange().End {
 		// If the current domain contains the end of the time range, then everything
 		// is continuous and within the current domain.
@@ -108,7 +103,6 @@ func (i *Domain) Distance(
 		)
 		return approx, err
 	}
-
 	startToDomain, found, err := seekEnd(
 		&iter,
 		tr,
@@ -669,12 +663,10 @@ func (i *Domain) forwardStamp(
 ) (approx TimeStampApproximation, m miss, err error) {
 	iter := i.DB.OpenCursor(domain.IterRange(ref.SpanRange(telem.TimeSpanMax)))
 	defer func() { err = errors.Combine(err, iter.Close()) }()
-
 	effectiveDomainLen, m := i.seekFirstDomain(ctx, &iter, ref, offset, continuous)
 	if m.reason != missNone {
 		return approx, m, nil
 	}
-
 	r, err := iter.OpenReader(ctx)
 	if err != nil {
 		return approx, m, err
@@ -684,28 +676,18 @@ func (i *Domain) forwardStamp(
 			err = errors.Combine(err, r.Close())
 		}
 	}()
-
 	startApprox, err := i.search(ref, r)
 	if err != nil {
 		return approx, m, err
 	}
-
 	// endOffset is the upper-bound distance of the desired sample from the start of the
 	// domain.
 	domainLen := sampleCount(iter.Size())
 	endOffset := startApprox.Upper + offset
-
-	// If the upper and lower bounds are exact of the startOffset are exact, then if the
-	// lower is out of the file, the stamp is discontinuous.
-	// If they are not exact, and the lower bound is the last sample, then the upper
-	// bound must be discontinuous as well.
-	if continuous &&
-		((startApprox.Exact() && startApprox.Lower+offset >= effectiveDomainLen) ||
-			(!startApprox.Exact() && startApprox.Lower+offset >= effectiveDomainLen-1)) {
+	if continuous && passesEnd(startApprox, offset, effectiveDomainLen) {
 		m = miss{reason: missOffset, offset: endOffset, length: effectiveDomainLen}
 		return approx, m, nil
 	}
-
 	if endOffset >= domainLen {
 		var (
 			end   telem.TimeStamp
@@ -727,18 +709,24 @@ func (i *Domain) forwardStamp(
 			return approx, m, err
 		}
 	}
-
-	upperTSByteOffset := byteSize(endOffset)
-	lowerTSOffset := endOffset - startApprox.Span()
-	lowerTSByteOffset := byteSize(lowerTSOffset)
 	approx, err = i.approximateStamp(
 		ctx,
 		r,
 		&iter,
-		upperTSByteOffset,
-		lowerTSByteOffset,
+		byteSize(endOffset),
+		byteSize(endOffset-startApprox.Span()),
 	)
 	return approx, m, err
+}
+
+// passesEnd reports whether the sample offset samples after start is past the end of
+// a domain of length samples. When start is not exact, the sample at its upper bound is
+// past the end once its lower bound is on the last sample.
+func passesEnd(start Approximation[int64], offset, length int64) bool {
+	if start.Exact() {
+		return start.Lower+offset >= length
+	}
+	return start.Lower+offset >= length-1
 }
 
 // seekFirstDomain moves iter to the first domain at or after ref and returns the
@@ -853,21 +841,12 @@ func (i *Domain) backwardStamp(
 ) (approx TimeStampApproximation, m miss, err error) {
 	ctx, span := i.T.Bench(ctx, "backward_stamp")
 	defer func() { err = span.EndWith(err) }()
-
 	iter := i.DB.OpenCursor(domain.IterRange(telem.TimeStamp(0).Range(ref + 1)))
 	defer func() { err = errors.Combine(err, iter.Close()) }()
-
-	ref, effectiveDomainLen, m := i.seekLastDomain(
-		ctx,
-		&iter,
-		ref,
-		offset,
-		continuous,
-	)
+	ref, effectiveDomainLen, m := i.seekLastDomain(ctx, &iter, ref, offset, continuous)
 	if m.reason != missNone {
 		return approx, m, nil
 	}
-
 	r, err := iter.OpenReader(ctx)
 	if err != nil {
 		return approx, m, err
@@ -877,17 +856,14 @@ func (i *Domain) backwardStamp(
 			err = errors.Combine(err, r.Close())
 		}
 	}()
-
 	startApprox, err := i.search(ref, r)
 	if err != nil {
 		return approx, m, err
 	}
-
 	// endOffset is the lower-bound distance of the desired sample from the end of the
 	// domain.
 	domainLen := sampleCount(iter.Size())
 	endOffset := domainLen - startApprox.Upper - offset
-
 	// If the upper and lower bounds are exact of the startOffset are exact, then if the
 	// lower is out of the file, the stamp is discontinuous.
 	// If they are not exact, and the lower bound is the first sample, then the upper
@@ -895,7 +871,6 @@ func (i *Domain) backwardStamp(
 	if continuous && endOffset+startApprox.Span() > effectiveDomainLen {
 		return approx, miss{reason: missOffset, offset: endOffset}, nil
 	}
-
 	// endOffset counts backwards from the end of the domain, so an offset of exactly
 	// domainLen still lands on the domain's first sample.
 	if endOffset > domainLen {
@@ -919,15 +894,12 @@ func (i *Domain) backwardStamp(
 			return approx, m, err
 		}
 	}
-
-	upperTSByteOffset := iter.Size() - byteSize(endOffset)
-	lowerTSByteOffset := iter.Size() - byteSize(endOffset+startApprox.Span())
 	approx, err = i.approximateStamp(
 		ctx,
 		r,
 		&iter,
-		upperTSByteOffset,
-		lowerTSByteOffset,
+		iter.Size()-byteSize(endOffset),
+		iter.Size()-byteSize(endOffset+startApprox.Span()),
 	)
 	return approx, m, err
 }
