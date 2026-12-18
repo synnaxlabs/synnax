@@ -127,51 +127,60 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	return low + (high-low)/2, true
 }
 
+// rating is what pick learns about the rate of an input.
+type rating uint8
+
+const (
+	// unstored is an input with no stored samples.
+	unstored rating = iota
+	// unrated is an input whose read failed, or whose newest stretch holds 1 sample.
+	unrated
+	// rated is an input with a median interval.
+	rated
+)
+
 // pick returns the primary of a calculation whose reads, in the order of their first
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with a clock, or else the first.
-// unclocked holds the inputs that Unclocked returns. It returns nil for no inputs. An
-// input whose read finds no stored channel has no stored data, and so does one whose
-// read fails for another reason, which pick gives to the error handler. It returns the
-// error of ctx when a read fails after ctx ends.
+// kept is a primary to keep, or nil: an automatic primary that is still a read with a
+// clock. pick returns kept unless kept has no stored samples and another input has a
+// rate, or kept has a rate and another input has an interval shorter by more than a
+// tenth. unclocked holds the inputs that Unclocked returns. It returns nil for no
+// inputs. An input whose read finds no stored channel has no stored data. pick gives a
+// read that fails for another reason to the error handler, and rates no such input. It
+// returns the error of ctx when a read fails after ctx ends.
 func (s *Service) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
 	unclocked set.Set[channel.Key],
+	kept *channel.Key,
 ) (*channel.Key, error) {
 	var (
 		best     *channel.Key
 		bestSpan telem.TimeSpan
+		keptSpan telem.TimeSpan
+		keptRate = unstored
 	)
 	for _, in := range inputs {
 		if in.Virtual {
 			continue
 		}
-		fr, err := lastSamples(
-			ctx,
-			s.framer,
-			channel.Keys{in.Index()},
-			telem.TimeStampMax,
-		)
+		span, r, err := s.rate(ctx, in)
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			if !errors.Is(err, query.ErrNotFound) {
-				s.handleError(errors.Wrapf(
-					err,
-					"failed to read the timestamps of channel %s to pick the primary "+
-						"input of a calculation",
-					in.Name,
-				))
-			}
-			continue
+			return nil, err
 		}
-		span, ok := medianInterval(fr.Get(in.Index()).Series)
-		if ok && (best == nil || span < bestSpan) {
+		if kept != nil && in.Key() == *kept {
+			keptSpan, keptRate = span, r
+		}
+		if r == rated && (best == nil || span < bestSpan) {
 			best, bestSpan = new(in.Key()), span
 		}
+	}
+	if kept != nil && (best == nil ||
+		keptRate == unrated ||
+		keptRate == rated && bestSpan >= keptSpan-keptSpan/10) {
+		return kept, nil
 	}
 	if best != nil {
 		return best, nil
@@ -190,6 +199,43 @@ func (s *Service) pick(
 		return new(inputs[0].Key()), nil
 	}
 	return nil, nil
+}
+
+// rate returns the median interval of in, a channel that is not virtual, in its newest
+// stored stretch, and what pick learns from the read. It gives a failed read to the
+// error handler, unless the read finds no stored channel, and returns the error of ctx
+// when a read fails after ctx ends.
+func (s *Service) rate(
+	ctx context.Context,
+	in channel.Channel,
+) (telem.TimeSpan, rating, error) {
+	fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()}, telem.TimeStampMax)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, unstored, ctxErr
+		}
+		if errors.Is(err, query.ErrNotFound) {
+			return 0, unstored, nil
+		}
+		s.handleError(errors.Wrapf(
+			err,
+			"failed to read the timestamps of channel %s to pick the primary input "+
+				"of a calculation",
+			in.Name,
+		))
+		return 0, unrated, nil
+	}
+	series := fr.Get(in.Index()).Series
+	if span, ok := medianInterval(series); ok {
+		return span, rated, nil
+	}
+	if slices.ContainsFunc(
+		series,
+		func(ser telem.Series) bool { return ser.Len() > 0 },
+	) {
+		return 0, unrated, nil
+	}
+	return 0, unstored, nil
 }
 
 // Unclocked returns the calculations among keys whose reads, through other
@@ -316,8 +362,9 @@ func (w Writer) inputs(
 // primary that named marks as one that the request names must be a read of c, and it
 // must have a clock when another read has one. A named primary that c no longer reads,
 // or one with no clock beside a read with one, gives way to a pick, as does an
-// automatic one. A pick makes the primary automatic. unclocked holds the calculations
-// among the reads of c that have no clock.
+// automatic one. The pick keeps an automatic primary that is still a read with a clock,
+// unless pick finds a clearly faster input. A pick makes the primary automatic.
+// unclocked holds the calculations among the reads of c that have no clock.
 func (w Writer) setPrimary(
 	ctx context.Context,
 	c *Calculation,
@@ -337,12 +384,17 @@ func (w Writer) setPrimary(
 	if err != nil {
 		return err
 	}
-	if c.PrimaryNamed && read {
-		if err = checkClock(*c.Primary, inputs, unclocked); named || err == nil {
+	var kept *channel.Key
+	if read {
+		err = checkClock(*c.Primary, inputs, unclocked)
+		if c.PrimaryNamed && (named || err == nil) {
 			return err
 		}
+		if err == nil {
+			kept = c.Primary
+		}
 	}
-	c.Primary, err = w.svc.pick(ctx, inputs, unclocked)
+	c.Primary, err = w.svc.pick(ctx, inputs, unclocked, kept)
 	c.PrimaryNamed = false
 	return err
 }
@@ -456,7 +508,7 @@ func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 	if err != nil {
 		return err
 	}
-	primary, err := w.svc.pick(ctx, inputs, unclocked)
+	primary, err := w.svc.pick(ctx, inputs, unclocked, nil)
 	if err != nil || primary == nil {
 		return err
 	}

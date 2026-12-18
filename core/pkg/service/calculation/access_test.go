@@ -24,6 +24,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -528,7 +529,11 @@ func reduceBatch(
 ) (calculation.Calculation, error) {
 	for _, a := range acts {
 		if a.Set != nil && slices.Equal(a.Set.Path, []string{"primary_named"}) {
-			c.PrimaryNamed = a.Set.Value.(bool)
+			named, ok := a.Set.Value.(bool)
+			if !ok {
+				return c, errors.Newf("primary_named holds %T, not a bool", a.Set.Value)
+			}
+			c.PrimaryNamed = named
 			continue
 		}
 		var err error

@@ -11,6 +11,7 @@ package calculation_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -1559,7 +1562,10 @@ var _ = Describe("Writer", func() {
 					_, err := svc.NewWriter(tx).
 						Apply(ctx, c.Key, primaryNamedAction(false))
 					return err
-				})).To(HaveOccurred())
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("primary_named")),
+				))
 				Expect(retrieve(ctx, c.Output)[0].PrimaryNamed).To(BeTrue())
 			})
 
@@ -1582,6 +1588,242 @@ var _ = Describe("Writer", func() {
 				upgraded := retrieve(ctx, out.Key())[0]
 				Expect(upgraded.Primary).To(Equal(new(fast.Key())))
 				Expect(upgraded.PrimaryNamed).To(BeFalse())
+			})
+
+			It("Should build each record of the start migration as automatic", func(
+				ctx SpecContext,
+			) {
+				fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				out := createVirtual(ctx, "out")
+				staged := MustSucceed(json.Marshal(channelv2.StagedCalculation{
+					Expression: "return fast",
+				}))
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return tx.Set(
+						ctx,
+						[]byte(channelv2.CalculationKVPrefix+out.Key().String()),
+						staged,
+					)
+				})).To(Succeed())
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:        node.DB,
+					Namespace: "primary_mode_start_spec",
+					Migrations: []gorp.Migration{
+						svc.Migration(statuses, func(channel.Key) bool { return true }),
+						svc.PrimaryMigration(),
+					},
+				})).To(Succeed())
+				upgraded := retrieve(ctx, out.Key())[0]
+				Expect(upgraded.Primary).To(Equal(new(fast.Key())))
+				Expect(upgraded.PrimaryNamed).To(BeFalse())
+			})
+
+			It(
+				"Should make a named primary automatic when it loses its clock beside a "+
+					"read with one",
+				func(ctx SpecContext) {
+					createVirtual(ctx, "live")
+					stored(ctx, "source", every(start, telem.Second, 17))
+					timed := stored(ctx, "timed", every(start, telem.Second, 17))
+					inner := calculated(ctx, "inner", "return source * 2")
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: "return inner + timed",
+						Primary:    new(inner.Key()),
+					}
+					Expect(create(ctx, &c)).To(Succeed())
+					apply(ctx, retrieve(ctx, inner.Key())[0].Key, setExpression(
+						"return live * 2",
+					))
+					Expect(retrieve(ctx, out.Key())[0].PrimaryNamed).To(BeTrue())
+					computed, _ := apply(
+						ctx,
+						c.Key,
+						setExpression("return inner + timed"),
+					)
+					saved := retrieve(ctx, out.Key())[0]
+					Expect(saved.Primary).To(Equal(new(timed.Key())))
+					Expect(saved.PrimaryNamed).To(BeFalse())
+					Expect(computed).To(ContainElement(primaryNamedAction(false)))
+				},
+			)
+
+			Describe("EditText", func() {
+				editText := func(ctx SpecContext, c calculation.Calculation, to string) {
+					GinkgoHelper()
+					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).EditText(ctx, c.Key, []text.Edit{{
+							Start: 0,
+							End:   len([]rune(c.Expression)),
+							Text:  to,
+						}})
+					})).To(Succeed())
+				}
+
+				It("Should keep a named primary that the new text still reads", func(
+					ctx SpecContext,
+				) {
+					c, slow, _ := createNamed(ctx)
+					editText(ctx, c, "return fast + slow * 2")
+					saved := retrieve(ctx, c.Output)[0]
+					Expect(saved.Primary).To(Equal(new(slow.Key())))
+					Expect(saved.PrimaryNamed).To(BeTrue())
+				})
+
+				It("Should make a named primary automatic when the new text stops "+
+					"reading it", func(ctx SpecContext) {
+					c, _, fast := createNamed(ctx)
+					editText(ctx, c, "return fast * 2")
+					saved := retrieve(ctx, c.Output)[0]
+					Expect(saved.Primary).To(Equal(new(fast.Key())))
+					Expect(saved.PrimaryNamed).To(BeFalse())
+				})
+
+				It("Should pick a clearly faster input for an automatic primary", func(
+					ctx SpecContext,
+				) {
+					slow := stored(ctx, "slow", every(start, telem.Second, 17))
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: "return slow",
+					}
+					Expect(create(ctx, &c)).To(Succeed())
+					Expect(c.Primary).To(Equal(new(slow.Key())))
+					fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+					editText(ctx, c, "return slow + fast")
+					saved := retrieve(ctx, out.Key())[0]
+					Expect(saved.Primary).To(Equal(new(fast.Key())))
+					Expect(saved.PrimaryNamed).To(BeFalse())
+				})
+			})
+
+			Describe("Automatic primary on repeated saves", func() {
+				// createAutomatic creates an automatic calculation of expression and
+				// returns it.
+				createAutomatic := func(
+					ctx SpecContext,
+					expression string,
+				) calculation.Calculation {
+					GinkgoHelper()
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: expression,
+					}
+					Expect(create(ctx, &c)).To(Succeed())
+					return c
+				}
+				// restart writes stamp to the index of ch with a new writer, so the
+				// newest stretch of ch holds 1 sample.
+				restart := func(
+					ctx SpecContext,
+					ch channel.Channel,
+					stamp telem.TimeStamp,
+				) {
+					GinkgoHelper()
+					w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+						Keys:           channel.Keys{ch.Index()},
+						Start:          stamp,
+						Sync:           new(true),
+						ControlSubject: control.Subject{Name: "primary_restart"},
+					}))
+					Expect(w.Write(frame.NewUnary(
+						ch.Index(),
+						telem.NewSeriesV(stamp),
+					))).To(BeTrue())
+					_, authorized := MustSucceed2(w.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+
+				It("Should keep the primary when the text puts an input of the same "+
+					"rate first", func(ctx SpecContext) {
+					a := stored(ctx, "a", every(start, telem.Second, 17))
+					stored(ctx, "b", every(start, telem.Second, 17))
+					c := createAutomatic(ctx, "return a + b")
+					Expect(c.Primary).To(Equal(new(a.Key())))
+					for range 3 {
+						_, repicks := apply(ctx, c.Key, setExpression("return b + a"))
+						Expect(repicks).To(BeEmpty())
+						Expect(retrieve(ctx, c.Output)[0].Primary).
+							To(Equal(new(a.Key())))
+						apply(ctx, c.Key, setExpression("return a + b"))
+					}
+				})
+
+				It("Should keep the primary beside an input whose interval is shorter "+
+					"by a tenth or less", func(ctx SpecContext) {
+					kept := stored(ctx, "kept", every(start, 100*telem.Millisecond, 17))
+					c := createAutomatic(ctx, "return kept")
+					stored(ctx, "near", every(start, 91*telem.Millisecond, 17))
+					_, repicks := apply(ctx, c.Key, setExpression("return kept + near"))
+					Expect(repicks).To(BeEmpty())
+					Expect(retrieve(ctx, c.Output)[0].Primary).
+						To(Equal(new(kept.Key())))
+				})
+
+				It(
+					"Should pick an input whose interval is shorter by more than a tenth",
+					func(ctx SpecContext) {
+						kept := stored(
+							ctx,
+							"kept",
+							every(start, 100*telem.Millisecond, 17),
+						)
+						c := createAutomatic(ctx, "return kept")
+						faster := stored(
+							ctx,
+							"faster",
+							every(start, 89*telem.Millisecond, 17),
+						)
+						_, repicks := apply(
+							ctx,
+							c.Key,
+							setExpression("return kept + faster"),
+						)
+						Expect(retrieve(ctx, c.Output)[0].Primary).
+							To(Equal(new(faster.Key())))
+						Expect(repicks).To(Equal([]calculation.Repick{{
+							Output: c.Output,
+							From:   kept.Key(),
+							To:     new(faster.Key()),
+						}}))
+					},
+				)
+
+				It("Should keep the primary when its newest stretch holds 1 sample",
+					func(ctx SpecContext) {
+						fast := stored(
+							ctx,
+							"fast",
+							every(start, 100*telem.Millisecond, 17),
+						)
+						stored(ctx, "slow", every(start, telem.Second, 17))
+						c := createAutomatic(ctx, "return fast + slow")
+						Expect(c.Primary).To(Equal(new(fast.Key())))
+						restart(ctx, fast, start.Add(60*telem.Second))
+						_, repicks := apply(
+							ctx,
+							c.Key,
+							setExpression("return slow + fast"),
+						)
+						Expect(repicks).To(BeEmpty())
+						Expect(retrieve(ctx, c.Output)[0].Primary).
+							To(Equal(new(fast.Key())))
+					})
+
+				It("Should replace a primary with no stored samples by an input with "+
+					"a rate", func(ctx SpecContext) {
+					empty := stored(ctx, "empty")
+					c := createAutomatic(ctx, "return empty")
+					Expect(c.Primary).To(Equal(new(empty.Key())))
+					fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+					apply(ctx, c.Key, setExpression("return empty + fast"))
+					Expect(retrieve(ctx, c.Output)[0].Primary).
+						To(Equal(new(fast.Key())))
+				})
 			})
 		})
 
