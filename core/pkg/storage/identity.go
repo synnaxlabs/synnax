@@ -48,10 +48,11 @@ var (
 // identityRefusal is the text of a refused open, whose time-series files belong to a
 // database other than the one the metadata store records.
 const identityRefusal = "the telemetry files belong to a database other than the one " +
-	"that the metadata store records. This occurs after a lost or restored metadata " +
-	"store, a start on another telemetry directory, or an undo of an update by an " +
-	"older Core. Stop the Core, and start it on the metadata store and the telemetry " +
-	"directory of the same Core"
+	"that the metadata store records. Stop the Core. After an undo of an update, run " +
+	"`synnax repair --convert`: it moves the files of the new storage layout aside, " +
+	"and the next start converts the old files again. After a lost or restored " +
+	"metadata store, or a start on another telemetry directory, run " +
+	"`synnax repair --adopt`: it keeps the files"
 
 // identityKey is the key of the Cesium database identity in the key-value store, 8
 // bytes little endian. It is a raw key, not a Gorp record, since it names the Cesium
