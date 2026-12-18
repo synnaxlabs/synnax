@@ -125,9 +125,8 @@ const NORMALLY_OPEN_PARTS: schematic.symbol.Part[] = [
 ];
 
 /**
- * DRAWN maps the name of each ISO symbol that Pluto drew before the full design to its
- * drawing, its family, and its handles. Each keeps the handle keys of the drawing it
- * comes from. The spring loaded relief valve's two ports sit on the axis of its body.
+ * DRAWN maps the name of each drawn ISO symbol to its drawing, its family, and its
+ * handles. Each keeps the handle keys of the drawing it comes from.
  */
 const DRAWN: Record<string, Drawn> = {
   iso_agitator: { svg: agitator, family: "pump", handles: [["4", 0.5, 0.01, "top"]] },
@@ -511,6 +510,7 @@ const DRAWN: Record<string, Drawn> = {
       ["5", 0.666667, 0.177778, "right"],
     ],
   },
+  // Its two ports sit on the axis of its body.
   iso_spring_loaded_relief_valve: {
     svg: springLoadedReliefValve,
     family: "valve",
@@ -609,7 +609,7 @@ const VESSELS = {
 /** BUILTINS maps the name of each ISO symbol to its spec. */
 export const BUILTINS: Record<string, schematic.symbol.Spec> = {
   ...VESSELS,
-  ...record.map(DRAWN, ({ handles, ...rest }: Drawn) =>
+  ...record.map(DRAWN, ({ handles, ...rest }) =>
     create({
       ...rest,
       handles: handles.map(([key, x, y, orientation]) => ({
@@ -623,11 +623,10 @@ export const BUILTINS: Record<string, schematic.symbol.Spec> = {
 
 /**
  * NAMES maps the name of each ISO symbol to its names: the names of the drawing it
- * comes from, with no "ISO", since the set names it. The burst disc and the flame
- * arrestor lose "Standard", and the manual regulator says what it is beside the manual
- * valve.
+ * comes from, with no "ISO", since the set names it. The flame arrestor loses
+ * "Standard", and the manual regulator says what it is beside the manual valve.
  */
-export const NAMES: Record<keyof typeof BUILTINS, Names> = {
+export const NAMES: Record<string, Names> = {
   iso_tank: { name: "Tank", label: "Tank" },
   iso_cylinder: { name: "Cylinder", label: "Cylinder" },
   iso_horizontal_cylinder: { name: "Horizontal cylinder", label: "Cylinder" },

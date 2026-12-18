@@ -304,8 +304,5 @@ func translateError(codec *errors.Codec, err error) error {
 	if s.Code() == codes.DeadlineExceeded {
 		return context.DeadlineExceeded
 	}
-	if decoded := codec.Decode(errors.ParsePayload(s.Message())); decoded != nil {
-		return decoded
-	}
-	return errors.WithStackDepth(err, 1)
+	return codec.Decode(errors.ParsePayload(s.Message()))
 }

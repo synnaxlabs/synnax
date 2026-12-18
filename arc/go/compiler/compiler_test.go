@@ -3959,6 +3959,40 @@ var _ = Describe("Compiler", func() {
 		)
 	})
 
+	Describe("Unit Casts", func() {
+		DescribeTable(
+			"Should convert the unit before it narrows the type",
+			func(ctx SpecContext, from, to, value string, expected int64) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(`
+				func conv() {x %s = %s} %s {
+					return %s(x)
+				}
+
+				func main() i64 {
+					return i64(conv())
+				}
+				`, from, value, to, to)))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a 32-bit integer to an 8-bit integer",
+				"i32 ms", "i8 s", "1500ms", int64(1)),
+			Entry("a 32-bit integer to a 16-bit integer",
+				"i32 ms", "i16 s", "100000ms", int64(100)),
+			Entry("an unsigned integer to a signed integer",
+				"u32 ms", "i32 s", "3000000000ms", int64(3000000)),
+			Entry("a signed integer to a wider unsigned integer",
+				"i16 ms", "u32 s", "-2000ms", int64(4294967294)),
+			Entry("an 8-bit signed integer to a 16-bit unsigned integer",
+				"i8 ms", "u16 s", "-100ms", int64(0)),
+			Entry("a 32-bit signed integer to a 64-bit unsigned integer",
+				"i32 ms", "u64 s", "-2000ms", int64(-2)),
+			Entry("a 16-bit signed integer to a 16-bit unsigned integer",
+				"i16 torr", "u16 Pa", "250torr", int64(33330)),
+			Entry("a 32-bit signed integer to a 32-bit unsigned integer",
+				"i32 torr", "u32 Pa", "20000000torr", int64(2666447368)),
+		)
+	})
+
 	Describe("String Operations", func() {
 		var strMod *stlstrings.Host
 		var strState *stlstrings.ProgramState
