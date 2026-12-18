@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/versions"
+	diagtestutil "github.com/synnaxlabs/x/diagnostics/testutil"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
@@ -144,7 +145,7 @@ func MustPinRequest(frozen bool) *plugin.Request {
 		loader,
 		nil,
 	)
-	gomega.Expect(diag.Ok()).To(gomega.BeTrue(), diag.String())
+	gomega.Expect(diag).To(diagtestutil.HaveNoDiagnostics())
 	return &plugin.Request{
 		Resolutions: table,
 		RepoRoot:    root,

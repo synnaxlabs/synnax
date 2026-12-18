@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 type mockPlugin struct {
@@ -279,7 +280,7 @@ var _ = Describe("Analyze", func() {
 			table, diag := Analyze(
 				"User struct {\n  name string\n}\n", "user", NewMockFileLoader(),
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(table.MustGet("user.User").Namespace).To(Equal("user"))
 		},
 	)

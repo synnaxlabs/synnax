@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/cpp/types"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -399,7 +400,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -426,7 +427,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -451,7 +452,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -477,7 +478,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -502,7 +503,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -527,7 +528,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -550,7 +551,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -583,7 +584,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "rack", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -773,7 +774,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -801,7 +802,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "channel", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -828,7 +829,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "ir", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -860,7 +861,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -883,7 +884,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "status", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -909,7 +910,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "status", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -937,7 +938,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "status", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -965,7 +966,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "status", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -989,7 +990,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "status", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1026,7 +1027,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "status", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String)
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1053,7 +1054,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				Status = StatusDetails
 			`
 			table, diag := Analyze(source, "rack", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1075,7 +1076,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "module", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1099,7 +1100,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				Params Param[]
 			`
 			table, diag := Analyze(source, "types", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1134,7 +1135,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "types", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1166,7 +1167,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				Params Param[]
 			`
 				table, diag := Analyze(source, "types", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1197,7 +1198,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				Params Param[]
 			`
 				table, diag := Analyze(source, "types", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1239,7 +1240,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				Params Param[]
 			`
 				table, diag := Analyze(source, "types", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1327,7 +1328,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "status", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1368,7 +1369,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "lineplot", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					cppPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -1398,7 +1399,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "modbus", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			resp := MustSucceed(
 				cppPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -1421,7 +1422,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "types", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1530,7 +1531,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "types", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1579,7 +1580,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(rackSource, "rack", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1611,7 +1612,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1640,7 +1641,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					}
 				`
 				table, diag := Analyze(source, "animals", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1667,7 +1668,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					}
 				`
 				table, diag := Analyze(source, "order", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1824,7 +1825,7 @@ var _ = Describe("C++ Types Plugin", func() {
 						"channel",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,

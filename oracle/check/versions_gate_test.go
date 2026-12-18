@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/oracle/pipeline"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -58,7 +59,7 @@ Channel struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		chains := MustSucceed(versions.Discover(root))
 		var resolver *versions.Resolver
 		if len(chains) > 0 {
@@ -1824,7 +1825,7 @@ Tone struct {
 				loader,
 				nil,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			chains := MustSucceed(versions.Discover(root))
 			return run(&pipeline.Result{
 				Resolutions: table,

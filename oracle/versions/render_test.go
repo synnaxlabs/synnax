@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -70,7 +71,7 @@ func analyzeFixture(source string) *resolution.Table {
 		source, "schemas/synnax/versions/test/v0.oracle", "test",
 		testutil.NewMockFileLoader(), table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), func() string { return diag.String() })
+	Expect(diag).To(HaveNoDiagnostics())
 	return table
 }
 
@@ -147,8 +148,8 @@ import "schemas/x/telem"
 Cfg struct {
 	timeout telem.TimeSpan = 1m30s
 }
-`, "schemas/synnax/versions/test/v0.oracle", "test", loader, table).Ok()).
-			To(BeTrue())
+`, "schemas/synnax/versions/test/v0.oracle", "test", loader, table)).
+			To(HaveNoDiagnostics())
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
 		Expect(rendered).To(ContainSubstring("timeout telem.TimeSpan = 1m30s"))
 	})
@@ -163,8 +164,8 @@ Cfg struct {
 	sample telem.Rate = 1kHz
 	stream telem.Rate = 0.2Hz
 }
-`, "schemas/synnax/versions/test/v0.oracle", "test", loader, table).Ok()).
-			To(BeTrue())
+`, "schemas/synnax/versions/test/v0.oracle", "test", loader, table)).
+			To(HaveNoDiagnostics())
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
 		Expect(rendered).To(ContainSubstring("sample telem.Rate = 1kHz"))
 		Expect(rendered).To(ContainSubstring("stream telem.Rate = 0.2Hz"))

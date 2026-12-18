@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/formatter"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -395,7 +396,7 @@ var _ = Describe("Format", func() {
 				GinkgoHelper()
 				loader := testutil.NewMockFileLoader().Add("t", source)
 				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				expr := MustBeOk(
 					table.MustGet("t.A").Domains["go"].Expressions.Find("output"),
 				)
@@ -412,7 +413,7 @@ var _ = Describe("Format", func() {
 				GinkgoHelper()
 				loader := testutil.NewMockFileLoader().Add("t", source)
 				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				form, ok := table.MustGet("t.A").Form.(resolution.EnumForm)
 				Expect(ok).To(BeTrue())
 				dom := form.Values[0].Domains["go"]

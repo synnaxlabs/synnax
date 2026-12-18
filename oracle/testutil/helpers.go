@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/diagnostics"
+	diagtestutil "github.com/synnaxlabs/x/diagnostics/testutil"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
@@ -86,7 +87,7 @@ func MustGenerateMulti(
 	}
 	table, diag := analyzer.Analyze(files, loader, nil)
 	if diag != nil {
-		gomega.Expect(diag.Ok()).To(gomega.BeTrue(), diag.String)
+		gomega.Expect(diag).To(diagtestutil.HaveNoDiagnostics())
 	}
 	req := &plugin.Request{Resolutions: table, RepoRoot: loader.RepoRoot()}
 	resp, err := p.Generate(req)

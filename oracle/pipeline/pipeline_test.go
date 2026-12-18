@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/oracle/pipeline"
 	"github.com/synnaxlabs/oracle/plugin"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
@@ -114,7 +115,7 @@ Thing struct {
 			Plugins:  registry,
 		}))
 
-		Expect(result.Diagnostics.Ok()).To(BeTrue())
+		Expect(result.Diagnostics).To(HaveNoDiagnostics())
 		thing := MustBeOk(result.Resolutions.Get("widget.Thing"))
 		Expect(thing.Name).To(Equal("Thing"))
 		paths := set.New[string]()
@@ -148,7 +149,7 @@ WithThing struct {
 				RepoRoot: repoRoot,
 				Schemas:  schemas,
 			}))
-			Expect(result.Diagnostics.Ok()).To(BeTrue(),
+			Expect(result.Diagnostics).To(HaveNoDiagnostics(),
 				"analyzer should not produce duplicate-definition errors for top-level + transitively-imported schemas")
 		},
 	)
@@ -184,7 +185,7 @@ Channel struct {
 			Plugins:  registry,
 		}))
 
-		Expect(result.Diagnostics.Ok()).To(BeTrue(),
+		Expect(result.Diagnostics).To(HaveNoDiagnostics(),
 			"a synnax schema importing a nested x schema should resolve cleanly")
 		paths := set.New[string]()
 		for _, f := range result.Outputs["stub"] {
@@ -268,7 +269,7 @@ Thing struct {
 
 		It("runs a plugin's dependencies before the plugin", func(ctx SpecContext) {
 			result := run(ctx, newDep("late", "early"), newDep("early"))
-			Expect(result.Diagnostics.Ok()).To(BeTrue())
+			Expect(result.Diagnostics).To(HaveNoDiagnostics())
 			Expect(order).To(Equal([]string{"early", "late"}))
 			Expect(result.Outputs).To(HaveKey("late"))
 			Expect(result.Deletions["early"]).To(Equal([]string{"out/early.old"}))
@@ -286,7 +287,7 @@ Thing struct {
 
 		It("still runs cyclically dependent plugins", func(ctx SpecContext) {
 			result := run(ctx, newDep("a", "b"), newDep("b", "a"))
-			Expect(result.Diagnostics.Ok()).To(BeTrue())
+			Expect(result.Diagnostics).To(HaveNoDiagnostics())
 			Expect(order).To(ConsistOf("a", "b"))
 		})
 
@@ -307,7 +308,7 @@ Thing struct {
 			quiet := newDep("quiet")
 			quiet.nilResp = true
 			result := run(ctx, quiet)
-			Expect(result.Diagnostics.Ok()).To(BeTrue())
+			Expect(result.Diagnostics).To(HaveNoDiagnostics())
 			Expect(result.Outputs).NotTo(HaveKey("quiet"))
 		})
 	})

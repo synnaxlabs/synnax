@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -101,7 +102,7 @@ Channel struct extends Parent {
     }
 }
 `)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		name := table.MustGet("channel.Name")
 		Expect(*validation.TypeRules([]resolution.Type{name}).Pattern).
 			To(Equal("^[a-z]+$"))
@@ -154,7 +155,7 @@ Channel struct extends Parent {
     }
 }
 `)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		tag := field(table.MustGet("channel.Channel"), "tag")
 		Expect(*validation.Parse(tag.Domains["validate"]).Pattern).
 			To(Equal("^(?:[a-z]+)-[0-9]$"))
@@ -253,7 +254,7 @@ Scale union on type {
     }
 }
 `)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		port := field(table.MustGet("channel.Channel"), "port")
 		Expect(*validation.Parse(port.Domains["validate"]).Min).
 			To(Equal(validation.Number{Int: 1, IsInt: true}))
@@ -284,7 +285,7 @@ Scale union on type extends v1.Scale {
 		table, diag := apply(fmt.Sprintf(liveV1, ` {
             @doc value "is the slope."
         }`))
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		payload := MustBeOk(scale.Variants[0].Type.Resolve(table))
