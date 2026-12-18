@@ -433,7 +433,9 @@ type Delete struct {
 }
 
 type beginDeleteRequest struct {
-	d          *Delete
+	d *Delete
+	// own is the writer that runs the delete, whose claims do not refuse it, or nil.
+	own        *Writer
 	keys       []uint32
 	drops      uint64
 	start, end telem.TimeStamp
@@ -457,6 +459,9 @@ func (r *beginDeleteRequest) run(s *State) {
 			continue
 		}
 		for _, cl := range ch.claims {
+			if cl.w != nil && cl.w == r.own {
+				continue
+			}
 			if cl.reaches(r.start, last) {
 				r.d.done <- errors.Wrapf(
 					cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
@@ -532,6 +537,25 @@ func (s *State) BeginDelete(
 	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
+	return s.beginDelete(nil, keys, drops, start, end)
+}
+
+// BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
+// torn tail at a takeover: a claim of w does not refuse it.
+func (w *Writer) BeginDelete(
+	keys []uint32,
+	drops uint64,
+	start, end telem.TimeStamp,
+) (*Delete, error) {
+	return w.s.beginDelete(w, keys, drops, start, end)
+}
+
+func (s *State) beginDelete(
+	own *Writer,
+	keys []uint32,
+	drops uint64,
+	start, end telem.TimeStamp,
+) (*Delete, error) {
 	d := &Delete{
 		s:    s,
 		done: make(chan error, 1),
@@ -543,7 +567,9 @@ func (s *State) BeginDelete(
 		},
 	}
 	for {
-		r := &beginDeleteRequest{d: d, keys: keys, drops: drops, start: start, end: end}
+		r := &beginDeleteRequest{
+			d: d, own: own, keys: keys, drops: drops, start: start, end: end,
+		}
 		if err := s.enqueue(r); err != nil {
 			return nil, err
 		}
