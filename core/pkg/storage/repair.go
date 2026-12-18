@@ -52,7 +52,7 @@ func Adopt(
 	if m.cut {
 		return errors.Wrap(
 			validate.ErrValidation,
-			"a 'synnax repair --convert' stopped before it moved every file aside. "+
+			"a `synnax repair --convert` stopped before it moved every file aside. "+
 				"Run it again to finish it",
 		)
 	}
