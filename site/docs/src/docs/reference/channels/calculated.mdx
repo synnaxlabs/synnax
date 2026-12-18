@@ -402,15 +402,16 @@ A live signal from a virtual channel has no stored timestamps. A calculated chan
 get timestamps from a stored input, directly or through other calculations. Its virtual
 index does not store timestamps.
 
-An automatic primary input can change at a save, for example when you add an input with
-a higher sample rate to the expression. The calculation field `primary_named`
-(`primaryNamed` in TypeScript) is `false`.
+An automatic primary input can change at a save, for example when you add an input to
+the expression whose time between samples is more than 10% shorter. An input with almost
+the same rate does not replace it. The calculation field `primary_named` (`primaryNamed`
+in TypeScript) is `false`.
 
 When a save replaces a primary input that the new expression does not read, or one with
 no stored timestamps when the new expression reads an input with them, Synnax records
 the status "Primary input changed".
 
-When you upgrade from an earlier version, every primary input is automatic. Synnax picks
+When you update from an earlier version, every primary input is automatic. Synnax picks
 one for each calculated channel whose expression compiles. Others get one at their next
 save.
 

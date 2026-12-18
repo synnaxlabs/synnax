@@ -75,9 +75,8 @@ func (w Writer) channelWriter() channel.Writer {
 // query.ErrNotFound when the output does not exist. It fails as compile does, and sets
 // the data type of the output to the type of the expression. A primary that c holds is
 // named, and the Core picks one when c holds none. The commit broadcasts a create
-// action
-// that holds the stored calculation, and to every reader of the output a set of its
-// calculated flag to true.
+// action that holds the stored calculation, and to every reader of the output a set of
+// its calculated flag to true.
 func (w Writer) Create(ctx context.Context, c *Calculation) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -241,14 +240,14 @@ func outputError(format string, ch channel.Channel) error {
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
 // adds to acts: a set of the reads that the new expression changed, a set of the
-// primary
-// that it picks when that is not the primary that acts leave, or a remove when it picks
-// none, and a set of primary_named when it changes. A primary that an action sets is
-// named, and the save fails on it as compile does, even when it is the stored primary.
-// An action that clears the primary makes it automatic. The save keeps a named primary
-// unless the new expression no longer reads it, or it has no clock beside a read with
-// one: then it picks, and the primary is automatic. It picks an automatic primary on
-// each save, and it attaches a Repick when the pick replaces a primary.
+// primary that it picks when that is not the primary that acts leave, or a remove when
+// it picks none, and a set of primary_named when it changes. A primary that an action
+// sets is named, and the save fails on it as compile does, even when it is the stored
+// primary. An action that clears the primary makes it automatic. The save keeps a named
+// primary unless the new expression no longer reads it, or it has no clock beside a
+// read with one: then it picks, and the primary is automatic. It picks an automatic
+// primary on each save, keeps it unless the pick finds a clearly faster input, and
+// attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -365,9 +364,9 @@ func primaryAction(primary *channel.Key) Action {
 // error when the expression does not compile, and an error wrapping
 // validate.ErrValidation when the calculations the expression reads lead back to
 // output, or when setPrimary refuses the primary of c, which named marks as one that
-// the request names.
-// It sets the data type of output to the type of the expression, the reads of c to the
-// channels the expression reads, and the primary of c as setPrimary does.
+// the request names. It sets the data type of output to the type of the expression, the
+// reads of c to the channels the expression reads, and the primary of c as setPrimary
+// does.
 func (w Writer) compile(
 	ctx context.Context,
 	output channel.Channel,
