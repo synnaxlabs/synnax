@@ -459,14 +459,14 @@ TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {
     EXPECT_DOUBLE_EQ(testutil::measured_rate(*factory->writes, 4), 4);
 }
 
-/// @brief a read that fails after filling one channel must leave no series in the
-/// next frame, even when the next read belongs to another clock.
-TEST(AcquisitionPipeline, DropsPartialReadBeforeAnotherClock) {
+/// @brief a read that fails after filling one channel must go out in its own frame,
+/// and leave no series in the next frame, which belongs to another clock.
+TEST(AcquisitionPipeline, WritesPartialReadApartFromAnotherClock) {
     using x::telem::Frame;
     using x::telem::Series;
 
     auto reads = std::make_shared<std::vector<Frame>>();
-    reads->emplace_back(1, Series(11));
+    const auto expected_partial = reads->emplace_back(1, Series(11)).deep_copy();
     auto &next = reads->emplace_back(3, Series(31));
     next.emplace(4, Series(x::telem::Timestamp(500)));
     const auto expected = next.deep_copy();
@@ -489,8 +489,9 @@ TEST(AcquisitionPipeline, DropsPartialReadBeforeAnotherClock) {
     pipeline.stop();
     ASSERT_NIL(source->stop_err);
     const auto written = factory->writes->snapshot();
-    ASSERT_EQ(written.size(), 1);
-    assert_frames_equal(expected, written.front());
+    ASSERT_EQ(written.size(), 2);
+    assert_frames_equal(expected_partial, written[0]);
+    assert_frames_equal(expected, written[1]);
 }
 
 /// @brief it should set authorities whose change failed on the reopened writer.

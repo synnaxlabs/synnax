@@ -107,6 +107,17 @@ class Writer final : public ::driver::pipeline::Writer {
     /// publishes after write returns, and can publish after close.
     control::Publish publish;
 
+    /// @brief routes fr through the states. A frame with times is routed as a copy
+    /// that holds the time group of each channel, so each filter drops the time of a
+    /// group with no channel left.
+    control::Routed route(const x::telem::Frame &fr) {
+        if (fr.times == nullptr || fr.times->empty() || this->cfg.time_groups.empty())
+            return this->states->route(fr, this->cfg.subject, this->publish);
+        auto grouped = fr.shallow_copy();
+        this->origin->group(grouped);
+        return this->states->route(grouped, this->cfg.subject, this->publish);
+    }
+
 public:
     Writer(
         std::unique_ptr<Forwarder> forwarder,
@@ -134,14 +145,14 @@ public:
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
         // The Core gets the full frame and decides what to take. The spool keeps the
         // channels that the bus took, as the Core cannot decide during an outage.
-        auto routed = this->states->route(fr, this->cfg.subject, this->publish);
+        auto routed = this->route(fr);
         return this->forwarder->write(fr, std::move(routed));
     }
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
-        auto routed = this->states->route(fr, this->cfg.subject, this->publish);
+        auto routed = this->route(fr);
         if (auto err = this->forwarder->write(fr, std::move(routed))) return err;
         fr.clear();
         return x::errors::NIL;

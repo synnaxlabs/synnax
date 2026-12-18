@@ -1669,6 +1669,45 @@ TEST(WriterTest, SetsTheWriterAndGroupsOnTheBusOnly) {
     ASSERT_NIL(writer->close());
 }
 
+/// @brief it should spool the time of a group only while the writer holds a channel
+/// of the group, when another writer holds the channel of the other group.
+TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHolds) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>(4, freighter::UNREACHABLE)
+    );
+    auto factory = spooling_core(
+        server,
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T},
+         {.key = 2, .data_type = x::telem::FLOAT32_T}}
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto grouped = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {100},
+         .subject = {.key = "grouped", .name = "grouped"},
+         .time_groups = {{1}, {2}}},
+        nullptr
+    ));
+    ASSERT_NIL(grouped->write(timed({1, 2}, {0, 1})));
+    ASSERT_NIL(grouped->close());
+    const auto spooled = spooled_frames(*spool, "grouped");
+    ASSERT_EQ(spooled.size(), 1);
+    EXPECT_EQ(*spooled[0].channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(spooled[0]), (std::vector<std::uint32_t>{0}));
+    ASSERT_NIL(high->close());
+}
+
 /// @brief it should show the time of a group over two indexes under both index keys
 /// on the bus, and send it once, under no index key, in the frame to the Core.
 TEST(WriterTest, ShowsAGroupOverTwoIndexesUnderBothOnTheBusOnly) {

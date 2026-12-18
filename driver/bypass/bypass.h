@@ -119,6 +119,19 @@ struct Origin {
             for (const auto key: this->time_groups[g])
                 this->group_of.emplace(key, g);
     }
+
+    /// @brief sets the writer of frame and the time group of each of its series.
+    void group(x::telem::Frame &frame) const {
+        frame.writer = this->writer;
+        frame.groups = std::make_unique<std::vector<std::uint32_t>>(
+            frame.size(),
+            x::telem::NO_GROUP
+        );
+        for (size_t i = 0; i < frame.size(); i++)
+            if (const auto it = this->group_of.find(frame.channels->at(i));
+                it != this->group_of.end())
+                frame.groups->at(i) = it->second;
+    }
 };
 
 /// @brief a subscription to frames on a set of channel keys.
@@ -547,16 +560,8 @@ private:
         thread_local std::vector<std::uint64_t> steps;
         thread_local std::vector<std::uint8_t> present;
         auto out = frame.shallow_copy();
-        out.writer = origin.writer;
+        origin.group(out);
         const auto n = out.size();
-        out.groups = std::make_unique<std::vector<std::uint32_t>>(
-            n,
-            x::telem::NO_GROUP
-        );
-        for (size_t i = 0; i < n; i++)
-            if (const auto it = origin.group_of.find(out.channels->at(i));
-                it != origin.group_of.end())
-                out.groups->at(i) = it->second;
         std::unique_lock lock(this->stamps_mu);
         Counters *counters = nullptr;
         MergedGroups closed;
