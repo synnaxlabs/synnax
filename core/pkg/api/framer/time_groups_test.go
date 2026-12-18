@@ -449,6 +449,47 @@ var _ = Describe("Writer time groups", func() {
 			)))
 		})
 
+		It("Should store a time_of write ahead of the source once the source "+
+			"commits its stamps", func(ctx SpecContext) {
+			source, sourceDone := open(ctx, apiframer.WriterConfig{
+				Keys:  channel.Keys{i2.Key(), c.Key()},
+				Start: 5 * telem.SecondTS,
+			}, []channel.Channel{c, i2})
+			opened(source)
+			writeStamps := func(s ...telem.TimeStamp) {
+				GinkgoHelper()
+				write(
+					source,
+					channel.Keys{i2.Key(), c.Key()},
+					telem.NewSeriesSecondsTSV(s...),
+					telem.NewSeries(make([]int64, len(s))),
+				)
+				commit(source)
+			}
+			writeStamps(5, 6)
+			client, done := open(ctx, apiframer.WriterConfig{
+				Keys:   channel.Keys{b.Key()},
+				TimeOf: c.Key(),
+				Start:  7 * telem.SecondTS,
+			}, []channel.Channel{b}, c, i2)
+			opened(client)
+			write(client, channel.Keys{b.Key()}, telem.NewSeriesV[int64](1, 2, 3))
+			commit(client)
+			Expect(stored(ctx, b)).To(BeEmpty())
+			writeStamps(7, 8, 9)
+			commit(client)
+			closeWriter(client, done)
+			closeWriter(source, sourceDone)
+			key := cesium.ChannelKey(b.Key())
+			series := MustSucceed(st.TS.Read(ctx, telem.TimeRangeMax, key)).
+				Get(key).Series
+			Expect(series).To(HaveLen(1))
+			Expect(series[0].Data).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+			Expect(series[0].TimeRange).To(Equal(
+				(7 * telem.SecondTS).Range(9*telem.SecondTS + 1),
+			))
+		})
+
 		It("Should stamp an arrival_timed write on arrival", func(ctx SpecContext) {
 			client, done := open(ctx, apiframer.WriterConfig{
 				Keys:         channel.Keys{a.Key()},

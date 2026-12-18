@@ -737,6 +737,28 @@ var _ = Describe("Time groups", func() {
 			Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
 		})
 
+		It("Should fail the commit of samples written ahead of the source once no "+
+			"writer of the source can write their start", func(ctx SpecContext) {
+			s := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{idx, src},
+				Start: sec(5),
+			}))
+			stamp(s, 5, 6)
+			w := MustSucceed(openTimeOf(ctx, 7))
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2)))).
+				To(BeTrue())
+			commit(w)
+			Expect(s.Close()).To(Succeed())
+			unsampled := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(cesium.ErrNoSampleAtStart),
+				MatchError(ContainSubstring(text("channel <%d>", src))),
+			)
+			Expect(w.Commit()).Error().To(unsampled)
+			Expect(w.Close()).To(unsampled)
+			Expect(read(ctx)).To(BeEmpty())
+		})
+
 		It("Should fail the next commit after a delete of the source with a not "+
 			"found error that names the source", func(ctx SpecContext) {
 			writeSource(ctx, 10, 11, 12)
