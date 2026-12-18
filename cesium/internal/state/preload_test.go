@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -452,7 +453,7 @@ var _ = Describe("Preloads", func() {
 				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
 			))
 			Expect(from.Unclaimed(5)).To(Succeed())
-			Expect(to.Unclaimed(5)).To(HaveOccurred())
+			Expect(to.Unclaimed(5)).To(MatchError(claim.ErrHeld))
 			Expect(loads).To(HaveLen(2))
 		})
 

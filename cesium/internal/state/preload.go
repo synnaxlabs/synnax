@@ -222,25 +222,25 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 
 // A step can check a smaller range than the load, or use it again before Next. The
 // records that reached the load can then supply either neighbor.
-func (l *Preload) nearest(
+func (p *Preload) nearest(
 	first, last telem.TimeStamp,
 	before, after Pointer,
 ) (Pointer, Pointer) {
-	add := func(p Pointer) {
-		if p.Last < first && (before.Samples == 0 || p.Last > before.Last) {
-			before = p
+	add := func(ptr Pointer) {
+		if ptr.Last < first && (before.Samples == 0 || ptr.Last > before.Last) {
+			before = ptr
 		}
-		if p.First > last && (after.Samples == 0 || p.First < after.First) {
-			after = p
+		if ptr.First > last && (after.Samples == 0 || ptr.First < after.First) {
+			after = ptr
 		}
 	}
-	if l.Before.Samples != 0 {
-		add(l.Before)
+	if p.Before.Samples != 0 {
+		add(p.Before)
 	}
-	if l.After.Samples != 0 {
-		add(l.After)
+	if p.After.Samples != 0 {
+		add(p.After)
 	}
-	parts := l.ordered()
+	parts := p.ordered()
 	i := parts.SearchGE(first)
 	if i > 0 {
 		_, ptr := parts.pointer(i - 1)

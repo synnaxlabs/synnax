@@ -667,24 +667,7 @@ func (r *partedRequest) run(s *State) {
 	r.onCount(c.endCount())
 	c.parted = r.generation
 	c.parts.Store(new(r.parts))
-	changed := set.New[uint32]()
-	for _, t := range r.tags {
-		seg, ok := c.segments[t.Segment.ID]
-		if !ok {
-			continue
-		}
-		part := uint64(0)
-		if seg.vis.Sealed && sameRecord(seg.vis, t.Segment) {
-			part = t.Part
-		}
-		if seg.vis.Part != part {
-			c.channels[seg.key].tag(seg, part)
-			changed.Add(seg.key)
-		}
-	}
-	for key := range changed {
-		c.channels[key].refreshTags(c.segments)
-	}
+	changed := c.retag(r.tags)
 	carried := set.New(r.carried...)
 	folded := func(k Kill) bool {
 		return k.Generation < r.generation && !carried.Contains(k)
@@ -731,6 +714,30 @@ func (r *partedRequest) run(s *State) {
 		}
 		ch.publish()
 	}
+}
+
+// retag gives each segment that tags name the part of its tag, or none when the record
+// of the tag is not that of the segment, and returns the keys whose tags changed.
+func (c *core) retag(tags []Tag) set.Set[uint32] {
+	changed := set.New[uint32]()
+	for _, t := range tags {
+		seg, ok := c.segments[t.Segment.ID]
+		if !ok {
+			continue
+		}
+		part := uint64(0)
+		if seg.vis.Sealed && sameRecord(seg.vis, t.Segment) {
+			part = t.Part
+		}
+		if seg.vis.Part != part {
+			c.channels[seg.key].tag(seg, part)
+			changed.Add(seg.key)
+		}
+	}
+	for key := range changed {
+		c.channels[key].refreshTags(c.segments)
+	}
+	return changed
 }
 
 // forget takes each segment whose record a part of the last head holds out of ch, and

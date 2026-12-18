@@ -42,20 +42,10 @@ func BenchmarkCommitParts(b *testing.B) {
 					c.reopened,
 				),
 				func(b *testing.B) {
-					benchmarkCommitParts(b, 32, parts, c.ahead, c.reopened, false)
+					benchmarkCommitParts(b, 32, parts, c.ahead, c.reopened)
 				},
 			)
 		}
-	}
-}
-
-// BenchmarkCommitGap commits one frame per iteration into the gap between the older and
-// the newer records that each part holds of its keys.
-func BenchmarkCommitGap(b *testing.B) {
-	for _, parts := range []int{1, 10, 100} {
-		b.Run(fmt.Sprintf("parts=%d", parts), func(b *testing.B) {
-			benchmarkCommitParts(b, 32, parts, false, false, true)
-		})
 	}
 }
 
@@ -84,7 +74,7 @@ func createPartsChannels(
 func benchmarkCommitParts(
 	b *testing.B,
 	channels, parts int,
-	ahead, reopened, gap bool,
+	ahead, reopened bool,
 ) {
 	b.Helper()
 	const samples = 10
