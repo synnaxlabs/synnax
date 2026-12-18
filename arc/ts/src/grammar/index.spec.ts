@@ -14,10 +14,10 @@ import { grammar, grammarRaw, languageConfigurationRaw, tokens } from "@/index";
 const collectScopes = (value: unknown, scopes: Set<string>): Set<string> => {
   if (Array.isArray(value)) for (const v of value) collectScopes(v, scopes);
   else if (typeof value === "object" && value !== null)
-    for (const [key, v] of Object.entries(value)) {
+    for (const [key, v] of Object.entries(value))
       if (key === "name" && typeof v === "string") scopes.add(v);
       else collectScopes(v, scopes);
-    }
+
   return scopes;
 };
 
