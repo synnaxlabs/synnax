@@ -58,6 +58,7 @@ import {
   rowsOf,
   type Scrollbar,
   topOf,
+  unfilled,
 } from "@/log/aether/layout";
 import { compile, find, searchZ } from "@/log/aether/search";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";
@@ -380,11 +381,11 @@ export class Log
     this.entries = i.telem.value().data;
     if (s.scrolling) this.scrollBy(0);
     this.setAnchors();
-    this.syncStatus();
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => this.handleChange());
     this.syncUnread();
     this.loadNearEdges();
+    this.syncStatus();
     if (!this.state.visible) return i.render.loop.remove(this.renderKey);
     this.requestRender("layout");
   }
@@ -393,12 +394,14 @@ export class Log
     this.entries = this.internal.telem.value().data;
     this.reanchor();
     this.findMatch();
-    this.syncStatus();
-    this.syncUnread();
     // A page that kept no lines under the filter waits for a scroll to read on, unless
     // the view still seeks its time.
-    if (this.seeking != null || this.internal.telem.wrapped.stalled !== true)
-      this.loadNearEdges();
+    this.loadNearEdges(
+      this.seeking == null && this.internal.telem.wrapped.stalled === true,
+    );
+    // After the reads start, so a log between two pages does not show as empty.
+    this.syncStatus();
+    this.syncUnread();
     if (this.state.visible) this.requestRender("data");
   }
 
@@ -647,13 +650,23 @@ export class Log
       this.resume();
   }
 
-  // A log out of view reads no pages.
-  private loadNearEdges(): void {
-    if (!this.state.scrolling || !this.state.visible) return;
+  // A log out of view reads no pages. A filtered view its lines do not fill reads older
+  // pages until they fill it or reach the first stored sample, even when stalled.
+  private loadNearEdges(stalled = false): void {
+    if (!this.state.visible) return;
     const { wrapped } = this.internal.telem;
     const { offset } = this.scrollState;
-    if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
-    if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+    const near = this.state.scrolling && !stalled;
+    if (
+      (this.filtered && unfilled(this.lines)) ||
+      (near && offset - this.visibleLineCount <= LOAD_MARGIN)
+    )
+      wrapped.loadOlder?.();
+    if (near && this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+  }
+
+  private get filtered(): boolean {
+    return this.state.search.filtered && this.internal.pattern != null;
   }
 
   private syncUnread(): void {
@@ -666,10 +679,12 @@ export class Log
     if (unread !== this.state.unread) this.setState((s) => ({ ...s, unread }));
   }
 
-  // A loading log is not empty, since its stored entries have not arrived yet.
+  // A loading log is not empty, since its stored entries have not arrived yet. Nor is a
+  // filtered log with older samples left to search.
   private syncStatus(): void {
     const loading = this.internal.telem.value().status.variant === "loading";
-    const empty = this.entries.length === 0 && !loading;
+    const searching = this.filtered && this.internal.telem.wrapped.exhausted === false;
+    const empty = this.entries.length === 0 && !loading && !searching;
     const blank = this.entries.length === 0 && loading;
     const searchedTo = this.searchedTo();
     const s = this.state;
@@ -684,9 +699,8 @@ export class Log
   }
 
   private searchedTo(): string {
-    const { text, mode, filtered } = this.state.search;
     const { reached, exhausted } = this.internal.telem.wrapped;
-    if (!filtered || compile({ text, mode }) == null || exhausted !== false) return "";
+    if (!this.filtered || exhausted !== false) return "";
     // A new filter reads from the newest samples again. The last time stays until that
     // read reaches one, so the notice does not flash.
     return reached?.valueOf().toString() ?? this.state.searchedTo;

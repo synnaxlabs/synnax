@@ -609,6 +609,11 @@ export class StreamMultiChannelLog
     while (start > 0 && lines + items[start - 1].group.length <= limit)
       lines += items[--start].group.length;
     items.splice(0, start);
+    const shown = this.keepAll(items.map(({ group }) => group));
+    // A page the filter keeps no lines of reads a larger page next, up to an even share
+    // of the lines that stay whole. A page the cut shortened reads only what it kept.
+    const dropped = items.length > 0 && shown.length === 0;
+    const largest = Math.max(OLDER_PAGE_SIZE, Math.floor(limit / metas.length));
     metas.forEach(([, meta], i) => {
       const { samples, full, missed } = read[i];
       const own = items.filter((item) => item.meta === meta);
@@ -619,12 +624,15 @@ export class StreamMultiChannelLog
       meta.exhausted = !full && !missed && own.length === samples.length;
       // A full page of samples the entries hold, or a page whose index read missed
       // samples, reads more next time, up to maxEntries.
-      if ((!full && !missed) || samples.length > 0) meta.pageSize = OLDER_PAGE_SIZE;
+      if (dropped && full && own.length < samples.length)
+        meta.pageSize = Math.max(OLDER_PAGE_SIZE, own.length);
+      else if (dropped && full) meta.pageSize = Math.min(meta.pageSize * 2, largest);
+      else if ((!full && !missed) || samples.length > 0)
+        meta.pageSize = OLDER_PAGE_SIZE;
       else if (meta.pageSize >= this.maxEntries) meta.exhausted = true;
       else meta.pageSize *= 2;
     });
     if (items.length > 0) {
-      const shown = this.keepAll(items.map(({ group }) => group));
       this.insert(shown, true);
       this.stallUnless(items.length, shown.length);
     }

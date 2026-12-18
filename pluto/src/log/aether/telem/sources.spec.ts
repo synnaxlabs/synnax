@@ -964,6 +964,86 @@ describe("StreamMultiChannelLog", () => {
       expect(entriesOf(log)).toHaveLength(held);
     });
 
+    // A log that keeps few lines, so a page reaches the cut while its reads stay small.
+    const FEW = 10_000;
+
+    // Resolves once done holds, checked at each change of the log, and runs step at
+    // each change before then.
+    const changed = async (
+      log: StreamMultiChannelLog,
+      done: () => boolean,
+      step: () => void = () => {},
+    ): Promise<void> =>
+      await new Promise((resolve) => {
+        const check = (): void => {
+          if (!done()) return step();
+          stop();
+          resolve();
+        };
+        const stop = log.onChange(check);
+        check();
+      });
+
+    // Opens a filtered log over channels whose samples do not match, except the first,
+    // and returns how many samples the reads past the opening read.
+    const readBack = async (
+      stored: number,
+      channels: number,
+      text: string,
+    ): Promise<{
+      log: StreamMultiChannelLog;
+      read: () => number;
+      reads: () => number;
+    }> => {
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(stored / 10)),
+        channels,
+        text: (i) => (i === 0 ? "ERROR" : text),
+      });
+      const keys = core.data.map((c) => c.key);
+      keys.forEach((k) => core.retype(k, DataType.STRING));
+      let read = 0;
+      const client = connect(core, {
+        readLatest: async (k, count, tr) => {
+          const frame = core.readLatest(k, count, tr);
+          keys.forEach((key) =>
+            frame.get(key).series.forEach((s) => (read += s.length)),
+          );
+          return frame;
+        },
+      });
+      const log = open(core, client, { channels: keys }, undefined, FEW);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
+      await changed(log, () => log.value().status.variant === "success");
+      const opened = read;
+      const { reads } = core;
+      await changed(
+        log,
+        () => log.exhausted,
+        () => log.loadOlder(),
+      );
+      expect(entriesOf(log)).toHaveLength(channels);
+      return { log, read: () => read - opened, reads: () => core.reads - reads };
+    };
+
+    it("should read larger pages while the filter keeps no lines", async () => {
+      const { reads } = await readBack(30_000, 1, "ok");
+      // Pages of 1,000 samples take 42 reads.
+      expect(reads()).toBeLessThan(25);
+    });
+
+    it("should share the larger pages among the channels it reads", async () => {
+      const { read } = await readBack(15_000, 4, "ok");
+      // Shared pages read 20,020 samples, and uncapped pages read 26,024.
+      expect(read()).toBeLessThan(23_000);
+    });
+
+    it("should read no more samples than a page of many lines keeps", async () => {
+      const { read } = await readBack(20_000, 1, "a\nb\nc\nd\ne");
+      // About 11,000 samples are left, and pages grown past the cut read 32,000.
+      expect(read()).toBeLessThan(20_000);
+    });
+
     it("should page back past the lines that do not match", async () => {
       const core = createCore({
         now: START.add(TimeSpan.seconds(STORED / 10)),
