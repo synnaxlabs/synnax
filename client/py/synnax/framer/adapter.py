@@ -257,6 +257,7 @@ class WriteFrameAdapter:
     codec: Codec
     time_groups: list[list[channel.Key]] | None
     time_of: channel.Key | None
+    arrival_timed: bool
 
     def __init__(
         self,
@@ -279,6 +280,7 @@ class WriteFrameAdapter:
         self.codec = Codec()
         self.time_groups = None
         self.time_of = None
+        self.arrival_timed = False
 
     def update(
         self,
@@ -286,6 +288,7 @@ class WriteFrameAdapter:
         *,
         time_groups: Sequence[channel.Params] | None = None,
         time_of: channel.Key | str | channel.Payload | None = None,
+        arrival_timed: bool = False,
     ) -> None:
         lookups = channel.lookups(channels)
         groups = [channel.lookups(g) for g in time_groups or []]
@@ -299,6 +302,7 @@ class WriteFrameAdapter:
             else [[by_ref[r].key for r in g] for g in groups]
         )
         self.time_of = by_ref[sources[0]].key if len(sources) > 0 else None
+        self.arrival_timed = arrival_timed
         results = list({ch.key: ch for ch in found}.values())
         self._adapter = {
             ref: ch.key
@@ -335,12 +339,12 @@ class WriteFrameAdapter:
         index channel in no group is its own clock.
         """
         if self.time_groups is not None:
-            grouped = {key: key for key, ch in self._channels.items() if ch.is_index}
+            by_group = {key: key for key, ch in self._channels.items() if ch.is_index}
             for group, clock in zip(self.time_groups, clocks, strict=False):
-                grouped.update(dict.fromkeys(group, clock))
+                by_group.update(dict.fromkeys(group, clock))
             self._clocks = {
                 key: clock
-                for key, clock in grouped.items()
+                for key, clock in by_group.items()
                 if key in self._channels and not self._channels[key].virtual
             }
             return
@@ -457,9 +461,12 @@ class WriteFrameAdapter:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
         if TIME in frame.channels:
             frame = self._expand_time(frame)
-        elif (stamps := datetime_index_of(channels_or_data)) is not None and len(
-            self._open_clocks(frame.channels)
-        ) > 0:
+        elif (
+            self.time_of is None
+            and not self.arrival_timed
+            and (stamps := datetime_index_of(channels_or_data)) is not None
+            and len(self._open_clocks(frame.channels)) > 0
+        ):
             check_no_missing(stamps)
             frame.append(TIME, Series(stamps))
             frame = self._expand_time(frame)
