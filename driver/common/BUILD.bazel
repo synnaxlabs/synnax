@@ -51,6 +51,7 @@ cc_library(
         "//x/cpp/telem",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -87,6 +88,10 @@ cc_test(
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",
     ],
 )

@@ -61,6 +61,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			heldIdentity(fs),
 			cesium.WithClock(clock),
 			cesium.WithGCConfig(gc),
 			cesium.WithLogFileSize(minLogFileSize),
