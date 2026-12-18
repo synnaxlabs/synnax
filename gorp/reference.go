@@ -914,58 +914,8 @@ func (r *reference[K, E, T]) check(
 		if current || (known && indexedAt(stored, i, v)) {
 			continue
 		}
-		target := r.format(v)
-		if r.textKeys && !slices.Contains(r.tables, target.Table) {
-			return false, r.targetErr(
-				e,
-				v,
-				"%s cannot reference %s %s",
-				t.name,
-				target.Table,
-				target.Key,
-			)
-		}
-		table, err := t.db.registry.table(target.Table)
-		if err != nil {
+		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
-		}
-		if r.textKeys && !table.canonical(target.Key) {
-			return false, r.targetErr(
-				e,
-				v,
-				"%q is not a key of %s",
-				target.Key,
-				target.Table,
-			)
-		}
-		if r.onDelete == Weak {
-			issued, err := table.issued(target.Key)
-			if err != nil {
-				return false, err
-			}
-			if !issued {
-				return false, r.targetErr(
-					e,
-					v,
-					"%s %s was never issued",
-					target.Table,
-					target.Key,
-				)
-			}
-			continue
-		}
-		ok, err := table.exists(ctx, tx, target.Key)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			return false, r.targetErr(
-				e,
-				v,
-				"%s %s does not exist",
-				target.Table,
-				target.Key,
-			)
 		}
 	}
 	if r.checkTarget != nil {
@@ -984,6 +934,71 @@ func (r *reference[K, E, T]) check(
 		}
 	}
 	return current, nil
+}
+
+// checkExists returns an error when the target v of e is not a key that a table of
+// the reference holds. A Weak reference needs only an issued key.
+func (r *reference[K, E, T]) checkExists(
+	ctx context.Context,
+	tx Tx,
+	t *Table[K, E],
+	e E,
+	v T,
+) error {
+	target := r.format(v)
+	if r.textKeys && !slices.Contains(r.tables, target.Table) {
+		return r.targetErr(
+			e,
+			v,
+			"%s cannot reference %s %s",
+			t.name,
+			target.Table,
+			target.Key,
+		)
+	}
+	table, err := t.db.registry.table(target.Table)
+	if err != nil {
+		return err
+	}
+	if r.textKeys && !table.canonical(target.Key) {
+		return r.targetErr(
+			e,
+			v,
+			"%q is not a key of %s",
+			target.Key,
+			target.Table,
+		)
+	}
+	if r.onDelete == Weak {
+		issued, err := table.issued(target.Key)
+		if err != nil {
+			return err
+		}
+		if !issued {
+			return r.targetErr(
+				e,
+				v,
+				"%s %s was never issued",
+				target.Table,
+				target.Key,
+			)
+		}
+		return nil
+	}
+	ok, err := table.exists(ctx, tx, target.Key)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return r.targetErr(
+			e,
+			v,
+			"%s %s does not exist",
+			target.Table,
+			target.Key,
+		)
+	}
+	return nil
 }
 
 func (r *reference[K, E, T]) checkRelations(

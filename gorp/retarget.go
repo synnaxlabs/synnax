@@ -208,10 +208,7 @@ func (r *registry) retargetHolders(
 	o retargetOptions,
 	limit int,
 ) ([]retargetHolder, error) {
-	var (
-		holders []retargetHolder
-		indexOf = make(map[Target]int)
-	)
+	holders := holderSet{indexOf: make(map[Target]int)}
 	for _, from := range froms {
 		for _, ref := range r.referencesTo(from.Table) {
 			id := ref.referenceID()
@@ -239,13 +236,7 @@ func (r *registry) retargetHolders(
 						id.Name,
 					)
 				}
-				i, ok := indexOf[dep]
-				if !ok {
-					i = len(holders)
-					indexOf[dep] = i
-					holders = append(holders, retargetHolder{entry: dep, from: from})
-				}
-				if len(holders) > limit {
+				if holders.add(dep, from, ref.index()) > limit {
 					return nil, errors.Wrapf(
 						validate.ErrValidation,
 						"retargeting %s %s would change more than %d entries",
@@ -254,13 +245,31 @@ func (r *registry) retargetHolders(
 						limit,
 					)
 				}
-				if !slices.Contains(holders[i].refs, ref.index()) {
-					holders[i].refs = append(holders[i].refs, ref.index())
-				}
 			}
 		}
 	}
-	return holders, nil
+	return holders.holders, nil
+}
+
+// holderSet holds each holder of a retarget once, in the order that it was found.
+type holderSet struct {
+	holders []retargetHolder
+	indexOf map[Target]int
+}
+
+// add records that entry holds from through the reference at index ref, and returns the
+// number of holders.
+func (s *holderSet) add(entry, from Target, ref int) int {
+	i, ok := s.indexOf[entry]
+	if !ok {
+		i = len(s.holders)
+		s.indexOf[entry] = i
+		s.holders = append(s.holders, retargetHolder{entry: entry, from: from})
+	}
+	if !slices.Contains(s.holders[i].refs, ref) {
+		s.holders[i].refs = append(s.holders[i].refs, ref)
+	}
+	return len(s.holders)
 }
 
 // RetargetOption configures a call of Table.Retarget.

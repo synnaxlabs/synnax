@@ -175,6 +175,15 @@ func OpenTable[K Key, E Entry[K]](
 	if len(t.indexes)+len(t.references) == 0 {
 		return t, nil
 	}
+	if err := t.startPopulate(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// startPopulate starts the scan that populates the indexes and references of t, and
+// returns once each index holds its populate lock. It unregisters t on failure.
+func (t *Table[K, E]) startPopulate(ctx context.Context, cfg TableConfig[K, E]) error {
 	var (
 		inserts   []func(E)
 		finishes  []func(error)
@@ -188,14 +197,14 @@ func OpenTable[K Key, E Entry[K]](
 		t.runPopulate(ctx, closing, cfg.Instrumentation, inserts, finishes)
 	}); err != nil {
 		t.unregister()
-		return nil, err
+		return err
 	}
 	if err := t.registerIndexes(); err != nil {
 		close(closing)
 		close(locked)
 		<-populated
 		t.unregister()
-		return nil, err
+		return err
 	}
 	// Acquire each index's populate lock before OpenTable returns, so that no commit
 	// reaches an index before the scan that would insert the same entry again.
@@ -208,7 +217,7 @@ func OpenTable[K Key, E Entry[K]](
 	cfg.DB.registry.addIndexed(t.keyPrefix, t)
 	close(locked)
 	t.closing, t.populated = closing, populated
-	return t, nil
+	return nil
 }
 
 // runPopulate scans the table once and feeds every registered index from the same scan.
