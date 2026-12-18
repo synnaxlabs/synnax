@@ -121,7 +121,7 @@ class MQTTWriteSparkplug(MQTTWriteTaskCase):
                 edge_node=SPARKPLUG_EDGE_NODE,
                 device=SPARKPLUG_DEVICE,
                 tag="setpoint",
-                channel=cmd,
+                command=mqtt.ChannelWriteCommand(channel=cmd),
                 tag_type="double",
             ),
         ]

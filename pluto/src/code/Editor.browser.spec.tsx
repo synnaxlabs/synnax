@@ -735,24 +735,32 @@ describe("Editor", () => {
       async () => {
         const onChange = vi.fn();
         const provider = await registerTokens(TOKENS);
-        const release = provider.hold();
         const editor = await renderEditor({
           initialValue: TOKEN_CODE,
           onSemanticTokensChange: onChange,
         });
+        await expect
+          .poll(() => onChange.mock.lastCall?.[0], { timeout: MONACO_TIMEOUT })
+          .toHaveLength(4);
+        const calls = onChange.mock.calls.length;
+        const release = provider.hold();
+        const read = provider.provided.length;
+        // The editor reads at once on a refresh, and Monaco's highlighting reads only
+        // in a later task, so the first new read is the editor's.
+        provider.refresh();
+        await expect.poll(() => provider.provided.length).toBeGreaterThan(read);
         const next = "return y";
         editor.setValue(next);
         provider.setData([0, 0, 6, 1, 0, 0, 7, 1, 0, 0]);
         release();
         // A refresh aborts the held read, so the held read must finish first.
-        await expect
-          .poll(() => provider.released, { timeout: MONACO_TIMEOUT })
-          .toContain(provider.provided[0]);
+        await expect.poll(() => provider.released).toContain(provider.provided[read]);
         provider.refresh();
         await expect
-          .poll(() => onChange.mock.lastCall, { timeout: MONACO_TIMEOUT })
+          .poll(() => onChange.mock.lastCall)
           .toEqual([tokensOf(next, ["keyword", "channel"]), next]);
-        expect(onChange.mock.calls.map(([, text]) => text)).not.toContain(TOKEN_CODE);
+        const texts = onChange.mock.calls.slice(calls).map(([, text]) => text);
+        expect(texts).not.toContain(TOKEN_CODE);
       },
       MONACO_TIMEOUT,
     );

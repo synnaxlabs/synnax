@@ -233,7 +233,8 @@ std::vector<float> stored_values(
 
 /// @brief it should store the frames of a spill at the front of the queue when the
 /// spool refused all of them, so the spill holds them in memory and no segment gives
-/// their time. The live writer that sends them opens with no start.
+/// their time. The live writer that sends them opens with no start. The spill takes
+/// frames until its thread meets the refusal, so it holds more than its first frame.
 TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto [index, data] = create_indexed_pair(*client);
@@ -256,6 +257,10 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
                                   sizeof(std::int64_t) + sizeof(float);
     const auto budget = std::make_shared<Budget>(4 * frame_size);
     auto calls = std::make_shared<std::atomic<int>>(0);
+    auto written = std::make_shared<std::atomic<int>>(0);
+    auto writing = std::make_shared<std::atomic<bool>>(true);
+    // More frames than one second of them, so the spec reads past the first second.
+    constexpr int spilled = 2000;
     auto opened = std::make_shared<std::atomic<bool>>(false);
     const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto at = [&](const int i) {
@@ -273,26 +278,33 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
          .segment_header =
-             [calls, header] {
+             [calls, header, written, writing] {
                  // The first call is the claim at the open, before the spill.
-                 if ((*calls)++ == 0)
+                 const auto call = (*calls)++;
+                 if (call == 0)
                      return std::pair<spool::Header, x::errors::Error>{
                          header,
                          x::errors::NIL
                      };
+                 // The second call is the first frame of the spill. The writes go on
+                 // into the spill until the refusal.
+                 if (call == 1)
+                     while (*written < spilled && *writing)
+                         std::this_thread::yield();
                  return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
              }}
     );
     x::defer::defer release([&gate] { gate->allow(1'000'000); });
     ASSERT_EVENTUALLY_TRUE(opened->load());
     // Frames 0 to 3 fill the queue, frame 4 starts the spill that the spool refuses,
-    // and a write after it waits for the Core.
+    // the frames up to the refusal go to the spill, and a write after it waits for the
+    // Core.
     std::atomic<bool> stop = false;
-    std::atomic<int> written = 0;
     std::thread writes([&] {
+        x::defer::defer ended([&writing] { *writing = false; });
         while (!stop) {
-            ASSERT_NIL(forwarder.write(at(written.load())));
-            ++written;
+            ASSERT_NIL(forwarder.write(at(written->load())));
+            ++*written;
         }
     });
     ASSERT_EVENTUALLY_EQ(budget->waiting(), 1);
@@ -307,10 +319,14 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     gate->restore();
     gate->allow(1'000'000);
     ASSERT_TRUE(forwarder.retry());
-    std::vector<float> want(static_cast<size_t>(written.load()));
+    ASSERT_GE(written->load(), spilled);
+    std::vector<float> want(static_cast<size_t>(written->load()));
     for (size_t i = 0; i < want.size(); i++)
         want[i] = static_cast<float>(i);
-    const x::telem::TimeRange bounds{base, base + x::telem::SECOND};
+    const x::telem::TimeRange bounds{
+        base,
+        base + x::telem::MILLISECOND * static_cast<int64_t>(want.size())
+    };
     ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
     ASSERT_EQ(stored_values(*client, data, bounds), want);
     ASSERT_NIL(forwarder.close());

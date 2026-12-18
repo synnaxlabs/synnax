@@ -63,7 +63,7 @@ func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 		"the writer of clock %d holds a pin, a key that the next writer claims, or a "+
 			"segment that does not end before the start of the next writer, or is "+
 			"bounded",
-		from.cfg.Clock,
+		from.log.clock,
 	), ErrHandoffRefused)
 }
 
@@ -71,19 +71,19 @@ func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 // clock, or whether the writer stores samples, or that one of them does not write the
 // clock.
 func checkHandoff(from, to *Writer) error {
-	if to.cfg.Clock != from.cfg.Clock || from.log.stamps != nil ||
+	if to.log.clock != from.log.clock || from.log.stamps != nil ||
 		to.log.stamps != nil {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"a handoff of the writer of clock %d writes that clock",
-			from.cfg.Clock,
+			from.log.clock,
 		)
 	}
-	if to.cfg.Unstored != from.cfg.Unstored {
+	if to.log.unstored != from.log.unstored {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"a handoff of the writer of clock %d keeps whether it stores samples",
-			from.cfg.Clock,
+			from.log.clock,
 		)
 	}
 	return nil

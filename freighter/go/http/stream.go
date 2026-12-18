@@ -145,7 +145,8 @@ func (c *streamCore[I, O]) receiveRaw() (WSMessage[I], error) {
 		return WSMessage[I]{}, err
 	}
 	var msg WSMessage[I]
-	return msg, c.codec.DecodeStream(r, &msg)
+	err = c.codec.DecodeStream(r, &msg)
+	return msg, err
 }
 
 func (c *streamCore[I, O]) Receive() (I, error) {

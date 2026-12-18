@@ -68,7 +68,7 @@ export interface SyntheticCoreProps {
   /** Streams data series at alignments that none of their index samples have. */
   dataMisaligned?: boolean;
   /**
-   * The text of sample i of a channel retyped to string.
+   * The text of sample i of a channel retyped to string or bytes.
    * @default the sample's index as text
    */
   text?: (i: number) => string;
@@ -705,14 +705,19 @@ export class SyntheticCore {
     timeRange: TimeRange,
   ): Series {
     const n = to - from;
-    if (this.dataTypes.get(key)?.equals(DataType.STRING))
+    const retyped = this.dataTypes.get(key);
+    if (retyped?.matches(DataType.STRING, DataType.BYTES) === true) {
+      const text = Array.from({ length: n }, (_, i) => this.text(from + i));
       return new Series({
-        data: Array.from({ length: n }, (_, i) => this.text(from + i)),
-        dataType: DataType.STRING,
+        data: retyped.equals(DataType.BYTES)
+          ? text.map((t) => new TextEncoder().encode(t))
+          : text,
+        dataType: retyped,
         timeRange,
         alignment,
         clock: this.clockOf(key),
       });
+    }
     let data:
       | BigInt64Array<ArrayBuffer>
       | Float32Array<ArrayBuffer>

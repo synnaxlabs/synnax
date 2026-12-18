@@ -14,10 +14,10 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import {
+  baselineY,
   drawRows,
   drawScrollbar,
   drawSelection,
-  inkOffsetY,
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
@@ -239,7 +239,7 @@ export class Log
     i.lineHeight = i.theme.typography[s.font].size * i.theme.sizes.base;
     i.charWidth = i.render.text.width("M", i.font);
     const metrics = i.render.text.metrics("0M[]g_", i.font);
-    i.selectionOffsetY = inkOffsetY(metrics, i.lineHeight);
+    i.baselineY = baselineY(metrics, i.lineHeight);
     const colorChanged =
       !color.equals(s.color, prev.color) || s.channelColors !== prev.channelColors;
     if (colorChanged || i.prefixColors == null)
