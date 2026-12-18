@@ -12,7 +12,7 @@ package okdot
 import (
 	"strings"
 	. "github.com/synnaxlabs/x/testutil"
-) // want "missing testutil import"
+) // want "missing testutil import for MustBeOK"
 
 func Expect(any) Assertion { return Assertion{} }
 func BeTrue() any          { return nil }

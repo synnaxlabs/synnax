@@ -63,7 +63,8 @@ func run(pass *analysis.Pass) (any, error) {
 		if `"`+pass.Pkg.Path()+`"` == testutilImport {
 			info = importInfo{hasTestutil: true}
 		}
-		var needsImport bool
+		// needs holds the testutil helpers that fixes in the file call.
+		needs := make(set.Set[string])
 		skipFuncLits := collectAsyncFuncLits(file)
 		ast.Inspect(file, func(n ast.Node) bool {
 			block, ok := n.(*ast.BlockStmt)
@@ -73,16 +74,14 @@ func run(pass *analysis.Pass) (any, error) {
 			if skipFuncLits.Contains(block) {
 				return false
 			}
-			if analyzeBlock(pass, block.List, info.qualifier) {
-				needsImport = true
-			}
+			needs.Add(analyzeBlock(pass, block.List, info.qualifier).Slice()...)
 			return true
 		})
-		if needsImport && !info.hasTestutil && info.insertPos.IsValid() {
+		if len(needs) > 0 && !info.hasTestutil && info.insertPos.IsValid() {
 			pass.Report(analysis.Diagnostic{
 				Pos:     info.insertPos,
 				End:     info.insertPos,
-				Message: "missing testutil import",
+				Message: importMessage(needs),
 				SuggestedFixes: []analysis.SuggestedFix{
 					{
 						Message: "Add testutil import",
@@ -99,6 +98,15 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 	}
 	return nil, nil
+}
+
+// importMessage names MustBeOK when it is the only helper that the fixes call, so a
+// lint config can hide the import finding together with the MustBeOK findings.
+func importMessage(needs set.Set[string]) string {
+	if needs.Equal(set.New("MustBeOK")) {
+		return "missing testutil import for MustBeOK"
+	}
+	return "missing testutil import"
 }
 
 // importInfo holds pre-computed import information for a file.
@@ -188,10 +196,14 @@ func collectAsyncFuncLits(file *ast.File) set.Set[*ast.BlockStmt] {
 	return skip
 }
 
-// analyzeBlock returns true if any fix that needs the testutil import was emitted.
-// qualifier prefixes the testutil calls in fixes.
-func analyzeBlock(pass *analysis.Pass, stmts []ast.Stmt, qualifier string) bool {
-	var found bool
+// analyzeBlock returns the testutil helpers that the fixes it emits call. qualifier
+// prefixes the testutil calls in fixes.
+func analyzeBlock(
+	pass *analysis.Pass,
+	stmts []ast.Stmt,
+	qualifier string,
+) set.Set[string] {
+	found := make(set.Set[string])
 	for i := 1; i < len(stmts); i++ {
 		expectStmt, ok := stmts[i].(*ast.ExprStmt)
 		if !ok {
@@ -199,7 +211,7 @@ func analyzeBlock(pass *analysis.Pass, stmts []ast.Stmt, qualifier string) bool 
 		}
 		if okName, ok := matchExpectOK(pass, expectStmt.X); ok {
 			if reportOK(pass, stmts, i, expectStmt, okName, qualifier) {
-				found = true
+				found.Add("MustBeOK")
 			}
 			continue
 		}
@@ -219,7 +231,7 @@ func analyzeBlock(pass *analysis.Pass, stmts []ast.Stmt, qualifier string) bool 
 				fixable,
 				qualifier,
 			) {
-				found = true
+				found.Add("MustSucceed")
 			}
 			continue
 		}
