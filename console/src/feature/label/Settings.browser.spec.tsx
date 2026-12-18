@@ -270,7 +270,11 @@ describe("Label.Settings", () => {
     });
     const create = screen.getByRole("button", { name: "Create" });
     // The create renders the lines again before the list reads the delete.
-    await client.labels.delete(l.key, { onOptimistic: () => fireEvent.click(create) });
+    await client.labels.delete(l.key, {
+      onOptimistic: () => {
+        fireEvent.click(create);
+      },
+    });
     await waitFor(() => expect(optionNames()).toEqual([created]));
   });
 
