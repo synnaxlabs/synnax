@@ -27,7 +27,7 @@ func (e *engine) preload(
 	for i, key := range needs.Keys {
 		ok, err := e.preloadKey(&pre[i], key, e.state.Channel(key), needs, true)
 		if err != nil {
-			return pre, err
+			return nil, err
 		}
 		if !ok {
 			cached = false
@@ -41,7 +41,7 @@ func (e *engine) preload(
 		e.state.Load(needs.Keys, chs)
 		for i, key := range needs.Keys {
 			if _, err := e.preloadKey(&pre[i], key, chs[i], needs, false); err != nil {
-				return pre, err
+				return nil, err
 			}
 		}
 	}

@@ -341,11 +341,11 @@ func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{}
 func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 	for _, k := range w.cfg.Keys {
 		held, err := s.checkKeyReach(w, k.Key, start, end)
-		if err != nil {
-			return err
+		if err == nil && held != nil && !w.cfg.Inheriting {
+			err = held
 		}
-		if held != nil && !w.cfg.Inheriting {
-			return held
+		if err != nil {
+			return s.missingFirst(w, err)
 		}
 		if held != nil {
 			w.unclaimed[k.Key] = held
@@ -355,6 +355,16 @@ func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 		return errMissing
 	}
 	return nil
+}
+
+// missingFirst returns errMissing in place of err, the refusal of a step of w, when the
+// preload of w lacks records that the step needs, since those records can change the
+// refusal.
+func (s *State) missingFirst(w *Writer, err error) error {
+	if w.pre.missing {
+		return errMissing
+	}
+	return err
 }
 
 // checkKeyReach returns an error when w, which claims key from start to end, starts
@@ -968,7 +978,7 @@ func (s *State) commitVisible(r *commitRequest) error {
 	last := telem.TimeStampMin
 	for _, c := range commits {
 		if err := s.checkVisible(w, c); err != nil {
-			return err
+			return s.missingFirst(w, err)
 		}
 		last = max(last, telem.TimeStamp(c.Last))
 	}
@@ -1754,7 +1764,7 @@ func (s *State) takeClock(
 		err = held
 	}
 	if err != nil {
-		return nil, err
+		return nil, s.missingFirst(w, err)
 	}
 	if w.pre.missing {
 		return nil, errMissing
