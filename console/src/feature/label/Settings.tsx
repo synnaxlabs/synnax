@@ -29,11 +29,10 @@ const COLUMNS: List.Column[] = [{ name: "Name", width: "minmax(24rem, 1fr)" }];
 
 const path = Label.createFormPath;
 
-// The list drops a deleted label at the next frame, and a render before then must not
-// read the label's form.
+// A deleted label stays in the list until the list takes the delete, and its form
+// throws in that gap.
 const Item = (props: List.ItemProps<label.Key>): ReactElement | null => {
-  const l = List.useItem<label.Key, label.Label>(props.itemKey);
-  if (l == null) return null;
+  if (Label.useTombstone({ key: props.itemKey }) != null) return null;
   return <Line {...props} />;
 };
 
