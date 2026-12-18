@@ -109,6 +109,11 @@ const SwatchMenu = (): ReactElement | null => {
   );
 };
 
+// A context menu takes its place before it shows, and WebKit can draw no frame for
+// seconds after a pointer move, so a click on its item does not wait for a frame.
+const clickMenuItem = (name: string): Promise<void> =>
+  userEvent.click(page.getByRole("menuitem", { name }), { force: true });
+
 describe("Picker", () => {
   afterEach(cleanup);
 
@@ -443,7 +448,7 @@ describe("Picker", () => {
       await renderLibrary({ swatchMenu: <SwatchMenu /> });
       const swatch = page.getByRole("button", { name: "Color 2", exact: true });
       await userEvent.click(swatch, { button: "right" });
-      await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+      await clickMenuItem("Edit");
       await expect.element(page.getByText("editing Color 2")).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Back" }));
       expect(document.activeElement).toBe(swatch.element());
@@ -453,7 +458,7 @@ describe("Picker", () => {
       const picker = await renderLibrary({ swatchMenu: <SwatchMenu /> });
       const swatch = page.getByRole("button", { name: "Color 2", exact: true });
       await userEvent.click(swatch, { button: "right" });
-      await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+      await clickMenuItem("Edit");
       await expect.element(page.getByText("editing Color 2")).toBeVisible();
       picker.style.setProperty("--pluto-dialog-views-width", "300px");
       expect(picker.getBoundingClientRect().width).toBeCloseTo(300, 0);

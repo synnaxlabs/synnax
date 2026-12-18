@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -42,9 +43,10 @@ func (b buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 // ProgramState manages channel I/O buffers and index mapping.
 type ProgramState struct {
 	reads map[uint32]buffer
-	// writes holds this cycle's samples, except body writes to indexed channels.
+	// writes holds this cycle's samples, except the writes that unstamped holds.
 	writes map[uint32]telem.Series
-	// unstamped holds body writes to indexed channels until Flush stamps them.
+	// unstamped holds body writes to indexed channels, and every write to an index,
+	// until Flush stamps them.
 	unstamped map[uint32]telem.Series
 	// positions records where body writes fall among each channel's timestamped writes.
 	positions       map[uint32][]position
@@ -111,6 +113,7 @@ func (ps *ProgramState) Flush(
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}
+	ps.stampNamed()
 	highest := ps.stampIndexes(now)
 	flushed := false
 	for _, key := range ps.activeWriteKeys {
@@ -127,6 +130,47 @@ func (ps *ProgramState) Flush(
 	}
 	ps.activeWriteKeys = ps.activeWriteKeys[:0]
 	return fr, highest, flushed
+}
+
+// stampNamed gives the timestamps that the program wrote to an index by name this cycle
+// to the body writes of each channel on the index, when they are as many. When no
+// channel takes them, they replace the timestamps of the index's other writes, when
+// they are as many, or else follow them.
+func (ps *ProgramState) stampNamed() {
+	var taken set.Set[uint32]
+	for _, key := range ps.activeWriteKeys {
+		idx := ps.indexOf(key)
+		if idx == 0 {
+			continue
+		}
+		named, body := ps.unstamped[idx], ps.unstamped[key]
+		if len(named.Data) == 0 || named.Len() != body.Len() {
+			continue
+		}
+		ps.positions[key] = ps.positions[key][:0]
+		ps.stampWrite(key, idx, body, named, true)
+		body.Data = body.Data[:0]
+		ps.unstamped[key] = body
+		if taken == nil {
+			taken = make(set.Set[uint32])
+		}
+		taken.Add(idx)
+	}
+	for _, key := range ps.activeWriteKeys {
+		named := ps.unstamped[key]
+		if ps.indexes[key] != key || len(named.Data) == 0 {
+			continue
+		}
+		switch stamps := ps.writes[key]; {
+		case taken.Contains(key):
+		case stamps.Len() == named.Len():
+			copy(stamps.Data, named.Data)
+		default:
+			ps.appendWriteSeries(ps.writes, key, named)
+		}
+		named.Data = named.Data[:0]
+		ps.unstamped[key] = named
+	}
 }
 
 // stampIndexes gives every sample written this cycle a timestamp and returns the
@@ -391,10 +435,10 @@ func (ps *ProgramState) TakeWriteError() error {
 	return err
 }
 
-// bodyWrites returns the buffer that body writes to key go into. Writes to an indexed
-// channel wait in unstamped until Flush gives them timestamps.
+// bodyWrites returns the buffer that body writes to key go into. Writes to an index or
+// an indexed channel wait in unstamped until Flush stamps them.
 func (ps *ProgramState) bodyWrites(key uint32) map[uint32]telem.Series {
-	if ps.indexOf(key) != 0 {
+	if ps.indexes[key] != 0 {
 		return ps.unstamped
 	}
 	return ps.writes
@@ -473,14 +517,39 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 		return err
 	}
 	idx := ps.indexOf(key)
-	if idx != 0 {
-		ps.markPosition(key, idx)
+	if idx == 0 {
+		// A flow into an index counts as a timestamp that the program wrote to it.
+		ps.appendWriteSeries(ps.bodyWrites(key), key, data)
+		return nil
 	}
-	ps.appendWriteSeries(ps.writes, key, data)
-	if idx != 0 {
-		ps.appendWriteSeries(ps.writes, idx, time)
-	}
+	ps.markPosition(key, idx)
+	ps.stampWrite(key, idx, data, time, false)
 	return nil
+}
+
+// stampWrite buffers data for key and time for idx. Channels that share idx write the
+// same samples of it. Where the samples of key meet samples of idx that another channel
+// wrote this cycle, idx keeps the later of the two timestamps, or the timestamp of time
+// when named.
+func (ps *ProgramState) stampWrite(
+	key, idx uint32,
+	data, time telem.Series,
+	named bool,
+) {
+	start := int(ps.writes[key].Len())
+	ps.appendWriteSeries(ps.writes, key, data)
+	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.writes[idx].Data)
+	incoming := unsafe.CastSlice[byte, telem.TimeStamp](time.Data)
+	shared := min(max(len(stamps)-start, 0), len(incoming))
+	for i, stamp := range incoming[:shared] {
+		if named {
+			stamps[start+i] = stamp
+		} else {
+			stamps[start+i] = max(stamps[start+i], stamp)
+		}
+	}
+	time.Data = time.Data[shared*int(telem.TimestampT.Density()):]
+	ps.appendWriteSeries(ps.writes, idx, time)
 }
 
 // convert returns data in the data type of the channel of key.

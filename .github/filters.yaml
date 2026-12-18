@@ -332,7 +332,6 @@ dead_code_go:
   - *freighter_integration
   - *oracle
   - .github/actions/setup-uv/**
-  - .github/dead-code-go.json
   - scripts/check_dead_code_go.py
 
 dead_code_py:
@@ -639,11 +638,24 @@ go_bench:
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
+  - alamos/go/**/!(*_test).go
+  - arc/go/**/!(*_test).go
+  - arc/go/go.mod
+  - arc/go/go.sum
+  - arc/go/runtime/scheduler/*bench_test.go
+  - cesium/**/!(*_test).go
+  - cesium/*bench_test.go
+  - cesium/go.mod
+  - cesium/go.sum
   - core/**/retrieve.gen.go
+  - core/go.mod
+  - core/go.sum
   - core/pkg/api/channel/**/!(*_test).go
   - core/pkg/api/channel/*bench_test.go
   - core/pkg/distribution/channel/**/!(*_test).go
   - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/distribution/framer/codec/codec_test.go
+  - core/pkg/distribution/node/**/!(*_test).go
   - core/pkg/service/access/rbac/**/!(*_test).go
   - core/pkg/service/access/rbac/*bench_test.go
   - core/pkg/service/auth/**/!(*_test).go
@@ -662,8 +674,9 @@ go_bench:
   - gorp/**/!(*_test).go
   - gorp/go.mod
   - gorp/go.sum
-  - x/go/encoding/orc/**/!(*_test).go
-  - x/go/types/**/!(*_test).go
+  - x/go/**/!(*_test).go
+  - x/go/go.mod
+  - x/go/go.sum
 
 core_image:
   - *arc_cpp

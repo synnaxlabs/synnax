@@ -1124,8 +1124,11 @@ new fields and no break):
    never opens a data channel without its index. From Phase 50 authority is per channel,
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
-3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`.
-   Item 2 is not built yet, and it stays with RFC 0113. Item 1 waits for the time groups
+3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`, and
+   item 2 except its part from Phase 50, which Phase 50 builds, and the spec that fills
+   the disk during a drain, which waits for a Core under test whose disk a spec can
+   fill: the drainer specs run on a Core in memory, and the fault file system of
+   `x/go/io/fs/testutil/fault` reaches only Go specs. Item 1 waits for the time groups
    of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase
    7: it adds the fields of item 1 to #6165's records, fills them in the forwarder, and
    drains them and an index-keyed segment, with a spec that spools a group with no index

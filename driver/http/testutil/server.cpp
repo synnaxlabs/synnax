@@ -7,8 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -70,6 +77,7 @@ struct Server::Impl {
             .body = req.body,
             .headers = std::move(headers),
             .query_params = std::move(params),
+            .remote_port = req.remote_port,
         });
     }
 
@@ -229,5 +237,149 @@ std::vector<ReceivedRequest> Server::received_requests() const {
 void Server::clear_requests() {
     std::lock_guard lock(this->impl->mu);
     this->impl->requests.clear();
+}
+}
+
+namespace driver::http::testutil {
+namespace {
+/// @returns the Content-Length of a request whose headers are head, or 0 if it has
+/// none.
+std::size_t content_length(std::string head) {
+    std::ranges::transform(head, head.begin(), [](const unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    const std::string key = "\r\ncontent-length:";
+    const auto pos = head.find(key);
+    if (pos == std::string::npos) return 0;
+    return std::stoul(head.substr(pos + key.size()));
+}
+
+/// @brief reads one request from conn. @returns true if it read the whole request.
+bool read_request(const socket_t conn) {
+    std::string data;
+    std::array<char, 4096> buf{};
+    auto body_start = std::string::npos;
+    std::size_t length = 0;
+    while (true) {
+        if (body_start == std::string::npos) {
+            const auto end = data.find("\r\n\r\n");
+            if (end != std::string::npos) {
+                body_start = end + 4;
+                length = content_length(data.substr(0, end));
+            }
+        }
+        if (body_start != std::string::npos && data.size() >= body_start + length)
+            return true;
+        const auto n = ::recv(conn, buf.data(), static_cast<int>(buf.size()), 0);
+        if (n <= 0) return false;
+        data.append(buf.data(), static_cast<std::size_t>(n));
+    }
+}
+
+/// @returns the loopback address at port.
+sockaddr_in loopback(const int port) {
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<std::uint16_t>(port));
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    return addr;
+}
+}
+
+struct HangupServer::Impl {
+    Hangup hangup = Hangup::CLOSE;
+    socket_t listener = INVALID_SOCKET;
+    int port = 0;
+    std::atomic<bool> running = false;
+    std::atomic<std::size_t> requests = 0;
+    std::thread thread;
+
+    void serve() {
+        while (this->running) {
+            const auto conn = ::accept(this->listener, nullptr, nullptr);
+            if (conn == INVALID_SOCKET) continue;
+            if (!this->running) {
+                httplib::detail::close_socket(conn);
+                break;
+            }
+            if (read_request(conn)) ++this->requests;
+            if (this->hangup == Hangup::RESET) {
+                linger l{};
+                l.l_onoff = 1;
+                l.l_linger = 0;
+                ::setsockopt(
+                    conn,
+                    SOL_SOCKET,
+                    SO_LINGER,
+                    reinterpret_cast<const char *>(&l),
+                    sizeof(l)
+                );
+            }
+            httplib::detail::close_socket(conn);
+        }
+    }
+};
+
+HangupServer::HangupServer(const Hangup hangup): impl(std::make_unique<Impl>()) {
+    this->impl->hangup = hangup;
+}
+
+HangupServer::~HangupServer() {
+    this->stop();
+}
+
+x::errors::Error HangupServer::start() {
+    if (this->impl->running) return x::errors::NIL;
+    this->impl->listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (this->impl->listener == INVALID_SOCKET)
+        return x::errors::Error("failed to open the hangup server socket");
+    auto addr = loopback(0);
+    socklen_t len = sizeof(addr);
+    if (::bind(this->impl->listener, reinterpret_cast<sockaddr *>(&addr), len) != 0 ||
+        ::listen(this->impl->listener, 8) != 0 ||
+        ::getsockname(
+            this->impl->listener,
+            reinterpret_cast<sockaddr *>(&addr),
+            &len
+        ) != 0) {
+        httplib::detail::close_socket(this->impl->listener);
+        this->impl->listener = INVALID_SOCKET;
+        return x::errors::Error("failed to bind the hangup server");
+    }
+    this->impl->port = ntohs(addr.sin_port);
+    this->impl->running = true;
+    this->impl->thread = std::thread([this] { this->impl->serve(); });
+    return x::errors::NIL;
+}
+
+void HangupServer::stop() {
+    if (!this->impl->running.exchange(false)) return;
+    // A connection wakes the blocked accept, which then sees that the server stopped.
+    const auto wake = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (wake != INVALID_SOCKET) {
+        const auto addr = loopback(this->impl->port);
+        const auto rc = ::connect(
+            wake,
+            reinterpret_cast<const sockaddr *>(&addr),
+            sizeof(addr)
+        );
+        httplib::detail::close_socket(wake);
+        // stop runs in the destructor, so it fails loudly without a throw.
+        if (rc != 0) {
+            std::fputs("failed to wake the hangup server\n", stderr);
+            std::abort();
+        }
+    }
+    this->impl->thread.join();
+    httplib::detail::close_socket(this->impl->listener);
+    this->impl->listener = INVALID_SOCKET;
+}
+
+std::string HangupServer::base_url() const {
+    return "http://127.0.0.1:" + std::to_string(this->impl->port);
+}
+
+std::size_t HangupServer::requests() const {
+    return this->impl->requests;
 }
 }

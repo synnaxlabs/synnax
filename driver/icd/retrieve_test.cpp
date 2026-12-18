@@ -131,4 +131,17 @@ TEST(Retrieve, RetrieveNoEnumerationsWithoutLinks) {
     const auto r = ASSERT_NIL_P(retrieve(client, {ic.key}, {}));
     EXPECT_TRUE(r.enumerations.empty());
 }
+
+/// @brief it should return the channel of each key in key order, and a channel with
+/// only its key for a key that the resources do not hold.
+TEST(Retrieve, ChannelsOfKeys) {
+    Resources r;
+    r.channels[2] = synnax::channel::Channel{.key = 2, .name = "valve"};
+    const auto channels = r.channels_of({3, 2});
+    ASSERT_EQ(channels.size(), 2);
+    EXPECT_EQ(channels[0].key, 2);
+    EXPECT_EQ(channels[0].name, "valve");
+    EXPECT_EQ(channels[1].key, 3);
+    EXPECT_EQ(channels[1].name, "");
+}
 }

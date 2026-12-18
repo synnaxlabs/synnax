@@ -198,7 +198,7 @@ func readMarker(repoRoot string, d chainDir) (string, error) {
 // readRenamed returns the new live import path that the renamed marker of d holds.
 func readRenamed(d chainDir) (string, error) {
 	file := filepath.Join(d.path, renamedFilename)
-	b, err := os.ReadFile(file)
+	b, err := os.ReadFile(filepath.Clean(file))
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to read %s", file)
 	}

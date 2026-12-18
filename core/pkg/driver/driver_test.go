@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -86,13 +87,16 @@ var rackKey = rack.NewKey(1, 1)
 // does not see the mark.
 func notLoaded(err error) bool { return errors.Is(err, driver.ErrNotLoaded) }
 
+// coreAddress is the address the mock Driver connects to.
+var coreAddress = net.Address{Host: "localhost", Port: new(uint16(9090))}
+
 // mockConfig returns a config that starts the mock Driver in new directories.
 func mockConfig(logger *alamos.Logger) driver.Config {
 	return driver.Config{
 		Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 		FS:              mockFS,
 		Insecure:        new(true),
-		Address:         "localhost:9090",
+		Address:         coreAddress,
 		ParentDirname:   GinkgoT().TempDir(),
 		BinaryDirname:   GinkgoT().TempDir(),
 		Keys:            keys,
@@ -187,7 +191,7 @@ var _ = Describe("Open", func() {
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					FS:              mockFS,
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -258,7 +262,7 @@ var _ = Describe("Open", func() {
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					FS:              mockFS,
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -372,7 +376,7 @@ var _ = Describe("Open", func() {
 				d := MustSucceed(driver.Open(ctx, driver.Config{
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -395,7 +399,7 @@ var _ = Describe("Open", func() {
 					Instrumentation:     alamos.New("test", alamos.WithLogger(logger)),
 					FS:                  mockFS,
 					Insecure:            new(true),
-					Address:             "localhost:9090",
+					Address:             coreAddress,
 					Keys:                keys,
 					DB:                  db,
 					License:             licenses,
@@ -417,7 +421,7 @@ var _ = Describe("Open", func() {
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					FS:              mockFS,
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -645,6 +649,28 @@ var _ = Describe("Open", func() {
 			Expect(cfg).ToNot(HaveKey("secrets_dir"))
 		})
 
+		It("Should give the Driver the host and port of an IPv6 address", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname: dir,
+				Address:       net.Address{Host: "::1", Port: new(uint16(9091))},
+			})
+			conn := readDriverConnection(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(conn).To(HaveKeyWithValue("host", "::1"))
+			Expect(conn).To(HaveKeyWithValue("port", BeNumerically("==", 9091)))
+		})
+
+		It("Should reject an address with no port", func(ctx SpecContext) {
+			logger, _ := newTestLogger()
+			Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+				Address: net.Address{Host: "localhost"},
+			})).Error().To(MatchError(ContainSubstring("address.port")))
+		})
+
 		It("Should give the Driver an API key for its rack", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			dir := GinkgoT().TempDir()
@@ -663,7 +689,6 @@ var _ = Describe("Open", func() {
 		) {
 			logger, _ := newTestLogger()
 			dir := GinkgoT().TempDir()
-			before := telem.Now()
 			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
 			apiKey := readStateKey(filepath.Join(dir, "driver", "state.json"))
 			Expect(d.Close()).To(Succeed())
@@ -673,8 +698,9 @@ var _ = Describe("Open", func() {
 				Where(apikey.MatchKeys(id.Credential)).
 				Entry(&k).
 				Exec(ctx, db)).To(Succeed())
-			Expect(k.Expires).To(BeNumerically(">=", before.Add(maxKeyLifetime)))
-			Expect(k.Expires).To(BeNumerically("<=", telem.Now().Add(maxKeyLifetime)))
+			Expect(k.Expires).To(Equal(
+				telem.NewTimeStamp(keyClock.Now()).Add(maxKeyLifetime),
+			))
 		})
 
 		It("Should reuse its API key across Core processes", func(ctx SpecContext) {
@@ -823,7 +849,7 @@ var _ = Describe("Open", func() {
 				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 				FS:              mockFS,
 				Insecure:        new(true),
-				Address:         "localhost:9090",
+				Address:         coreAddress,
 				ParentDirname:   GinkgoT().TempDir(),
 				BinaryDirname:   GinkgoT().TempDir(),
 				KeyDirname:      keyDir,
@@ -1176,7 +1202,7 @@ var _ = Describe("restart", func() {
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 			FS:              mockFS,
 			Insecure:        new(true),
-			Address:         "localhost:9090",
+			Address:         coreAddress,
 			Keys:            keys,
 			DB:              db,
 			License:         licenses,

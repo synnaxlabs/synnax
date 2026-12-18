@@ -126,7 +126,11 @@ public:
     /// @param acquire acquires the connection to the device.
     /// @param sender sends the messages of the targets.
     /// @param commands the command channels of the targets.
-    Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands);
+    Sink(
+        Acquire acquire,
+        Sender sender,
+        const std::vector<synnax::channel::Channel> &commands
+    );
 
     /// @brief acquires the connection to the device, and starts the targets with a
     /// period. Each start sends the defaults of the fields until the first commands, as

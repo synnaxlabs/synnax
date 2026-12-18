@@ -166,7 +166,10 @@ var _ = Describe(
 				ctx,
 				"return "+x.Name+" * 2",
 				calculation.Operation{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Reset: &reset, Duration: telem.Second},
+					Window: calculation.Window{
+						Reset:    &reset,
+						Duration: new(telem.Second),
+					},
 				}},
 			)
 			return fixture{hidden: r, out: out, c: c, u: grant(ctx, x, out, c)}

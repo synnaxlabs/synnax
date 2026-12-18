@@ -29,14 +29,15 @@ import (
 // samples, which the caller commits first, when from is bounded or does not claim every
 // one of its keys, when to does not write every key of from or does not claim a key
 // that from does not write, when a moved segment holds a sample at or after the start
-// of to, or after its open when it has no start, when a writer failed or closed, and on
-// the old layout. An error that refuses the move is marked with ErrHandoffRefused.
-// Handoff moves nothing on an error, and closes neither writer. After a Handoff, to
-// claims every key that it writes. Neither writer may be in use during Handoff.
+// of to, or after its open when it has no start, when a writer failed or closed, when a
+// writer has several groups, and on the old layout. An error that refuses the move is
+// marked with ErrHandoffRefused. Handoff moves nothing on an error, and closes neither
+// writer. After a Handoff, to claims every key that it writes. Neither writer may be in
+// use during Handoff.
 func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 	from.guard.check()
 	to.guard.check()
-	if from.log == nil || to.log == nil {
+	if len(from.groups) == 0 || len(to.groups) == 0 {
 		return errors.Mark(errors.Wrap(
 			errors.ErrUnsupported,
 			"the old layout hands off no writer",
@@ -48,13 +49,20 @@ func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 	if err := errors.Join(from.check(), to.check()); err != nil {
 		return errors.Mark(err, ErrHandoffRefused)
 	}
-	if err := checkHandoff(from, to); err != nil {
+	if len(from.groups) > 1 || len(to.groups) > 1 {
+		return errors.Mark(errors.Wrap(
+			errors.ErrUnsupported,
+			"a handoff moves a writer of one group to a writer of one group",
+		), ErrHandoffRefused)
+	}
+	old, next := from.groups[0], to.groups[0]
+	if err := checkHandoff(old, next); err != nil {
 		return err
 	}
-	if err := from.log.checkHandoff(to.log); err != nil {
+	if err := old.checkHandoff(next); err != nil {
 		return errors.Mark(err, ErrHandoffRefused)
 	}
-	moved, err := from.log.handTo(ctx, to.log)
+	moved, err := old.handTo(ctx, next)
 	if err != nil || moved {
 		return err
 	}
@@ -63,27 +71,27 @@ func (db *DB) Handoff(ctx context.Context, from, to *Writer) error {
 		"the writer of clock %d holds a pin, a key that the next writer claims, or a "+
 			"segment that does not end before the start of the next writer, or is "+
 			"bounded",
-		from.log.clock,
+		old.clock,
 	), ErrHandoffRefused)
 }
 
 // checkHandoff returns a validation error for a handoff of from to to that changes the
 // clock, or whether the writer stores samples, or that one of them does not write the
 // clock.
-func checkHandoff(from, to *Writer) error {
-	if to.log.clock != from.log.clock || from.log.stamps != nil ||
-		to.log.stamps != nil {
+func checkHandoff(from, to *logWriter) error {
+	if to.clock != from.clock || from.stamps != nil ||
+		to.stamps != nil {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"a handoff of the writer of clock %d writes that clock",
-			from.log.clock,
+			from.clock,
 		)
 	}
-	if to.log.unstored != from.log.unstored {
+	if to.unstored != from.unstored {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"a handoff of the writer of clock %d keeps whether it stores samples",
-			from.log.clock,
+			from.clock,
 		)
 	}
 	return nil
