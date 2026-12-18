@@ -11,7 +11,6 @@
 package testutil
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
@@ -353,5 +352,6 @@ func members(prefix string, ms ir.Members, l map[string]string) []string {
 			out = append(out, scope(*m.Scope, l)...)
 		}
 	}
-	return slices.SortedFunc(slices.Values(out), cmp.Compare[string])
+	slices.Sort(out)
+	return out
 }
