@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -92,7 +93,7 @@ var _ = Describe("program", func() {
 
 		DescribeTable("Should accept program.exit as a flow sink",
 			func(ctx SpecContext, src string) {
-				Expect(analyze(ctx, "import program\n"+src).Ok()).To(BeTrue())
+				Expect(analyze(ctx, "import program\n"+src)).To(HaveNoDiagnostics())
 			},
 			Entry("top-level flow", `done => program.exit()`),
 			Entry("empty variant", `done => program.exit(message="x", variant="")`),
