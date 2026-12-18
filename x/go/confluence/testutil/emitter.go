@@ -7,18 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package confluence
+package testutil
 
 import (
 	"context"
 	"time"
 
+	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/signal"
 )
 
 // Emitter is a Source that emits values to an Inlet at a regular interval.
-type Emitter[V Value] struct {
-	AbstractUnarySource[V]
+type Emitter[V confluence.Value] struct {
+	confluence.AbstractUnarySource[V]
 	// Emit is called on each tick. If it returns an error, the Emitter closes and
 	// returns a fatal error to the context.
 	Emit func(context.Context) (V, error)
@@ -27,8 +28,8 @@ type Emitter[V Value] struct {
 }
 
 // Flow implements the Flow interface.
-func (e *Emitter[V]) Flow(ctx signal.Context, opts ...Option) {
-	fo := NewOptions(opts)
+func (e *Emitter[V]) Flow(ctx signal.Context, opts ...confluence.Option) {
+	fo := confluence.NewOptions(opts)
 	fo.AttachClosables(e.Out)
 	signal.GoTick(ctx, e.Interval, e.emit, fo.Signal...)
 }

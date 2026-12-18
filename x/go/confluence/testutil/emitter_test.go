@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package confluence_test
+package testutil_test
 
 import (
 	"context"
@@ -17,13 +17,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 )
 
 var _ = Describe("Emitter", func() {
 	It("Should emit values at regular intervals", func(specCtx SpecContext) {
-		e := &Emitter[int]{
+		e := &testutil.Emitter[int]{
 			Interval: 1 * time.Millisecond,
 			Emit:     func(context.Context) (int, error) { return 1, nil },
 		}
@@ -41,7 +42,7 @@ var _ = Describe("Emitter", func() {
 	})
 	It("Should exit if the emitter returns an error", func(specCtx SpecContext) {
 		exitedErr := errors.New("exited")
-		e := &Emitter[int]{
+		e := &testutil.Emitter[int]{
 			Interval: 1 * time.Millisecond,
 			Emit: func(context.Context) (int, error) {
 				return 1, exitedErr

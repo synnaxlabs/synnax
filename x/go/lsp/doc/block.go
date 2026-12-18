@@ -81,38 +81,6 @@ func (d detail) Render() string {
 	return fmt.Sprintf("%s: %s", d.key, d.value)
 }
 
-// Hint renders a suggestion hint.
-type Hint string
-
-// Render returns the markdown representation of the hint.
-func (h Hint) Render() string {
-	return "_Hint_: " + string(h)
-}
-
-// Bold renders bold text.
-type Bold string
-
-// Render returns the markdown bold text.
-func (b Bold) Render() string {
-	return fmt.Sprintf("**%s**", string(b))
-}
-
-// Italic renders italic text.
-type Italic string
-
-// Render returns the markdown italic text.
-func (i Italic) Render() string {
-	return fmt.Sprintf("_%s_", string(i))
-}
-
-// InlineCode renders inline code.
-type InlineCode string
-
-// Render returns the markdown inline code.
-func (c InlineCode) Render() string {
-	return fmt.Sprintf("`%s`", string(c))
-}
-
 // divider renders a horizontal rule.
 type divider struct{}
 
