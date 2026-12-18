@@ -42,7 +42,7 @@ import {
   type ScannedNode,
   toScannedNode,
 } from "@/feature/opcua/device/scan";
-import { type ScanTarget } from "@/feature/opcua/device/scanCommand";
+import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Section } from "@/platform/section";
 

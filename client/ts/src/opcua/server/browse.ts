@@ -22,7 +22,7 @@ export const scanSchemas = {
 } as const satisfies task.Schemas;
 
 /** A node that a browse found under its parent. */
-export const nodeZ = z
+const nodeZ = z
   .object({
     nodeId: z.string(),
     name: z.string(),
