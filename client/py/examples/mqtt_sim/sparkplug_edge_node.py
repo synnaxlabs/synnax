@@ -78,7 +78,7 @@ tsk = mqtt.EdgeTask(
             name="setpoint",
             channel=setpoint.key,
             tag_type="double",
-            command_channel=setpoint_cmd.key,
+            command=mqtt.ChannelEdgeCommand(channel=setpoint_cmd.key),
         ),
     ],
 )

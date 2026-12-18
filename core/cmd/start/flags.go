@@ -41,7 +41,11 @@ const (
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, and
 	// optional user-creation-disabled.
-	FlagOIDCProviders                = "oidc-providers"
+	FlagOIDCProviders = "oidc-providers"
+	// FlagConfigVersion is read from the config file only. It is the format of a
+	// service config file. A file with no version comes from an install that wrote
+	// every setting, also one that nobody set.
+	FlagConfigVersion                = "config-version"
 	FlagEnableIntegrations           = "enable-integrations"
 	FlagDisableIntegrations          = "disable-integrations"
 	FlagTaskOpTimeout                = "task-op-timeout"
@@ -57,6 +61,9 @@ const (
 )
 
 const defaultStreamPartSize = 1 << 20
+
+// ServiceConfigVersion is the FlagConfigVersion that synnax service install writes.
+const ServiceConfigVersion = 2
 
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
@@ -87,7 +94,7 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagFIPS,
 		false,
-		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
+		"Refuse password hashes that NIST does not approve: bcrypt and Argon2id",
 	)
 	cmd.Flags().String(
 		flagKeyExchange,
@@ -97,7 +104,13 @@ func AddFlags(cmd *cobra.Command) {
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
-	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
+	cmd.Flags().String(
+		FlagPassword,
+		"",
+		"Password for the admin user. Without it, a new Core writes a random "+
+			"password to "+rootPasswordFilename+" in the data directory, or prints "+
+			"it to standard error with --mem",
+	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
 		false,

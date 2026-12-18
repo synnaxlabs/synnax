@@ -183,10 +183,11 @@ interface Preview {
 
 /**
  * usePen lets a person draw the exact path of a pipe into lines. Dragging from a free
- * handle to a handle connects them through the router. Letting go anywhere else places
- * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
- * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
- * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * handle to a handle connects them through the router. Dropping on a straight pipe or
+ * an open elbow forms a tee. Letting go on empty canvas places a bend, and each click
+ * after places more, at 0°, 45°, and 90° only. Click a handle to finish the pipe or a
+ * pipe to form a tee. Clicking a handle in use joins the pipe that holds it through a
+ * tee one major grid step out.
  * A line that ends on the wall of a tank forms a nozzle there, snapped to the middle of
  * the side and to the grid, unless a handle of the tank sits where it would form.
  * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or
@@ -242,30 +243,44 @@ export const usePen = (
       return tee.vanishes(edges.current, left, pipe.key, joins) ? left : undefined;
     };
 
+    // React Flow starts a drag at the handle's center. Measure the room for the
+    // elbow and draw its approach from the same edge as the finished pipe.
+    const elbowSource = ({ source, param }: Session): Edge.Lines.End => {
+      const node = nodes().get(source.node);
+      if (node == null || param == null) return source;
+      const handle = Base.resolveEndpoint(node.internals, param);
+      return handle == null ? source : { node: source.node, handle };
+    };
+
     const preview = (s: Session): Preview => {
+      const source = s.tap?.elbow == null ? s.source : elbowSource(s);
       const placed = s.placed[s.placed.length - 1];
       const draft = (
         bends: xy.XY[],
         invalid: boolean,
         tap: tee.Tap | null,
       ): Edge.Lines.Draft => ({
-        source: s.source,
+        source,
         bends,
         target: s.target,
         invalid,
         replaces: s.edit?.pipe.key,
-        branches: s.origin?.pipe.key,
+        branches: s.origin?.pipe.key ?? tap?.pipe.key,
+        join:
+          tap == null
+            ? undefined
+            : { key: tap.pipe.key, part: tap.part, after: tee.after(tap), at: tap.at },
         tees: [s.origin, tap].flatMap((t) => (t == null ? [] : [t.at])),
         heals: healsOf(s, tap),
       });
       if (s.target != null)
         return { draft: draft(placed, false, null), guides: [], tap: null };
       const pull = scale(PULL);
-      const from = placed.at(-1) ?? s.source.handle.position;
+      const from = placed.at(-1) ?? source.handle.position;
       const leaving = placed.length === 0;
-      const before = placed.at(-2) ?? s.source.handle.position;
+      const before = placed.at(-2) ?? source.handle.position;
       const heading = leaving
-        ? Edge.Route.OUTWARD[s.source.handle.orientation]
+        ? Edge.Route.OUTWARD[source.handle.orientation]
         : Edge.Pen.heading(before, from);
       const tailTo = (to: xy.XY): xy.XY[] =>
         Edge.Pen.tail({ from, heading, leaving, to, posture: s.posture, pull, stub });
@@ -287,7 +302,7 @@ export const usePen = (
             gap,
           });
         const own = Edge.Pen.targetsOf({
-          points: [s.source.handle.position, ...placed],
+          points: [source.handle.position, ...placed],
           parts: [],
           width,
           gap,
@@ -367,6 +382,10 @@ export const usePen = (
         pipes: joinable(s),
         cursor: s.cursor,
         reach: scale(TOUCH),
+        source:
+          s.placed.at(-1)?.length === 0 && !s.origin && !s.edit
+            ? elbowSource(s).handle
+            : undefined,
         margin: stub,
       });
 
@@ -415,7 +434,9 @@ export const usePen = (
           d: from(taken.handle.position),
         };
       const tap = tapNear(s);
-      return tap == null ? null : { target: null, tap, d: from(tap.at) };
+      return tap == null
+        ? null
+        : { target: null, tap, d: tap.distance ?? from(tap.at) };
     };
 
     // moving returns the handle that the end a person pulls leaves, if they pull one.
@@ -546,10 +567,14 @@ export const usePen = (
         end();
         return;
       }
-      const { tap } = preview(s);
+      const { tap, draft } = preview(s);
       const actions: schematic.Action[] = [];
       let target: schematic.Handle;
-      const line = lines.line(Edge.Lines.DRAFT);
+      // A release can arrive before layout draws the final approach.
+      const points =
+        tap != null && draft != null
+          ? [draft.source.handle.position, ...draft.bends]
+          : lines.line(Edge.Lines.DRAFT)?.points;
       if (s.target?.nozzle != null) {
         const key = id.create();
         actions.push(...form(s, s.target.node, key, s.target.nozzle));
@@ -557,9 +582,9 @@ export const usePen = (
       } else if (s.target != null)
         target = { node: s.target.node, param: s.target.param };
       else if (tap != null) {
-        const before = line?.points.at(-2);
+        const before = points?.at(-2);
         const from = before == null ? null : tee.side(tap, before);
-        if (from == null) return;
+        if (from == null) return end();
         const t = tee.tee(tap, from);
         actions.push(...t.actions);
         target = t.end;
@@ -574,8 +599,7 @@ export const usePen = (
         s.target != null &&
         s.origin == null &&
         s.placed[s.placed.length - 1].length === 0;
-      const bends =
-        routed || line == null ? [] : Edge.Pen.clean(line.points).slice(1, -1);
+      const bends = routed || points == null ? [] : Edge.Pen.clean(points).slice(1, -1);
       if (s.edit != null && edited != null) {
         const { reversed } = s.edit;
         const ends = reversed
@@ -666,11 +690,16 @@ export const usePen = (
         show(s);
         return;
       }
-      if (session == null) return;
       if (e.key === "Escape") {
         stop(e);
-        end();
-      } else if (e.key === "Backspace" || e.key === "Delete") {
+        if (drag != null) {
+          drag = null;
+          store.optionsStore.getState().cancelConnection();
+        }
+        return end();
+      }
+      if (session == null) return;
+      if (e.key === "Backspace" || e.key === "Delete") {
         stop(e);
         if (session.placed.length <= 1) return end();
         session.placed.pop();

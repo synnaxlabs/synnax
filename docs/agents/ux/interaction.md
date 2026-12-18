@@ -44,8 +44,8 @@ never so small that it is hard to read.
 - **Colors** fill the tile: a swatch, a palette color, or a range with a color.
 - **Many objects** show the grabbed object's preview with two plates behind it and a
   count.
-- **Schematic symbols and Arc stages** drag as the drawing alone, at canvas size, with
-  the top-left corner on the pointer, where the drop places the node.
+- **Schematic symbols** drag as the drawing alone, at canvas size, with the top-left
+  corner on the pointer, where the drop places the node.
 - **Tabs and panel tabs** drag as `Haul.Copy` of the tab at rest: its icon stays, its
   close button goes, and the copy holds the grab point.
 - **The source dims** to 40% opacity until the drag ends. A selection dims every

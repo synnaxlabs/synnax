@@ -19,7 +19,7 @@ from websockets.frames import Frame, Opcode
 from websockets.server import ServerProtocol
 from websockets.sync.server import ServerConnection
 
-from freighter import EOF, URL, Empty, KeepAlive, Unreachable
+from freighter import EOF, URL, Empty, KeepAlive, Unreachable, websocket
 from freighter.keep_alive import Liveness
 from freighter.websocket import AsyncWebsocketClient, Message, WebsocketClient
 from x.codec import JSONCodec
@@ -126,6 +126,44 @@ def _async(
     return AsyncWebsocketClient(
         encoder=_CODEC, registry=Registry(), base_url=url, keep_alive=keep_alive, **kw
     )
+
+
+def _end_grace_wait_early(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> threading.Event:
+    """Ends the first wait of the stall grace at once, as a timed wait on Windows can
+    end before its timeout. The returned event sets once the wait ends early.
+    """
+    recv = stream._internal.recv
+    woke = threading.Event()
+
+    def early(timeout: float | None = None) -> Any:
+        if not woke.is_set() and stream._liveness.overdue():
+            woke.set()
+            raise TimeoutError
+        return recv(timeout)
+
+    monkeypatch.setattr(stream._internal, "recv", early)
+    return woke
+
+
+def _end_async_grace_wait_early(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> threading.Event:
+    """Ends the first wait of the stall grace at once, as an asyncio timer on Windows
+    can fire before its timeout. The returned event sets once the wait ends early.
+    """
+    recv_within = websocket._recv_within
+    woke = threading.Event()
+
+    async def early(ws: Any, wait: float | None) -> Any:
+        if not woke.is_set() and stream._liveness.overdue():
+            woke.set()
+            raise TimeoutError
+        return await recv_within(ws, wait)
+
+    monkeypatch.setattr(websocket, "_recv_within", early)
+    return woke
 
 
 class TestConfig:
@@ -240,6 +278,19 @@ class TestSyncStream:
         with pytest.raises(Unreachable):
             stream.receive()
 
+    def test_stall_early_wake(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait out the whole grace when a wait in it ends early."""
+        url, s = server
+        stream = _sync(url).stream("/", Empty, Empty)
+        woke = _end_grace_wait_early(monkeypatch, stream)
+        s.live.clear()
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
+        assert woke.is_set()
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
     def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose reader pauses past the timeout."""
         url, s = server
@@ -251,20 +302,17 @@ class TestSyncStream:
         stream.close_send()
 
     def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
-        """Should fail at once when the link stalled while the reader paused, even
-        though the keep-alives queued before the stall arrive late."""
+        """Should fail the first read when the link stalled while the reader paused,
+        even though the keep-alives queued before the stall arrive late. Ageing them by
+        their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = _sync(url).stream("/", Empty, Empty)
         time.sleep(_TIMEOUT)
         s.live.clear()
         time.sleep(_TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                stream.receive()
-        # Ageing the late keep-alives by their receipt would restart the timeout.
-        assert time.monotonic() - start < _TIMEOUT
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
 
     def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should return the held messages, then the close, when the server closes
@@ -362,6 +410,19 @@ class TestAsyncStream:
             await stream.receive()
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
 
+    async def test_stall_early_wake(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait out the whole grace when a wait in it ends early."""
+        url, s = server
+        stream = await _async(url).stream("/", Empty, Empty)
+        woke = _end_async_grace_wait_early(monkeypatch, stream)
+        s.live.clear()
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
+        assert woke.is_set()
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
     async def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose loop blocks past the timeout."""
         url, s = server
@@ -374,19 +435,16 @@ class TestAsyncStream:
         await stream.close_send()
 
     async def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
-        """Should fail at once when the link stalled while the loop blocked."""
+        """Should fail the first read when the link stalled while the loop blocked.
+        Ageing the late keep-alives by their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = await _async(url).stream("/", Empty, Empty)
         await asyncio.sleep(_TIMEOUT)
         s.live.clear()
         await asyncio.sleep(_TIMEOUT * 2)
-        start = time.monotonic()
-        with pytest.raises(Unreachable):
-            while True:
-                await stream.receive()
-        # Ageing the late keep-alives by their receipt would restart the timeout.
-        assert time.monotonic() - start < _TIMEOUT
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
 
     async def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should return the held messages, then the close, when the server closes

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // tails holds what the check of the open segments found.
@@ -158,6 +159,25 @@ type repair struct {
 	inside     bool
 	clock      *state.Channel
 	keys       []*state.Channel
+}
+
+// refuseCut refuses the cut of r when it reaches committed, the time range of the
+// commits of a writer.
+func (r repair) refuseCut(committed telem.TimeRange) error {
+	cut := telem.TimeRange{Start: r.start, End: r.end}
+	if committed.Span() <= 0 || !cut.OverlapsWith(committed) {
+		return nil
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"cannot repair the damaged tail of clock %d from %d to %d, which holds the "+
+			"stamps of samples that the writer committed from %d to %d",
+		r.clock.Key,
+		r.start,
+		r.end,
+		committed.Start,
+		committed.End,
+	)
 }
 
 func clockGroup(
@@ -390,7 +410,14 @@ func (t *tails) report(e *engine, records []log.Record) {
 	}
 }
 
-func (e *engine) repairHeld(t *tails) error {
+// repairHeld cuts the damaged ranges of t at a takeover by the writer st, whose claims
+// do not refuse the cut. It refuses a cut that reaches committed, the time range of the
+// commits of st, since the cut would take the stamps of those samples.
+func (e *engine) repairHeld(
+	st *state.Writer,
+	committed telem.TimeRange,
+	t *tails,
+) error {
 	if !e.appends.enter() {
 		return ErrDBClosed
 	}
@@ -404,11 +431,14 @@ func (e *engine) repairHeld(t *tails) error {
 		return err
 	}
 	for _, r := range e.repairs(snapshot, t) {
+		if err := r.refuseCut(committed); err != nil {
+			return err
+		}
 		keys := make([]uint32, len(r.keys))
 		for i, ch := range r.keys {
 			keys[i] = ch.Key
 		}
-		d, err := e.state.BeginDelete(keys, drops, r.start, r.end)
+		d, err := st.BeginDelete(keys, drops, r.start, r.end)
 		if err != nil {
 			return err
 		}

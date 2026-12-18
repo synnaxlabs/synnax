@@ -336,7 +336,9 @@ const compile = (ctx: render.Context): Programs => ({
 });
 
 export class Context {
-  private static readonly CONTEXT_KEY = "pluto-line-gl-program";
+  private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
+    "pluto-line-gl-program",
+  );
   readonly renderCtx: render.Context;
   private programs: Programs;
 
@@ -360,7 +362,7 @@ export class Context {
   }
 
   static use(ctx: aether.Context): Context {
-    const glProgram = ctx.get<Context>(Context.CONTEXT_KEY);
+    const glProgram = ctx.get(Context.CONTEXT_KEY);
     if (glProgram == null) throw new UnexpectedError("GLProgram not found");
     return glProgram;
   }

@@ -12,14 +12,16 @@
     python3 triage_failures.py --run-id <id> --out <dir> [--dry-run]
 
 It reads the runs that ended between the start of the last successful sweep that was
-not a dry run and the start of this one: CI runs in the merge queue, scheduled Nightly
-runs, and runs of a push to main. A merge queue run that ends cancelled counts only
-when a job in it failed or timed out. It sorts each failed job into one category:
+not a dry run and the start of this one: CI runs in the merge queue, Nightly runs that
+the schedule or a person started on main, and runs of a push to main. A merge queue run
+that ends cancelled counts only when a job in it failed or timed out. It sorts each
+failed job into one category:
 
 - infra: failure_log.py found a fault of the runner, the disk, the memory, the network,
   a package mirror, a registry, a rate limit, or a timeout. When every failed job of a
   run is infra, it reruns the failed jobs one time: only on the first attempt, only
-  while the merge group still exists, and only on the newest run of a push or schedule.
+  while the merge group still exists, and only on the newest run of its branch and
+  event.
 - own: a merge queue job that also failed on the newest CI run of the pull request.
   A job that the pull request's CI does not run, such as Integration, is never own.
   When only the merge groups of one pull request have failed it, in this sweep and in
@@ -116,6 +118,10 @@ NIGHTLY_CREATED = timedelta(hours=48)
 SOURCES = (
     ("actions/workflows/ci.yaml/runs?event=merge_group", CREATED),
     ("actions/workflows/nightly.yaml/runs?event=schedule", NIGHTLY_CREATED),
+    (
+        "actions/workflows/nightly.yaml/runs?event=workflow_dispatch&branch=main",
+        NIGHTLY_CREATED,
+    ),
     ("actions/runs?event=push&branch=main", CREATED),
 )
 # The post of a whole run is kept for as long as a sweep can read the run again.
@@ -124,8 +130,6 @@ MAX_TESTS = 5
 # A known flake whose issue reaches RATE failures in RATE_WINDOW goes to Slack.
 RATE = 5
 RATE_WINDOW = timedelta(hours=24)
-# The events of the runs whose failures Slack posts one by one.
-REPORTED = ("push", "schedule")
 TIMED_OUT = "exceeded the maximum execution time"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
@@ -351,13 +355,29 @@ def watched(run: Run, since: datetime, until: datetime) -> bool:
     )
 
 
-def _failed_nightly(run: Run) -> bool:
-    """Returns True if run is a scheduled Nightly that ended in failure. An unread run
-    can be in progress again, or a person can have cancelled it."""
-    return (
+def _nightly(run: Run) -> bool:
+    """Returns True if run is a scheduled Nightly, or a Nightly that a person started
+    on main."""
+    return bool(
         run["event"] == "schedule"
-        and run["status"] == "completed"
-        and run["conclusion"] in FAILED
+        or (
+            run["event"] == "workflow_dispatch"
+            and run["path"].split("/")[-1] == "nightly.yaml"
+            and run["head_branch"] == "main"
+        )
+    )
+
+
+def _reported(run: Run) -> bool:
+    """Returns True if Slack posts the failures of run one by one."""
+    return run["event"] == "push" or _nightly(run)
+
+
+def _failed_nightly(run: Run) -> bool:
+    """Returns True if run is a Nightly that ended in failure. An unread run can be in
+    progress again, or a person can have cancelled it."""
+    return (
+        _nightly(run) and run["status"] == "completed" and run["conclusion"] in FAILED
     )
 
 
@@ -890,7 +910,7 @@ def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
     for f in failures:
         if f.category not in ("new", "known") or f.held:
             continue
-        reported = f.run["event"] in REPORTED
+        reported = _reported(f.run)
         if f.category == "new":
             f.alert = reported
             continue

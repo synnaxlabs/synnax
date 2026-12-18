@@ -57,6 +57,20 @@ var _ = Describe("Kills", func() {
 		Expect(kills()).To(BeEmpty())
 	})
 
+	It("Should kill a sealed segment that gains a Kept mark", func() {
+		Expect(s.Durable(11, []log.Record{&log.Kept{Segment: 2}})).To(Succeed())
+		Expect(kills()).To(Equal([]state.Kill{{Key: 5, Segment: 2, Generation: 4}}))
+	})
+
+	It("Should kill the old segment of a Replace", func() {
+		Expect(s.Durable(11, []log.Record{cut})).To(Succeed())
+		Expect(s.Switch(5)).To(Succeed())
+		parted(5)
+		Expect(kills()).To(BeEmpty())
+		Expect(s.Durable(12, []log.Record{createNine, replaceThree(nil)})).To(Succeed())
+		Expect(kills()).To(Equal([]state.Kill{{Key: 6, Segment: 3, Generation: 5}}))
+	})
+
 	It("Should kill every segment of a dropped key", func() {
 		Expect(s.Durable(11, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		Expect(kills()).To(Equal([]state.Kill{{Key: 6, All: true, Generation: 4}}))

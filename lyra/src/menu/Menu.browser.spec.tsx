@@ -9,7 +9,7 @@
 
 import { type ReactElement, Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, server, userEvent } from "vitest/browser";
+import { type Locator, page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
 import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
@@ -92,6 +92,11 @@ const openFromKeyboard = (element: Element): HTMLElement => {
   );
   return element;
 };
+
+// A context menu takes its place before it shows, and WebKit can draw no frame for
+// seconds after a pointer move, so a click on its item does not wait for a frame.
+const clickItem = (item: Locator): Promise<void> =>
+  userEvent.click(item, { force: true });
 
 interface TargetMenuProps {
   onOpen: (focused: Element | null) => void;
@@ -394,7 +399,7 @@ describe("Menu", () => {
     it("should focus the right-clicked target before an item acts", async () => {
       const onChoose = vi.fn();
       const { target, getByText } = await rightClick(onChoose);
-      await userEvent.click(getByText("Edit"));
+      await clickItem(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       expect(onChoose).toHaveBeenCalledExactlyOnceWith(target);
       expect(document.activeElement).toBe(target);
@@ -418,7 +423,7 @@ describe("Menu", () => {
       await expect
         .poll(() => document.activeElement?.getAttribute("role"))
         .toBe("menu");
-      await userEvent.click(getByText("Edit"));
+      await clickItem(getByText("Edit"));
       await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
       return { box, target, onChoose };
     };
@@ -464,7 +469,7 @@ describe("Menu", () => {
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });
-        await userEvent.click(getByText(name));
+        await clickItem(getByText(name));
         return { target, onChoose, onCreate, getByText };
       };
 

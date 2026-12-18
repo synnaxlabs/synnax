@@ -16,6 +16,15 @@ import { assertDefined } from "@/testutil";
 const resolveAll = (entries: Array<scheduler.BatcherEntry<number, number>>): void =>
   entries.forEach(({ req, resolve }) => resolve(req * 2));
 
+const createBatcher = () => {
+  const exec = vi.fn(resolveAll);
+  const batcher = new scheduler.Batcher<number, number>({
+    interval: TimeSpan.milliseconds(100),
+    exec,
+  });
+  return { exec, batcher };
+};
+
 describe("Batcher", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -26,11 +35,7 @@ describe("Batcher", () => {
   });
 
   it("should coalesce enqueues within the window into one exec call", async () => {
-    const exec = vi.fn(resolveAll);
-    const batcher = new scheduler.Batcher<number, number>({
-      interval: TimeSpan.milliseconds(100),
-      exec,
-    });
+    const { exec, batcher } = createBatcher();
     const results = Promise.all([batcher.enqueue(1), batcher.enqueue(2)]);
     expect(exec).toHaveBeenCalledTimes(0);
     await vi.advanceTimersByTimeAsync(100);
@@ -40,11 +45,7 @@ describe("Batcher", () => {
   });
 
   it("should not reset the window on later enqueues", async () => {
-    const exec = vi.fn(resolveAll);
-    const batcher = new scheduler.Batcher<number, number>({
-      interval: TimeSpan.milliseconds(100),
-      exec,
-    });
+    const { exec, batcher } = createBatcher();
     const first = batcher.enqueue(1);
     await vi.advanceTimersByTimeAsync(60);
     const second = batcher.enqueue(2);
@@ -54,11 +55,7 @@ describe("Batcher", () => {
   });
 
   it("should open a new window after the previous one fires", async () => {
-    const exec = vi.fn(resolveAll);
-    const batcher = new scheduler.Batcher<number, number>({
-      interval: TimeSpan.milliseconds(100),
-      exec,
-    });
+    const { exec, batcher } = createBatcher();
     const first = batcher.enqueue(1);
     await vi.advanceTimersByTimeAsync(100);
     const second = batcher.enqueue(2);
@@ -95,11 +92,7 @@ describe("Batcher", () => {
   });
 
   it("should reject queued entries on close and stay usable", async () => {
-    const exec = vi.fn(resolveAll);
-    const batcher = new scheduler.Batcher<number, number>({
-      interval: TimeSpan.milliseconds(100),
-      exec,
-    });
+    const { exec, batcher } = createBatcher();
     const orphan = expect(batcher.enqueue(1)).rejects.toThrow("closed");
     batcher.close(new Error("closed"));
     await orphan;

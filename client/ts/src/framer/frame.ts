@@ -561,6 +561,7 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     alignment,
     alignmentMultiple,
     clock,
+    trusted: true,
   });
 };
 

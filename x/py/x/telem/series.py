@@ -47,7 +47,7 @@ from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
 from x.telem.data_type import CrudeDataType, DataType
 from x.telem.size import Size
-from x.telem.time_range import TimeRange
+from x.telem.time_range import CrudeTimeRange, TimeRange
 from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
@@ -320,7 +320,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         data: CrudeSeries | MultiSeries,
         *,
         data_type: CrudeDataType | None = None,
-        time_range: TimeRange | None = None,
+        time_range: CrudeTimeRange | None = None,
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
         clock: int | None = None,
@@ -399,7 +399,11 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_ = data
         self.data_type = data_type
         self.data = data_
-        self.time_range = time_range
+        self.time_range = (
+            time_range
+            if time_range is None or isinstance(time_range, TimeRange)
+            else TimeRange(time_range)
+        )
         self.alignment = Alignment(0) if align is None else align
         self.alignment_multiple = (
             1 if alignment_multiple is None else alignment_multiple
