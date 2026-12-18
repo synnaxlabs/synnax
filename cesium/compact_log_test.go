@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
@@ -305,8 +306,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 			// Stamps with no two equal steps encode to no progression, so the try of
 			// their sealed segment ends in a Kept.
 			stamps := make([]telem.TimeStamp, 2<<13)
+			jitter := rand.New(rand.NewPCG(1, 2))
 			for i := range stamps {
-				stamps[i] = stamp(i) + telem.TimeStamp(i*7919%1000)
+				stamps[i] = stamp(i) + telem.TimeStamp(jitter.IntN(1e8))
 			}
 			for _, s := range [][]telem.TimeStamp{stamps, {stamp(1 << 22)}} {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -322,7 +324,12 @@ var _ = Describe("Compaction on the pointer log", func() {
 			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
 			done := replaced(data, old)
 			deleteRange(ctx, data, 2, cut)
-			Eventually(done).Should(BeTrue())
+			Eventually(func() bool {
+				if fake.Pending() > 0 {
+					fake.Advance(time.Second)
+				}
+				return done()
+			}).Should(BeTrue())
 			switchHead()
 			switchHead()
 			Expect(reported()).To(BeEmpty())
