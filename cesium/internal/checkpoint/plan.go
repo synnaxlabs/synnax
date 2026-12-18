@@ -34,8 +34,8 @@ type partWrite struct {
 }
 
 // plan folds the kills of s, the state at a switch, into the dead marks of the parts of
-// the last head, and kills each record whose segment is a candidate of a rewrite. A
-// part with half its records dead is written again under a new identity. A segment of
+// the last head. A part with half its records dead is written again under a new
+// identity. A segment of
 // s whose record a part holds live stays there. Sealed segments that no part holds and
 // that are no candidates go to a new part once their records pass the part size. The
 // head holds the rest, with the part range of each key. Both s and each part keep their
@@ -162,8 +162,8 @@ func (f *flat) segment(j int) state.Segment {
 }
 
 // match returns the number of the segment of each live record of p, or -1 for a dead
-// record, and kills each live record whose segment is a candidate of a rewrite. A kill
-// marks dead the record of each change to a sealed segment that a part may hold, so the
+// record. A kill marks dead the record of each change to a sealed segment that a part
+// may hold, so the
 // state holds each live record as it is. It returns an error when the state lacks the
 // segment of a live record.
 func (f *flat) match(p *indexed) ([]int, error) {
@@ -200,11 +200,7 @@ func (f *flat) match(p *indexed) ([]int, error) {
 				p.keys[i],
 			))
 		}
-		if j := f.first[ci] + k; f.isCandidate(j) {
-			p.kill(i)
-		} else {
-			at[i] = j
-		}
+		at[i] = f.first[ci] + k
 	}
 	return at, nil
 }
