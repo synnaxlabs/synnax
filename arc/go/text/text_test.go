@@ -688,7 +688,7 @@ var _ = Describe("Text", func() {
 
 		DescribeTable(
 			"Should convert a variable written to a variable of another unit",
-			func(ctx SpecContext, declarations, write, from, to string) {
+			func(ctx SpecContext, declarations, write, from, to string, truncates bool) {
 				source := "sequence main() {\n" + declarations + "\nstage s1 {\n" + write +
 					"\ncount_ch -> f\"{d} {other}\" -> msg_ch\n}\n}" + runMain
 				resolver := append([]symbol.Symbol{{
@@ -697,7 +697,19 @@ var _ = Describe("Text", func() {
 					Type: types.Chan(types.String()),
 					ID:   950,
 				}}, varResolver...)
-				inter := mustAnalyze(ctx, source, resolver...)
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsed,
+					NewRoot(nil, resolver...),
+				)
+				if truncates {
+					Expect(*diagnostics).To(ConsistOf(
+						HaveField("Code", codes.UnitPrecisionLoss.Code),
+					))
+				} else {
+					Expect(diagnostics).To(HaveNoDiagnostics())
+				}
 				scale := findNodeByKey(inter.Nodes, "scale_0")
 				Expect(scale.Type).To(Equal(compiler.ScaleSyntheticPrefix + "scale_0"))
 				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal(from))
@@ -709,18 +721,34 @@ var _ = Describe("Text", func() {
 				Expect(register.Outputs[0].Type.Unit.Name).To(Equal(to))
 				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
 			},
-			Entry("a flow", "d := 60s\nother := 2min", `other -> d`, "min", "s"),
-			Entry("typed variables",
-				"d i64 ms := 1s\nother i64 min := 2min", `other -> d`, "min", "ms"),
+			Entry("a flow into a larger unit",
+				"d := 1min\nother := 120s", `other -> d`, "s", "min", true),
+			Entry("a flow into a smaller unit",
+				"d := 60s\nother := 2min", `other -> d`, "min", "s", false),
+			Entry(
+				"typed variables",
+				"d i64 ms := 1s\nother i64 min := 2min",
+				`other -> d`,
+				"min",
+				"ms",
+				false,
+			),
 			Entry(
 				"floats",
 				"d := 1.0bar\nother := 250.0kPa",
 				`other -> d`,
 				"kPa",
 				"bar",
+				false,
 			),
-			Entry("a reassigned source",
-				"d := 60s\nother := 2min", "3min -> other\nother -> d", "min", "s"),
+			Entry(
+				"a reassigned source",
+				"d := 1min\nother := 120s",
+				"180s -> other\nother -> d",
+				"s",
+				"min",
+				true,
+			),
 		)
 
 		It(
@@ -1027,11 +1055,20 @@ var _ = Describe("Text", func() {
 				"a series of i32 in min does not convert to ns"),
 			Entry("a compound sum, which converts the value",
 				"xs := [5psi]\nxs += 1Pa", ""),
-			Entry("a series in the smaller unit", "ps := [5Pa]\nys := ps + 1psi",
-				"unit conversion from psi to Pa truncates an integer toward zero"),
 			Entry("a float series", "xs := [5.0psi]\nys := xs + 1.0Pa", ""),
 			Entry("a whole factor", "xs := [5min]\nys := xs + 1s", ""),
 		)
+
+		It("Should warn when a series in the smaller unit meets a value by a factor "+
+			"that is not whole", func(ctx SpecContext) {
+			_, diagnostics := analyzeText(
+				ctx,
+				"func f() {\nps := [5Pa]\nys := ps + 1psi\n}",
+			)
+			Expect(*diagnostics).To(ConsistOf(
+				HaveField("Code", codes.UnitPrecisionLoss.Code),
+			))
+		})
 
 		DescribeTable("Should fix a cast that removes a unit",
 			func(ctx SpecContext, source string, fixed ...string) {
