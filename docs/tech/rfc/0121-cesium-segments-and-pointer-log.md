@@ -1193,7 +1193,9 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   variable type rebuilds the sample cursor from the file. A tail that fails its check
   takes the path of the open check (§5.5 step 9): a short file gets the same Tombstones
   on every key that the clock times, a failed checksum alone cuts nothing, then a Seal,
-  and an error to the error handler (§7). The key then starts a new segment. At a
+  and an error to the error handler (§7). A cut that reaches the stamps of samples that
+  the taking writer committed refuses the takeover with a validation error instead,
+  since the cut would drop those samples. The key then starts a new segment. At a
   handoff the gainer takes the loser's running CRC and sample cursor from memory instead
   and checks nothing, so a handoff does no file I/O on the frame path. Two writers on
   one key at once have two open segments. A background step makes and opens one spare
