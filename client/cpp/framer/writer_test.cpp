@@ -733,6 +733,7 @@ namespace {
 x::telem::Series
 seconds_after(const x::telem::Timestamp start, const std::vector<int> &offsets) {
     std::vector<x::telem::Timestamp> out;
+    out.reserve(offsets.size());
     for (const auto o: offsets)
         out.push_back(start + x::telem::SECOND * o);
     return x::telem::Series(out);
@@ -742,6 +743,7 @@ seconds_after(const x::telem::Timestamp start, const std::vector<int> &offsets) 
 std::vector<std::int64_t>
 nanos_after(const x::telem::Timestamp start, const std::vector<int> &offsets) {
     std::vector<std::int64_t> out;
+    out.reserve(offsets.size());
     for (const auto o: offsets)
         out.push_back((start + x::telem::SECOND * o).nanoseconds());
     return out;
@@ -753,21 +755,15 @@ std::vector<std::int64_t> read_stamps(
     const channel::Key key,
     const x::telem::Timestamp start
 ) {
-    auto [iter, err] = client.telem.open_iterator(
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
         IteratorConfig{
             .channels = {key},
             .bounds = {start, start + x::telem::HOUR},
         }
-    );
-    EXPECT_NIL(err);
+    ));
     std::vector<std::int64_t> out;
-    const auto [found, seek_err] = iter.seek_ge(start);
-    EXPECT_NIL(seek_err);
-    if (!found) return out;
-    while (true) {
-        const auto [ok, next_err] = iter.next(AUTO_SPAN);
-        EXPECT_NIL(next_err);
-        if (!ok) break;
+    if (!ASSERT_NIL_P(iter.seek_ge(start))) return out;
+    while (ASSERT_NIL_P(iter.next(AUTO_SPAN))) {
         for (std::size_t i = 0; i < iter.value.size(); i++) {
             if (iter.value.channels->at(i) != key) continue;
             const auto vals = iter.value.series->at(i).values<std::int64_t>();
