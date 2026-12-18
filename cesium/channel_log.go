@@ -16,6 +16,7 @@ import (
 	"path"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -73,9 +74,11 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
 // the error handler, and the key loads as torn. A failed sync of the removals goes to
 // the error handler, and the next Open removes a directory whose removal did not last.
-// On a key with segments, and on a directory that the conversion skipped, with the
-// meta.json of the old layout and no channel file, loadChannels skips the directory,
-// keeps its files, and sends an error that wraps ErrMetaInvalid to the error handler.
+// On a key with segments, and on a directory with the meta.json of the old layout and
+// no channel file that the conversion skipped, loadChannels skips the directory, keeps
+// its files, and sends an error that wraps ErrMetaInvalid to the error handler. The
+// directory of a virtual channel or of a channel that the old layout ignores loads as
+// torn, with no error.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -103,11 +106,11 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 				"skipped a channel whose channel file fails its check",
 			)))
 		default:
-			old, err := db.oldDir(key)
+			skips, err := db.oldDirSkips(key)
 			if err != nil {
 				return err
 			}
-			if old {
+			if skips {
 				db.mu.skippedDirs.Add(key)
 				db.errorHandler(channel.Wrap(key, errors.Wrap(
 					ErrMetaInvalid,
@@ -136,23 +139,17 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	return nil
 }
 
-// oldDir reports whether the directory of key holds the meta.json of the old layout
-// and no channel file: a channel directory that the conversion skipped.
-func (db *DB) oldDir(key ChannelKey) (bool, error) {
-	infos, err := db.fs.List(keyToDirName(key))
-	if err != nil {
+// oldDirSkips reports whether the directory of key, which holds no channel file, holds
+// the meta.json of the old layout that the conversion skipped as the old layout's Open
+// does: one that is invalid or unread, or of a channel whose index the conversion
+// skipped. It reports false for a virtual channel and for one that the old layout
+// ignores.
+func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
+	exists, err := db.fs.Exists(path.Join(keyToDirName(key), meta.File))
+	if err != nil || !exists {
 		return false, err
 	}
-	old := false
-	for _, info := range infos {
-		switch info.Name() {
-		case channelFile:
-			return false, nil
-		case meta.File:
-			old = true
-		}
-	}
-	return old, nil
+	return convert.Skips(convert.Config{FS: db.fs, Codec: db.metaCodec}, key)
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no

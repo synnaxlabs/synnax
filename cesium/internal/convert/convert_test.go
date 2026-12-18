@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -2061,5 +2062,55 @@ var _ = Describe("Read", func() {
 				ConsistOf(HaveField("Context", ContainElement(zap.Uint32("key", 1)))),
 			)
 		})
+	})
+})
+
+var errExists = errors.New("exists failed")
+
+// existsErrFS fails each Exists with err.
+type existsErrFS struct {
+	xfs.FS
+	err error
+}
+
+func (f existsErrFS) Exists(string) (bool, error) { return false, f.err }
+
+var _ = Describe("Skips", func() {
+	DescribeTable("Should report whether the old layout's Open skips a directory",
+		func(write func(r oldRoot), key uint32, skips bool) {
+			fs := xfs.NewMem()
+			write(oldRoot{fs: fs})
+			Expect(convert.Skips(convert.Config{FS: fs, Codec: codec}, key)).
+				To(Equal(skips))
+		},
+		Entry("with no meta.json", func(r oldRoot) {
+			r.file(2, 1, []byte{1, 2, 3, 4})
+		}, uint32(2), true),
+		Entry("with a meta.json that does not decode", func(r oldRoot) {
+			r.write("2/meta.json", nil)
+		}, uint32(2), true),
+		Entry("of an index", func(r oldRoot) { r.channel(idx(1)) }, uint32(1), false),
+		Entry("of a data channel whose index loads", func(r oldRoot) {
+			r.channel(idx(1))
+			r.channel(data(telem.Float64T))
+		}, uint32(2), false),
+		Entry("of a data channel whose index has no meta.json", func(r oldRoot) {
+			r.channel(data(telem.Float64T))
+		}, uint32(2), true),
+		Entry("of a data channel whose index is not an index", func(r oldRoot) {
+			r.channel(channel.Channel{Key: 1, DataType: telem.Float64T, Index: 3})
+			r.channel(data(telem.Float64T))
+		}, uint32(2), true),
+		Entry("of a virtual channel", func(r oldRoot) {
+			r.channel(channel.Channel{Key: 2, DataType: telem.StringT, Virtual: true})
+		}, uint32(2), false),
+	)
+
+	It("Should return the error of a meta.json that it cannot read", func() {
+		fs := xfs.NewMem()
+		oldRoot{fs: fs}.channel(idx(1))
+		failing := existsErrFS{FS: fs, err: errExists}
+		Expect(convert.Skips(convert.Config{FS: failing, Codec: codec}, 1)).
+			Error().To(MatchError(errExists))
 	})
 })

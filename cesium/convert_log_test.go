@@ -472,6 +472,32 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(xfs.ReadFile(disk, "7/meta.json")).To(BeEmpty())
 	})
 
+	It("Should open a root whose old layout held a virtual channel with no error at "+
+		"each open", func(ctx SpecContext) {
+		root := append(oldRootOf("two-writers"), oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Key:      7,
+				DataType: telem.StringT,
+				Virtual:  true,
+				Version:  3,
+			},
+		})
+		held := heldBy(ctx, root)
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		for range 2 {
+			errs := make(chan error, 4)
+			db, closeDB := openConverted(
+				ctx,
+				disk,
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+			closeDB()
+			Expect(errs).ToNot(Receive())
+		}
+	})
+
 	It("Should convert again at the open after one that could not write the first head",
 		func(ctx SpecContext) {
 			root := oldRootOf("two-writers")
