@@ -136,7 +136,7 @@ var _ = Describe("Delete", func() {
 						"Should delete chunks of a channel without exact timestamps",
 						func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -152,7 +152,7 @@ var _ = Describe("Delete", func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									dataDB,
 									10*telem.SecondTS,
@@ -272,7 +272,7 @@ var _ = Describe("Delete", func() {
 					It("Should delete the whole channel", func(ctx SpecContext) {
 						writeTenToNineteen(ctx, indexDB)
 						Expect(
-							unary.Write(
+							WriteUnary(
 								ctx,
 								dataDB,
 								10*telem.SecondTS,
@@ -287,7 +287,9 @@ var _ = Describe("Delete", func() {
 						})).To(Succeed())
 
 						i := MustSucceed(
-							dataDB.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+							dataDB.OpenIterator(
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
+							),
 						)
 						Expect(i.SeekFirst(ctx)).To(BeFalse())
 						Expect(i.Close()).To(Succeed())
@@ -438,7 +440,7 @@ var _ = Describe("Delete", func() {
 						})).To(Succeed())
 
 						i := MustSucceed(indexDB.OpenIterator(
-							unary.IterRange(telem.TimeRangeMax),
+							unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 						))
 						Expect(i.SeekFirst(ctx)).To(BeFalse())
 						Expect(i.Close()).To(Succeed())
@@ -452,7 +454,7 @@ var _ = Describe("Delete", func() {
 						BeforeEach(func(ctx SpecContext) {
 							By("Writing data to the channel")
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -466,7 +468,7 @@ var _ = Describe("Delete", func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									dataDB,
 									10*telem.SecondTS,
@@ -475,7 +477,7 @@ var _ = Describe("Delete", func() {
 							).To(Succeed())
 
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									20*telem.SecondTS,
@@ -490,7 +492,7 @@ var _ = Describe("Delete", func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									dataDB,
 									20*telem.SecondTS,
@@ -590,7 +592,7 @@ var _ = Describe("Delete", func() {
 										data[j] = telem.TimeStamp(i*10 + j)
 									}
 									Expect(
-										unary.Write(
+										WriteUnary(
 											ctx,
 											indexDB,
 											telem.TimeStamp(i*10)*telem.SecondTS,
@@ -646,7 +648,7 @@ var _ = Describe("Delete", func() {
 										data[j] = telem.TimeStamp(i*10 + j)
 									}
 									Expect(
-										unary.Write(
+										WriteUnary(
 											ctx,
 											indexDB,
 											telem.TimeStamp(10*i)*telem.SecondTS,
@@ -701,7 +703,7 @@ var _ = Describe("Delete", func() {
 										content[j] = int64(i*100 + j*10)
 									}
 									Expect(
-										unary.Write(
+										WriteUnary(
 											ctx,
 											indexDB,
 											telem.TimeStamp(i*10)*telem.SecondTS,
@@ -709,7 +711,7 @@ var _ = Describe("Delete", func() {
 										),
 									).To(Succeed())
 									Expect(
-										unary.Write(
+										WriteUnary(
 											ctx,
 											dataDB,
 											telem.TimeStamp(i*10)*telem.SecondTS,
@@ -761,7 +763,7 @@ var _ = Describe("Delete", func() {
 										content[j] = int64(i*100 + j*10)
 									}
 									Expect(
-										unary.Write(
+										WriteUnary(
 											ctx,
 											indexDB,
 											telem.TimeStamp(i*10)*telem.SecondTS,
@@ -769,7 +771,7 @@ var _ = Describe("Delete", func() {
 										),
 									).To(Succeed())
 									Expect(
-										unary.Write(
+										WriteUnary(
 											ctx,
 											dataDB,
 											telem.TimeStamp(i*10)*telem.SecondTS,
@@ -840,7 +842,7 @@ var _ = Describe("Delete", func() {
 				BeforeEach(func(ctx SpecContext) {
 					By("Writing data to the channel")
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -848,7 +850,7 @@ var _ = Describe("Delete", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -856,7 +858,7 @@ var _ = Describe("Delete", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							30*telem.SecondTS,
@@ -985,7 +987,7 @@ var _ = Describe("Delete", func() {
 				BeforeEach(func(ctx SpecContext) {
 					By("Writing data to the channel")
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -993,7 +995,7 @@ var _ = Describe("Delete", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -1001,7 +1003,7 @@ var _ = Describe("Delete", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							30*telem.SecondTS,
@@ -1151,7 +1153,7 @@ var _ = Describe("Delete", func() {
 				BeforeEach(func(ctx SpecContext) {
 					By("Writing data to the channel")
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -1159,7 +1161,7 @@ var _ = Describe("Delete", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -1167,7 +1169,7 @@ var _ = Describe("Delete", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							30*telem.SecondTS,
@@ -1366,7 +1368,7 @@ var _ = Describe("Delete", func() {
 							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
 							telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
 						)
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							db2,
 							10*telem.SecondTS,
@@ -1600,11 +1602,11 @@ var _ = Describe("Delete", func() {
 
 			Describe("OpenDelete", func() {
 				It("Should delete the range when del runs", func(ctx SpecContext) {
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx, indexDB, 10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx, dataDB, 10*telem.SecondTS,
 						telem.NewSeriesV[int64](0, 1, 2, 3),
 					)).To(Succeed())
@@ -1646,11 +1648,11 @@ var _ = Describe("Delete", func() {
 					},
 				)
 				It("Should make OpenHold wait until release", func(ctx SpecContext) {
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx, indexDB, 10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx, dataDB, 10*telem.SecondTS,
 						telem.NewSeriesV[int64](0, 1, 2, 3),
 					)).To(Succeed())
@@ -1680,7 +1682,7 @@ var _ = Describe("Delete", func() {
 					Eventually(cursor).Should(Receive())
 				})
 				It("Should make a writer wait until release", func(ctx SpecContext) {
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx, indexDB, 10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					)).To(Succeed())
@@ -1711,7 +1713,7 @@ var _ = Describe("Delete", func() {
 					"Should return whether there is data for the given range",
 					func(ctx SpecContext) {
 						Expect(
-							unary.Write(
+							WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -1719,7 +1721,7 @@ var _ = Describe("Delete", func() {
 							),
 						).To(Succeed())
 						Expect(
-							unary.Write(
+							WriteUnary(
 								ctx,
 								dataDB,
 								10*telem.SecondTS,
@@ -1881,13 +1883,13 @@ var _ = Describe("Delete", func() {
 // dataDB.
 func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
 	GinkgoHelper()
-	Expect(unary.Write(
+	Expect(WriteUnary(
 		ctx,
 		indexDB,
 		10*telem.SecondTS,
 		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
 	)).To(Succeed())
-	Expect(unary.Write(
+	Expect(WriteUnary(
 		ctx,
 		dataDB,
 		10*telem.SecondTS,
@@ -1898,7 +1900,7 @@ func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
 // writeTenToNineteen writes the timestamps of seconds 10 through 19 to db.
 func writeTenToNineteen(ctx context.Context, db *unary.DB) {
 	GinkgoHelper()
-	Expect(unary.Write(
+	Expect(WriteUnary(
 		ctx,
 		db,
 		10*telem.SecondTS,

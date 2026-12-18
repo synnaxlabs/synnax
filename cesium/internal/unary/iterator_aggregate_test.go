@@ -77,10 +77,10 @@ var _ = Describe("Aggregated Iteration", func() {
 					values[i] = int64(i) + 1
 				}
 				Expect(
-					unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
+					WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
 				).To(Succeed())
 				Expect(
-					unary.Write(ctx, dataDB, stamps[0], telem.NewSeries(values)),
+					WriteUnary(ctx, dataDB, stamps[0], telem.NewSeries(values)),
 				).To(Succeed())
 			}
 
@@ -89,7 +89,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				agg telem.Aggregation,
 				limit uint32,
 			) unary.IteratorConfig {
-				cfg := unary.IterRange(bounds)
+				cfg := unary.IteratorConfig{Bounds: bounds}
 				cfg.Reduction.Variant = telem.LimitReduction{
 					Aggregation: agg,
 					PointLimit:  limit,
@@ -354,7 +354,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				for i := range values {
 					values[i] = strconv.Itoa(i + 1)
 				}
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					stringDB,
 					telem.SecondTS,
@@ -410,14 +410,14 @@ var _ = Describe("Aggregated Iteration", func() {
 					stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 				}
 				Expect(
-					unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
+					WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
 				).To(Succeed())
 				values := make([]int64, 50)
 				for i := range values {
 					values[i] = int64(i) + 51
 				}
 				Expect(
-					unary.Write(ctx, dataDB, stamps[50], telem.NewSeries(values)),
+					WriteUnary(ctx, dataDB, stamps[50], telem.NewSeries(values)),
 				).To(Succeed())
 				cfg := aggregated(
 					telem.SecondTS.Range(101*telem.SecondTS),
@@ -485,19 +485,19 @@ var _ = Describe("Aggregated Iteration", func() {
 						stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 						values[i] = int64(i) + 1
 					}
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						stamps[0],
 						telem.NewSeries(stamps[:10]),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						stamps[9]+1,
 						telem.NewSeries(stamps[10:]),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						dataDB,
 						stamps[0],
@@ -599,10 +599,10 @@ var _ = Describe("Aggregated Iteration", func() {
 					}
 					values[40] = math.NaN()
 					Expect(
-						unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
+						WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
 					).To(Succeed())
 					Expect(
-						unary.Write(ctx, wholeDB, stamps[0], telem.NewSeries(values)),
+						WriteUnary(ctx, wholeDB, stamps[0], telem.NewSeries(values)),
 					).To(Succeed())
 					// Groups hold 16 samples, so the edges at 40 and 42 cut the group
 					// at 32 three ways, and the edge at 64 falls between groups.
@@ -610,7 +610,7 @@ var _ = Describe("Aggregated Iteration", func() {
 					for k := 1; k < len(edges); k++ {
 						lo, hi := edges[k-1], edges[k]
 						part := telem.NewSeries(values[lo:hi])
-						Expect(unary.Write(ctx, cutDB, stamps[lo], part)).To(Succeed())
+						Expect(WriteUnary(ctx, cutDB, stamps[lo], part)).To(Succeed())
 					}
 				})
 
@@ -727,7 +727,7 @@ var _ = Describe("Aggregated Iteration", func() {
 						values[i] = int64(i) + 1
 					}
 					Expect(
-						unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
+						WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
 					).To(Succeed())
 					edges := []int{0, count}
 					if cut > 0 {
@@ -736,7 +736,7 @@ var _ = Describe("Aggregated Iteration", func() {
 					for k := 1; k < len(edges); k++ {
 						lo, hi := edges[k-1], edges[k]
 						part := telem.NewSeries(values[lo:hi])
-						Expect(unary.Write(ctx, dataDB, stamps[lo], part)).To(Succeed())
+						Expect(WriteUnary(ctx, dataDB, stamps[lo], part)).To(Succeed())
 					}
 					bounds := telem.SecondTS.Range((count + 1) * telem.SecondTS)
 					var before, after runtime.MemStats

@@ -154,7 +154,7 @@ var _ = Describe("DB Metadata Operations", func() {
 			}
 			write := func(db *unary.DB, s telem.TimeStamp) {
 				GinkgoHelper()
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					db,
 					s*telem.SecondTS,
@@ -240,7 +240,7 @@ var _ = Describe("DB Metadata Operations", func() {
 
 		It("Should persist the data of the DB", func(ctx SpecContext) {
 			Expect(
-				unary.Write(ctx, db, 10*telem.SecondTS, telem.NewSeriesSecondsTSV(10)),
+				WriteUnary(ctx, db, 10*telem.SecondTS, telem.NewSeriesSecondsTSV(10)),
 			).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			db = MustOpen(unary.Open(ctx, cfg))

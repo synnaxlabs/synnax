@@ -102,7 +102,7 @@ var _ = Describe("Place", func() {
 				db.SetIndex(idx.Index())
 			}
 			for _, d := range [][2]int{{12, 18}, {20, 27}, {30, 33}} {
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					db,
 					telem.TimeStamp(d[0])*telem.SecondTS,

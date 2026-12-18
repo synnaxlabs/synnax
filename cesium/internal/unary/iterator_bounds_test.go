@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -57,25 +58,25 @@ var _ = Describe("Iterator at an edge of its bounds", func() {
 			Instrumentation: PanicLogger(),
 		}))
 		db.SetIndex(indexDB.Index())
-		Expect(unary.Write(
+		Expect(testutil.WriteUnary(
 			ctx,
 			indexDB,
 			10*telem.SecondTS,
 			telem.NewSeriesSecondsTSV(10, 11, 12),
 		)).To(Succeed())
-		Expect(unary.Write(
+		Expect(testutil.WriteUnary(
 			ctx,
 			db,
 			10*telem.SecondTS,
 			telem.NewSeriesV[int64](1, 2, 3),
 		)).To(Succeed())
-		Expect(unary.Write(
+		Expect(testutil.WriteUnary(
 			ctx,
 			indexDB,
 			20*telem.SecondTS,
 			telem.NewSeriesSecondsTSV(20, 21, 22),
 		)).To(Succeed())
-		Expect(unary.Write(
+		Expect(testutil.WriteUnary(
 			ctx,
 			db,
 			20*telem.SecondTS,
@@ -97,7 +98,7 @@ var _ = Describe("Iterator at an edge of its bounds", func() {
 	It("Should read the first domain after a Prev at the start", func(
 		ctx SpecContext,
 	) {
-		i := MustOpen(db.OpenIterator(unary.IterRange(bounds)))
+		i := MustOpen(db.OpenIterator(unary.IteratorConfig{Bounds: bounds}))
 		Expect(i.SeekFirst(ctx)).To(BeTrue())
 		Expect(i.Next(ctx, 11*telem.Second)).To(BeTrue())
 		Expect(values(i)).To(Equal([]int64{1, 2, 3, 4}))
@@ -109,7 +110,7 @@ var _ = Describe("Iterator at an edge of its bounds", func() {
 	It("Should read the last domain after a Next at the end", func(
 		ctx SpecContext,
 	) {
-		i := MustOpen(db.OpenIterator(unary.IterRange(bounds)))
+		i := MustOpen(db.OpenIterator(unary.IteratorConfig{Bounds: bounds}))
 		Expect(i.SeekLast(ctx)).To(BeTrue())
 		Expect(i.Prev(ctx, 11*telem.Second)).To(BeTrue())
 		Expect(values(i)).To(Equal([]int64{3, 4, 5, 6}))

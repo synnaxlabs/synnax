@@ -70,7 +70,7 @@ var _ = Describe("Unary racing", func() {
 			Describe("Multiple deletes", func() {
 				Specify("Overlapping regions – index", func(ctx SpecContext) {
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -91,7 +91,7 @@ var _ = Describe("Unary racing", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							dataDB,
 							10*telem.SecondTS,
