@@ -148,10 +148,9 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 // stored data there.
 func (e *clockEntry) config(leader *clockMember) cesium.WriterConfig {
 	return cesium.WriterConfig{
-		Channels: leader.keys,
-		Clock:    e.clock,
-		Start:    max(e.end, leader.end),
-		Holder:   leader.subject,
+		Groups: []cesium.Group{{Index: e.clock, Keys: leader.keys}},
+		Start:  max(e.end, leader.end),
+		Holder: leader.subject,
 	}
 }
 

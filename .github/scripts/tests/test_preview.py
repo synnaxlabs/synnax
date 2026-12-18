@@ -417,7 +417,7 @@ WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
 
 class TestWorkflowSwitch:
     """Tests that the Driver and the devices join a deploy only when PREVIEW_DEVICES is
-    on and a Driver is found."""
+    on or the pull request has the preview/devices label, and a Driver is found."""
 
     @pytest.fixture
     def jobs(self) -> dict[str, Any]:
@@ -438,15 +438,37 @@ class TestWorkflowSwitch:
     def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
         return next(s for s in job["steps"] if match in yaml.safe_dump(s))
 
-    def test_should_read_the_switch_from_the_variable(
+    def test_should_read_the_switch_from_the_variable_or_the_label(
         self, build: dict[str, Any], deploy: dict[str, Any]
     ) -> None:
         for job in (build, deploy):
-            assert job["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
+            assert " ".join(job["env"]["DEVICES"].split()) == (
+                "${{ vars.PREVIEW_DEVICES == 'true' || "
+                "contains(github.event.pull_request.labels.*.name, "
+                "'preview/devices') }}"
+            )
 
     def test_should_get_the_driver_only_when_on(self, build: dict[str, Any]) -> None:
         step = self.step(build, "preview_driver.sh")
         assert step["if"] == "env.DEVICES == 'true'"
+
+    def test_should_build_the_core_when_on(self, build: dict[str, Any]) -> None:
+        step = self.step(build, "Copy the Core image of main")
+        assert step["if"].endswith("env.DEVICES != 'true'")
+
+    def test_should_redeploy_when_the_devices_label_changes(
+        self, build: dict[str, Any]
+    ) -> None:
+        condition = " ".join(build["if"].split())
+        assert "github.event.action != 'unlabeled' &&" not in condition
+        assert "github.event.label.name == 'preview/devices'" in condition
+        assert "github.event.pull_request.state == 'open'" in condition
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        group = " ".join(workflow["concurrency"]["group"].split())
+        assert (
+            "!(github.event.pull_request.state == 'open' && "
+            "github.event.label.name == 'preview/devices')"
+        ) in group
 
     def test_should_embed_the_driver_only_when_found(
         self, build: dict[str, Any]
@@ -625,11 +647,14 @@ class TestSeed:
             if ast.unparse(c.func) == "client.tasks.configure"
             and isinstance(c.args[0], ast.Call)
         ]
-        assert configured == [
-            "opcua.ReadTask",
-            "modbus.ReadTask",
+        assert sorted(configured) == [
             "http.ReadTask",
+            "modbus.ReadTask",
             "mqtt.ReadTask",
+            "opcua.ReadTask",
+            "sy.labjack.ReadTask",
+            "sy.ni.AnalogReadTask",
+            "sy.ni.DigitalReadTask",
         ]
 
     def test_should_tell_reviewers_to_start_the_tasks(self) -> None:

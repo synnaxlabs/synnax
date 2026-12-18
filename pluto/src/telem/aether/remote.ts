@@ -134,10 +134,16 @@ interface Conversion<V> {
   convert: (series: Series) => V;
 }
 
-// A boolean reads as 0 or 1, and an int64 as its nearest number.
+// A boolean reads as 0 or 1, an int64 as its nearest number, and bytes as the number
+// that their text spells.
 const NUMBER: Conversion<number> = {
   empty: NaN,
-  convert: (series) => Number(series.at(-1, true)),
+  convert: (series) =>
+    Number(
+      series.dataType.equals(DataType.BYTES)
+        ? series.asString(-1, true)
+        : series.at(-1, true),
+    ),
 };
 
 // Keeps variable density data types as text rather than coercing them to a number.
