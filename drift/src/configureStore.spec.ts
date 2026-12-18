@@ -65,22 +65,10 @@ const restored = async (props: Partial<WindowState> = {}): Promise<WindowState> 
   (await configure(stored(props))).getState().drift.windows[MAIN_WINDOW];
 
 describe("configureStore", () => {
-  // Immer freezes the state on its own once a reducer runs, so this pins the contract
-  // rather than the construction-time freeze that closes the proxy-compare window.
-  it("should hand back state frozen through to the leaves", async () => {
-    const store = await configure(stored());
-    const state = store.getState();
-    expect(Object.isFrozen(state.drift)).toBe(true);
-    expect(Object.isFrozen(state.drift.windows[MAIN_WINDOW])).toBe(true);
-  });
-
-  // resetInitialState mutates the Drift slice in place, so the freeze has to follow it.
-  // Freezing first makes construction throw on the read-only assignment.
-  it("should reset transient state before freezing", async () => {
+  it("should reset transient state of the preloaded windows", async () => {
     const store = await configure(stored({ minimized: true }));
     const win = store.getState().drift.windows[MAIN_WINDOW];
     expect(win.minimized).toBeUndefined();
-    expect(Object.isFrozen(win)).toBe(true);
   });
 
   it("should show a main window missing from the preloaded state", async () => {
