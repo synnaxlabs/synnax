@@ -158,13 +158,11 @@ func (p *latePair) open(ctx context.Context, start int, bounded, stored bool) bo
 			p.writers[i] = append(
 				p.writers[i],
 				&latePartWriter{
-					partLoadWriter: partLoadWriter{
-						r:      r,
-						w:      w,
-						start:  start,
-						stored: stored,
-					},
-					next: start,
+					r:      r,
+					w:      w,
+					start:  start,
+					stored: stored,
+					next:   start,
 				},
 			)
 		}
