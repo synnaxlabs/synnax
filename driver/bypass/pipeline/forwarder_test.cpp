@@ -2051,6 +2051,7 @@ TEST(ForwarderTest, CancelsABlockedWriteAtTheDrainTimeout) {
         {.channels = {1}},
         {.drain_timeout = 100 * x::telem::MILLISECOND}
     );
+    ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_NIL(forwarder.write(frame(1)));
     const auto start = std::chrono::steady_clock::now();
