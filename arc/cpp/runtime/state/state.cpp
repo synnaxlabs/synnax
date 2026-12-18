@@ -341,6 +341,10 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
+void State::set_reserved(const x::telem::Timestamp last) {
+    this->channel->set_reserved(last);
+}
+
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     const auto highest = this->channel->flush_into(out, now);
