@@ -4592,6 +4592,33 @@ var _ = Describe("Task", func() {
 			Expect(w.Close()).To(Succeed())
 			return ok
 		}
+		// writeSignal writes v to the virtual channel ch.
+		writeSignal := func(ctx context.Context, ch *channel.Channel, v uint8) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		// startWatched opens a streamer on keys, then starts a task that runs prog.
+		// Both close on cleanup.
+		startWatched := func(
+			ctx context.Context,
+			prog arc.Text,
+			bufferSize int,
+			keys ...channel.Key,
+		) <-chan framer.StreamerResponse {
+			GinkgoHelper()
+			responses, closeStreamer := openTestStreamer(ctx, keys, bufferSize)
+			DeferCleanup(closeStreamer)
+			t := newTask(ctx, newTextFactory(ctx, prog))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
+			return responses
+		}
 		variants := []struct {
 			name   string
 			create func(ctx context.Context, prefix string) writeCh
@@ -4643,34 +4670,12 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						w := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(200),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(w.Close()).To(Succeed()) }()
-						Expect(w.Write(sample(c, 99))).To(BeTrue())
+						Expect(writes(ctx, c, 200)).To(BeTrue())
 					},
 				)
 
@@ -4688,34 +4693,12 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						w := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(100),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(w.Close()).To(Succeed()) }()
-						Expect(w.Write(sample(c, 99))).To(BeFalse())
+						Expect(writes(ctx, c, 100)).To(BeFalse())
 					},
 				)
 
@@ -4732,34 +4715,12 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						w := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(254),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(w.Close()).To(Succeed()) }()
-						Expect(w.Write(sample(c, 99))).To(BeFalse())
+						Expect(writes(ctx, c, 254)).To(BeFalse())
 					},
 				)
 
@@ -4779,49 +4740,20 @@ var _ = Describe("Task", func() {
 						`, c1.ch.Name, c1.ch.Name, c2.ch.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
+						responses := startWatched(
 							ctx,
-							channel.Keys{c1.ch.Key(), c2.ch.Key()},
+							prog,
 							2,
+							c1.ch.Key(),
+							c2.ch.Key(),
 						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						wA := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c1),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(150),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(wA.Close()).To(Succeed()) }()
-						Expect(wA.Write(sample(c1, 99))).To(BeFalse())
+						Expect(writes(ctx, c1, 150)).To(BeFalse())
 
-						wB := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c2),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(150),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(wB.Close()).To(Succeed()) }()
-						Expect(wB.Write(sample(c2, 99))).To(BeTrue())
+						Expect(writes(ctx, c2, 150)).To(BeTrue())
 					},
 				)
 
@@ -4839,16 +4771,7 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
@@ -4888,35 +4811,12 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name, triggerCh.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(func() bool {
 							return writes(ctx, c, 150)
@@ -4953,37 +4853,14 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name, triggerCh.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
 						Expect(writes(ctx, c, 100)).To(BeFalse())
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(func() bool {
 							return writes(ctx, c, 100)
@@ -5059,21 +4936,7 @@ var _ = Describe("Task", func() {
 							300*time.Millisecond,
 						).ShouldNot(Receive())
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(responses).Should(Receive(&fr))
 						Expect(fr.Frame.Get(c.ch.Key()).Len()).To(BeEquivalentTo(1))
@@ -5140,52 +5003,15 @@ var _ = Describe("Task", func() {
 						))
 						defer func() { Expect(operator.Close()).To(Succeed()) }()
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							50,
-						)
-						defer closeStreamer()
+						responses := startWatched(ctx, prog, 50, c.ch.Key())
 
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
-
-						startW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							startW.Write(frame.NewUnary(
-								startCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(startW.Close()).To(Succeed())
+						writeSignal(ctx, startCh, 1)
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 						Expect(operator.Write(sample(c, 0))).To(BeFalse())
 
-						releaseW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{releaseCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							releaseW.Write(frame.NewUnary(
-								releaseCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(releaseW.Close()).To(Succeed())
+						writeSignal(ctx, releaseCh, 1)
 
 						Eventually(func() bool {
 							return MustSucceed(operator.Write(sample(c, 0)))
@@ -5222,35 +5048,12 @@ var _ = Describe("Task", func() {
 						`, c.ch.Name, triggerCh.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.ch.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(responses).Should(Receive(&fr))
 						Expect(fr.Frame.Get(c.ch.Key()).Len()).To(BeEquivalentTo(1))
@@ -5269,68 +5072,23 @@ var _ = Describe("Task", func() {
 						startSignal := createVirtualCh(ctx, "bb_start", telem.Uint8T)
 						prog := bangBangProg(c1.ch, c2.ch, stopSignal, startSignal)
 
-						responses, closeStreamer := openTestStreamer(
+						responses := startWatched(
 							ctx,
-							channel.Keys{c1.ch.Key(), c2.ch.Key()},
+							prog,
 							20,
+							c1.ch.Key(),
+							c2.ch.Key(),
 						)
-						defer closeStreamer()
 
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
-
-						startW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							startW.Write(frame.NewUnary(
-								startSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(startW.Close()).To(Succeed())
+						writeSignal(ctx, startSignal, 1)
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						clearW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							clearW.Write(frame.NewUnary(
-								startSignal.Key(),
-								telem.NewSeriesV[uint8](0),
-							)),
-						).To(BeTrue())
-						Expect(clearW.Close()).To(Succeed())
+						writeSignal(ctx, startSignal, 0)
 						time.Sleep(100 * time.Millisecond)
 
-						stopW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{stopSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							stopW.Write(frame.NewUnary(
-								stopSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(stopW.Close()).To(Succeed())
+						writeSignal(ctx, stopSignal, 1)
 
 						for _, c := range []writeCh{c1, c2} {
 							Eventually(func() bool {
@@ -5349,51 +5107,20 @@ var _ = Describe("Task", func() {
 						startSignal := createVirtualCh(ctx, "bb2_start", telem.Uint8T)
 						prog := bangBangProg(c1.ch, c2.ch, stopSignal, startSignal)
 
-						responses, closeStreamer := openTestStreamer(
+						responses := startWatched(
 							ctx,
-							channel.Keys{c1.ch.Key(), c2.ch.Key()},
+							prog,
 							20,
+							c1.ch.Key(),
+							c2.ch.Key(),
 						)
-						defer closeStreamer()
 
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
-
-						startW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							startW.Write(frame.NewUnary(
-								startSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(startW.Close()).To(Succeed())
+						writeSignal(ctx, startSignal, 1)
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						stopW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{stopSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							stopW.Write(frame.NewUnary(
-								stopSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(stopW.Close()).To(Succeed())
+						writeSignal(ctx, stopSignal, 1)
 
 						for _, c := range []writeCh{c1, c2} {
 							Eventually(func() bool {
