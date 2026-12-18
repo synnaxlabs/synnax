@@ -64,7 +64,8 @@ const Connect = ({
     }
     addStatus({
       variant: "warning",
-      message: `Failed to connect to ${server.name}`,
+      name: server.name,
+      message: "Failed to connect to server",
       description: failure,
     });
     return true;

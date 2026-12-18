@@ -37,6 +37,8 @@ describe("retrieveGrantItems", () => {
     const items = await Secret.retrieveGrantItems(client, {
       certificates: [cert.key, undefined],
     });
+    if (cert.source !== "stored" || cert.privateKey == null)
+      throw new Error("the certificate has no private key secret");
     expect(items).toEqual({ secrets: [cert.privateKey], certificates: [] });
   });
 
