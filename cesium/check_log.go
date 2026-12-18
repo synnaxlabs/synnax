@@ -632,7 +632,22 @@ func (c *checker) cutEntry(
 	for _, of := range ofs {
 		n = min(n, falling(of))
 	}
-	ts := make([]*log.Tombstone, 0, len(keys)*n)
+	timed, ts := lastTombstones(keys, clock, ofs, n)
+	if err = d.Log(ts); err != nil {
+		return nil, 0, err
+	}
+	return timed, n, nil
+}
+
+// lastTombstones returns the Tombstones of the last n spans of each of keys from ofs,
+// last span first, and the keys other than clock that they cut.
+func lastTombstones(
+	keys []ChannelKey,
+	clock ChannelKey,
+	ofs [][]*log.Tombstone,
+	n int,
+) (timed []ChannelKey, ts []*log.Tombstone) {
+	ts = make([]*log.Tombstone, 0, len(keys)*n)
 	for i, of := range ofs {
 		of = slices.DeleteFunc(
 			slices.Clone(of[len(of)-n:]),
@@ -644,10 +659,7 @@ func (c *checker) cutEntry(
 		}
 		ts = append(ts, of...)
 	}
-	if err = d.Log(ts); err != nil {
-		return nil, 0, err
-	}
-	return timed, n, nil
+	return timed, ts
 }
 
 // falling returns how many of the last spans of an entry can cut a key in it, from of,
