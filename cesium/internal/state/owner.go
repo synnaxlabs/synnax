@@ -254,6 +254,18 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
+// FinishRestart publishes the deferred first entry after EndReplay and before Run.
+// Readers see its cuts and seals in one publication.
+func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
+	defer s.pushDead()
+	if err := s.core.apply(sequence, records); err != nil {
+		s.core.count.end()
+		return err
+	}
+	s.endReplay()
+	return nil
+}
+
 // Replayed returns the snapshot of the state that Replay built. Call it only before
 // Run.
 func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
