@@ -108,9 +108,9 @@ var _ = Describe("Preloads", func() {
 		MustSucceed(s.Snapshot())
 		records[6] = nil
 	}
-	// needs returns the Needs of keys at stamp alone.
-	needs := func(stamp telem.TimeStamp, keys ...uint32) state.Needs {
-		return state.Needs{Keys: keys, First: stamp, Last: stamp}
+	// needs returns the Needs of keys at stamp 20 alone, the stamp of each commit.
+	needs := func(keys ...uint32) state.Needs {
+		return state.Needs{Keys: keys, First: 20, Last: 20}
 	}
 	// writer writes key 6 from start against the stored stamps of clock 5.
 	writer := func(start int64) state.WriterConfig {
@@ -133,7 +133,7 @@ var _ = Describe("Preloads", func() {
 		records[6] = nil
 		w := MustSucceed(s.OpenWriter(context.Background(), writer(20)))
 		Expect(w.Close()).To(Succeed())
-		Expect(loads).To(HaveExactElements(needs(20, 6), needs(20, 6)))
+		Expect(loads).To(HaveExactElements(needs(6), needs(6)))
 	})
 
 	It("Should load nothing for a step after the last stamp of a key", func() {
@@ -236,7 +236,7 @@ var _ = Describe("Preloads", func() {
 			after = func() { parted(6) }
 			Expect(w.Commit(nil, inner())).Error().To(Succeed())
 			Expect(loads).To(HaveExactElements(
-				needs(20, 5, 6), needs(20, 5, 6), needs(20, 5, 6),
+				needs(5, 6), needs(5, 6), needs(5, 6),
 			))
 		})
 
@@ -244,7 +244,7 @@ var _ = Describe("Preloads", func() {
 			func() {
 				after = kill
 				Expect(w.Commit(nil, inner())).Error().To(Succeed())
-				Expect(loads).To(HaveExactElements(needs(20, 5, 6), needs(20, 5, 6)))
+				Expect(loads).To(HaveExactElements(needs(5, 6), needs(5, 6)))
 			})
 
 		It("Should load from the first stamp to the last of every record of a commit",
@@ -297,7 +297,7 @@ var _ = Describe("Preloads", func() {
 			after = func() { parted(7) }
 			Expect(w.TakeClock(ctx, 20, 4)).To(Succeed())
 			Expect(loads).To(HaveExactElements(
-				needs(20, 5), needs(20, 5), needs(20, 5),
+				needs(5), needs(5), needs(5),
 			))
 		})
 	})
@@ -324,7 +324,7 @@ var _ = Describe("Preloads", func() {
 				commit(1, 2, 0, 40, 40, slot(id, 16)),
 			)).Error().To(Succeed())
 			Expect(loads).To(HaveExactElements(
-				needs(20, 5, 6),
+				needs(5, 6),
 				state.Needs{Keys: []uint32{5, 6}, First: 20, Last: 40},
 			))
 		},
@@ -348,7 +348,7 @@ var _ = Describe("Preloads", func() {
 			Expect(w.HandTo(ctx, to)).To(BeTrue())
 			Expect(to.Unclaimed(5)).To(Succeed())
 			Expect(to.Unclaimed(6)).To(Succeed())
-			both := needs(20, 5, 6)
+			both := needs(5, 6)
 			Expect(loads).To(HaveExactElements(both, both, both))
 		})
 })
