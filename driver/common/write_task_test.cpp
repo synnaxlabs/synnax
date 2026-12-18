@@ -1305,6 +1305,53 @@ TEST(TestCommonWriteTask, RepeatedWarningLogsOnce) {
     ASSERT_TRUE(w.task->stop("stop", true));
 }
 
+/// @brief it should log each command that the task sends, after the name of its
+/// channel, with the result of the write.
+TEST(TestCommonWriteTask, LogsEachCommandWithItsResult) {
+    x::breaker::Breaker cancel;
+    InfoSink log;
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(1, x::telem::Series(std::uint8_t{1}, x::telem::UINT8_T));
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = "heater";
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    WriteTask write_task(
+        t,
+        create_context(),
+        x::breaker::Config{.name = "test"},
+        std::make_unique<MockSink>(
+            x::telem::Rate(0),
+            std::vector<Sink::Output>{
+                {.command = 1, .data_type = x::telem::UINT8_T, .name = "valve"},
+            },
+            false,
+            writes
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(
+        log.count("heater (" + t.key.to_string() + "): sent valve=1: ok"),
+        1
+    );
+    ASSERT_TRUE(write_task.stop("stop", true));
+}
+
+/// @brief it should log a command whose write failed, with the error.
+TEST(TestCommonWriteTask, LogsFailedCommandWithItsError) {
+    x::breaker::Breaker cancel;
+    InfoSink log;
+    SkippingWrite w({2});
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    const x::errors::Error err(errors::TEMPORARY_HARDWARE_ERROR, "device unreachable");
+    ASSERT_EVENTUALLY_GE(log.count("sent channel 1=2: failed: " + err.message()), 1);
+    ASSERT_TRUE(w.task->stop("stop", true));
+}
+
 /// @brief a sink whose hardware a spec loses and gets back.
 class HoldingSink final : public Sink {
     std::mutex mu;
