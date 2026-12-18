@@ -186,15 +186,13 @@ class Drainer {
     /// channel whose index the Core does not have.
     /// @returns true if it removed a channel.
     bool prune(Header &header) const;
-    /// @returns the index channels of each time group of header that the Core does
-    /// not get as channels of header, or nullopt when the header has no time groups
-    /// or a channel of a group has no index. Each index appears under its first group.
-    [[nodiscard]] std::
-        pair<std::optional<std::vector<std::vector<std::uint32_t>>>, x::errors::Error>
-        group_indexes(const Header &header) const;
+    /// @returns the index channels of each time group of header, as
+    /// spool::group_indexes gives them, or none when header has no time groups.
+    [[nodiscard]] std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
+    group_indexes(const Header &header) const;
     /// @brief writes fr, whose times name the time groups of reader by position, to a
-    /// writer that opened on header. When each group of header has an index, the time
-    /// of each group goes under its indexes, as open_writer opened the writer.
+    /// writer that opened on header. The time of each group with an index goes under
+    /// its indexes, as open_writer opened the writer.
     /// @param map the position in header of each time group of reader, from group_map.
     [[nodiscard]] x::errors::Error write_placed(
         synnax::framer::Writer &writer,

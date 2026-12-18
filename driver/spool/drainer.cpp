@@ -85,9 +85,9 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
 
 }
 
-std::pair<std::optional<std::vector<std::vector<std::uint32_t>>>, x::errors::Error>
+std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
 Drainer::group_indexes(const Header &header) const {
-    if (header.time_groups.empty()) return {std::nullopt, x::errors::NIL};
+    if (header.time_groups.empty()) return {{}, x::errors::NIL};
     std::vector<std::uint32_t> unknown;
     for (const auto key: header.channels)
         if (!this->index_of.contains(key)) unknown.push_back(key);
@@ -97,14 +97,13 @@ Drainer::group_indexes(const Header &header) const {
             {},
             this->canceler
         );
-        if (err) return {std::nullopt, err};
+        if (err) return {{}, err};
         for (const auto &ch: found)
             this->index_of[ch.key] = ch.is_index ? ch.key : ch.index;
     }
     return {
         spool::group_indexes(
             header.time_groups,
-            header.channels,
             [this](const std::uint32_t key) -> std::uint32_t {
                 const auto it = this->index_of.find(key);
                 return it == this->index_of.end() ? 0 : it->second;
@@ -125,8 +124,7 @@ x::errors::Error Drainer::write_placed(
     const auto placed = remap(fr, map);
     const auto [indexes, err] = this->group_indexes(header);
     if (err) return err;
-    if (!indexes) return writer.write(placed);
-    return writer.write(place_times(placed, *indexes));
+    return writer.write(place_times(placed, indexes));
 }
 
 Drainer::Removed &Drainer::Removed::operator+=(const Removed &other) {
@@ -312,15 +310,14 @@ bool Drainer::prune(Header &header) const {
 
 std::pair<synnax::framer::Writer, x::errors::Error>
 Drainer::open_writer(const Header &header, const x::telem::Timestamp start) const {
-    // A group whose channels have an index drains in the form of a writer of that
-    // index. The Core checks it by range, so it lands before samples that a writer
-    // stored later, as a writer of time groups cannot.
+    // Each group's index is among the keys, as the clock of its group, so the Core
+    // checks the drain by the range of the index. It lands before samples that a live
+    // writer stored later, as a writer with no index of its groups cannot.
     const auto [indexes, err] = this->group_indexes(header);
     if (err) return {synnax::framer::Writer(), err};
     auto channels = header.channels;
-    if (indexes)
-        for (const auto &group: *indexes)
-            channels.insert(channels.end(), group.begin(), group.end());
+    for (const auto &missing: missing_indexes(header.channels, indexes))
+        channels.push_back(missing.index);
     return this->cfg.client->telem.open_writer(
         {
             .channels = channels,
@@ -335,8 +332,7 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
             .mode = synnax::framer::PersistOnly,
             .enable_auto_commit = false,
             .err_on_unauthorized = true,
-            .time_groups = indexes ? std::vector<std::vector<std::uint32_t>>{}
-                                   : header.time_groups,
+            .time_groups = header.time_groups,
         },
         this->canceler
     );

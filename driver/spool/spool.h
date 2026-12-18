@@ -171,23 +171,35 @@ std::vector<std::uint32_t> group_map(const Header &from, const Header &to);
 /// x::telem::NO_GROUP.
 x::telem::Frame remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map);
 
-/// @brief the index channels of the time groups of a writer, for a writer that opens
-/// in index form: the index of each group among its keys, and the time of the group as
-/// the series of each index.
-/// @param channels the channels of the writer. An index among them is not repeated.
+/// @brief the index channels of the time groups of a writer. A writer that drains or
+/// replays time groups keeps each group's index among its keys, as the clock of the
+/// group, so the Core checks the write by the range of the index.
 /// @param index_of returns the index of a channel, the channel itself for an index, or
 /// 0 when the channel has no index or is unknown.
-/// @returns the indexes of each group of time_groups, each index under its first
-/// group, or nullopt when time_groups is empty or a channel of a group has no index.
-std::optional<std::vector<std::vector<std::uint32_t>>> group_indexes(
+/// @returns the distinct indexes of the channels of each group of time_groups, with no
+/// index for a group whose channels have none.
+std::vector<std::vector<std::uint32_t>> group_indexes(
     const std::vector<std::vector<std::uint32_t>> &time_groups,
-    const std::vector<std::uint32_t> &channels,
     const std::function<std::uint32_t(std::uint32_t)> &index_of
 );
 
-/// @returns a shallow copy of fr with the time of each group of fr under each index of
-/// the group in indexes, from group_indexes, and with no times. An index that fr
-/// already holds keeps its series.
+/// @brief an index that a writer adds to its keys, and the first time group that it
+/// times.
+struct GroupIndex {
+    std::uint32_t group;
+    std::uint32_t index;
+};
+
+/// @returns each index of indexes, from group_indexes, that channels does not hold,
+/// once, with the first group that it times.
+std::vector<GroupIndex> missing_indexes(
+    const std::vector<std::uint32_t> &channels,
+    const std::vector<std::vector<std::uint32_t>> &indexes
+);
+
+/// @returns a shallow copy of fr with the time of each group that has an index in
+/// indexes, from group_indexes, as the series of each of those indexes. An index that
+/// fr already holds keeps its series. A group with no index keeps its time.
 x::telem::Frame place_times(
     const x::telem::Frame &fr,
     const std::vector<std::vector<std::uint32_t>> &indexes

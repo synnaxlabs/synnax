@@ -8774,10 +8774,13 @@ TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfAnOutageThroughTheBacklogWrit
     }
 }
 
-/// @brief it should open the backlog writer of an outage in index form when each time
-/// group has an index, so the Core takes it behind a live writer of that index, and
-/// put the time of each group under its index.
-TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageInIndexFormThroughTheBacklog) {
+/// @brief it should open the backlog writer of an outage with its time groups and the
+/// index of each group among its keys, so the Core takes it behind a live writer of
+/// that index, and put the time of each group under its index.
+TEST_F(
+    ForwarderSpoolTest,
+    SendsTheTimeGroupsOfAnOutageWithTheirIndexesThroughTheBacklog
+) {
     const auto server = factory({freighter::UNREACHABLE});
     Forwarder forwarder(
         server,
@@ -8803,7 +8806,10 @@ TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageInIndexFormThroughTheBack
         server->persist_only_configs.at(0).channels,
         (std::vector<synnax::channel::Key>{1, 2, 3, 11, 12})
     );
-    EXPECT_TRUE(server->persist_only_configs.at(0).time_groups.empty());
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1}, {2}, {3}})
+    );
     const auto &fr = server->persisted->at(0);
     EXPECT_EQ(*fr.channels, (std::vector<synnax::channel::Key>{1, 2, 3, 11, 12}));
     EXPECT_TRUE(fr.times == nullptr || fr.times->empty());
@@ -8812,9 +8818,9 @@ TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageInIndexFormThroughTheBack
     EXPECT_EQ(fr.at<std::int64_t>(12, 0), 1001);
 }
 
-/// @brief it should open the backlog writer of an outage with its time groups when a
-/// channel of a group has no index.
-TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageWhenAGroupHasNoIndex) {
+/// @brief it should keep the time of a group with no index, and put the time of each
+/// other group under its index.
+TEST_F(ForwarderSpoolTest, SendsTheTimeOfAGroupWithNoIndexOfAnOutage) {
     const auto server = factory({freighter::UNREACHABLE});
     Forwarder forwarder(
         server,
@@ -8838,15 +8844,19 @@ TEST_F(ForwarderSpoolTest, SendsTheTimeGroupsOfAnOutageWhenAGroupHasNoIndex) {
     ASSERT_EQ(server->persist_only_configs.size(), 1);
     EXPECT_EQ(
         server->persist_only_configs.at(0).channels,
-        (std::vector<synnax::channel::Key>{1, 2, 3})
+        (std::vector<synnax::channel::Key>{1, 2, 3, 11, 13})
     );
     EXPECT_EQ(
-        times_of(server->persisted->at(0)),
-        (std::vector<std::pair<std::uint32_t, std::int64_t>>{
-            {0, 1000},
-            {1, 1001},
-            {2, 1002},
-        })
+        server->persist_only_configs.at(0).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1}, {2}, {3}})
+    );
+    const auto &fr = server->persisted->at(0);
+    EXPECT_EQ(*fr.channels, (std::vector<synnax::channel::Key>{1, 2, 3, 11, 13}));
+    EXPECT_EQ(fr.at<std::int64_t>(11, 0), 1000);
+    EXPECT_EQ(fr.at<std::int64_t>(13, 0), 1002);
+    EXPECT_EQ(
+        times_of(fr),
+        (std::vector<std::pair<std::uint32_t, std::int64_t>>{{1, 1001}})
     );
 }
 

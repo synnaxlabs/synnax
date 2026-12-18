@@ -894,23 +894,33 @@ remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map) {
     return out;
 }
 
-std::optional<std::vector<std::vector<std::uint32_t>>> group_indexes(
+std::vector<std::vector<std::uint32_t>> group_indexes(
     const std::vector<std::vector<std::uint32_t>> &time_groups,
-    const std::vector<std::uint32_t> &channels,
     const std::function<std::uint32_t(std::uint32_t)> &index_of
 ) {
-    if (time_groups.empty()) return std::nullopt;
-    const std::unordered_set<std::uint32_t> held(channels.begin(), channels.end());
-    std::unordered_set<std::uint32_t> placed;
     std::vector<std::vector<std::uint32_t>> indexes(time_groups.size());
     for (std::size_t g = 0; g < time_groups.size(); g++)
         for (const auto key: time_groups[g]) {
             const auto index = index_of(key);
-            if (index == 0) return std::nullopt;
-            if (held.contains(index) || !placed.insert(index).second) continue;
-            indexes[g].push_back(index);
+            if (index != 0 && std::ranges::find(indexes[g], index) == indexes[g].end())
+                indexes[g].push_back(index);
         }
     return indexes;
+}
+
+std::vector<GroupIndex> missing_indexes(
+    const std::vector<std::uint32_t> &channels,
+    const std::vector<std::vector<std::uint32_t>> &indexes
+) {
+    std::unordered_set<std::uint32_t> held(channels.begin(), channels.end());
+    std::vector<GroupIndex> missing;
+    for (std::size_t g = 0; g < indexes.size(); g++)
+        for (const auto index: indexes[g])
+            if (held.insert(index).second)
+                missing.push_back(
+                    {.group = static_cast<std::uint32_t>(g), .index = index}
+                );
+    return missing;
 }
 
 x::telem::Frame place_times(
@@ -923,7 +933,10 @@ x::telem::Frame place_times(
         out.emplace(fr.channels->at(i), fr.series->at(i).shallow_copy());
     if (times == 0) return out;
     for (const auto &time: *fr.times) {
-        if (time.group >= indexes.size()) continue;
+        if (time.group >= indexes.size() || indexes[time.group].empty()) {
+            out.emplace_time(time.group, time.series.shallow_copy());
+            continue;
+        }
         for (const auto index: indexes[time.group])
             if (!out.contains(index)) out.emplace(index, time.series.shallow_copy());
     }

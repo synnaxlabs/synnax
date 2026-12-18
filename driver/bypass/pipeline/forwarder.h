@@ -256,7 +256,8 @@ using ChannelIndexes = std::function<
     std::unordered_map<std::uint32_t, std::uint32_t>()>;
 
 /// @brief a writer that sends frames whose times name time groups to a Core writer
-/// that opened in index form: the time of each group goes under its indexes.
+/// that holds the index of each group among its keys: the time of each group with an
+/// index goes under its indexes.
 class PlacedTimes final : public ::driver::pipeline::Writer {
     std::unique_ptr<::driver::pipeline::Writer> inner;
     std::vector<std::vector<std::uint32_t>> indexes;
@@ -368,8 +369,8 @@ struct ForwarderConfig {
     /// or a failed read, skips one frame per reopen.
     ReadStored read_stored;
     /// @brief the index of each channel of the writer. A writer that sends spooled
-    /// frames before the frames of the live writer opens in index form when each time
-    /// group has an index. Null opens it with the time groups.
+    /// frames before the frames of the live writer holds the index of each time group
+    /// among its keys. Null opens it with the time groups alone.
     ChannelIndexes channel_indexes;
     /// @brief keeps the channels of a frame that the forwarder may write, before the
     /// frame goes to the spool, and before a write queues it while the Core is
@@ -2252,49 +2253,45 @@ class Forwarder {
     }
 
     /// @brief opens a writer that sends spooled frames at a start before the frames of
-    /// the live writer. When each time group of config has an index, it opens in index
-    /// form, since the Core refuses a writer of time groups that starts before the
-    /// samples of an index that the writer does not write.
+    /// the live writer. It holds the index of each time group of config among its
+    /// keys, as the clock of the group, since the Core refuses a writer that starts
+    /// before the samples of an index of its groups that it does not write.
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_spooled(
         synnax::framer::WriterConfig config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) {
-        std::optional<std::vector<std::vector<std::uint32_t>>> indexes;
-        if (this->channel_indexes != nullptr && !config.time_groups.empty()) {
-            const auto known = this->channel_indexes();
-            indexes = spool::group_indexes(
-                config.time_groups,
-                config.channels,
-                [&known](const std::uint32_t key) -> std::uint32_t {
-                    const auto it = known.find(key);
-                    return it == known.end() ? 0 : it->second;
-                }
-            );
-        }
-        if (!indexes) return this->server->open_writer(config, canceler);
+        if (this->channel_indexes == nullptr || config.time_groups.empty())
+            return this->server->open_writer(config, canceler);
+        const auto known = this->channel_indexes();
+        auto indexes = spool::group_indexes(
+            config.time_groups,
+            [&known](const std::uint32_t key) -> std::uint32_t {
+                const auto it = known.find(key);
+                return it == known.end() ? 0 : it->second;
+            }
+        );
         const bool each = config.authorities.size() == config.channels.size() &&
                           config.authorities.size() > 1;
-        for (std::size_t g = 0; g < indexes->size(); g++)
-            for (const auto index: indexes->at(g)) {
-                if (each) {
-                    const auto first = std::ranges::find(
-                        config.channels,
-                        config.time_groups[g].front()
-                    );
-                    config.authorities.push_back(
-                        first == config.channels.end()
-                            ? config.authorities.front()
-                            : config.authorities[first - config.channels.begin()]
-                    );
-                }
-                config.channels.push_back(index);
+        for (const auto &[group, index]:
+             spool::missing_indexes(config.channels, indexes)) {
+            if (each) {
+                const auto first = std::ranges::find(
+                    config.channels,
+                    config.time_groups[group].front()
+                );
+                config.authorities.push_back(
+                    first == config.channels.end()
+                        ? config.authorities.front()
+                        : config.authorities[first - config.channels.begin()]
+                );
             }
-        config.time_groups.clear();
+            config.channels.push_back(index);
+        }
         auto [writer, err] = this->server->open_writer(config, canceler);
         if (err) return {nullptr, err};
         return {
-            std::make_unique<PlacedTimes>(std::move(writer), std::move(*indexes)),
+            std::make_unique<PlacedTimes>(std::move(writer), std::move(indexes)),
             x::errors::NIL,
         };
     }
