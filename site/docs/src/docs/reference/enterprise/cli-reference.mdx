@@ -70,8 +70,10 @@ Turns off TLS. Users still log in. Do not use it in production.
 
 <Field.Item name="--fips" env="SYNNAX_FIPS">
 
-Restricts password hashing to PBKDF2. The Core refuses passwords stored with another
-algorithm until an administrator sets them again.
+Refuses password hashes that NIST does not approve: Argon2id and bcrypt. The Core stores
+new passwords with PBKDF2 with or without this flag. Without it, the Core stores an
+Argon2id or bcrypt password again with PBKDF2 at the user's next login. With it, an
+administrator must set such a password again.
 
 </Field.Item>
 
@@ -89,7 +91,8 @@ Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
 Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
-stops. Use it for tests and development, not for production.
+stops. Use it for tests and development, not for production. Without `--password`, the
+Core prints a random root password to standard error at each start.
 
 </Field.Item>
 
@@ -176,10 +179,13 @@ The username of the root user. The Core applies it at every start. See
 
 </Field.Item>
 
-<Field.Item name="--password" type="string" default='"seldon"' env="SYNNAX_PASSWORD">
+<Field.Item name="--password" type="string" env="SYNNAX_PASSWORD">
 
-The password of the root user. At every start, the Core sets the root password to this
-value. See [the root user](/reference/enterprise/users#the-root-user).
+The password of the root user. When you set it, the Core sets the root password to this
+value at every start. Without it, a new Core writes a random password to the
+`root-password` file in its data directory, and an existing Core keeps its root
+password. A Core with `--mem` prints the random password to standard error and writes no
+file. See [the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 
@@ -201,14 +207,16 @@ portal. When `--license-key` is also set, the key wins. See
 
 <Field.Item name="--secrets-key" type="string" env="SYNNAX_SECRETS_KEY">
 
-The base64 key that encrypts stored secrets. Prefer the environment variable.
+The base64 key that encrypts stored secrets and password hashes. Without it, the Core
+cannot log anyone in. Prefer the environment variable.
 
 </Field.Item>
 
 <Field.Item name="--secrets-key-file" type="path" env="SYNNAX_SECRETS_KEY_FILE">
 
-A file that holds the base64 key that encrypts stored secrets. Defaults to `secrets.key`
-in the data directory.
+A file that holds the base64 key that encrypts stored secrets and password hashes.
+Without it, the Core cannot log anyone in. Defaults to `secrets.key` in the data
+directory.
 
 </Field.Item>
 
@@ -428,7 +436,6 @@ Example files:
   "node-cert": "node.crt",
   "node-key": "node.key",
   "username": "synnax",
-  "password": "seldon",
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
@@ -464,7 +471,7 @@ ca-cert: ca.crt
 node-cert: node.crt
 node-key: node.key
 username: synnax
-password: seldon
+# password: your-password
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
@@ -499,7 +506,7 @@ ca-cert = "ca.crt"
 node-cert = "node.crt"
 node-key = "node.key"
 username = "synnax"
-password = "seldon"
+# password = "your-password"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
@@ -685,7 +692,7 @@ The `update` command updates the Core to a new version. Run it as an administrat
 <UpdateCommand os="linux" target="release" />
 
 The command downloads the Core for the computer from the Synnax releases and checks its
-minisign and ML-DSA signatures. It does not install a file unless both are valid. To
+Ed25519 and ML-DSA signatures. It does not install a file unless both are valid. To
 update without internet access, download the binary on another computer and pass it with
 `--file`:
 

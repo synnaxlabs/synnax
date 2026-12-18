@@ -174,15 +174,17 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		e.stored.Add(ch.Key)
 	}
 	if e.state, err = state.Open(state.Config{
-		Versions: set.New[uint16](segmentVersion),
-		Version:  segmentVersion,
-		Append:   e.append,
-		Executor: e.exec,
-		OnHead:   e.onHead,
-		OnDead:   e.pushDead,
-		Bounds:   state.Bounds{Length: int64(o.fileSize)},
-		Now:      func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
-		After:    e.drained,
+		Versions:   set.New[uint16](segmentVersion),
+		Version:    segmentVersion,
+		Threshold:  o.gcCfg.Threshold,
+		EntryLimit: e.entryLimit,
+		Append:     e.append,
+		Executor:   e.exec,
+		OnHead:     e.onHead,
+		OnDead:     e.pushDead,
+		Bounds:     state.Bounds{Length: int64(o.fileSize)},
+		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
+		After:      e.drained,
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}

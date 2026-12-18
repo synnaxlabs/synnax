@@ -72,7 +72,7 @@ func install() (err error) {
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
-	if err = WriteConfig(); err != nil {
+	if err = WriteConfig(ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 
@@ -331,7 +331,7 @@ func (s *synnaxService) Execute(
 	}
 	changes <- status
 
-	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins)
+	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins, ConfigPath())
 	if err != nil {
 		return s.fail(err)
 	}

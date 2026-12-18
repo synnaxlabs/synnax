@@ -68,6 +68,36 @@ send_error(const Request &req, const Response &resp, const x::errors::Error &req
     if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
     return {status_err, msg};
 }
+
+/// @returns true when the sink may send a request again after its temporary failure:
+/// its endpoint is idempotent, it never reached the wire, or the server said that it
+/// did not act on it (408, 425, 429, or 503).
+bool resendable(const bool idempotent, const Response &resp) {
+    if (idempotent || !resp.sent) return true;
+    const auto code = resp.status_code;
+    return code == 408 || code == 425 || code == 429 || code == 503;
+}
+
+/// @returns what the device answered to a sent request: the status code and the start
+/// of the body, or the error of a request that got no response.
+std::string
+answer_of(const Request &req, const Response &resp, const x::errors::Error &req_err) {
+    auto text = req.describe() + " ";
+    if (req_err) return text + "failed: " + req_err.data();
+    text += std::to_string(resp.status_code);
+    if (!resp.body.empty()) text += " " + resp.body_excerpt();
+    return text;
+}
+
+/// @returns err with a note that the device may have run the command, which is not
+/// safe to send twice.
+x::errors::Error not_resent(const x::errors::Error &err) {
+    return {
+        err,
+        common::error_sentence(err) +
+            " The device may have run the command, and the endpoint is not idempotent."
+    };
+}
 }
 
 std::pair<WriteTaskConfig, x::errors::Error>
@@ -87,16 +117,18 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
 }
 
 WriteTaskSink::WriteTaskSink(
-    std::vector<synnax::channel::Key> cmd_keys,
+    const std::vector<synnax::channel::Channel> &commands,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
+    std::vector<bool> idempotent,
     RetryConfig retry_cfg
 ):
-    Sink(std::move(cmd_keys)),
+    Sink(commands),
     processor(std::move(processor)),
     requests(std::move(requests)),
     writers(std::move(writers)),
+    idempotent(std::move(idempotent)),
     retry_cfg(retry_cfg),
     retries(this->writers.size()) {
     this->retry_thread = std::thread(&WriteTaskSink::run_retries, this);
@@ -160,8 +192,8 @@ common::Warning WriteTaskSink::held_warning() {
     if (!dropped.empty())
         description.push_back(
             x::strings::join(dropped, " ") +
-            " The task stopped sending the command. Check the device, then send the "
-            "command again."
+            " The task stopped sending the command. Check the device and whether it ran "
+            "the command, then send the command again if it did not."
         );
     if (!waiting.empty())
         description.push_back(
@@ -190,10 +222,16 @@ void WriteTaskSink::run_retries() {
             continue;
         }
         const auto req = due->request.value();
+        const bool idempotent = this->idempotent[due - this->retries.data()];
         due->sending = true;
         lock.unlock();
         const auto [resp, req_err] = this->processor->execute(req);
-        const auto err = send_error(req, resp, req_err);
+        auto err = send_error(req, resp, req_err);
+        const bool resend = resendable(idempotent, resp);
+        if (err.matches(errors::TEMPORARY_ERROR) && !resend) err = not_resent(err);
+        this->log_command(
+            "retried a command; device answered: " + answer_of(req, resp, req_err)
+        );
         lock.lock();
         due->sending = false;
         this->cv.notify_all();
@@ -201,7 +239,7 @@ void WriteTaskSink::run_retries() {
         // stop() forgets a retry that was sending, but flush() returns its error.
         if (!due->request && !fatal) continue;
         const auto now = Clock::now();
-        if (err.matches(errors::TEMPORARY_ERROR) &&
+        if (err.matches(errors::TEMPORARY_ERROR) && resend &&
             now + due->wait.chrono() < due->deadline) {
             due->err = err;
             due->next = now + due->wait.chrono();
@@ -213,6 +251,7 @@ void WriteTaskSink::run_retries() {
             this->held_err = err;
         else
             due->dropped = err;
+        if (err) this->log_command("dropped a command: " + err.message());
         lock.unlock();
         this->warning_changed();
         lock.lock();
@@ -222,7 +261,10 @@ void WriteTaskSink::run_retries() {
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     {
         std::lock_guard lock(this->mu);
-        if (this->held_err) return std::exchange(this->held_err, x::errors::NIL);
+        if (this->held_err) {
+            this->unsent();
+            return std::exchange(this->held_err, x::errors::NIL);
+        }
     }
     // Queue i holds the requests of endpoint i in sample order. Each round sends the
     // front of each queue, so an endpoint gets its commands in order. A failed request
@@ -263,6 +305,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     std::vector<std::optional<std::pair<Request, x::errors::Error>>> failed(
         queues.size()
     );
+    std::vector<x::errors::Error> dropped(queues.size());
     std::vector<Request> batch;
     std::vector<std::size_t> owners;
     while (true) {
@@ -293,6 +336,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             const auto i = owners[j];
             auto &queue = queues[i];
             auto &[resp, req_err] = results[j];
+            if (this->logging_answers())
+                this->answer(answer_of(batch[j], resp, req_err));
             const auto err = send_error(batch[j], resp, req_err);
             if (!err) {
                 sent = true;
@@ -303,6 +348,11 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             error_msgs.push_back(err.data());
             if (!err.matches(errors::TEMPORARY_ERROR)) {
                 if (first_error_type.empty()) first_error_type = err.type();
+                queue.clear();
+                continue;
+            }
+            if (!resendable(this->idempotent[i], resp)) {
+                dropped[i] = not_resent(err);
                 queue.clear();
                 continue;
             }
@@ -319,6 +369,10 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         for (std::size_t i = 0; i < queues.size(); i++) {
             auto &r = this->retries[i];
             if (accepted[i]) r.dropped = x::errors::NIL;
+            if (dropped[i]) {
+                r.dropped = dropped[i];
+                continue;
+            }
             auto &f = failed[i];
             if (!f.has_value()) continue;
             r.dropped = x::errors::NIL;
@@ -350,8 +404,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     auto [cfg, parse_err] = WriteTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
-    auto [writers, writers_err] = build_writers(*ctx->client, cfg.endpoints);
+    auto [built, writers_err] = build_writers(*ctx->client, cfg.endpoints);
     if (writers_err) return {common::ConfigureResult{}, writers_err};
+    auto &writers = built.writers;
 
     auto [conn, conn_err] = device::retrieve_connection(
         *ctx->client,
@@ -361,12 +416,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
     auto requests = build_requests(conn, cfg.endpoints, writers);
-    const auto keys = command_keys(cfg.endpoints);
     auto sink = std::make_unique<WriteTaskSink>(
-        std::vector(keys.begin(), keys.end()),
+        built.commands,
         processor,
         std::move(requests),
-        std::move(writers)
+        std::move(writers),
+        idempotent_endpoints(cfg.endpoints)
     );
 
     auto write_task = std::make_unique<common::WriteTask>(
@@ -385,27 +440,29 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     };
 }
 
-std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
+std::pair<Writers, x::errors::Error> build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 ) {
     std::set<synnax::icd::Key> icd_keys;
     for (const auto &ep: endpoints)
         if (!ep.disabled && ep.icd.has_value()) icd_keys.insert(*ep.icd);
+    const auto keys = command_keys(endpoints);
     const auto [resources, retrieve_err] = driver::icd::retrieve(
         client,
         icd_keys,
-        command_keys(endpoints)
+        keys
     );
-    if (retrieve_err) return {std::vector<driver::icd::Writer>(), retrieve_err};
-    std::vector<driver::icd::Writer> writers;
+    if (retrieve_err) return {Writers(), retrieve_err};
+    Writers built;
+    auto &writers = built.writers;
     writers.reserve(endpoints.size());
     for (const auto &ep: endpoints) {
         if (ep.disabled) continue;
         const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || !ep.message.has_value())
             return {
-                std::vector<driver::icd::Writer>(),
+                Writers(),
                 x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
                     name + " sends no message. Open the task and pick a message for it."
@@ -418,7 +475,7 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
         );
         if (ic == resources.icds.end())
             return {
-                std::vector<driver::icd::Writer>(),
+                Writers(),
                 x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
                     name + ": ICD " + ep.icd->to_string() + " does not exist"
@@ -430,10 +487,22 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
             resources.channels,
             resources.enumerations
         );
-        if (err) return {std::vector<driver::icd::Writer>(), err.wrap(name)};
+        if (err) return {Writers(), err.wrap(name)};
         writers.push_back(std::move(writer));
     }
-    return {std::move(writers), x::errors::NIL};
+    built.commands = resources.channels_of(keys);
+    return {std::move(built), x::errors::NIL};
+}
+
+std::vector<bool>
+idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
+    std::vector<bool> idempotent;
+    for (const auto &ep: endpoints)
+        if (!ep.disabled)
+            idempotent.push_back(
+                ep.idempotent || is_idempotent(parse_method(ep.method).first)
+            );
+    return idempotent;
 }
 
 std::vector<Request> build_requests(

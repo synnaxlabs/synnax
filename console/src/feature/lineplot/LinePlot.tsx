@@ -411,6 +411,7 @@ const Internal = (): ReactElement => {
   const relative = Base.isRelative(x1);
 
   const derived = Base.useLines();
+  const xChannel = Base.useXAxisChannel({ axisKey: "x1" });
   const scope: Visibility.Scope = {
     ranges: ranges.filter((r) => r.zero != null).map((r) => r.key),
     lines: derived.map((d) => d.key),
@@ -458,9 +459,10 @@ const Internal = (): ReactElement => {
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const csvLines: CSV.DownloadLine[] = derived.map((d) => ({
-    channels: { x: d.xChannel, y: d.yChannel },
-  }));
+  const csvLines = CSV.useLines(
+    xChannel ?? 0,
+    derived.map((d) => d.yChannel),
+  );
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();

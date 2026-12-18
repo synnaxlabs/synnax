@@ -599,7 +599,7 @@ describe("Range.ContextMenu", () => {
       await waitFor(async () => {
         const plot = await client.lineplots.retrieve(tab.resource.key);
         expect(plot.name).toEqual(`Compare ${a.name} and ${b.name}`);
-        expect(plot.axes.x1.timeMode).toEqual("relative");
+        expect(plot.axes.x1.kind).toEqual({ type: "time", mode: "relative" });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: a.key }),
           expect.objectContaining({ variant: "key", key: b.key }),

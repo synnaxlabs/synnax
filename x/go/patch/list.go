@@ -232,15 +232,26 @@ func Values[T any](dst *[]T, c Cursor) error {
 		return err
 	}
 	if c.kind == kindRemove {
-		entries := make([]T, 0, len(keys)-1)
-		for j, k := range keys {
-			if k != key {
-				entries = append(entries, (*dst)[j])
-			}
-		}
-		*dst = entries
+		removeValue(dst, keys, key)
 		return nil
 	}
+	return replaceValue(dst, i, key, c)
+}
+
+// removeValue removes the entry with key from the list.
+func removeValue[T any](dst *[]T, keys []string, key string) {
+	entries := make([]T, 0, len(keys)-1)
+	for j, k := range keys {
+		if k != key {
+			entries = append(entries, (*dst)[j])
+		}
+	}
+	*dst = entries
+}
+
+// replaceValue sets entry i, which has key, to the action's value. The value must have
+// the same key.
+func replaceValue[T any](dst *[]T, i int, key string, c Cursor) error {
 	value, err := decodeValue[T](c)
 	if err != nil {
 		return err

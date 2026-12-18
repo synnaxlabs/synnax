@@ -358,14 +358,14 @@ See [Synnax drops commands with no error](#synnax-drops-commands-with-no-error).
 <Problem.Body>
 <Problem.Cause>
 
-`write_authorities` has more than one value. The controller adds the index channels to
-its write channels, so the counts do not match.
+`write_authorities` is a list, and its length is not the number of different channels in
+`write`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give one authority for all channels. Change it per channel with `set_authority` after
-the controller opens.
+Give one authority for all channels, or one for each channel in `write`, in the same
+order. Name each channel once.
 
 </Problem.Fix>
 </Problem.Body>

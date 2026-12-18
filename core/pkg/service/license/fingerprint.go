@@ -10,17 +10,31 @@
 package license
 
 import (
+	"crypto/pbkdf2"
+	"crypto/sha512"
 	"encoding/hex"
 	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/crypto/argon2"
 )
 
-// fingerprintScheme is the version of the hashing rule readFingerprint implements.
-const fingerprintScheme = 1
+const (
+	// schemeArgon2id hashes each hardware address with Argon2id. Its hashes appear in a
+	// Fingerprint as bare hex.
+	schemeArgon2id uint8 = 1
+	// schemePBKDF2 hashes each hardware address with PBKDF2 and HMAC-SHA-512. Its
+	// hashes appear in a Fingerprint as hex after the prefix "2:".
+	schemePBKDF2 uint8 = 2
+)
+
+// pbkdf2Iterations is the PBKDF2 work factor of schemePBKDF2.
+const pbkdf2Iterations = 220_000
 
 // fingerprintSalt separates these hashes from any other hash of a hardware address.
 const fingerprintSalt = "synnax-license-fingerprint"
@@ -30,46 +44,84 @@ const activateURL = "https://portal.synnaxlabs.com/licenses/activate"
 
 // readFingerprint hashes the hardware addresses of the machine's interfaces, skipping
 // loopback and point-to-point interfaces and those without an address. The result is
-// empty on a machine with no such interface. Argon2id makes recovering an address from
-// its hash slow, since the space of addresses is small.
+// empty on a machine with no such interface.
 func readFingerprint() (Fingerprint, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
-	fingerprint := make(Fingerprint, 0, len(ifaces))
+	addrs := make([]string, 0, len(ifaces))
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagLoopback != 0 ||
 			iface.Flags&net.FlagPointToPoint != 0 ||
 			len(iface.HardwareAddr) == 0 {
 			continue
 		}
-		sum := argon2.IDKey(
-			[]byte(iface.HardwareAddr.String()),
+		addrs = append(addrs, iface.HardwareAddr.String())
+	}
+	slices.Sort(addrs)
+	return hashAddresses(slices.Compact(addrs))
+}
+
+// hashAddresses returns the fingerprint of the given hardware addresses: their hashes
+// under the first scheme, then under the second, both in the order of addrs. The
+// portal pairs the two schemes of an adapter by this order. Both schemes make
+// recovering an address from its hash slow, since the space of addresses is small.
+func hashAddresses(addrs []string) (Fingerprint, error) {
+	var (
+		wg      sync.WaitGroup
+		argon   = make([]string, len(addrs))
+		derived = make([]string, len(addrs))
+		errs    = make([]error, len(addrs))
+	)
+	for i, addr := range addrs {
+		argon[i] = hex.EncodeToString(argon2.IDKey(
+			[]byte(addr),
 			[]byte(fingerprintSalt),
 			1,
 			4*1024,
 			1,
 			32,
-		)
-		fingerprint = append(fingerprint, hex.EncodeToString(sum))
+		))
+		wg.Go(func() {
+			sum, err := pbkdf2.Key(
+				sha512.New,
+				addr,
+				[]byte(fingerprintSalt),
+				pbkdf2Iterations,
+				32,
+			)
+			derived[i], errs[i] = token(schemePBKDF2, hex.EncodeToString(sum)), err
+		})
 	}
-	slices.Sort(fingerprint)
-	return slices.Compact(fingerprint), nil
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return slices.Concat(argon, derived), nil
+}
+
+// token is how a hash of the given scheme appears in a Fingerprint.
+func token(scheme uint8, hash string) string {
+	if scheme == schemeArgon2id {
+		return hash
+	}
+	return strconv.Itoa(int(scheme)) + ":" + hash
 }
 
 // Covers reports whether a license bound to the given hashes applies to this machine:
 // an unbound license always does, and a bound one does when any hash belongs to the
-// fingerprint. Hashes from a scheme this Core does not implement never match.
+// fingerprint under the given scheme. Hashes from a scheme this Core does not
+// implement never match.
 func (f Fingerprint) Covers(scheme uint8, hashes []string) bool {
 	if len(hashes) == 0 {
 		return true
 	}
-	if scheme != fingerprintScheme {
+	if scheme != schemeArgon2id && scheme != schemePBKDF2 {
 		return false
 	}
 	for _, hash := range hashes {
-		if slices.Contains(f, hash) {
+		if slices.Contains(f, token(scheme, hash)) {
 			return true
 		}
 	}
