@@ -966,8 +966,8 @@ def _cause(failure: Failure) -> str:
 
 
 def _line(group: list[Failure], repo_url: str) -> str:
-    """Returns one line for the failures of one test, of one job, or of the infra
-    faults of one run."""
+    """Returns one line for the failures of one test, of one job, of the jobs of one
+    run that _groups folds, or of the infra faults of one run."""
     first = group[0]
     if first.category == "infra":
         run = first.run

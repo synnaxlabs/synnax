@@ -166,7 +166,8 @@ class Verdict:
     # The lines around the first error of each test, by its key, where the log names
     # the test next to the error.
     errors: dict[str, str] = field(default_factory=dict)
-    # The line that tells the first error of each test in errors, by its key.
+    # The first line that tells an error in each test's own block of the log, by its
+    # key. A test can have a cause and no entry in errors.
     causes: dict[str, str] = field(default_factory=dict)
     # The first error that GitHub logged other than the exit code of a step, or else
     # the last output line of the step that failed.
@@ -300,9 +301,10 @@ def _errors(
     lines: list[str], tests: tuple[FailedTest, ...]
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Returns the lines around the first line that names each test and an error, and
-    the first line from there that tells the error. A test whose short name is the same
-    as that of another failed test gets none, since the log does not tell which of them
-    printed the error."""
+    the first line that tells an error in the test's own block of the log. The two
+    searches are apart, so a test can have a cause and no lines. A test whose short
+    name is the same as that of another failed test gets neither, since the log does
+    not tell which of them printed the error."""
     step = _step(lines)
     needles = {
         test: _NAME_END.split(test.name.removeprefix("integration "))[-1]
