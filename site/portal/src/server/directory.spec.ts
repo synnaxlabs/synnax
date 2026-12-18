@@ -385,6 +385,16 @@ describe("directory", () => {
         ]);
       });
 
+      it("should list a user once when one signs up while paging", async () => {
+        const users = range(100, (i) => user({ id: `user_${i}`, createdAt: i }));
+        const { directory } = createClient({ users });
+        const pages = directory.users();
+        users.unshift(user({ id: "user_new" }));
+        expect((await pages).map((u) => u.userID)).toEqual(
+          range(100, (i) => `user_${i}`),
+        );
+      });
+
       it("should name a user without a name by username, then address", async () => {
         const { directory } = createClient({
           users: [
@@ -556,6 +566,19 @@ describe("directory", () => {
           { limit: 100, offset: 0, includeMembersCount: true },
           { limit: 100, offset: 100, includeMembersCount: true },
         ]);
+      });
+
+      it("should list an organization once when one is created while paging", async () => {
+        const organizations = range(100, (i) => ({
+          id: `org_${i}`,
+          name: `Org ${i}`,
+          membersCount: i,
+        }));
+        const { directory } = createClient({ organizations });
+        const pages = directory.teams();
+        organizations.unshift({ id: "org_new", name: "New", membersCount: 0 });
+        const teams = await pages;
+        expect(teams.map((t) => t.clerkOrgID)).toEqual(range(100, (i) => `org_${i}`));
       });
 
       it("should throw when Clerk leaves out a member count", async () => {
