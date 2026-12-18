@@ -296,15 +296,21 @@ export class Store {
     if (pending.length === 0) return;
     folder.fetchingMore = true;
     this.notifyKey(key);
-    void (async () => {
-      try {
-        await Promise.all(pending.map(async (i) => await folder.sources[i].more()));
-      } catch (error) {
-        this.config.onError(error);
-      }
-      folder.fetchingMore = false;
-      this.notifyKey(key);
-    })();
+    this.fetchMore(key, folder, pending).catch(this.config.onError);
+  }
+
+  private async fetchMore(
+    key: string,
+    folder: Folder,
+    pending: number[],
+  ): Promise<void> {
+    try {
+      await Promise.all(pending.map(async (i) => await folder.sources[i].more()));
+    } catch (error) {
+      this.config.onError(error);
+    }
+    folder.fetchingMore = false;
+    this.notifyKey(key);
   }
 
   /** Calls the handler each time the nodes or the expanded keys change. */

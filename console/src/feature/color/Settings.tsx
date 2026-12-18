@@ -22,6 +22,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color as PColor, Flux, Group } from "@synnaxlabs/pluto";
@@ -72,15 +73,16 @@ const PaletteName = ({
 }: PaletteNameProps): ReactElement => {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const handleError = Status.useErrorHandler();
   const handleSave = (): void => {
     const trimmed = name.trim();
     if (trimmed === "" || saving) return;
     setSaving(true);
-    void (async () => {
+    handleError(async () => {
       const saved = await onSave(trimmed);
       setSaving(false);
       if (saved) onClose();
-    })();
+    }, "Failed to save palette");
   };
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (e.key === "Enter") {

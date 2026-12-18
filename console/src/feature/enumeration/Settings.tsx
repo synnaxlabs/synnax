@@ -20,6 +20,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
@@ -166,13 +167,14 @@ interface CreateFormProps {
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   const { close, creating, created } = Collection.useCreate();
   const { updateAsync, variant } = Enumeration.useCreate();
+  const handleError = Status.useErrorHandler();
   const [name, setName] = useState("");
   const handleSave = (): void => {
     const trimmed = name.trim();
     if (trimmed === "" || variant === "loading") return;
     const key = uuid.create();
     creating(key);
-    void (async () => {
+    handleError(async () => {
       if (
         (await updateAsync({
           key,
@@ -185,7 +187,7 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
       created(key);
       close();
       onCreated(key);
-    })();
+    }, "Failed to create enumeration");
   };
   const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
