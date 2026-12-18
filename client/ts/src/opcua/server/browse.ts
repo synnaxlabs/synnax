@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, DataType } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, DataType, record } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { task } from "@/task";
@@ -17,7 +17,7 @@ export const BROWSE_COMMAND_TYPE = "browse";
 
 export const scanSchemas = {
   type: z.literal(SCAN_TYPE),
-  config: z.record(z.string(), z.unknown()).nullish(),
+  config: record.nullishToEmpty(),
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 
