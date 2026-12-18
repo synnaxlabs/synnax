@@ -330,6 +330,35 @@ var _ = Describe("Compaction on the pointer log", func() {
 		})
 	})
 
+	Context("With a file that fails to open", func() {
+		var faulty *FaultyFS
+		BeforeEach(func() {
+			faulty = WrapFaultyFS(xfs.NewMem())
+			fs = faulty
+		})
+
+		It("Should end the pass and rewrite the segment once the open succeeds",
+			func(ctx SpecContext) {
+				const n = 20_000
+				old := sealed(ctx, data, telem.NewSeries(count(n)), last)
+				closeDB(ctx)
+				dir := strconv.FormatUint(uint64(data), 10)
+				faulty.SetOptions(WithFailOpen(dir + "/" + old))
+				open(ctx)
+				deleteRange(ctx, data, 0, n/2)
+				Eventually(reported).Should(ContainElement(MatchError(ErrFault)))
+				Expect(reported()).ToNot(ContainElement(MatchError(ContainSubstring(
+					"so it is not rewritten until the next open",
+				))))
+				Expect(files(data)).To(HaveKey(old))
+				faulty.SetOptions()
+				done := replaced(data, old)
+				deleteRange(ctx, data, n/2, n/2+10)
+				Eventually(done).Should(BeTrue())
+				Expect(values(ctx)).To(Equal(append(count(n)[n/2+10:], -1)))
+			})
+	})
+
 	Describe("Rate", func() {
 		var (
 			fake *timetestutil.Clock

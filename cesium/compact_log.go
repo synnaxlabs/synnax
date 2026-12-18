@@ -112,8 +112,10 @@ func (c *compactor) run(ctx context.Context) {
 	}
 }
 
-// errSourceFailed marks a failure of the file of the segment that a rewrite copies.
-// The next candidate does not meet it.
+// errSourceFailed marks a failure of the file of the segment that a rewrite copies: a
+// read, or an open of a missing file. The next candidate does not meet it. Any other
+// failure of an open, such as a full table of file descriptors, can come from the
+// process.
 var errSourceFailed = errors.New("failed to read the file of the segment")
 
 // pass rewrites each candidate of the state. It ends at the first failure that the next
@@ -208,8 +210,11 @@ func (c *compactor) copyLive(
 	h := hs.take(c.e.budget, c.e.fs)
 	defer hs.give(h)
 	file, err := h.Hold()
-	if err != nil {
+	if errors.Is(err, place.ErrCorrupt) {
 		return nil, errors.Mark(err, errSourceFailed)
+	}
+	if err != nil {
+		return nil, err
 	}
 	defer h.Release()
 	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(cand.Key, id))
