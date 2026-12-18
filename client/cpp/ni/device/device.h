@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ni/device/actions.gen.h"
 #include "client/cpp/ni/device/json.gen.h"
@@ -27,8 +25,21 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/spatial/json.gen.h"
 
-#include "core/pkg/api/ni/device/pb/ni_device.pb.h"
-#include "core/pkg/transport/grpc/ni/device/device.pb.h"
+namespace api::ni_device::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ni_device {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::ni::device {
 /// @brief the channel on which the Core publishes each NI device that a write sets.

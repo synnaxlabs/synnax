@@ -37,8 +37,7 @@ runs:
         goos=linux goarch=amd64 exe=""
         if [ "$RUNNER_ARCH" = ARM64 ]; then goarch=arm64; fi
         if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
-        # Windows on ARM64 runs the x64 build.
-        if [ "$RUNNER_OS" = Windows ]; then goos=windows goarch=amd64 exe=.exe; fi
+        if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
         {
           echo "platform=$goos-$goarch"
           echo "exe=$exe"
@@ -70,7 +69,7 @@ runs:
         EXE: ${{ steps.name.outputs.exe }}
         FREIGHTER: ${{ inputs.freighter }}
       run: |
-        if [ "$CORE" = true ]; then go -C core build -o "$DIR/synnax$EXE" .; fi
+        if [ "$CORE" = true ]; then (cd core && ./go.sh build -o "$DIR/synnax$EXE" .); fi
         if [ "$FREIGHTER" = true ]; then
           go -C freighter/integration build -o "$DIR/freighter$EXE" .
         fi

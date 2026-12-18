@@ -38,17 +38,14 @@ export const create = (files: Source[]): ReadableStream<Uint8Array> =>
         controller.enqueue(chunk);
         if (final) controller.close();
       });
-      void (async () => {
-        try {
-          for (const file of files) {
-            const entry = new ZipPassThrough(file.path);
-            zip.add(entry);
-            entry.push(await toBytes(await file.read()), true);
-          }
-          zip.end();
-        } catch (err) {
-          controller.error(errors.fromUnknown(err));
+      const write = async (): Promise<void> => {
+        for (const file of files) {
+          const entry = new ZipPassThrough(file.path);
+          zip.add(entry);
+          entry.push(await toBytes(await file.read()), true);
         }
-      })();
+        zip.end();
+      };
+      write().catch((err: unknown) => controller.error(errors.fromUnknown(err)));
     },
   });

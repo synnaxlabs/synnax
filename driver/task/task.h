@@ -675,7 +675,8 @@ public:
         const ManagerConfig &cfg = {},
         const bypass::OutageConfig &outage = {},
         std::shared_ptr<spool::Spool> spool = nullptr,
-        spool::Header segment_header = {}
+        spool::Header segment_header = {},
+        std::shared_ptr<bypass::Clocks> clocks = nullptr
     );
 
     /// @brief runs the main task manager loop, blocking until stop() is called or the

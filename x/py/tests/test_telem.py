@@ -331,6 +331,44 @@ class TestTimestamp:
 
 @pytest.mark.telem
 class TestTimeRange:
+    @pytest.mark.parametrize(
+        "crude",
+        [
+            (1000, 2000),
+            {"start": 1000, "end": 2000},
+            sy.TimeRange(1000, 2000),
+        ],
+    )
+    def test_construction_from_crude(self, crude: sy.CrudeTimeRange) -> None:
+        """Should build a TimeRange from a tuple, a mapping, or a TimeRange"""
+        tr = sy.TimeRange(crude)
+        assert tr.start == sy.Timestamp(1000)
+        assert tr.end == sy.Timestamp(2000)
+
+    def test_construction_from_short_tuple(self) -> None:
+        """Should raise a ValueError for a tuple that is not (start, end)"""
+        short: Any = (1000,)
+        with pytest.raises(ValueError, match="unpack"):
+            sy.TimeRange(short)
+
+    def test_clamp_crude(self) -> None:
+        """Should clamp by a bound given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.clamp((1000, 2000)) == sy.TimeRange(1000, 2000)
+        assert tr.clamp({"start": 1000, "end": 2000}) == sy.TimeRange(1000, 2000)
+
+    def test_overlaps_with_crude(self) -> None:
+        """Should compare against a range given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.overlaps_with((1000, 4000))
+        assert not tr.overlaps_with({"start": 3000, "end": 4000})
+
+    def test_contains_crude_range(self) -> None:
+        """Should check a range given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.contains((1000, 2000))
+        assert not tr.contains({"start": 1000, "end": 4000})
+
     def test_is_open_ended(self) -> None:
         """Should return True only when the end is Timestamp.MAX"""
         assert sy.TimeRange.MAX.is_open_ended

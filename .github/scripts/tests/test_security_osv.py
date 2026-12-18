@@ -27,6 +27,7 @@ bazel_dep(
     version = "8.22.0",
 )
 bazel_dep(name = "grpc", version = "1.84.0")
+bazel_dep(name = "openssl", version = "3.5.10.bcr.1")
 bazel_dep(name = "rules_cc", version = "0.2.26")
 
 WASMTIME_VERSION = "50.0.3"
@@ -94,19 +95,27 @@ class TestQueries:
             "cpp-httplib 0.46.0",
             "curl 8.22.0",
             "grpc 1.84.0",
+            "openssl 3.5.10.bcr.1",
             "wasmtime 50.0.3",
             "vendor/open62541/open62541 b1e4008bc461",
         ]
         curl = {"name": "https://github.com/curl/curl.git", "ecosystem": "GIT"}
         assert found[2][2] == {"package": curl, "version": "curl-8_22_0"}
+        openssl = {"name": "https://github.com/openssl/openssl.git", "ecosystem": "GIT"}
+        assert found[4][2] == {"package": openssl, "version": "openssl-3.5.10"}
         crate = {"name": "wasmtime", "ecosystem": "crates.io"}
-        assert found[4][2] == {"package": crate, "version": "50.0.3"}
-        assert found[5][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
+        assert found[5][2] == {"package": crate, "version": "50.0.3"}
+        assert found[6][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
 
     def test_should_reject_a_module_it_cannot_find(self) -> None:
         """Should fail when a checked Bazel module has no readable version."""
         with pytest.raises(ValueError, match="no version for grpc"):
             queries(MODULE.replace('"grpc"', '"grpc_old"'), GITLINKS)
+
+    def test_should_reject_a_module_without_openssl(self) -> None:
+        """Should fail when MODULE.bazel does not name the OpenSSL version."""
+        with pytest.raises(ValueError, match="no version for openssl"):
+            queries(MODULE.replace('"openssl"', '"openssl_old"'), GITLINKS)
 
     def test_should_reject_a_module_without_a_wasmtime_version(self) -> None:
         """Should fail when MODULE.bazel does not pin the prebuilt wasmtime."""
@@ -169,5 +178,6 @@ class TestMain:
             "cpp-httplib 0.46.0: Bad",
             "curl 8.22.0: Bad",
             "grpc 1.84.0: Bad",
+            "openssl 3.5.10.bcr.1: Bad",
             "wasmtime 50.0.3: Bad",
         ]

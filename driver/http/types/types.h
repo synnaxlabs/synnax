@@ -98,6 +98,12 @@ constexpr bool has_response_body(const Method m) {
     return m != Method::HEAD;
 }
 
+/// @brief returns true if sending a request of the method twice has the same effect
+/// as sending it once (RFC 9110 §9.2.2). POST and PATCH are not idempotent.
+constexpr bool is_idempotent(const Method m) {
+    return m != Method::POST && m != Method::PATCH;
+}
+
 /// @brief static request configuration, set once at task setup time.
 struct RequestConfig {
     /// @brief HTTP method.

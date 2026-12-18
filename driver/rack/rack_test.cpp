@@ -297,7 +297,7 @@ TEST_F(RackTest, StopsSoonAfterASilentLossOfTheCore) {
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.stall();
     // A heartbeat is now in flight with no answer.
-    ASSERT_EVENTUALLY_GE(pipe.lost(), 1);
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(pipe.lost(), 1, TIMEOUT, INTERVAL);
     EXPECT_LT(time_stop(r), STOP_LIMIT);
 }
 

@@ -24,8 +24,23 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Group lists the keys to write on one index. Include Index in Keys to write its
+// stamps. Without it, the writer uses stored stamps from Start until a write includes
+// Index. Each later write must then include Index.
+type Group struct {
+	// Index identifies the channel that supplies the timestamps.
+	Index channel.Key
+	// Keys lists the channels to write. Duplicate keys count once.
+	Keys []channel.Key
+}
+
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
+	// Groups sets one group on the pointer log layout. Leave Clock and Channels unset
+	// when you supply a group.
+	//
+	// [OPTIONAL]
+	Groups []Group
 	// EnableAutoCommit makes Write commit right after it writes.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -36,11 +51,11 @@ type WriterConfig struct {
 	// the pointer log layout, it also writes the clock from its first write that holds
 	// a series of the clock, and each later write must hold one.
 	//
-	// [REQUIRED]
+	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
 	// Clock is the key of the clock that times every channel of the writer.
 	//
-	// [REQUIRED]
+	// [REQUIRED] - Unless Groups is set.
 	Clock channel.Key
 	// Start marks the start of the writer's claim. When Start is zero, the writer
 	// claims no time until its first write. If a sample exists for any channel at a
@@ -107,8 +122,22 @@ var _ config.Config[WriterConfig] = WriterConfig{}
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
 	v := validate.New()
-	v.NotEmptySlice("channels", c.Channels)
-	v.Ternary("clock", c.Clock == 0, "must be set")
+	switch len(c.Groups) {
+	case 0:
+		v.NotEmptySlice("channels", c.Channels)
+		v.Ternary("clock", c.Clock == 0, "must be set")
+	case 1:
+		v.Ternary(
+			"groups",
+			c.Clock != 0 || len(c.Channels) > 0,
+			"cannot set clock or channels with groups",
+		)
+		group := c.Groups[0]
+		v.Ternary("groups.index", group.Index == 0, "must be set")
+		v.NotEmptySlice("groups.keys", group.Keys)
+	default:
+		v.Ternary("groups", true, "expected one group")
+	}
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	return v.Error()
 }
@@ -116,6 +145,7 @@ func (c WriterConfig) Validate() error {
 // Override implements config.Config.
 func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Start = override.Zero(c.Start, other.Start)
+	c.Groups = override.Slice(c.Groups, other.Groups)
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.Bounded = c.Bounded || other.Bounded
@@ -148,6 +178,14 @@ func (db *DB) OpenWriter(
 	cfg, err := config.New(WriterConfig{EnableAutoCommit: new(false)}, cfgs...)
 	if err != nil {
 		return nil, err
+	}
+	if len(cfg.Groups) > 0 {
+		if db.engine == nil {
+			return nil, validate.PathedError(
+				validate.Errorf("groups require the pointer log"), "groups",
+			)
+		}
+		cfg.Clock, cfg.Channels = cfg.Groups[0].Index, cfg.Groups[0].Keys
 	}
 	cfg.Channels = lo.Uniq(cfg.Channels)
 	if err = db.checkStart(cfg); err != nil {
@@ -198,7 +236,6 @@ func (db *DB) checkStart(cfg WriterConfig) error {
 // layout.
 func assembleWriter(cfg WriterConfig, idx *idxWriter, guard *skipGuard) *Writer {
 	w := &Writer{
-		cfg:        cfg,
 		idx:        idx,
 		autoCommit: *cfg.EnableAutoCommit,
 		guard:      guard,

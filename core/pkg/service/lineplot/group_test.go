@@ -97,9 +97,10 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				Group: groups,
 			}))
 			plots = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-				DB:    moveDB,
-				ImEx:  imex.NewService(),
-				Color: colors,
+				DB:      moveDB,
+				ImEx:    imex.NewService(),
+				Color:   colors,
+				Channel: channelSvc,
 				Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 					DB:    moveDB,
 					Group: groups,

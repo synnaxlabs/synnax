@@ -50,6 +50,10 @@ struct Losses {
     /// while it sent the other channels of their frames. A frame that the Core refuses
     /// counts only in frames.
     std::uint64_t deleted_samples = 0;
+    /// @brief samples of channels whose index the writer did not control during the
+    /// outage, which the drainer dropped so that it never writes a channel without its
+    /// index. A frame that the Core refuses counts only in frames.
+    std::uint64_t uncontrolled_samples = 0;
 
     bool operator==(const Losses &) const = default;
 };
@@ -88,11 +92,14 @@ struct DrainerConfig {
 };
 
 /// @brief sends the closed segments of a spool to the Core on its own thread, oldest
-/// first, whenever the Core is reachable. When segments share a channel, it sends
-/// their frames in time order, and switches between their writers where their times
-/// cross. It also stops before the frames that are later than the earliest mark of a
-/// forwarder on the channels of a segment, until that forwarder sends. It writes each
-/// segment through a PersistOnly writer that starts at the first timestamp of the
+/// first, whenever the Core is reachable. When the channels that the authority filter
+/// dropped from a frame change, it closes its writer and opens one on the channels
+/// that the filter kept, so the Core gets whole groups. It drops and counts the
+/// samples of a channel whose index the filter dropped. When segments share a channel,
+/// it sends their frames in time order, and switches between their writers where their
+/// times cross. It also stops before the frames that are later than the earliest mark
+/// of a forwarder on the channels of a segment, until that forwarder sends. It writes
+/// each segment through a PersistOnly writer that starts at the first timestamp of the
 /// segment, with auto commit off, and moves the read offset of the segment only after
 /// a commit succeeds. It removes each segment once the Core has all of it.
 ///
@@ -111,6 +118,12 @@ class Drainer {
     std::condition_variable cv;
     bool stopped = false;
     Losses losses;
+    /// @brief the samples that a drain removed from frames, by cause.
+    struct Removed {
+        std::uint64_t deleted = 0;
+        std::uint64_t uncontrolled = 0;
+        Removed &operator+=(const Removed &other);
+    };
     std::thread thread;
 
     void run();
@@ -138,26 +151,29 @@ class Drainer {
     [[nodiscard]] x::errors::Error check_cluster() const;
     /// @brief writes frames through writer and commits them, and opens writer at the
     /// first timestamp of the frames when it is not open. Drops and counts the frames
-    /// it cannot deliver. ends holds the read offset of reader after each frame. Adds
-    /// to pruned the samples of deleted channels in the frames that the Core committed
-    /// and whose read offset the caller still has to commit.
+    /// it cannot deliver, and sends no empty frame. ends holds the read offset of
+    /// reader after each frame, and stripped the samples of uncontrolled channels that
+    /// the drain removed from each frame. Adds to pruned the samples removed from the
+    /// frames that the Core committed and whose read offset the caller still has to
+    /// commit.
     x::errors::Error flush(
         Header &header,
         std::optional<synnax::framer::Writer> &writer,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
+        const std::vector<std::uint64_t> &stripped,
         Reader &reader,
-        std::uint64_t &pruned
+        Removed &pruned
     );
     /// @brief sends each frame through its own writer, drops and counts the ones that
     /// the Core refuses, and commits the read offset after each frame. pruned holds
-    /// the samples of deleted channels that flush already removed from each frame.
+    /// the samples that the drain already removed from each frame.
     x::errors::Error flush_each(
         Header &header,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
         Reader &reader,
-        const std::vector<std::uint64_t> &pruned = {}
+        const std::vector<Removed> &pruned
     );
     /// @brief opens a writer for the channels of header at start. When the Core has
     /// deleted some of the channels, it removes them from header and opens a writer for
@@ -171,6 +187,7 @@ class Drainer {
     /// @returns true if it removed a channel.
     bool prune(Header &header) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
+    void count(const Removed &removed);
 
 public:
     /// @brief starts the drain thread.
