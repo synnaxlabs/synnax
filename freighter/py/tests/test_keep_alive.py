@@ -19,7 +19,7 @@ from websockets.frames import Frame, Opcode
 from websockets.server import ServerProtocol
 from websockets.sync.server import ServerConnection
 
-from freighter import EOF, URL, Empty, KeepAlive, Unreachable
+from freighter import EOF, URL, Empty, KeepAlive, Unreachable, websocket
 from freighter.keep_alive import Liveness
 from freighter.websocket import AsyncWebsocketClient, Message, WebsocketClient
 from x.codec import JSONCodec
@@ -126,6 +126,38 @@ def _async(
     return AsyncWebsocketClient(
         encoder=_CODEC, registry=Registry(), base_url=url, keep_alive=keep_alive, **kw
     )
+
+
+def _end_grace_wait_early(monkeypatch: pytest.MonkeyPatch, stream: Any) -> None:
+    """Ends the first wait of the stall grace at once, as a timed wait on Windows can
+    end before its timeout."""
+    recv = stream._internal.recv
+    woke = False
+
+    def early(timeout: float | None = None) -> Any:
+        nonlocal woke
+        if not woke and stream._liveness.overdue():
+            woke = True
+            raise TimeoutError
+        return recv(timeout)
+
+    monkeypatch.setattr(stream._internal, "recv", early)
+
+
+def _end_async_grace_wait_early(monkeypatch: pytest.MonkeyPatch, stream: Any) -> None:
+    """Ends the first wait of the stall grace at once, as an asyncio timer on Windows
+    can fire before its timeout."""
+    recv_within = websocket._recv_within
+    woke = False
+
+    async def early(ws: Any, wait: float | None) -> Any:
+        nonlocal woke
+        if not woke and stream._liveness.overdue():
+            woke = True
+            raise TimeoutError
+        return await recv_within(ws, wait)
+
+    monkeypatch.setattr(websocket, "_recv_within", early)
 
 
 class TestConfig:
@@ -239,6 +271,18 @@ class TestSyncStream:
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
         with pytest.raises(Unreachable):
             stream.receive()
+
+    def test_stall_early_wake(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait out the whole grace when a wait in it ends early."""
+        url, s = server
+        stream = _sync(url).stream("/", Empty, Empty)
+        _end_grace_wait_early(monkeypatch, stream)
+        s.live.clear()
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
 
     def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose reader pauses past the timeout."""
@@ -354,6 +398,18 @@ class TestAsyncStream:
         stalls."""
         url, s = server
         stream = await _async(url).stream("/", Empty, Empty)
+        s.live.clear()
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
+    async def test_stall_early_wake(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should wait out the whole grace when a wait in it ends early."""
+        url, s = server
+        stream = await _async(url).stream("/", Empty, Empty)
+        _end_async_grace_wait_early(monkeypatch, stream)
         s.live.clear()
         with pytest.raises(Unreachable, match="no keep-alive"):
             await stream.receive()
