@@ -1479,7 +1479,8 @@ var _ = Describe("Torn records", func() {
 			// range. The record with no stamps points past the end of its file. It lies
 			// 20 records after the other, so the next sector edge cuts it 8 bytes
 			// sooner.
-			index := []record{{10, 85, 0, 8}}
+			index := make([]record, 0, 21)
+			index = append(index, record{10, 85, 0, 8})
 			for i := range 19 {
 				t := telem.TimeStamp(90 + 10*i)
 				index = append(index, record{t - 9, t + 1, 8 + i, 1})
