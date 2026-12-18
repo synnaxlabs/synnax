@@ -128,9 +128,25 @@ func checkSnapshot(
 					ptrs[i-1],
 				)
 			}
+			if i > 0 && shareAlignments(ptrs[i-1], p) {
+				t.Fatalf(
+					"pointer %+v of key %d shares alignments with %+v",
+					p,
+					key,
+					ptrs[i-1],
+				)
+			}
 			checkStamps(t, key, p, index, idxFile)
 		}
 	}
+}
+
+// shareAlignments reports whether b, which sorts after a, takes a position of the index
+// pointer that a takes.
+func shareAlignments(a, b state.Pointer) bool {
+	return a.Alignment.DomainIndex() == b.Alignment.DomainIndex() &&
+		uint64(b.Alignment.SampleIndex()) <
+			uint64(a.Alignment.SampleIndex())+uint64(a.Samples)
 }
 
 // checkSegment fails t when seg of key is no sealed old file 1, breaks the seal bound,

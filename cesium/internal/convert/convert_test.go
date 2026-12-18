@@ -1643,6 +1643,36 @@ var _ = Describe("Read", func() {
 			},
 		)
 
+		It("Should cut a data pointer whose start a search finds at a position that "+
+			"an earlier data pointer took", func() {
+			root.channel(idx(1))
+			// A damaged file holds stamps that do not rise.
+			root.file(1, 1, stamps(1, 2, 5, 3, 6, 2, 6, 5, 3, 7, 12, 12))
+			root.pointers(1, old{1, 13, 1, 0, 96})
+			root.channel(data(telem.Int64T))
+			root.file(
+				2,
+				1,
+				telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10).Data,
+			)
+			root.pointers(2, old{1, 6, 1, 0, 48}, old{6, 13, 1, 48, 40})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(1, 2, 1, 0, 0, 48, 6)},
+			))
+			Expect(warned(
+				"cut the samples of a data pointer whose stamps an earlier data " +
+					"pointer took",
+			)).To(Equal([]map[string]any{{
+				"key":     uint32(2),
+				"channel": "data",
+				"file":    "2/1.domain",
+				"offset":  uint32(48),
+				"bytes":   uint32(40),
+				"stamp":   telem.TimeStamp(6).String(),
+			}}))
+		})
+
 		It("Should end a data piece at its last stamp inside its index pointer, and "+
 			"keep the zero inside the index pointer for the check pass", func() {
 			root.channel(idx(1))
