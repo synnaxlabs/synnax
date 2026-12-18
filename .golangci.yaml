@@ -246,7 +246,9 @@ linters:
         type: "module"
         description: >
           Forbids formatting an error argument of errors.Newf with a verb other than %w.
-          Only %w makes the argument a cause that errors.Is and errors.As find.
+          Only %w makes the argument a cause that errors.Is and errors.As find. Also
+          flags fmt.Sprintf or fmt.Sprint inside errors.Wrap or errors.New, and suggests
+          errors.Wrapf or errors.Newf.
       errvar:
         type: "module"
         description: >
