@@ -839,12 +839,18 @@ var _ = Describe("Hash encryption", func() {
 		func(ctx SpecContext, hash []byte) {
 			oldDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(oldDB.Run)
-			p := password.Password{
-				Key: uuid.New(),
-				Subject: resource.ID{
-					Type: resource.TypeUser,
-					Key:  uuid.New().String(),
+			oldUsers := MustOpen(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[user.Key, *user.User]{
+					DB:   oldDB,
+					Name: string(resource.TypeUser),
 				},
+			))
+			u := user.User{Key: uuid.New(), Name: "old"}
+			Expect(oldUsers.NewCreate().Entry(&u).Exec(ctx, oldDB)).To(Succeed())
+			p := password.Password{
+				Key:      uuid.New(),
+				Subject:  u.ResourceID(),
 				Username: "old",
 				Hash:     hash,
 			}
