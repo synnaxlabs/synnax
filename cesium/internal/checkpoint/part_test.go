@@ -564,7 +564,7 @@ var _ = Describe("Parts", func() {
 		Expect(fs.Remove(partFile)).To(Succeed())
 		_, s := MustSucceed2(checkpoint.Read(fs, 2))
 		cache, x := readParts(fs, h, s)
-		Expect(cache.Range(5, x.Parts(), 1, 1, nil)).Error().To(And(
+		Expect(partRecords(cache, 5, x.Parts(), 1, 1, nil)).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("part 1 is missing")),
 		))
@@ -580,7 +580,7 @@ var _ = Describe("Parts", func() {
 		Expect(f.Close()).To(Succeed())
 		h, s := MustSucceed2(checkpoint.Read(fs, 2))
 		cache, x := readParts(fs, h, s)
-		Expect(cache.Range(5, x.Parts(), 1, 1, nil)).Error().To(And(
+		Expect(partRecords(cache, 5, x.Parts(), 1, 1, nil)).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("not the part that its head names")),
 		))

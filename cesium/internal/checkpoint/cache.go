@@ -395,42 +395,9 @@ func (c *Cache) Before(ch *state.Channel, end telem.TimeStamp) (bool, error) {
 	return true, nil
 }
 
-// Range returns the live records of key in parts, the parts of a head in rising order
-// of identity with their dead marks in that head, from part oldest to part newest. A
-// record is live when its dead mark is clear and no kill of kills marks it. kills are
-// kills of key. The caller must not change the records. Range reads only the chunks
-// that hold them, and reads a chunk that fails its check a second time. It returns a
-// PartError for a part that it cannot read. The error wraps place.ErrCorrupt when a
-// chunk fails twice, and when a file is missing or not the part that the head names.
-func (c *Cache) Range(
-	key uint32,
-	parts []state.Part,
-	oldest, newest uint64,
-	kills []state.Kill,
-) ([]state.Segment, error) {
-	lo, hi, err := rangeOf(key, parts, oldest, newest)
-	if err != nil {
-		return nil, err
-	}
-	marked := latestKills(kills)
-	var out []state.Segment
-	for _, hp := range parts[lo:hi] {
-		e, _, err := c.records(hp.ID, key, false)
-		if err != nil {
-			return nil, err
-		}
-		for i, seg := range e.segs {
-			if live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
-				out = append(out, seg)
-			}
-		}
-	}
-	return out, nil
-}
-
 // Clocks returns the clocks that the records of ch in its parts can name, in rising
 // order. It reads no records of a part that is not packed, and gives every clock that
-// the data segments of that part name. It returns the errors of Range.
+// the data segments of that part name. It returns the errors of Reaching.
 func (c *Cache) Clocks(ch *state.Channel) ([]uint32, error) {
 	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
 	if err != nil {
@@ -472,9 +439,13 @@ func (c *Cache) Clocks(ch *state.Channel) ([]uint32, error) {
 
 // Reaching appends to the Segments of p the live records of ch, a Channel with a part
 // range, whose pointers reach the stamps from first to last, in rising order of
-// identity. Only a search for Neighbors reads records outside the range. With
-// cachedOnly, it reads no part, and returns false when the cache lacks a part or
-// records that it needs. It returns the errors of Range.
+// identity. A record is live when its dead mark is clear and no kill of ch marks it.
+// Only a search for Neighbors reads records outside the range. With cachedOnly, it
+// reads no part, and returns false when the cache lacks a part or records that it
+// needs. It reads only the chunks that hold the records, and reads a chunk that fails
+// its check a second time. It returns a PartError for a part that it cannot read. The
+// error wraps place.ErrCorrupt when a chunk fails twice, and when a file is missing or
+// not the part that the head names.
 func (c *Cache) Reaching(
 	p *state.Preload,
 	ch *state.Channel,
@@ -523,7 +494,7 @@ func (c *Cache) Reaching(
 
 // Next returns the earliest pointer that ends at or after from among the live records
 // in the parts of ch and next, a retained candidate or the zero Ref. It skips parts
-// that cannot improve next. It returns the errors of Range.
+// that cannot improve next. It returns the errors of Reaching.
 func (c *Cache) Next(
 	ch *state.Channel,
 	from telem.TimeStamp,
@@ -567,7 +538,7 @@ func (c *Cache) Next(
 // Scan calls yield with the key and each live record of the part hp, in rising order of
 // key and of identity. kills returns the kills of a key, and false for a key of which
 // hp holds no live record. Scan reads the whole part once, and keeps nothing of it in
-// the cache. It returns the errors of Range, before any call of yield.
+// the cache. It returns the errors of Reaching, before any call of yield.
 func (c *Cache) Scan(
 	hp state.Part,
 	kills func(key uint32) ([]state.Kill, bool),
@@ -943,7 +914,7 @@ func (c *Cache) loadKey(p *namedPart, key uint32) (cacheEntry, error) {
 
 // keyTable returns the key of each channel of the part id, in rising order, the index
 // of the first segment record of each, and the number of its records. It returns the
-// errors of Range.
+// errors of Reaching.
 func (c *Cache) keyTable(id uint64) (keys, firsts []uint32, count int, err error) {
 	p, ok := c.named(id)
 	if !ok {
