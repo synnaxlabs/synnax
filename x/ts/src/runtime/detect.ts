@@ -15,8 +15,12 @@ export type Runtime = "browser" | "node" | "webworker";
  * @returns The runtime environment.
  */
 export const detect = (): Runtime => {
-  const proc = globalThis.process as { versions?: Partial<NodeJS.ProcessVersions> };
-  if (typeof process !== "undefined" && proc.versions?.node != null) return "node";
+  // A bundler can define a process with no versions, and no globalThis.process.
+  if (
+    typeof process !== "undefined" &&
+    (process.versions as Partial<NodeJS.ProcessVersions> | undefined)?.node != null
+  )
+    return "node";
 
   if (
     typeof window === "undefined" ||
