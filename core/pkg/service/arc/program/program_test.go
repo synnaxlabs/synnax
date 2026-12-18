@@ -91,22 +91,26 @@ var _ = Describe("program", func() {
 			return diags
 		}
 
-		DescribeTable("Should accept program.exit as a flow sink",
+		DescribeTable(
+			"Should accept program.exit as a flow sink",
 			func(ctx SpecContext, src string) {
 				Expect(analyze(ctx, "import program\n"+src)).To(HaveNoDiagnostics())
 			},
-			Entry("top-level flow", `done => program.exit()`),
-			Entry("empty variant", `done => program.exit(message="x", variant="")`),
-			Entry("empty positional variant", `done => program.exit("x", "")`),
+			Entry("top-level flow", `done != 0 => program.exit()`),
+			Entry(
+				"empty variant",
+				`done != 0 => program.exit(message="x", variant="")`,
+			),
+			Entry("empty positional variant", `done != 0 => program.exit("x", "")`),
 			Entry(
 				"named arguments",
-				`done => program.exit(message="Burn complete", variant="error")`,
+				`done != 0 => program.exit(message="Burn complete", variant="error")`,
 			),
-			Entry("stage", `sequence main() { stage s { done => program.exit() } }
-done => main()`),
-			Entry("sequence step", `sequence main() { stage s { done => next }
+			Entry("stage", `sequence main() { stage s { done != 0 => program.exit() } }
+done != 0 => main()`),
+			Entry("sequence step", `sequence main() { stage s { done != 0 => next }
 program.exit(message="Done") }
-done => main()`),
+done != 0 => main()`),
 		)
 
 		It("Should reject program.exit without an import", func(ctx SpecContext) {
