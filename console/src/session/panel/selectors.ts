@@ -183,9 +183,9 @@ export const useGetFocusedTab = (): ((key?: panel.Key) => panel.TabKey | undefin
 };
 
 // The tab predicates below resolve to one bit from far more volatile inputs: a panel's
-// whole selection array and the window's overlaid flag. Each is computed inside a single
-// selector so subscribers re-render when the answer flips, not whenever a sibling tab
-// moves.
+// whole selection array and the window's overlaid flag. Each is computed inside a
+// single selector so subscribers re-render when the answer flips, not whenever a
+// sibling tab moves.
 const selectIsTabFocused = (
   state: StoreState,
   key?: panel.Key,
