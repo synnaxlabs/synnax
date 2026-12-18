@@ -465,12 +465,12 @@ var _ = Describe("Open", func() {
 		)
 
 		It(
-			"Should fail to start when the binary is missing from the filesystem",
+			"Should fail to start when the filesystem refuses to open the binary",
 			func(ctx SpecContext) {
 				logger, _ := newTestLogger()
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
-					FS: fstest.MapFS{},
-				})).Error().To(MatchError(fs.ErrNotExist))
+					FS: deniedFS{},
+				})).Error().To(MatchError(fs.ErrPermission))
 			},
 		)
 
@@ -1348,3 +1348,8 @@ var _ = Describe("Close", func() {
 		})
 	})
 })
+
+// deniedFS refuses to open any file.
+type deniedFS struct{}
+
+func (deniedFS) Open(string) (fs.File, error) { return nil, fs.ErrPermission }
