@@ -279,7 +279,7 @@ class TestWatcher:
         err = capsys.readouterr().err
         assert "poll failed: no PR was read: could not read: connection reset" in err
 
-    def test_a_failed_cache_write_is_logged_as_a_failed_poll(
+    def test_a_failed_cache_write_is_logged_and_the_poll_passes(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
@@ -301,8 +301,8 @@ class TestWatcher:
         monkeypatch.setattr(
             pr_watch, "gh_query", lambda _: {"repository": {"p10758": page}}
         )
-        assert w.poll_logged() is False
-        assert "No space left on device" in capsys.readouterr().err
+        assert w.poll_logged() is True
+        assert "could not cache #10758: [Errno 28]" in capsys.readouterr().err
 
     @pytest.mark.parametrize("method", ["_save", "_append"])
     def test_a_failed_write_of_the_watcher_is_logged_as_a_failed_poll(

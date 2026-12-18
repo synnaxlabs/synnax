@@ -19,7 +19,7 @@ import pytest
 from scripts_common import FakeGH, write_stubs
 
 from agent import pr_board
-from agent.pr_board import Cache, RateLimited, Transient
+from agent.pr_board import Cache, RateLimited, Transient, Unreachable
 
 # A fetch of PRs 10746, 10731, 4335, and 10758 recorded from GitHub: the first page of
 # each PR, the second page of each rollup, then a second read of mergeable. The
@@ -428,7 +428,9 @@ class TestBoard:
             "error": "could not read: API rate limit exceeded",
         }
 
-    def test_a_failed_cache_write_gives_an_error_row(self, tmp_path: Path) -> None:
+    def test_a_failed_cache_write_keeps_the_row_and_is_logged(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         class Full(Cache):
             def put(self, summary: dict[str, Any]) -> None:
                 raise OSError(28, "No space left on device")
@@ -439,9 +441,14 @@ class TestBoard:
             cache=Full(tmp_path),
             sleep=no_sleep,
         )
-        assert [r["error"] for r in rows] == [
-            "could not cache: [Errno 28] No space left on device"
-        ] * 4
+        assert [r["number"] for r in rows if "error" not in r] == [
+            4335,
+            10731,
+            10746,
+            10758,
+        ]
+        err = capsys.readouterr().err
+        assert "could not cache #4335: [Errno 28] No space left on device" in err
 
     def test_more_prs_than_one_batch_keep_every_row(self, tmp_path: Path) -> None:
         template = recorded()[0]["repository"]["p10758"]
@@ -547,6 +554,36 @@ class TestBackoff:
         assert len(rows) == len(numbers)
         assert waits == [1.0]
 
+    def test_one_retry_covers_a_short_network_failure(self) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def waking(q: str) -> dict[str, Any]:
+            calls.append(q)
+            if len(calls) == 1:
+                raise Unreachable("connection reset by peer")
+            return {"ok": True}
+
+        run = pr_board.with_backoff(waking, sleep=waits.append, delays=(1.0, 2.0))
+        assert run("q") == {"ok": True}
+        assert waits == [1.0]
+
+    def test_a_network_outage_fails_after_one_retry_and_then_at_once(self) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def down(q: str) -> dict[str, Any]:
+            calls.append(q)
+            raise Unreachable("connection reset by peer")
+
+        run = pr_board.with_backoff(down, sleep=waits.append, delays=(1.0, 2.0))
+        with pytest.raises(Unreachable):
+            run("batch 1")
+        with pytest.raises(Unreachable):
+            run("batch 2")
+        assert calls == ["batch 1"] * 2
+        assert waits == [1.0]
+
     def test_a_server_error_fails_only_its_own_call(self) -> None:
         calls: list[str] = []
 
@@ -638,15 +675,14 @@ class TestGhQuery:
         with pytest.raises(Transient):
             pr_board.gh_query("{}")
 
-    def test_a_reset_connection_is_transient(self, gh: FakeGH) -> None:
+    def test_a_reset_connection_is_unreachable(self, gh: FakeGH) -> None:
         gh.fail(
             "api graphql",
             'Post "https://api.github.com/graphql": read tcp 10.0.0.1:5->1.2.3.4:443: '
             "read: connection reset by peer",
         )
-        with pytest.raises(Transient) as e:
+        with pytest.raises(Unreachable):
             pr_board.gh_query("{}")
-        assert not isinstance(e.value, RateLimited)
 
     def test_a_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:
         gh.fail("api graphql", "gh: API rate limit exceeded for user")

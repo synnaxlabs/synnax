@@ -25,7 +25,8 @@ of the last 10 commits, as the Review gate reads 100. Results are cached for --m
 seconds (default 60) in the `pr` folder of SYNNAX_AGENT_CACHE (default
 ~/.cache/synnax-agent), so parallel sessions share one API budget. On a rate limit, a
 server error, or a network error, the script backs off and retries each query (15 s,
-then 60 s). After a rate limit outlasts the retries, later queries fail at once. A query
+then 60 s). After a rate limit outlasts the retries, or a network error outlasts one
+retry, later queries fail at once. A query
 that still fails serves the stale cache, never ready. Every requested PR gets a row: an
 error row when it cannot be read.
 """
@@ -65,11 +66,10 @@ SCORE = re.compile(r"^Confidence Score: ([0-9])/5$")
 # An image in the body, other than the badges of the review bots' blocks.
 IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)|<img\s[^>]*src=\"([^\"]+)", re.IGNORECASE)
 BOT_BLOCK = re.compile(r"<!-- (\w+)_comment -->.*?<!-- /\1_comment -->", re.DOTALL)
-# A network error also passes on a retry, such as the reset of a request that was in
-# flight when the Mac went to sleep.
-TRANSIENT = re.compile(
-    r"rate limit|HTTP 5[0-9][0-9]|connection reset|connection refused|i/o timeout"
-    r"|TLS handshake timeout|no such host|network is unreachable|unexpected EOF",
+TRANSIENT = re.compile(r"rate limit|HTTP 5[0-9][0-9]", re.IGNORECASE)
+NETWORK = re.compile(
+    r"connection reset|connection refused|i/o timeout|TLS handshake timeout"
+    r"|no such host|network is unreachable|unexpected EOF",
     re.IGNORECASE,
 )
 RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)
@@ -85,13 +85,18 @@ def cache_root() -> Path:
 
 
 class Transient(Exception):
-    """GitHub refused the query for a rate limit or failed with a server error, so a
-    later retry can pass."""
+    """GitHub refused the query for a rate limit, failed with a server error, or
+    could not be reached for a network error, so a later retry can pass."""
 
 
 class RateLimited(Transient):
     """GitHub refused the query for a rate limit, which holds for every later query
     until it resets."""
+
+
+class Unreachable(Transient):
+    """A network error kept the query from GitHub, such as a reset at a wake from
+    sleep."""
 
 
 def gh_query(query: str) -> dict[str, Any]:
@@ -108,6 +113,8 @@ def gh_query(query: str) -> dict[str, Any]:
         raise RateLimited(proc.stderr.strip())
     if proc.returncode != 0 and TRANSIENT.search(proc.stderr):
         raise Transient(proc.stderr.strip())
+    if proc.returncode != 0 and NETWORK.search(proc.stderr):
+        raise Unreachable(proc.stderr.strip())
     try:
         body: dict[str, Any] = json.loads(proc.stdout or "{}")
     except ValueError:
@@ -129,23 +136,31 @@ def with_backoff(
     delays: Iterable[float] = BACKOFF,
 ) -> Query:
     """Wraps query so it waits and retries on a transient failure, once per delay.
-    Once a call fails on a rate limit after every retry, each later call fails at
-    once, so a board in a rate limit falls back to the cache without waiting per
-    batch. A server error fails only its own call."""
+    Once a call fails on a rate limit after every retry, or on a network error after
+    one retry, each later call fails at once. So a board in a rate limit or an
+    outage falls back to the cache without waiting per batch, while one retry still
+    covers a short network failure. A server error fails only its own call."""
     delays = tuple(delays)
-    failed: list[RateLimited] = []
+    failed: list[Transient] = []
 
     def run(q: str) -> dict[str, Any]:
         if failed:
             raise failed[0]
+        unreachable = 0
         for delay in delays:
             try:
                 return query(q)
+            except Unreachable as e:
+                unreachable += 1
+                if unreachable > 1:
+                    failed.append(e)
+                    raise
+                sleep(delay)
             except Transient:
                 sleep(delay)
         try:
             return query(q)
-        except RateLimited as e:
+        except (RateLimited, Unreachable) as e:
             failed.append(e)
             raise
 
@@ -589,7 +604,7 @@ def board(
     row comes from the cache when it is newer than max_age seconds. When a batch
     fails, each of its pull requests gets its cached summary marked stale, or an
     error row: {"number", "url", "error"}. A summary that cannot be written to the
-    cache also gives an error row."""
+    cache is still returned, and the failure is printed to stderr."""
     wanted = sorted(set(numbers))
     out = {n: s for n in wanted if (s := cache.get(n, max_age)) is not None}
     missing = [n for n in wanted if n not in out]
@@ -610,7 +625,8 @@ def board(
                 try:
                     cache.put(out[n])
                 except OSError as e:
-                    out[n] = error_row(n, f"could not cache: {e}")
+                    # The cache only saves API budget, so the read still counts.
+                    print(f"could not cache #{n}: {e}", file=sys.stderr)
             else:
                 out[n] = error_row(n, "no such pull request")
     return [out[n] for n in wanted]
