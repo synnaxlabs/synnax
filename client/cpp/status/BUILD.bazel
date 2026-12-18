@@ -24,6 +24,11 @@ cc_library(
         "types.gen.h",
         "wire.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:status_grpc",
+        "//freighter/cpp/grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/errors",
@@ -31,9 +36,7 @@ cc_library(
         "//client/cpp/resource",
         "//core/pkg/api/status:status_grpc",
         "//core/pkg/service/status:status_grpc",
-        "//core/pkg/transport/grpc:status_grpc",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
@@ -42,7 +45,6 @@ cc_library(
         "//x/cpp/pb",
         "//x/cpp/telem",
         "//x/cpp/uuid",
-        "@grpc//:grpc++",
     ],
 )
 

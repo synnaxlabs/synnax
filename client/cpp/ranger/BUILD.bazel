@@ -20,6 +20,14 @@ cc_library(
         "ranger.h",
         "types.gen.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:ranger_grpc",
+        "//freighter/cpp/grpc",
+        "//x/go/color:color_grpc",
+        "//x/go/filter:filter_grpc",
+        "//x/go/telem:telem_grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/color",
@@ -28,9 +36,7 @@ cc_library(
         "//client/cpp/resource",
         "//core/pkg/api/ranger:range_grpc",
         "//core/pkg/service/ranger:range_grpc",
-        "//core/pkg/transport/grpc:ranger_grpc",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/color",
         "//x/cpp/errors",
         "//x/cpp/filter",
@@ -38,10 +44,6 @@ cc_library(
         "//x/cpp/patch",
         "//x/cpp/pb",
         "//x/cpp/telem",
-        "//x/go/color:color_grpc",
-        "//x/go/filter:filter_grpc",
-        "//x/go/telem:telem_grpc",
-        "@grpc//:grpc++",
     ],
 )
 
