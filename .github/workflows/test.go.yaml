@@ -801,6 +801,9 @@ jobs:
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails to build fails the job, and the suites that built still run.
+      # Each suite times out well inside the step timeout, so a stuck spec prints its
+      # report before the step or a starved runner ends the job. A spec that runs past
+      # 5 minutes prints its progress every 5 minutes.
       - name: Test
         if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
         timeout-minutes: 75
@@ -830,8 +833,8 @@ jobs:
             flags+=(--fail-on-empty)
           fi
           go tool ginkgo "${flags[@]}" --randomize-suites \
-            --keep-going --trace --timeout=1h --github-output \
-            "${suites[@]}"
+            --keep-going --trace --timeout=45m --github-output \
+            --poll-progress-after=5m --poll-progress-interval=5m "${suites[@]}"
           [[ $FILTERED == true ]] || exit 0
           mkdir -p "$(dirname "$COUNT")"
           # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
