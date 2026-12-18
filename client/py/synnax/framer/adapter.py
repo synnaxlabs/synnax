@@ -206,13 +206,13 @@ class ReadFrameAdapter:
 
 
 # The key that holds the time of the channels of a write. No write looks it up.
-_TIME = "time"
+TIME = "time"
 
 
 def _no_clock_error() -> ValidationError:
     return ValidationError(
-        f'"{_TIME}" sets the time of no channel in this write. To write to a channel '
-        f'named "{_TIME}", use its key.'
+        f'"{TIME}" sets the time of no channel in this write. To write to a channel '
+        f'named "{TIME}", use its key.'
     )
 
 
@@ -224,7 +224,7 @@ def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     columns = columns_of(data)
     if isinstance(columns, (str, channel.Key, channel.Payload)):
         columns = [columns]
-    channels = [c for c in columns if c != _TIME]
+    channels = [c for c in columns if c != TIME]
     if len(channels) == 0 and len(columns) > 0:
         raise _no_clock_error()
     return channels
@@ -311,7 +311,7 @@ class WriteFrameAdapter:
         }
         self._channels = {ch.key: ch for ch in results}
         self._clocks = {}
-        self._time_reserved = _TIME not in lookups
+        self._time_reserved = TIME not in lookups
         self._extra = set()
         self._keys = [ch.key for ch in results]
         self.codec.update(
@@ -407,13 +407,13 @@ class WriteFrameAdapter:
         return [n for n in names if n not in self._extra]
 
     def _is_time(self, column: channel.Payload | channel.Key | str) -> bool:
-        return self._time_reserved and column == _TIME
+        return self._time_reserved and column == TIME
 
     def _column(self, ch: channel.Payload | channel.Key | str) -> channel.Key | str:
-        """Returns the key of the channel that ch names, or _TIME for the time of the
+        """Returns the key of the channel that ch names, or TIME for the time of the
         write.
         """
-        return _TIME if self._is_time(ch) else self._adapt_to_key(ch)
+        return TIME if self._is_time(ch) else self._adapt_to_key(ch)
 
     def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
         if isinstance(ch, channel.Key):
@@ -455,11 +455,11 @@ class WriteFrameAdapter:
         extra = {
             c
             for c in frame.channels
-            if c != _TIME and not (isinstance(c, channel.Key) and c in self._channels)
+            if c != TIME and not (isinstance(c, channel.Key) and c in self._channels)
         }
         if extra:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
-        if _TIME in frame.channels:
+        if TIME in frame.channels:
             frame = self._expand_time(frame)
         elif (
             self.time_of is None
@@ -527,7 +527,7 @@ class WriteFrameAdapter:
             else:
                 if data.data_type.is_variable or data.data_type == DataType.UUID:
                     raise PathError(
-                        _TIME,
+                        TIME,
                         ValidationError(
                             f"the time of a write cannot hold {data.data_type} samples"
                         ),
@@ -557,7 +557,7 @@ class WriteFrameAdapter:
         if time.data_type != DataType.TIMESTAMP:
             if self._strict_data_types:
                 raise PathError(
-                    _TIME,
+                    TIME,
                     ValidationError(
                         f"Data type {DataType.TIMESTAMP} for the time of a write does "
                         f"not match series data type {time.data_type}."
