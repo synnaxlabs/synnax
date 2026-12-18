@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var demuxSource = `
@@ -65,8 +66,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				lowResult := h.Output("demux_0", 1)
 				Expect(lowResult.Len()).To(Equal(int64(0)))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
@@ -109,8 +109,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				lowTime := h.OutputTime("demux_0", 1)
 				Expect(lowTime.Len()).To(Equal(int64(1)))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(BeEmpty())
 				Expect(out.Get(300).Series).To(HaveLen(1))
 				Expect(
@@ -153,8 +152,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]float64{20.0, 10.0}))
 				Expect(h.OutputTime("demux_0", 1).Len()).To(Equal(int64(2)))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
 				).To(Equal([]float64{80.0, 90.0}))
@@ -207,8 +205,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				posResult := h.Output("classify_0", 2)
 				Expect(posResult.Unmarshal[int64]()).To(Equal([]int64{42}))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[int64](),
 				).To(Equal([]int64{-5}))
@@ -257,8 +254,7 @@ var _ = Describe("Routing Table Runtime", func() {
 					h.Output("split_0", 1).Unmarshal[uint8](),
 				).To(Equal([]uint8{2}))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
@@ -340,8 +336,7 @@ var _ = Describe("Routing Table Runtime", func() {
 					h.Output("spread_0", 5).Unmarshal[string](),
 				).To(Equal([]string{"ok"}))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				for i, key := range []uint32{200, 300, 400, 500, 600, 700} {
 					Expect(out.Get(key).Series).To(HaveLen(1))
 					Expect(
@@ -382,8 +377,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// falsy output value still activates the sequence.
 				h.Step(ctx, 100, telem.NewSeriesV(25.0))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
@@ -426,8 +420,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]float64{160.0}))
 				Expect(h.OutputTime("amplify_0", 0).Len()).To(Equal(int64(1)))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
 				).To(Equal([]float64{160.0}))
@@ -501,8 +494,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]float64{160.0, 180.0}))
 				Expect(h.OutputTime("amplify_0", 0).Len()).To(Equal(int64(2)))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[float64](),
 				).To(Equal([]float64{160.0, 180.0}))
@@ -578,8 +570,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// 1 to vlv_cmd on the activation tick.
 				h.Step(ctx, 100, telem.NewSeriesV(75.0))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
@@ -688,8 +679,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// Tick 1: above threshold. Only open_valve activates.
 				h.Step(ctx, 100, telem.NewSeriesV(150.0))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
@@ -702,8 +692,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				h.Tick(ctx, 2*telem.Millisecond)
 				h.channelState.ClearReads()
 
-				out2, changed2 := h.Flush()
-				Expect(changed2).To(BeTrue())
+				out2 := MustBeOK(h.Flush())
 				Expect(out2.Get(200).Series).To(BeEmpty())
 				Expect(out2.Get(300).Series).To(HaveLen(1))
 				Expect(
@@ -758,8 +747,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				h.Ingest(100, telem.NewSeriesV(75.0))
 				h.Step(ctx, 101, telem.NewSeriesV[float32](50.0))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
 				).To(Equal([]uint8{1}))
@@ -771,8 +759,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				h.Tick(ctx, 2*telem.Millisecond)
 				h.channelState.ClearReads()
 
-				out2, changed2 := h.Flush()
-				Expect(changed2).To(BeTrue())
+				out2 := MustBeOK(h.Flush())
 				Expect(
 					out2.Get(200).Series[0].Unmarshal[uint8](),
 				).To(Equal([]uint8{0}))
@@ -828,8 +815,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				selectFalse := h.Output("select_0", 1)
 				Expect(selectFalse.Len()).To(Equal(int64(0)))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
@@ -847,8 +833,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				selectFalse2 := h.Output("select_0", 1)
 				Expect(selectFalse2.Len()).To(Equal(int64(1)))
 
-				out2, changed2 := h.Flush()
-				Expect(changed2).To(BeTrue())
+				out2 := MustBeOK(h.Flush())
 				Expect(out2.Get(200).Series).To(BeEmpty())
 				Expect(out2.Get(300).Series).To(HaveLen(1))
 				Expect(
@@ -896,8 +881,7 @@ var _ = Describe("Routing Table Runtime", func() {
 			selectFalse := h.Output("select_0", 1)
 			Expect(selectFalse.Len()).To(Equal(int64(0)))
 
-			out, changed := h.Flush()
-			Expect(changed).To(BeTrue())
+			out := MustBeOK(h.Flush())
 			Expect(out.Get(200).Series).To(HaveLen(1))
 			Expect(
 				out.Get(200).Series[0].Unmarshal[uint8](),
@@ -924,8 +908,7 @@ var _ = Describe("Routing Table Runtime", func() {
 			// True branch: the entry writes its own literal true.
 			h.Step(ctx, 100, telem.NewSeriesV(true))
 
-			out, changed := h.Flush()
-			Expect(changed).To(BeTrue())
+			out := MustBeOK(h.Flush())
 			Expect(out.Get(200).Series).To(HaveLen(1))
 			Expect(
 				out.Get(200).Series[0].Unmarshal[bool](),
@@ -937,8 +920,7 @@ var _ = Describe("Routing Table Runtime", func() {
 			h.Tick(ctx, 2*telem.Millisecond)
 			h.channelState.ClearReads()
 
-			out2, changed2 := h.Flush()
-			Expect(changed2).To(BeTrue())
+			out2 := MustBeOK(h.Flush())
 			Expect(out2.Get(200).Series).To(HaveLen(1))
 			Expect(
 				out2.Get(200).Series[0].Unmarshal[bool](),
@@ -969,8 +951,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				// activation with no upstream flow in the entry.
 				h.Step(ctx, 100, telem.NewSeriesV(true))
 
-				out, changed := h.Flush()
-				Expect(changed).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
@@ -982,8 +963,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				h.Tick(ctx, 2*telem.Millisecond)
 				h.channelState.ClearReads()
 
-				out2, changed2 := h.Flush()
-				Expect(changed2).To(BeTrue())
+				out2 := MustBeOK(h.Flush())
 				Expect(out2.Get(200).Series).To(BeEmpty())
 				Expect(out2.Get(300).Series).To(HaveLen(1))
 				Expect(
@@ -1043,8 +1023,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				h.Tick(ctx, 2*telem.Millisecond)
 				h.channelState.ClearReads()
 
-				out, changed2 := h.Flush()
-				Expect(changed2).To(BeTrue())
+				out := MustBeOK(h.Flush())
 				Expect(out.Get(200).Series).To(HaveLen(1))
 				Expect(
 					out.Get(200).Series[0].Unmarshal[uint8](),
