@@ -255,10 +255,12 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				var targets []channel.Key
 				for _, v1 := range e.Endpoints {
 					for _, v2 := range v1.ResponseHeaders {
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Endpoints))
+						if v2.Channel != nil {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Endpoints))
+							}
+							targets = append(targets, *v2.Channel)
 						}
-						targets = append(targets, v2.Channel)
 					}
 				}
 				return targets
@@ -266,7 +268,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 			Locate: func(e *ReadConfig, t channel.Key) []string {
 				for i7, v8 := range e.Endpoints {
 					for i9, v10 := range v8.ResponseHeaders {
-						if v10.Channel == t {
+						if v10.Channel != nil && *v10.Channel == t {
 							return []string{"endpoints", strconv.Itoa(i7), "response_headers", strconv.Itoa(i9), "channel"}
 						}
 					}
@@ -275,18 +277,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 			},
 			Detach: func(e *ReadConfig, t channel.Key) {
 				for i3 := range e.Endpoints {
-					e.Endpoints[i3].ResponseHeaders = slices.DeleteFunc(e.Endpoints[i3].ResponseHeaders, func(v4 ResponseHeader) bool {
-						if v4.Channel == t {
-							return true
+					for i4 := range e.Endpoints[i3].ResponseHeaders {
+						if e.Endpoints[i3].ResponseHeaders[i4].Channel != nil && *e.Endpoints[i3].ResponseHeaders[i4].Channel == t {
+							e.Endpoints[i3].ResponseHeaders[i4].Channel = nil
 						}
-						return false
-					})
+					}
 				}
 			},
 			Drop: func(e *ReadConfig, t channel.Key) {
 				for i11 := range e.Endpoints {
 					e.Endpoints[i11].ResponseHeaders = slices.DeleteFunc(e.Endpoints[i11].ResponseHeaders, func(v12 ResponseHeader) bool {
-						if v12.Channel == t {
+						if v12.Channel != nil && *v12.Channel == t {
 							return true
 						}
 						return false
@@ -301,8 +302,10 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 			) error {
 				for i5 := range e.Endpoints {
 					for i6 := range e.Endpoints[i5].ResponseHeaders {
-						if t, ok := to[e.Endpoints[i5].ResponseHeaders[i6].Channel]; ok {
-							e.Endpoints[i5].ResponseHeaders[i6].Channel = t
+						if e.Endpoints[i5].ResponseHeaders[i6].Channel != nil {
+							if t, ok := to[*e.Endpoints[i5].ResponseHeaders[i6].Channel]; ok {
+								*e.Endpoints[i5].ResponseHeaders[i6].Channel = t
+							}
 						}
 					}
 				}

@@ -47,7 +47,7 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
                     "endpoints.response_headers.name",
                     "this field is required"
                 );
-            if (h.channel == 0)
+            if (!h.channel.has_value())
                 parser.field_err(
                     "endpoints.response_headers.channel",
                     "this field is required"
@@ -208,7 +208,7 @@ std::pair<ResponseChannels, x::errors::Error> response_channels(
         response.status = std::move(ch);
     }
     for (const auto &h: ep.response_headers) {
-        auto [ch, err] = add(h.channel, false);
+        auto [ch, err] = add(h.channel.value_or(0), false);
         if (err) return {ResponseChannels{}, err};
         response.headers.emplace_back(h.name, std::move(ch));
     }
@@ -230,7 +230,7 @@ std::pair<Readers, x::errors::Error> build_readers(
             for (const auto &b: rm.bindings)
                 if (b.channel != 0) channel_keys.insert(b.channel);
         for (const auto &h: ep.response_headers)
-            channel_keys.insert(h.channel);
+            if (h.channel.has_value()) channel_keys.insert(*h.channel);
     }
     auto [resources, retrieve_err] = driver::icd::retrieve(
         client,

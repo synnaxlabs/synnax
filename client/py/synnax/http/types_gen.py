@@ -28,11 +28,11 @@ class ResponseHeader(BaseModel):
         name: Is the name of the header, matched without regard to case.
         channel: Is the channel that the value of the header is written to. A string
             channel takes the text of the value, and any other channel the number that
-            the text holds.
+            the text holds. Absent only in a draft, which the task refuses to run.
     """
 
     name: str
-    channel: channel_.Key = Field(ge=0, le=4294967295)
+    channel: channel_.Key | None = Field(default=None, ge=1, le=4294967295)
 
 
 class WriteEndpoint(BaseModel):

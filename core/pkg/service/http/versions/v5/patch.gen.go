@@ -241,7 +241,12 @@ func (re *ReadEndpoint) HashContent(h *content.Hash) {
 // HashContent writes the content of the value to h, without its keys.
 func (rh *ResponseHeader) HashContent(h *content.Hash) {
 	h.String(rh.Name)
-	h.Uint(uint64(rh.Channel))
+	if rh.Channel == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*rh.Channel))
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.

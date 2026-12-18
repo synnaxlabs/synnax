@@ -71,7 +71,7 @@ var _ = Describe("Codec", func() {
 							},
 						},
 						StatusChannel:   new(channel.Key(27)),
-						ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: channel.Key(30)}},
+						ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: new(channel.Key(30))}},
 					},
 				},
 				NaNFillEnabled: false,
@@ -134,7 +134,7 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				StatusChannel:   new(channel.Key(21)),
-				ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: channel.Key(24)}},
+				ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: new(channel.Key(24))}},
 			}),
 			Entry("zero values", v5.ReadEndpoint{
 				Key:             "",
@@ -175,8 +175,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v5.ResponseHeader{Name: "test_1", Channel: channel.Key(3)}),
-			Entry("zero values", v5.ResponseHeader{Name: "", Channel: channel.Key(0)}),
+			Entry("fully populated", v5.ResponseHeader{Name: "test_1", Channel: new(channel.Key(3))}),
+			Entry("zero values", v5.ResponseHeader{Name: "", Channel: nil}),
 		)
 	})
 	Describe("WriteConfig", func() {
@@ -330,7 +330,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 					},
 				},
 				StatusChannel:   new(channel.Key(27)),
-				ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: channel.Key(30)}},
+				ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: new(channel.Key(30))}},
 			},
 		},
 		NaNFillEnabled: false,
@@ -374,7 +374,7 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 			},
 		},
 		StatusChannel:   new(channel.Key(21)),
-		ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: channel.Key(24)}},
+		ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: new(channel.Key(24))}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -392,7 +392,7 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeResponseHeader(b *testing.B) {
-	seed := v5.ResponseHeader{Name: "test_1", Channel: channel.Key(3)}
+	seed := v5.ResponseHeader{Name: "test_1", Channel: new(channel.Key(3))}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -523,7 +523,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 						},
 					},
 					StatusChannel:   new(channel.Key(27)),
-					ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: channel.Key(30)}},
+					ResponseHeaders: []v5.ResponseHeader{{Name: "test_28", Channel: new(channel.Key(30))}},
 				},
 			},
 			NaNFillEnabled: false,
@@ -613,7 +613,7 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 				},
 			},
 			StatusChannel:   new(channel.Key(21)),
-			ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: channel.Key(24)}},
+			ResponseHeaders: []v5.ResponseHeader{{Name: "test_22", Channel: new(channel.Key(24))}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -685,7 +685,7 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 
 func FuzzDecodeResponseHeader(f *testing.F) {
 	{
-		seed := v5.ResponseHeader{Name: "test_1", Channel: channel.Key(3)}
+		seed := v5.ResponseHeader{Name: "test_1", Channel: new(channel.Key(3))}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -693,7 +693,7 @@ func FuzzDecodeResponseHeader(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v5.ResponseHeader{Name: "", Channel: channel.Key(0)}
+		seed := v5.ResponseHeader{Name: "", Channel: nil}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

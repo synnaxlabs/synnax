@@ -94,7 +94,7 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the endpoint binds a field.
+// that each message of the endpoint binds a field and that each header names a channel.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -103,7 +103,35 @@ func (r readResolver) checkReferences(
 	if err := r.check(ctx, snap, cfg, nil, nil, nil); err != nil {
 		return err
 	}
+	if err := checkHeaderChannels(cfg); err != nil {
+		return err
+	}
 	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+}
+
+// checkHeaderChannels returns a validation error for the first header of an enabled
+// endpoint of cfg that names no channel. A save keeps such a header, so a person can
+// pick its channel later, but the task cannot run with it.
+func checkHeaderChannels(cfg *ReadConfig) error {
+	for i, ep := range cfg.Endpoints {
+		if ep.Disabled {
+			continue
+		}
+		for j, h := range ep.ResponseHeaders {
+			if h.Channel != nil {
+				continue
+			}
+			return validate.PathedError(
+				validate.Errorf(
+					"header %q of %s has no channel",
+					h.Name, endpointName(string(ep.Method), ep.Path),
+				),
+				"endpoints", strconv.Itoa(i),
+				"response_headers", strconv.Itoa(j), "channel",
+			)
+		}
+	}
+	return nil
 }
 
 // check checks each enabled endpoint of cfg against its ICD, from icds or else read
@@ -143,11 +171,14 @@ func (r readResolver) check(
 			}
 		}
 		for j, h := range ep.ResponseHeaders {
+			if h.Channel == nil {
+				continue
+			}
 			path := slices.Concat(
 				prefix,
 				[]string{"response_headers", strconv.Itoa(j), "channel"},
 			)
-			err = checkResponseChannel(c, h.Channel, prefix, path, false)
+			err = checkResponseChannel(c, *h.Channel, prefix, path, false)
 			if err != nil && (keep == nil || !keep(err)) {
 				return err
 			}
@@ -218,7 +249,9 @@ func responseChannelsOf(cfg *ReadConfig) []channel.Key {
 			keys = append(keys, *ep.StatusChannel)
 		}
 		for _, h := range ep.ResponseHeaders {
-			keys = append(keys, h.Channel)
+			if h.Channel != nil {
+				keys = append(keys, *h.Channel)
+			}
 		}
 	}
 	return keys

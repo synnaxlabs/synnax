@@ -481,7 +481,8 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should refuse deleting a status or header channel of an endpoint",
+		It("Should refuse deleting a status or header channel of an endpoint and list "+
+			"the task as its write use",
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				status := createChannel(ctx, telem.Int32T, idx)
@@ -489,6 +490,7 @@ var _ = Describe("Read config", func() {
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"endpoints": []any{responseEndpoint("/a", status, mode)},
 				}))
+				holder := gorp.NewTarget("http_read_config", key)
 				for ref, ch := range map[string]channel.Channel{
 					"endpoints.status_channel":           status,
 					"endpoints.response_headers.channel": mode,
@@ -497,12 +499,59 @@ var _ = Describe("Read config", func() {
 						return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 					})).To(MatchError(gorp.RestrictError{
 						Target:    gorp.NewTarget("channel", ch.Key()),
-						Holder:    gorp.NewTarget("http_read_config", key),
+						Holder:    holder,
 						Reference: ref,
 					}))
 				}
+				use := channel.Use{Holder: holder, Direction: channel.DirectionWrite}
+				Expect(channelSvc.Uses(
+					ctx, db, []channel.Key{status.Key(), mode.Key()},
+				)).To(HaveExactElements(
+					HaveExactElements(use),
+					HaveExactElements(use),
+				))
 			},
 		)
+
+		Describe("A header with no channel", func() {
+			var key task.Key
+			BeforeEach(func(ctx SpecContext) {
+				ep := responseEndpoint("/a", channel.Channel{})
+				ep["response_headers"] = []any{map[string]any{"name": "X-Mode"}}
+				key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{ep},
+				}))
+			})
+
+			It("Should save without a channel", func(ctx SpecContext) {
+				data := MustSucceed(svc.Read.Read(ctx, db, key))
+				Expect(data["endpoints"]).To(HaveExactElements(HaveKeyWithValue(
+					"response_headers",
+					HaveExactElements(SatisfyAll(
+						HaveKeyWithValue("name", "X-Mode"),
+						Not(HaveKey("channel")),
+					)),
+				)))
+			})
+
+			It("Should refuse to run with an error that names the header",
+				func(ctx SpecContext) {
+					Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							"endpoints.0.response_headers.0.channel: header "+
+								`"X-Mode" of endpoint GET /a has no channel`,
+						),
+					))
+					st := taskStatus(ctx, key)
+					Expect(st.Variant).To(Equal(status.VariantError))
+					Expect(
+						st.Description,
+					).To(Equal(`Header "X-Mode" of endpoint GET /a ` +
+						"has no channel. Change the config, then deploy the task."))
+				},
+			)
+		})
 	})
 
 	Describe("A save after an ICD edit removes the message of an endpoint", func() {

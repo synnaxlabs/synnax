@@ -28,16 +28,20 @@
 namespace synnax::http {
 
 inline ResponseHeader ResponseHeader::parse(x::json::Parser parser) {
-    return ResponseHeader{
+    ResponseHeader result{
         .name = parser.field<std::string>("name"),
-        .channel = parser.field<::synnax::channel::Key>("channel"),
+        .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
     };
+    if (result.channel.has_value() && !parser.field_has_err("channel") &&
+        *result.channel < 1)
+        parser.field_err("channel", "must be greater than or equal to 1");
+    return result;
 }
 
 inline x::json::json ResponseHeader::to_json() const {
     x::json::json j = x::json::json::object();
     j["name"] = this->name;
-    j["channel"] = this->channel;
+    if (this->channel.has_value()) j["channel"] = *this->channel;
     return j;
 }
 

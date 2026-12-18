@@ -22,15 +22,16 @@ ResponseHeader struct {
         @doc value   "is the name of the header, matched without regard to case."
         @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
     }
-    channel channel.Key {
+    channel channel.Key? {
         @doc value     """
             is the channel that the value of the header is written to. A string channel
             takes the text of the value, and any other channel the number that the text
-            holds.
+            holds. Absent only in a draft, which the task refuses to run.
         """
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
+        @validate min  1
     }
 
     @doc value  "is a response header that a read endpoint writes to a channel."

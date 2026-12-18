@@ -171,13 +171,13 @@ const ResponseSection = ({ path }: { path: deep.Path<ReadEndpoint> }) => {
   const { set, mode } = PForm.useContext();
   const preview = mode === "preview" ? true : undefined;
   const headers = PForm.useFieldValue(path.responseHeaders, { optional: true }) ?? [];
-  const rows = headers.map(({ name, channel }) => [name, channel]);
+  const rows = headers.map(({ name, channel }) => [name, channel ?? 0]);
   const handleRowsChange = (next: Input.TableCell[][]) =>
     set(
       path.responseHeaders,
       next.map(([name, channel]) => ({
         name: String(name),
-        channel: Number(channel),
+        channel: Number(channel) || undefined,
       })),
     );
   return (

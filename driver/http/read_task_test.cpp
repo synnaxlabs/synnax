@@ -2023,10 +2023,25 @@ TEST(HTTPReadTask, ParseConfigResponseHeaderMissingChannelErrors) {
     auto [_, err] = ReadTaskConfig::parse(create_task({{
         {"method", "GET"},
         {"path", "/api/data"},
-        {"response_headers", {{{"name", "X-Mode"}, {"channel", 0}}}},
+        {"response_headers", {{{"name", "X-Mode"}}}},
     }}));
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_NE(err.data().find("response_headers.channel"), std::string::npos)
+        << err.data();
+    EXPECT_NE(err.data().find("this field is required"), std::string::npos)
+        << err.data();
+}
+
+/// @brief it should fail to parse a response header with channel 0.
+TEST(HTTPReadTask, ParseConfigResponseHeaderZeroChannelErrors) {
+    auto [_, err] = ReadTaskConfig::parse(create_task({{
+        {"method", "GET"},
+        {"path", "/api/data"},
+        {"response_headers", {{{"name", "X-Mode"}, {"channel", 0}}}},
+    }}));
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("channel"), std::string::npos) << err.data();
+    EXPECT_NE(err.data().find("greater than or equal to 1"), std::string::npos)
         << err.data();
 }
 

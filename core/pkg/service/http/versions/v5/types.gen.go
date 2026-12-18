@@ -42,8 +42,8 @@ type ResponseHeader struct {
 	Name string `json:"name" msgpack:"name"`
 	// Channel is the channel that the value of the header is written to. A string
 	// channel takes the text of the value, and any other channel the number that the
-	// text holds.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// text holds. Absent only in a draft, which the task refuses to run.
+	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -51,6 +51,9 @@ type ResponseHeader struct {
 func (r ResponseHeader) Validate() error {
 	v := validate.New()
 	v.Ternary("name", !validatePattern0.MatchString(string(r.Name)), "Header name must be a token, with no spaces or separators")
+	if r.Channel != nil {
+		v.GreaterThanEq("channel", *r.Channel, 1)
+	}
 	return v.Error()
 }
 

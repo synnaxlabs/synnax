@@ -289,7 +289,12 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rh ResponseHeader) EncodeOrc(w *orc.Writer) error {
 	w.String(rh.Name)
-	w.Uint32(uint32(rh.Channel))
+	if rh.Channel != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*rh.Channel))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -300,11 +305,21 @@ func (rh *ResponseHeader) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.Uint32()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		rh.Channel = channel.Key(rawV)
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			rh.Channel = &hv
+		}
 	}
 	return nil
 }

@@ -97,19 +97,21 @@ var _ = Describe("Validate", func() {
 		),
 		Entry(
 			"a response header with no name",
-			v5.ResponseHeader{Channel: 1},
+			v5.ResponseHeader{Channel: new(channel.Key(1))},
 			"name",
 		),
 		Entry(
 			"a response header name with a space",
-			v5.ResponseHeader{Name: "X Mode", Channel: 1},
+			v5.ResponseHeader{Name: "X Mode", Channel: new(channel.Key(1))},
 			"name",
 		),
 		Entry(
 			"a read endpoint with a response header name with a colon",
 			v5.ReadEndpoint{
-				Method:          http.MethodGet,
-				ResponseHeaders: []v5.ResponseHeader{{Name: "X-Mode:", Channel: 1}},
+				Method: http.MethodGet,
+				ResponseHeaders: []v5.ResponseHeader{
+					{Name: "X-Mode:", Channel: new(channel.Key(1))},
+				},
 			},
 			"response_headers",
 		),
@@ -118,14 +120,24 @@ var _ = Describe("Validate", func() {
 			v5.ReadEndpoint{Method: http.MethodGet, StatusChannel: new(channel.Key(0))},
 			"status_channel",
 		),
+		Entry(
+			"a response header with channel 0",
+			v5.ResponseHeader{Name: "X-Mode", Channel: new(channel.Key(0))},
+			"channel",
+		),
 	)
 
-	DescribeTable("Should accept a valid field",
+	DescribeTable(
+		"Should accept a valid field",
 		func(v interface{ Validate() error }) { Expect(v.Validate()).To(Succeed()) },
 		Entry("a header", http.Header{Name: "X-API-Key", Value: "a\tb"}),
 		Entry("a query parameter", http.QueryParam{Parameter: "units", Value: "si"}),
 		Entry("an escaped pointer", v5.ReadField{Pointer: "/a~1b/~0c/0"}),
 		Entry("a whole body pointer", v5.ReadField{}),
-		Entry("a response header", v5.ResponseHeader{Name: "X-Mode", Channel: 1}),
+		Entry(
+			"a response header",
+			v5.ResponseHeader{Name: "X-Mode", Channel: new(channel.Key(1))},
+		),
+		Entry("a response header with no channel", v5.ResponseHeader{Name: "X-Mode"}),
 	)
 })

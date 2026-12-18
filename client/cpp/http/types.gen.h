@@ -38,8 +38,8 @@ struct ResponseHeader {
     std::string name;
     /// @brief channel is the channel that the value of the header is written to. A
     /// string channel takes the text of the value, and any other channel the number
-    /// that the text holds.
-    ::synnax::channel::Key channel = 0;
+    /// that the text holds. Absent only in a draft, which the task refuses to run.
+    std::optional<::synnax::channel::Key> channel;
 
     static ResponseHeader parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

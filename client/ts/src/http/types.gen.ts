@@ -22,8 +22,9 @@ const responseHeaderZSchema = z.object({
   /**
    * channel is the channel that the value of the header is written to. A string channel
    * takes the text of the value, and any other channel the number that the text holds.
+   * Absent only in a draft, which the task refuses to run.
    */
-  channel: channel.keyZ,
+  channel: zod.nullToUndefined(channel.keyZ.check(z.gte(1))),
 });
 type ResponseHeaderZSchema = typeof responseHeaderZSchema;
 export interface ResponseHeaderZ extends ResponseHeaderZSchema {}
