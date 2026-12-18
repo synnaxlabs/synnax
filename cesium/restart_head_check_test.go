@@ -262,10 +262,12 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				m.armed.Store(true)
 				db = MustSucceed(open(ctx, restartImageFS{FS: image, m: m}))
 				stop = GoRun(ctx, db.Run)
-				Eventually(func() error {
+				// Each crash image is checked inline, so the wait takes the spec's
+				// time.
+				Eventually(ctx, func() error {
 					_, _, err := checkpoint.Read(image, 2)
 					return err
-				}).WithTimeout(time.Minute).Should(Succeed())
+				}).Should(Succeed())
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				m.armed.Store(false)
 				Expect(m.err).ToNot(HaveOccurred())
