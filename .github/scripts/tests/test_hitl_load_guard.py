@@ -49,6 +49,7 @@ class Harness:
             HITL_GUARD_LOADAVG=str(self.loadavg),
             HITL_GUARD_TIMEOUT="1",
             HITL_GUARD_INTERVAL="0.1",
+            # Longer than a test, so no timer removes a pause while one runs.
             HITL_GUARD_EXPIRY="60",
         )
 
