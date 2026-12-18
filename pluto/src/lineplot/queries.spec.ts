@@ -806,6 +806,43 @@ describe("lineplot queries", () => {
       });
     });
 
+    it("useLine labels a line whose y channel is deleted, unless the user named it", async () => {
+      const created = await createPlot();
+      const channel = await createChannel();
+      const line = {
+        yAxis: "y1" as const,
+        yChannel: channel,
+        strokeWidth: 2,
+        aggregation: "min_max" as const,
+        detail: "medium" as const,
+      };
+      const { result } = await loadAndUse(created.key, () => ({
+        keys: LinePlot.useLineKeys({ key: created.key }),
+        dispatch: LinePlot.useDispatch(),
+      }));
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: created.key,
+          actions: [
+            lineplotClient.setLine({ line: { ...line, key: "auto" } }),
+            lineplotClient.setLine({ line: { ...line, key: "own", label: "Feed" } }),
+          ],
+        });
+      });
+      await waitFor(() => expect(result.current.keys).toEqual(["auto", "own"]));
+      const { result: labels } = renderHook(
+        () =>
+          ["auto", "own"].map(
+            (lineKey) => LinePlot.useLine({ key: created.key, lineKey }).label,
+          ),
+        { wrapper },
+      );
+      const { name } = await client.channels.retrieve(channel);
+      await waitFor(() => expect(labels.current).toEqual([name, "Feed"]));
+      await act(async () => await client.channels.delete(channel));
+      await waitFor(() => expect(labels.current).toEqual(["Deleted channel", "Feed"]));
+    });
+
     it("useRules / useRule reflect setRule and removeRule", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({

@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check_review.sh"
 
@@ -48,11 +47,10 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
+        self.node: dict[str, Any] = {}
+        self.bodies: list[dict[str, Any]] = []
+        self.answers([])
         self.pull("someone")
         self.commits(commit())
         self.reviews("head", review())
@@ -61,7 +59,8 @@ class Harness:
         """Sets the account that opened the pull request, its labels, and whether its
         head is in a fork."""
         bot = author.endswith("[bot]")
-        node = {
+        names = labels or ("review/bot",)
+        self.node = {
             "headRefOid": "head",
             "baseRefName": "main",
             "isCrossRepository": fork,
@@ -69,9 +68,44 @@ class Harness:
                 "__typename": "Bot" if bot else "User",
                 "login": author.removesuffix("[bot]"),
             },
-            "labels": {"nodes": [{"name": n} for n in labels or ("review/bot",)]},
+            "labels": {"nodes": [{"name": n} for n in names]},
         }
-        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
+        repo = "someone/synnax" if fork else "synnaxlabs/synnax"
+        self.gh.serve(
+            "api */pulls/42",
+            {
+                "state": "open",
+                "user": {"login": author},
+                "labels": [{"name": n} for n in names],
+                "head": {"sha": "head", "ref": "fix", "repo": {"full_name": repo}},
+            },
+        )
+        self.graphql()
+
+    def review_bodies(self, *bodies: dict[str, Any]) -> None:
+        """Sets the reviews that people left on the pull request."""
+        self.bodies = list(bodies)
+        self.graphql()
+
+    def answers(self, comments: list[dict[str, Any]]) -> None:
+        """Sets the comments on the pull request."""
+        self.gh.serve("api */issues/42/comments*", comments)
+
+    def graphql(self) -> None:
+        """Serves the pull request query of the gate, then the reviews query of
+        review_bodies.sh."""
+        reviews = {
+            "author": self.node["author"],
+            "reviews": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": self.bodies,
+            },
+        }
+        self.gh.serve_each(
+            "api graphql",
+            {"data": {"repository": {"pullRequest": self.node}}},
+            {"data": {"repository": {"pullRequest": reviews}}},
+        )
 
     def commits(self, *commits: dict[str, object]) -> None:
         """Sets the commits on the pull request's branch."""
@@ -400,22 +434,21 @@ class TestHead:
     def test_reads_the_pull_request_once_through_graphql(
         self, harness: Harness
     ) -> None:
+        """Should read the pull request through REST only in the agent gate, and only
+        once all else passes."""
         harness.report()
         calls = [c[1] for c in harness.gh.calls()]
         assert calls.count("graphql") == 1
-        assert not any(c.endswith("/pulls/42") for c in calls)
+        assert sum(c.endswith("/pulls/42") for c in calls) == 1
+        harness.pull("someone", "core")
+        harness.report()
+        calls = [c[1] for c in harness.gh.calls()]
+        assert sum(c.endswith("/pulls/42") for c in calls) == 1
 
     def test_reports_a_ghost_author(self, harness: Harness) -> None:
         """Should keep the fields in place when the author's account is gone."""
-        node = {
-            "headRefOid": "head",
-            "baseRefName": "main",
-            "isCrossRepository": False,
-            "author": None,
-            "labels": {"nodes": [{"name": "review/bot"}]},
-        }
-        repository = {"pullRequest": node}
-        harness.gh.serve("api graphql", {"data": {"repository": repository}})
+        harness.node["author"] = None
+        harness.graphql()
         assert harness.report() == ("success", "Sedosaur scored the head 5/5", "head")
 
 
@@ -431,3 +464,109 @@ class TestHold:
     def test_pends_a_held_dependabot_pull_request(self, harness: Harness) -> None:
         harness.pull("dependabot[bot]", "hold")
         assert harness.run()[0] == "pending"
+
+
+AGENT = "synnax-claude-code[bot]"
+
+
+def body(
+    id: int = 1, state: str = "APPROVED", login: str = "maintainer"
+) -> dict[str, Any]:
+    """A review with a body that a person left on the pull request."""
+    return {
+        "databaseId": id,
+        "author": {"login": login, "__typename": "User"},
+        "state": state,
+        "body": "nit: rename x",
+        "submittedAt": EARLIER,
+        "lastEditedAt": None,
+        "url": f"https://github.com/synnaxlabs/synnax/pull/42#review-{id}",
+    }
+
+
+def answer(id: int = 1, changed: str = EARLIER) -> dict[str, Any]:
+    """An agent comment that answers a version of a review body."""
+    return {
+        "user": {"login": AGENT, "type": "Bot"},
+        "body": f"Done.\n<!-- agent:review {id} {changed} -->",
+    }
+
+
+class TestReviewBodies:
+    """Tests for an agent pull request, which waits for an agent answer to each review
+    body from a person."""
+
+    @pytest.fixture(autouse=True)
+    def agent(self, harness: Harness) -> None:
+        harness.pull(AGENT)
+
+    def test_passes_without_a_body(self, harness: Harness) -> None:
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+
+    @pytest.mark.parametrize("state", ["APPROVED", "COMMENTED", "CHANGES_REQUESTED"])
+    def test_pends_on_a_body_without_an_answer(
+        self, harness: Harness, state: str
+    ) -> None:
+        harness.review_bodies(body(state=state))
+        assert harness.run() == (
+            "pending",
+            "waiting for agent answers to review bodies: 1 (agent/needs-human skips)",
+        )
+
+    def test_counts_each_body_without_an_answer(self, harness: Harness) -> None:
+        harness.review_bodies(body(1), body(2), body(3))
+        harness.answers([answer(2)])
+        assert harness.run()[1].startswith(
+            "waiting for agent answers to review bodies: 2 "
+        )
+
+    def test_passes_once_an_agent_answers(self, harness: Harness) -> None:
+        harness.review_bodies(body())
+        harness.answers([answer()])
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+
+    def test_passes_a_body_of_the_author(self, harness: Harness) -> None:
+        harness.review_bodies(body(login="synnax-claude-code"))
+        assert harness.run()[0] == "success"
+
+    def test_leaves_a_pull_request_that_waits_for_a_person(
+        self, harness: Harness
+    ) -> None:
+        harness.pull(AGENT, "review/bot", "agent/needs-human")
+        harness.review_bodies(body())
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+
+    def test_pends_a_labeled_autofix_pull_request(self, harness: Harness) -> None:
+        harness.pull("someone", "review/human", "agent/autofix")
+        harness.review_bodies(body())
+        assert harness.run()[0] == "pending"
+
+    def test_leaves_a_pull_request_a_person_opened(self, harness: Harness) -> None:
+        harness.pull("someone", "review/bot")
+        harness.review_bodies(body())
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+        assert not any("comments" in c[1] for c in harness.gh.calls())
+
+    def test_reports_the_sedosaur_verdict_first(self, harness: Harness) -> None:
+        harness.review_bodies(body())
+        harness.reviews("head", review(4))
+        assert harness.run()[0] == "failure"
+
+    def test_fails_loud_when_the_bodies_cannot_be_read(self, harness: Harness) -> None:
+        harness.review_bodies(body())
+        harness.gh.fail("api */issues/42/comments*", "HTTP 502", times=9)
+        harness.env["GH_API_RETRY_DELAY"] = "0"
+        result = subprocess.run(
+            [str(SCRIPT), "42"], env=harness.env, capture_output=True, text=True
+        )
+        assert result.returncode != 0
+        assert result.stdout == ""
+
+    def test_fails_loud_when_the_agent_gate_cannot_read(self, harness: Harness) -> None:
+        harness.gh.fail("api */pulls/42", "HTTP 502", times=9)
+        harness.env["GH_API_RETRY_DELAY"] = "0"
+        result = subprocess.run(
+            [str(SCRIPT), "42"], env=harness.env, capture_output=True, text=True
+        )
+        assert result.returncode != 0
+        assert result.stdout == ""

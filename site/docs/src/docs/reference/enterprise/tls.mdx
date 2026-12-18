@@ -271,9 +271,8 @@ offers one of its groups. See
 
 When a client connects with a classical key exchange group, such as X25519 or P-256, the
 Core logs a warning with the group and the cipher suite. Only `any` accepts these
-groups. The Core writes the warning to standard output and to the log file that
-`--log-file-path` sets (`./synnax-logs/synnax.log` by default). In the log file, it
-looks like this:
+groups. The Core writes the warning to standard output, and also to the log file that
+`--log-file-path` sets. In the log file, it looks like this:
 
 ```json
 {

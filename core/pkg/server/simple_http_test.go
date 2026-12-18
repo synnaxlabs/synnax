@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -27,7 +28,7 @@ var _ = Describe("SimpleHTTPBranch", func() {
 		get := func(os string, value any) {
 			GinkgoHelper()
 			b := MustSucceed(server.Serve(server.Config{
-				Listeners:  []server.Listener{{Address: "localhost:0"}},
+				Listeners:  []server.Listener{{Address: localhost}},
 				Security:   server.SecurityConfig{Insecure: new(true)},
 				FaultGuard: exits.Guard(os),
 				Branches: []server.Branch{server.NewSimpleHTTPBranch(
@@ -41,7 +42,7 @@ var _ = Describe("SimpleHTTPBranch", func() {
 			tr := &http.Transport{DisableKeepAlives: true}
 			DeferCleanup(tr.CloseIdleConnections)
 			client := &http.Client{Transport: tr}
-			Expect(client.Get("http://" + b.Addresses()[0].String())).
+			Expect(client.Get("http://" + xnet.HostPort(b.Addresses()[0], 0))).
 				Error().To(MatchError(ContainSubstring("EOF")))
 		}
 

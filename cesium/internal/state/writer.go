@@ -187,6 +187,9 @@ type Writer struct {
 	// number is the alignment number of the stretch that the writer took last, from
 	// NewAlignment or a Continue that goes on, or zero before its first.
 	number uint32
+	// uncommitted is the alignment of the first stamp of the clock that w has not
+	// committed in that stretch, or zero before its first stretch.
+	uncommitted telem.Alignment
 }
 
 // call queues r for the owner and waits for its error.
@@ -613,6 +616,7 @@ func (r *alignmentRequest) run(s *State) {
 	case s.nextAlign < s.core.limits.Alignments:
 		r.number = s.nextAlign
 		r.w.number = uint32(r.number)
+		r.w.uncommitted = telem.NewAlignment(r.w.number, 0)
 		s.nextAlign++
 		s.reserveAhead()
 		r.w.done <- nil
@@ -752,6 +756,7 @@ func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
+	s.endReplace(r.records, r.err)
 	reserve := false
 	var e log.Entry
 	for _, rec := range r.records {
@@ -1057,6 +1062,9 @@ func (s *State) commitVisible(r *commitRequest) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
+			if seg.key == w.cfg.Clock && w.held[seg.key] == seg {
+				w.uncommitted = start.alignment.AddSamples(c.Samples)
+			}
 			if s.core.channels[seg.key].visSpan.last > telem.TimeStamp(c.Last) {
 				r.backfills = append(r.backfills, Backfill{Commit: i, Key: seg.key})
 			}
@@ -1475,6 +1483,7 @@ func (r *continueRequest) run(s *State) {
 		s.free(r.w, gap, r.first-1)
 	if r.continues {
 		r.w.number = r.stretch.Number
+		r.w.uncommitted = telem.NewAlignment(r.stretch.Number, r.stretch.Next)
 		for _, c := range r.w.claims {
 			c.start = min(c.start, gap)
 		}
@@ -1524,10 +1533,33 @@ func (w *Writer) Continue(first telem.TimeStamp, n int64) (Stretch, bool, error)
 // the Cursor of another writer. A zero a records none. It does not wait for the owner.
 func (w *Writer) Publish(a telem.Alignment) { w.next.Store(uint64(a)) }
 
+// Cursor tells where the writer of a clock stamps next, for another writer that places
+// its samples on those stamps.
+type Cursor struct {
+	// Next is the alignment of the next stamp, as the writer of the clock published it.
+	Next telem.Alignment
+	// Uncommitted is the alignment of the first stamp that the writer has not
+	// committed. When it lies in the stretch of Next, the stamps from Uncommitted to
+	// Next lie in Segment from its committed Length on, and their bytes are written.
+	Uncommitted telem.Alignment
+	// Segment is the open segment of the clock that the writer holds, with no pointers.
+	// Its ID is zero when the writer holds none.
+	Segment Segment
+	writer  *Writer
+}
+
+// Same reports whether c and o come from the same writer, with the same first
+// uncommitted stamp, open segment, and committed length. Stamps between Uncommitted and
+// Next that a read found under c are then still there under o.
+func (c Cursor) Same(o Cursor) bool {
+	return c.writer == o.writer && c.Uncommitted == o.Uncommitted &&
+		c.Segment.ID == o.Segment.ID && c.Segment.Length == o.Segment.Length
+}
+
 type cursorRequest struct {
 	w      *Writer
 	at     telem.TimeStamp
-	cursor telem.Alignment
+	cursor Cursor
 	ok     bool
 }
 
@@ -1537,8 +1569,16 @@ func (r *cursorRequest) run(s *State) {
 	if ch := s.core.channels[r.w.cfg.Clock]; ch != nil {
 		for _, c := range ch.claims {
 			if c.w != nil && c.w != r.w && !c.pinned && c.reaches(r.at, r.at) {
-				r.cursor = telem.Alignment(c.w.next.Load())
-				r.ok = r.cursor != 0
+				r.cursor = Cursor{
+					Next:        telem.Alignment(c.w.next.Load()),
+					Uncommitted: c.w.uncommitted,
+					writer:      c.w,
+				}
+				if seg := c.w.held[r.w.cfg.Clock]; seg != nil {
+					r.cursor.Segment = seg.vis
+					r.cursor.Segment.Pointers = Pointers{}
+				}
+				r.ok = r.cursor.Next != 0
 				break
 			}
 		}
@@ -1546,13 +1586,12 @@ func (r *cursorRequest) run(s *State) {
 	r.w.done <- nil
 }
 
-// Cursor returns the alignment of the next stamp of the other writer whose claim on the
-// clock of w reaches at, as that writer published it, and true. It returns false when
-// no such writer published one.
-func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
+// Cursor returns the Cursor of the other writer whose claim on the clock of w reaches
+// at, and true. It returns false when no such writer published its next stamp.
+func (w *Writer) Cursor(at telem.TimeStamp) (Cursor, bool, error) {
 	r := &cursorRequest{w: w, at: at}
 	if err := w.call(r); err != nil {
-		return 0, false, err
+		return Cursor{}, false, err
 	}
 	return r.cursor, r.ok, nil
 }

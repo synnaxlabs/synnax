@@ -293,6 +293,9 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
+                # Windows can end a timed wait before its timeout.
+                if self._liveness.grace() > 0:
+                    continue
                 self._held.clear()
                 self._server_closed = self._liveness.unreachable()
                 self._internal.transport.abort()
@@ -506,6 +509,9 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
+                # Windows can end a timed wait before its timeout.
+                if self._liveness.grace() > 0:
+                    continue
                 self._held.clear()
                 self._server_closed = self._liveness.unreachable()
                 self._internal.close_socket()

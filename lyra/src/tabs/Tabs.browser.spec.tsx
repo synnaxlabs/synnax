@@ -100,6 +100,30 @@ describe("Tabs", () => {
     );
   });
 
+  it("should draw the drop border on a pill that takes a drag", async () => {
+    const { getByRole } = await renderThemed(
+      <Tabs.Frame initialValue="selected">
+        <Tabs.Selector variant="pill">
+          <Tabs.Tab itemKey="selected" data-droppable>
+            Selected
+          </Tabs.Tab>
+          <Tabs.Tab itemKey="light" data-droppable>
+            Light
+          </Tabs.Tab>
+          <Tabs.Tab itemKey="strong" data-droppable data-drag-over>
+            Strong
+          </Tabs.Tab>
+        </Tabs.Selector>
+      </Tabs.Frame>,
+    );
+    const border = (name: string): string =>
+      computed(getByRole("tab", { name }).element(), "border-top-color");
+    const light = resolve("var(--haul-border-color)");
+    expect(border("Selected")).toBe(light);
+    expect(border("Light")).toBe(light);
+    expect(border("Strong")).toBe(resolve("var(--haul-over-border-color)"));
+  });
+
   it("should keep the parts of a name close, and space the last from the close", async () => {
     const { getByRole } = await renderThemed(
       <Tabs.Frame initialValue="a">
