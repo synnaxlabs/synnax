@@ -1187,6 +1187,156 @@ TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
     ASSERT_EQ(drainer->lost().frames, 2);
 }
 
+/// @brief it should drain the frame of the v1 fixture, whose segment has no time
+/// groups, by its index channel.
+TEST_F(DrainerTest, DrainsTheFrameOfTheV1Fixture) {
+    const auto fixture = this->dir / "fixture";
+    std::filesystem::create_directories(fixture);
+    std::filesystem::copy_file(
+        std::filesystem::path("driver/spool/testdata/v1_segment.bin"),
+        fixture / "0.seg"
+    );
+    x::telem::Frame read;
+    {
+        const auto v1 = ASSERT_NIL_P(Spool::open({.dir = fixture}));
+        const auto reader = ASSERT_NIL_P(v1->open_reader(0));
+        ASSERT_TRUE(reader->header.time_groups.empty());
+        read = ASSERT_NIL_P(reader->read()).value();
+    }
+    std::filesystem::remove_all(fixture);
+    // The fixture holds a timestamp, a float32, and a string channel, so the frame
+    // goes to channels of the same types that the Core has.
+    const auto strings = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("strings"),
+        x::telem::STRING_T,
+        this->index.key,
+        false
+    ));
+    const std::vector keys{this->index.key, this->data.key, strings.key};
+    x::telem::Frame fr(read.size());
+    for (std::size_t i = 0; i < read.size(); i++)
+        fr.emplace(keys[i], read.series->at(i).shallow_copy());
+    Header header = this->header(this->cluster);
+    header.channels = keys;
+    header.indexes = {this->index.key, this->index.key, this->index.key};
+    header
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::STRING_T};
+    this->write_spooled(header, {Spooled(std::move(fr), {})});
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_EQ(
+        this->stored(this->data, x::telem::TimeRange(0, 100)),
+        (std::vector<float>{1.5, 2.5})
+    );
+}
+
+/// @brief it should drain a time group whose index is not a channel of the segment,
+/// with the time of the group.
+TEST_F(DrainerTest, DrainsATimeGroupWithNoIndexInTheSegment) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    Header header = this->header(this->cluster);
+    header.channels = {this->data.key};
+    header.indexes = {0};
+    header.data_types = {x::telem::FLOAT32_T};
+    header.time_groups = {{this->data.key}};
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 3; i++) {
+        x::telem::Frame fr(1);
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace_time(0, x::telem::Series(start + i * x::telem::SECOND));
+        frames.emplace_back(std::move(fr), std::vector<std::uint32_t>{});
+    }
+    this->write_spooled(header, frames);
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_EQ(
+        this->stored(this->data, {start, start + x::telem::HOUR}),
+        (std::vector<float>{0, 1, 2})
+    );
+}
+
+/// @brief it should prune a deleted channel from three time groups, move the time of
+/// each group that is left to its new position, and keep those positions when it
+/// sends the frames of a refused commit again one at a time.
+TEST_F(DrainerTest, MovesTheTimesOfPrunedTimeGroupsOnce) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto [other_index, other] = create_indexed_pair(*this->client);
+    // The Core refuses the second frame, as it stores data at that time.
+    {
+        auto live = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
+            {this->index.key, this->data.key},
+            start + x::telem::SECOND
+        )));
+        ASSERT_NIL(
+            live.write(pair_at(this->index, this->data, start + x::telem::SECOND, 9))
+        );
+        ASSERT_NIL_P(live.commit());
+        ASSERT_NIL(live.close());
+    }
+    Header header = this->header(this->cluster);
+    header.channels = {this->data.key, DELETED, other.key};
+    header.indexes = {0, 0, 0};
+    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T};
+    header.time_groups = {{this->data.key}, {DELETED}, {other.key}};
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 3; i++) {
+        const auto t = start + i * x::telem::SECOND;
+        x::telem::Frame fr(3);
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace(DELETED, x::telem::Series(std::vector{2.5f, 3.5f}));
+        fr.emplace(other.key, x::telem::Series(static_cast<float>(10 + i)));
+        fr.emplace_time(0, x::telem::Series(t));
+        fr.emplace_time(1, x::telem::Series(std::vector{t, t + x::telem::MILLISECOND}));
+        fr.emplace_time(2, x::telem::Series(t + x::telem::MILLISECOND * 500));
+        frames.emplace_back(std::move(fr), std::vector<std::uint32_t>{});
+    }
+    this->write_spooled(header, frames);
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 1);
+    ASSERT_EQ(drainer->lost().deleted_samples, 4);
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 9, 2}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 12}));
+}
+
+/// @brief it should drain the time groups that the authority filter kept, with each
+/// time at the position of its group in the writer.
+TEST_F(DrainerTest, DrainsTheTimeGroupsThatTheAuthorityFilterKept) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto [other_index, other] = create_indexed_pair(*this->client);
+    Header header = this->header(this->cluster);
+    header.channels = {other.key, this->data.key};
+    header.indexes = {0, 0};
+    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
+    header.time_groups = {{other.key}, {this->data.key}};
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 4; i++) {
+        const auto t = start + i * x::telem::SECOND;
+        const bool partial = i == 1 || i == 2;
+        x::telem::Frame fr(2);
+        if (!partial) {
+            fr.emplace(other.key, x::telem::Series(static_cast<float>(10 + i)));
+            fr.emplace_time(0, x::telem::Series(t));
+        }
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace_time(1, x::telem::Series(t));
+        frames.emplace_back(
+            std::move(fr),
+            partial ? std::vector{other.key} : std::vector<std::uint32_t>{}
+        );
+    }
+    this->write_spooled(header, frames);
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1, 2, 3}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 13}));
+}
+
 /// @brief it should resume a drain that a Core outage cuts, and store every frame of
 /// the segment once.
 TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {

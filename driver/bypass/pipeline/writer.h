@@ -254,12 +254,13 @@ struct SpoolConfig {
     spool::Header header;
 };
 
-/// @returns the header of a segment for a writer: base with the channels and subject
-/// of the writer, and the time now.
+/// @returns the header of a segment for a writer: base with the channels, time groups,
+/// and subject of the writer, and the time now.
 inline spool::Header segment_header(
     spool::Header base,
     const std::vector<synnax::channel::Channel> &channels,
-    const x::control::Subject &subject
+    const x::control::Subject &subject,
+    const std::vector<std::vector<synnax::channel::Key>> &time_groups
 ) {
     std::unordered_set<synnax::channel::Key> keys;
     for (const auto &ch: channels)
@@ -270,6 +271,7 @@ inline spool::Header segment_header(
         base.indexes.push_back(keys.contains(index) ? index : 0);
         base.data_types.push_back(ch.data_type);
     }
+    base.time_groups.assign(time_groups.begin(), time_groups.end());
     base.subject = subject;
     base.created = x::telem::Timestamp::now();
     return base;
@@ -336,8 +338,10 @@ public:
                 return (*filter)(fr);
             };
             forwarder_cfg.spool = this->spool.spool;
-            forwarder_cfg.segment_header =
-                [clock, base = this->spool.header, subject = cfg.subject]()
+            forwarder_cfg.segment_header = [clock,
+                                            base = this->spool.header,
+                                            subject = cfg.subject,
+                                            time_groups = cfg.time_groups]()
                 -> std::pair<spool::Header, x::errors::Error> {
                 const auto channels = clock->channels();
                 if (channels.empty())
@@ -349,7 +353,10 @@ public:
                             "of the task"
                         )
                     };
-                return {segment_header(base, channels, subject), x::errors::NIL};
+                return {
+                    segment_header(base, channels, subject, time_groups),
+                    x::errors::NIL
+                };
             };
         }
         auto forwarder = std::make_unique<Forwarder>(

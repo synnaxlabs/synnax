@@ -8415,4 +8415,501 @@ TEST_F(ForwarderSpoolTest, LeavesTheGapOfAStoppedHandOffToTheDrainer) {
     ASSERT_EQ(giver.dropped().total(), 0);
     ASSERT_TRUE(this->spool->order().empty());
 }
+
+namespace {
+/// @returns each time of fr as its group and its first sample.
+std::vector<std::pair<std::uint32_t, std::int64_t>>
+times_of(const x::telem::Frame &fr) {
+    std::vector<std::pair<std::uint32_t, std::int64_t>> out;
+    if (fr.times == nullptr) return out;
+    for (const auto &t: *fr.times)
+        out.emplace_back(t.group, t.series.at<std::int64_t>(0));
+    return out;
+}
+
+/// @returns a frame of value on channels 1, 2, and 3, as a local writer of the time
+/// groups {1}, {2}, and {3} publishes it, with the time t + i for group i.
+x::telem::Frame three_groups(const float value, const x::telem::Timestamp t) {
+    x::telem::Frame fr(3);
+    for (const synnax::channel::Key key: {1, 2, 3})
+        fr.emplace(key, x::telem::Series(value));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 1, 2}
+    );
+    for (std::uint32_t g = 0; g < 3; g++)
+        fr.emplace_time(g, x::telem::Series(t + x::telem::TimeSpan(g)));
+    return fr;
+}
+
+/// @returns a frame of value on channels 1, 2, and 3, as a local writer of the time
+/// groups {1, 2} and {3} publishes it, with the time t for both groups.
+x::telem::Frame two_groups(const float value, const x::telem::Timestamp t) {
+    x::telem::Frame fr(3);
+    for (const synnax::channel::Key key: {1, 2, 3})
+        fr.emplace(key, x::telem::Series(value));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 0, 1}
+    );
+    fr.emplace_time(0, x::telem::Series(t));
+    fr.emplace_time(1, x::telem::Series(t));
+    return fr;
+}
+
+/// @returns the header of a segment of float32 channels 1, 2, and 3, which have no
+/// index among them, in time_groups.
+spool::Header
+grouped_header(const std::vector<std::vector<std::uint32_t>> &time_groups) {
+    return {
+        .cluster = x::uuid::create(),
+        .channels = {1, 2, 3},
+        .indexes = {0, 0, 0},
+        .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+        .time_groups = time_groups,
+    };
+}
+
+/// @returns the times of each frame in the closed segments of spool, oldest first.
+std::vector<std::vector<std::pair<std::uint32_t, std::int64_t>>>
+spooled_times(spool::Spool &spool) {
+    std::vector<std::vector<std::pair<std::uint32_t, std::int64_t>>> out;
+    for (const auto key: spool.segments()) {
+        const auto [reader, err] = spool.open_reader(key);
+        EXPECT_NIL(err);
+        if (err) return out;
+        while (true) {
+            auto [fr, read_err] = reader->read();
+            EXPECT_NIL(read_err);
+            if (read_err || !fr.has_value()) break;
+            out.push_back(times_of(*fr));
+        }
+    }
+    return out;
+}
+
+/// @brief a Core that takes the time of each time group of its writers, and refuses a
+/// write whose time for the group of channel 1 is before held.
+class TimedCore final : public ::driver::pipeline::WriterFactory {
+public:
+    /// @brief the channels of a frame that one time of the frame stamps.
+    struct Taken {
+        std::vector<std::uint32_t> keys;
+        std::int64_t time;
+
+        bool operator==(const Taken &) const = default;
+    };
+
+private:
+    std::mutex mu;
+    std::vector<Taken> taken_times;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        TimedCore &core;
+        std::vector<std::vector<synnax::channel::Key>> groups;
+
+    public:
+        Writer(TimedCore &core, std::vector<std::vector<synnax::channel::Key>> groups):
+            core(core), groups(std::move(groups)) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            if (this->core.down) return freighter::UNREACHABLE;
+            std::lock_guard lock(this->core.mu);
+            if (fr.times == nullptr) return x::errors::NIL;
+            for (const auto &t: *fr.times) {
+                if (t.group >= this->groups.size())
+                    return x::errors::Error(x::errors::VALIDATION, "no time group");
+                if (std::ranges::find(this->groups[t.group], 1) !=
+                        this->groups[t.group].end() &&
+                    t.series.at<std::int64_t>(0) < this->core.held.load())
+                    return x::errors::Error(x::errors::VALIDATION, "held");
+            }
+            for (const auto &t: *fr.times) {
+                Taken taken{.keys = {}, .time = t.series.at<std::int64_t>(0)};
+                for (const auto key: *fr.channels)
+                    if (std::ranges::find(this->groups[t.group], key) !=
+                        this->groups[t.group].end())
+                        taken.keys.push_back(key);
+                this->core.taken_times.push_back(std::move(taken));
+            }
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &) override {
+            if (this->core.down) return freighter::UNREACHABLE;
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            if (this->core.down) return freighter::UNREACHABLE;
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    /// @brief true while each open and write fails as unreachable.
+    std::atomic<bool> down = true;
+    /// @brief the time before which the Core refuses the time of channel 1.
+    std::atomic<std::int64_t> held = 0;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        if (this->down) return {nullptr, freighter::UNREACHABLE};
+        return {std::make_unique<Writer>(*this, config.time_groups), x::errors::NIL};
+    }
+
+    /// @returns the times that the Core took, in order.
+    std::vector<Taken> taken() {
+        std::lock_guard lock(this->mu);
+        return this->taken_times;
+    }
+};
+}
+
+/// @brief it should copy the time, the writer, and the groups of a frame into a spent
+/// frame that it fills for a copy.
+TEST(ForwarderTest, CopiesTheTimeOfAFrameIntoASpentFrame) {
+    const auto server = factory();
+    // A commit after each frame confirms that the Core took it.
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.commit_frames = 1}
+    );
+    const auto base = x::telem::Timestamp(1000);
+    for (int i = 0; i < 6; i++) {
+        auto fr = three_groups(
+            static_cast<float>(i),
+            base + x::telem::TimeSpan(10 * static_cast<std::int64_t>(i))
+        );
+        fr.writer = 7;
+        const auto &copied = fr;
+        ASSERT_NIL(forwarder.write(copied));
+        if (i == 2) ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    }
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), 6);
+    for (size_t i = 0; i < 6; i++) {
+        const auto &sent = server->writes->at(i);
+        const auto t = 1000 + 10 * static_cast<std::int64_t>(i);
+        EXPECT_EQ(
+            times_of(sent),
+            (std::vector<std::pair<std::uint32_t, std::int64_t>>{
+                {0, t},
+                {1, t + 1},
+                {2, t + 2},
+            })
+        );
+        EXPECT_EQ(sent.writer, 7);
+        ASSERT_NE(sent.groups, nullptr);
+        EXPECT_EQ(*sent.groups, (std::vector<std::uint32_t>{0, 1, 2}));
+    }
+}
+
+/// @brief it should give back a spent frame with no groups and no writer, so a frame
+/// filled again by emplace keeps the time of each group through the filter.
+TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
+    const auto server = factory();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.commit_frames = 1}
+    );
+    auto fr = three_groups(0, x::telem::Timestamp(1000));
+    fr.writer = 7;
+    ASSERT_NIL(forwarder.write(fr));
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
+    int written = 1;
+    const auto write = [&] {
+        if (fr.channels == nullptr) {
+            fr = three_groups(
+                static_cast<float>(written),
+                x::telem::Timestamp(1000 + written)
+            );
+            fr.writer = 7;
+        } else {
+            for (const synnax::channel::Key key: {1, 2, 3})
+                fr.emplace(key, x::telem::Series(static_cast<float>(written)));
+            fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(1000 + written)));
+        }
+        written++;
+        EXPECT_NIL(forwarder.write(fr));
+        return fr.channels != nullptr;
+    };
+    ASSERT_EVENTUALLY_TRUE(write());
+    EXPECT_EQ(fr.groups, nullptr);
+    EXPECT_EQ(fr.writer, 0);
+    fr.emplace(1, x::telem::Series(99.0f));
+    EXPECT_EQ(fr.groups, nullptr);
+    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(5000)));
+    const auto kept = fr.keep([](const std::uint32_t) { return true; });
+    EXPECT_EQ(
+        times_of(kept),
+        (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, 5000}})
+    );
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should count the bytes of the time of each group of a queued frame.
+TEST(ForwarderTest, CountsTheBytesOfTimesInItsQueue) {
+    const auto server = factory(
+        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
+    );
+    constexpr size_t frame_size = FRAME_OVERHEAD + 2 * SERIES_OVERHEAD + sizeof(float) +
+                                  sizeof(std::int64_t);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .time_groups = {{1}}},
+        {.budget = std::make_shared<Budget>(10 * frame_size),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    for (int i = 0; i < 15; i++) {
+        auto fr = frame(static_cast<float>(i));
+        fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(i + 1)));
+        ASSERT_NIL(forwarder.write(fr));
+    }
+    ASSERT_EQ(forwarder.dropped().full, 5);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should keep the time of each group of the frames that it spools around
+/// an authority change and a close.
+TEST_F(ForwarderSpoolTest, KeepsTheTimesOfFramesSpooledAroundAnAuthorityChange) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}}))}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 4; i++) {
+        if (i == 2)
+            ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
+        const auto fr = three_groups(
+            static_cast<float>(i),
+            x::telem::Timestamp(1000 + 10 * i)
+        );
+        ASSERT_NIL(forwarder.write(fr));
+    }
+    ASSERT_NIL(forwarder.close());
+    const auto times = spooled_times(*this->spool);
+    ASSERT_EQ(times.size(), 4);
+    for (size_t i = 0; i < 4; i++) {
+        const auto t = 1000 + 10 * static_cast<std::int64_t>(i);
+        EXPECT_EQ(
+            times[i],
+            (std::vector<std::pair<std::uint32_t, std::int64_t>>{
+                {0, t},
+                {1, t + 1},
+                {2, t + 2},
+            })
+        );
+    }
+}
+
+/// @brief it should send an outage through a backlog writer on the time groups that
+/// the authority filter kept, with each time at the position of its group in that
+/// writer.
+TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfAnOutageThroughTheBacklogWriter) {
+    const auto server = factory({freighter::UNREACHABLE});
+    const auto dropping = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
+         .filter = [dropping](const x::telem::Frame &fr) {
+             return fr.keep([&](const std::uint32_t key) {
+                 return key != 2 || !dropping->load();
+             });
+         }}
+    );
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    for (int i = 0; i < 3; i++) {
+        if (i == 1) *dropping = true;
+        ASSERT_NIL(forwarder.write(
+            three_groups(static_cast<float>(i), x::telem::Timestamp(1000 + 10 * i))
+        ));
+    }
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 2);
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1}, {2}, {3}})
+    );
+    EXPECT_EQ(
+        server->persist_only_configs.at(1).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1}, {3}})
+    );
+    EXPECT_EQ(
+        times_of(server->persisted->at(0)),
+        (std::vector<std::pair<std::uint32_t, std::int64_t>>{
+            {0, 1000},
+            {1, 1001},
+            {2, 1002},
+        })
+    );
+    for (int i = 1; i < 3; i++) {
+        const auto t = 1000 + 10 * static_cast<std::int64_t>(i);
+        EXPECT_EQ(
+            *server->persisted->at(i).channels,
+            (std::vector<synnax::channel::Key>{1, 3})
+        );
+        EXPECT_EQ(
+            times_of(server->persisted->at(i)),
+            (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, t}, {1, t + 2}})
+        );
+    }
+}
+
+/// @brief it should send the queued frames that the authority filter cut before its
+/// first open through a writer on the time groups they keep, with each time at the
+/// position of its group in that writer.
+TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfQueuedFramesThroughAWriter) {
+    const auto server = factory();
+    std::promise<void> opened;
+    server->open_gate = opened.get_future().share();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
+        {.budget = std::make_shared<Budget>(size_t{64} << 20),
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
+         .filter = [](const x::telem::Frame &fr) {
+             return fr.keep([](const std::uint32_t key) { return key != 2; });
+         }}
+    );
+    std::once_flag once;
+    const auto open = [&] { std::call_once(once, [&] { opened.set_value(); }); };
+    x::defer::defer release(open);
+    ASSERT_NIL(forwarder.write(three_groups(0, x::telem::Timestamp(1000))));
+    open();
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 1);
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1}, {3}})
+    );
+    const auto &sent = server->persisted->at(0);
+    EXPECT_EQ(*sent.channels, (std::vector<synnax::channel::Key>{1, 3}));
+    EXPECT_EQ(
+        times_of(sent),
+        (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, 1000}, {1, 1002}})
+    );
+}
+
+/// @brief it should send the times of the segments that its task left before a
+/// restart, whose time group has no index channel, and claim no segment whose time
+/// groups have another order.
+TEST_F(ForwarderSpoolTest, ReplaysTheTimesOfAHeldSegmentWhoseGroupHasNoIndex) {
+    const auto header = grouped_header({{1, 2}, {3}});
+    auto reordered = header;
+    reordered.time_groups = {{3}, {1, 2}};
+    // The segment that the forwarder does not claim holds later frames, so the
+    // order of the spool does not hold the replay behind it.
+    for (const auto &[h, start]:
+         {std::pair{header, 1000}, std::pair{reordered, 3000}}) {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(h));
+        for (int i = 0; i < 2; i++)
+            ASSERT_NIL(writer->write(
+                two_groups(static_cast<float>(i), x::telem::Timestamp(start + 10 * i))
+            ));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = factory();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .time_groups = {{1, 2}, {3}}},
+        {.spool = this->spool, .segment_header = fixed_header(header)}
+    );
+    ASSERT_NIL(forwarder.write(two_groups(5, x::telem::Timestamp(5000))));
+    ASSERT_EVENTUALLY_EQ(server->persisted->size(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persist_only_configs.size(), 1);
+    EXPECT_EQ(
+        server->persist_only_configs.at(0).time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{1, 2}, {3}})
+    );
+    for (int i = 0; i < 2; i++) {
+        const auto &sent = server->persisted->at(i);
+        const auto t = 1000 + 10 * static_cast<std::int64_t>(i);
+        EXPECT_EQ(*sent.channels, (std::vector<synnax::channel::Key>{1, 2, 3}));
+        EXPECT_EQ(
+            times_of(sent),
+            (std::vector<std::pair<std::uint32_t, std::int64_t>>{{0, t}, {1, t}})
+        );
+    }
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    const auto left = ASSERT_NIL_P(
+        this->spool->open_reader(this->spool->segments()[0])
+    );
+    EXPECT_EQ(left->header.time_groups, reordered.time_groups);
+}
+
+/// @brief it should send a refused replayed frame again one time group at a time, and
+/// read the stored data of a group whose channels have no index by a channel of the
+/// group.
+TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
+    const auto core = std::make_shared<TimedCore>();
+    auto reads = std::make_shared<x::sync::List<std::vector<std::uint32_t>>>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2, 3},
+         .subject = {.key = "task", .name = "task"},
+         .time_groups = {{1, 2}, {3}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1, 2}, {3}})),
+         .read_stored =
+             [reads](
+                 const std::vector<std::uint32_t> &groups,
+                 x::telem::Timestamp,
+                 const std::shared_ptr<freighter::Canceler> &
+             ) -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             reads->push_back(groups);
+             return {std::nullopt, x::errors::NIL};
+         }}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto time = [&](const int i) {
+        return (base + x::telem::MILLISECOND * i).nanoseconds();
+    };
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(forwarder.write(
+            two_groups(static_cast<float>(i), base + x::telem::MILLISECOND * i)
+        ));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->held = time(2);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 5);
+    ASSERT_NIL(forwarder.close());
+    using Taken = TimedCore::Taken;
+    EXPECT_EQ(
+        core->taken(),
+        (std::vector<Taken>{
+            {.keys = {3}, .time = time(1)},
+            {.keys = {1, 2}, .time = time(2)},
+            {.keys = {3}, .time = time(2)},
+            {.keys = {1, 2}, .time = time(3)},
+            {.keys = {3}, .time = time(3)},
+        })
+    );
+    EXPECT_EQ(forwarder.dropped().refused, 1);
+    ASSERT_EQ(reads->size(), 1);
+    EXPECT_EQ(reads->at(0), std::vector<std::uint32_t>{1});
+    ASSERT_TRUE(this->spool->segments().empty());
+}
 }

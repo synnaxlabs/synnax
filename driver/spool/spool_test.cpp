@@ -192,6 +192,32 @@ void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.rack, expected.rack);
     EXPECT_EQ(actual.created, expected.created);
     EXPECT_EQ(actual.version, expected.version);
+    EXPECT_EQ(actual.time_groups, expected.time_groups);
+}
+
+/// @brief a header for channels 1, 2, and 3, whose indexes are not among them, with
+/// each channel in its own time group.
+Header grouped_header() {
+    return Header{
+        .cluster = uuid_of(0x01),
+        .channels = {1, 2, 3},
+        .indexes = {0, 0, 0},
+        .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        .subject = {.key = "writer", .name = "Writer", .group = 3},
+        .task = uuid_of(0x11),
+        .rack = 5,
+        .created = x::telem::Timestamp(42),
+        .version = "0.63.0",
+        .time_groups = {{1}, {2}, {3}},
+    };
+}
+
+x::telem::Series stamps(const std::vector<std::int64_t> &values) {
+    return x::telem::Series(values, x::telem::TIMESTAMP_T);
+}
+
+std::vector<std::int64_t> time_values(const x::telem::Frame &fr, const std::size_t i) {
+    return fr.times->at(i).series.values<std::int64_t>();
 }
 
 void expect_v1_frame(const x::telem::Frame &frame) {
@@ -264,9 +290,15 @@ TEST_F(SpoolTest, ReadsV1Segment) {
     ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{0});
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
     expect_header_eq(reader->header, v1_header());
-    const auto frame = ASSERT_NIL_P(reader->read());
-    expect_v1_frame(frame.value());
+    const auto read = ASSERT_NIL_P(reader->read());
+    const auto &frame = read.value();
+    expect_v1_frame(frame);
     EXPECT_TRUE(reader->dropped().empty());
+    // A segment with no time groups takes its time from index channels.
+    EXPECT_EQ(frame.times, nullptr);
+    EXPECT_EQ(frame.groups, nullptr);
+    EXPECT_EQ(first_timestamp(reader->header, frame), x::telem::Timestamp(10));
+    EXPECT_EQ(end_timestamp(reader->header, frame), x::telem::Timestamp(21));
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
@@ -332,6 +364,226 @@ TEST_F(SpoolTest, OmitsDataTypesFromFrames) {
          i = segment.find("float32", i + 1))
         count++;
     ASSERT_EQ(count, 2);
+}
+
+/// @brief it should read back the time of each time group of a frame, with the group
+/// of each series.
+TEST_F(SpoolTest, RoundTripsTheTimesOfTimeGroups) {
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(grouped_header()));
+        x::telem::Frame fr(2);
+        fr.emplace(1, x::telem::Series(std::vector<float>{1, 2}));
+        fr.emplace(3, x::telem::Series(std::vector<float>{3}));
+        fr.emplace_time(0, stamps({10, 20}));
+        fr.emplace_time(2, stamps({15}));
+        ASSERT_NIL(writer->write(fr));
+    }
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    expect_header_eq(reader->header, grouped_header());
+    const auto fr = ASSERT_NIL_P(reader->read()).value();
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 3}));
+    ASSERT_NE(fr.groups, nullptr);
+    EXPECT_EQ(*fr.groups, (std::vector<std::uint32_t>{0, 2}));
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 2);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+    EXPECT_EQ(fr.times->at(0).series.data_type(), x::telem::TIMESTAMP_T);
+    EXPECT_EQ(time_values(fr, 0), (std::vector<std::int64_t>{10, 20}));
+    EXPECT_EQ(fr.times->at(1).group, 2);
+    EXPECT_EQ(time_values(fr, 1), (std::vector<std::int64_t>{15}));
+}
+
+/// @brief it should write the time groups of the header and the times of each frame in
+/// the wire format of the record messages.
+TEST_F(SpoolTest, WritesTimesInTheFormatOfTheRecordMessages) {
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(grouped_header()));
+        x::telem::Frame fr(2);
+        fr.emplace(1, x::telem::Series(std::vector<float>{1}));
+        fr.emplace(2, x::telem::Series(std::vector<float>{2}));
+        fr.emplace_time(0, stamps({10}));
+        auto second = stamps({20, 30});
+        second.alignment = x::telem::Alignment(1, 7);
+        second.time_range = x::telem::TimeRange(20, 31);
+        fr.emplace_time(1, std::move(second));
+        ASSERT_NIL(writer->write(fr));
+    }
+    const auto records = read_records(this->dir / "0.seg");
+    pb::Header header;
+    ASSERT_TRUE(header.ParseFromString(records[0].payload));
+    ASSERT_EQ(header.time_groups_size(), 3);
+    EXPECT_EQ(header.time_groups(2).keys(0), 3);
+    pb::Frame frame;
+    ASSERT_TRUE(frame.ParseFromString(records[1].payload));
+    ASSERT_EQ(frame.times_size(), 2);
+    EXPECT_EQ(frame.times(0).group(), 0);
+    EXPECT_EQ(frame.times(0).series().data().size(), 8);
+    EXPECT_EQ(frame.times(1).group(), 1);
+    EXPECT_EQ(frame.times(1).series().data().size(), 16);
+    EXPECT_EQ(frame.times(1).series().alignment(), x::telem::Alignment(1, 7).uint64());
+    EXPECT_EQ(frame.times(1).series().start(), 20);
+    EXPECT_EQ(frame.times(1).series().end(), 31);
+}
+
+/// @brief it should refuse a header with a channel in two time groups or a time group
+/// with no channel.
+TEST_F(SpoolTest, RefusesTimeGroupsThatAreNotValid) {
+    const auto spool = this->open_spool();
+    auto shared = grouped_header();
+    shared.time_groups = {{1, 2}, {2}};
+    const auto shared_err = spool->open_writer(shared).second;
+    ASSERT_OCCURRED_AS(shared_err, BASE_ERROR);
+    EXPECT_EQ(shared_err.data(), "header has channel 2 in two time groups");
+    auto empty = grouped_header();
+    empty.time_groups = {{1}, {}};
+    const auto empty_err = spool->open_writer(empty).second;
+    ASSERT_OCCURRED_AS(empty_err, BASE_ERROR);
+    EXPECT_EQ(empty_err.data(), "header has time group 1 with no channel");
+}
+
+/// @brief it should set aside a segment whose header has a channel in two time groups.
+TEST_F(SpoolTest, SetsAsideHeaderWithAChannelInTwoTimeGroups) {
+    std::filesystem::create_directories(this->dir);
+    append_record(
+        this->dir / "0.seg",
+        {.type = 1, .payload = header_payload([](pb::Header &h) {
+                        h.add_time_groups()->add_keys(1);
+                        h.add_time_groups()->add_keys(1);
+                    })}
+    );
+    this->expect_set_aside("0.seg", CORRUPT);
+}
+
+/// @brief it should reject a time whose group is not a time group of the header, a
+/// second time of one group, and a time that is not timestamps.
+TEST_F(SpoolTest, RejectsATimeThatDoesNotMatchTheHeader) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(grouped_header()));
+    const auto write = [&](const std::uint32_t group, x::telem::Series time) {
+        x::telem::Frame fr(1);
+        fr.emplace(1, x::telem::Series(std::vector<float>{1}));
+        fr.emplace_time(group, std::move(time));
+        if (group == 0) fr.emplace_time(0, stamps({1}));
+        return writer->write(fr);
+    };
+    const auto outside = write(3, stamps({1}));
+    ASSERT_OCCURRED_AS(outside, MISMATCH);
+    EXPECT_EQ(outside.data(), "time of group 3 is not a time group of the header");
+    const auto none = write(x::telem::NO_GROUP, stamps({1}));
+    ASSERT_OCCURRED_AS(none, MISMATCH);
+    EXPECT_EQ(none.data(), "time of group none is not a time group of the header");
+    const auto twice = write(0, stamps({1}));
+    ASSERT_OCCURRED_AS(twice, MISMATCH);
+    EXPECT_EQ(twice.data(), "frame has two times of group 0");
+    const auto floats = write(1, x::telem::Series(std::vector<float>{1}));
+    ASSERT_OCCURRED_AS(floats, MISMATCH);
+    EXPECT_EQ(floats.data(), "time of group 1 has data type float32, not timestamp");
+    const auto plain = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    x::telem::Frame fr(1);
+    fr.emplace(1, x::telem::Series(std::vector<float>{1}));
+    fr.emplace_time(0, stamps({1}));
+    ASSERT_OCCURRED_AS(plain->write(fr), MISMATCH);
+}
+
+/// @brief it should fail on a frame whose time names a position outside the time
+/// groups of the header.
+TEST_F(SpoolTest, FailsOnFrameWithTimeOutsideTheHeader) {
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(grouped_header()));
+        ASSERT_NIL(writer->write(frame_of(1)));
+    }
+    pb::Frame frame;
+    frame.add_channels(1);
+    frame.add_series()->set_data(std::string(4, '\0'));
+    auto *time = frame.add_times();
+    time->set_group(3);
+    time->mutable_series()->set_data(std::string(8, '\0'));
+    append_record(
+        this->dir / "0.seg",
+        {.type = 2, .payload = frame.SerializeAsString()}
+    );
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    const auto err = reader->read().second;
+    ASSERT_OCCURRED_AS(err, CORRUPT);
+    EXPECT_EQ(err.data(), "time of group 3 is not a time group of the header");
+}
+
+/// @brief it should take the first and end times of a frame from the times of its
+/// groups before the time ranges of its series.
+TEST_F(SpoolTest, TakesTheTimesOfAFrameFromItsTimeGroups) {
+    x::telem::Frame fr(1);
+    auto values = x::telem::Series(std::vector<float>{1, 2});
+    values.time_range = x::telem::TimeRange(1, 100);
+    fr.emplace(1, std::move(values));
+    fr.emplace_time(0, stamps({30, 40}));
+    fr.emplace_time(2, stamps({20, 25}));
+    EXPECT_EQ(first_timestamp(grouped_header(), fr), x::telem::Timestamp(20));
+    EXPECT_EQ(end_timestamp(grouped_header(), fr), x::telem::Timestamp(41));
+}
+
+/// @brief it should remove the dropped channels from the time groups, and the groups
+/// that lose every channel, and map each group to its new position.
+TEST_F(SpoolTest, PresentRemovesTimeGroupsThatLoseEveryChannel) {
+    const auto header = grouped_header();
+    const auto kept = present(header, {2});
+    EXPECT_EQ(kept.channels, (std::vector<std::uint32_t>{1, 3}));
+    EXPECT_EQ(kept.time_groups, (std::vector<std::vector<std::uint32_t>>{{1}, {3}}));
+    EXPECT_EQ(
+        group_map(header, kept),
+        (std::vector<std::uint32_t>{0, x::telem::NO_GROUP, 1})
+    );
+    auto pair = grouped_header();
+    pair.time_groups = {{1, 2}, {3}};
+    const auto partial = present(pair, {2});
+    EXPECT_EQ(partial.time_groups, (std::vector<std::vector<std::uint32_t>>{{1}, {3}}));
+    EXPECT_EQ(group_map(pair, partial), (std::vector<std::uint32_t>{0, 1}));
+}
+
+/// @brief it should move the times and the groups of a frame to their positions in a
+/// header with fewer time groups, leave out the time of a removed group, and leave
+/// the frame unchanged.
+TEST_F(SpoolTest, RemapsTheTimesOfThreeGroups) {
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(3, x::telem::Series(std::vector<float>{3}));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 2}
+    );
+    fr.emplace_time(0, stamps({10}));
+    fr.emplace_time(1, stamps({20}));
+    fr.emplace_time(2, stamps({30}));
+    const auto out = remap(fr, {0, x::telem::NO_GROUP, 1});
+    ASSERT_EQ(out.times->size(), 2);
+    EXPECT_EQ(out.times->at(0).group, 0);
+    EXPECT_EQ(time_values(out, 0), (std::vector<std::int64_t>{10}));
+    EXPECT_EQ(out.times->at(1).group, 1);
+    EXPECT_EQ(time_values(out, 1), (std::vector<std::int64_t>{30}));
+    EXPECT_EQ(*out.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(fr.times->size(), 3);
+    EXPECT_EQ(*fr.groups, (std::vector<std::uint32_t>{0, 2}));
+}
+
+/// @brief it should keep the time of each group that keeps a channel when it strips
+/// orphaned channels.
+TEST_F(SpoolTest, StripKeepsTheTimeOfGroupsThatKeepAChannel) {
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(2, x::telem::Series(std::vector<float>{2, 3}));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 1}
+    );
+    fr.emplace_time(0, stamps({10}));
+    fr.emplace_time(1, stamps({20, 30}));
+    EXPECT_EQ(strip({2}, fr), 2);
+    EXPECT_EQ(*fr.channels, std::vector<std::uint32_t>{1});
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
 }
 
 /// @brief it should reject a frame with a channel that is not in the header.
