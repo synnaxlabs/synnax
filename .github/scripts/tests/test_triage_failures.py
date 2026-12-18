@@ -1041,8 +1041,8 @@ class TestDigest:
         text = slack(result)
         assert text is not None
         assert text.endswith(
-            ". Error: `8 tests failed, first client/ts/src/ethercat/master/where.spec.ts:"
-            " live list order &gt; should order names by lower case`"
+            ". Error: `8 tests failed, first client/ts/src/ethercat/master/"
+            "where.spec.ts: live list order &gt; should order names by lower case`"
         )
 
     def test_should_keep_the_inline_code_of_an_error_with_backticks(self) -> None:

@@ -976,13 +976,13 @@ def _line(group: list[Failure], repo_url: str) -> str:
             cause = "has only infrastructure faults and got no rerun"
         jobs = _slack(names([f.job for f in group]))
         return f"• `{_slack(run['name'])}` {cause}: {jobs}, <{run['html_url']}|run>"
-    jobs = list({f.group(): f.job for f in group}.values())
-    if len(jobs) > 1:
+    failed = list({f.group(): f.job for f in group}.values())
+    if len(failed) > 1:
         run = first.run
         causes = {_cause(f) for f in group}
         line = (
-            f"• `{_slack(run['name'])}`: {len(jobs)} jobs failed: "
-            f"{_slack(names(jobs))}, <{run['html_url']}|run>"
+            f"• `{_slack(run['name'])}`: {len(failed)} jobs failed: "
+            f"{_slack(names(failed))}, <{run['html_url']}|run>"
         )
         cause = causes.pop() if len(causes) == 1 else ""
         return f"{line}. Error: `{_slack(cause)}`" if cause else line
