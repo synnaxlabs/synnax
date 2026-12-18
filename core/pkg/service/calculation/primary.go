@@ -114,6 +114,11 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 			}
 		}
 	}
+	return median(stamps)
+}
+
+// median returns the median interval between stamps, or false for fewer than 2 stamps.
+func median(stamps []telem.TimeStamp) (telem.TimeSpan, bool) {
 	if len(stamps) < 2 {
 		return 0, false
 	}
@@ -133,7 +138,7 @@ type rating uint8
 const (
 	// unstored is an input with no stored samples.
 	unstored rating = iota
-	// unrated is an input whose read failed, or whose newest stretch holds 1 sample.
+	// unrated is an input whose read failed.
 	unrated
 	// rated is an input with a median interval.
 	rated
@@ -144,12 +149,12 @@ const (
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with a clock, or else the first.
 // kept is a primary to keep, or nil: an automatic primary that is still a read with a
-// clock. pick returns kept unless kept has no stored samples and another input has a
-// rate, or kept has a rate and another input has an interval shorter by more than a
-// tenth. unclocked holds the inputs that Unclocked returns. It returns nil for no
-// inputs. An input whose read finds no stored channel has no stored data. pick gives a
-// read that fails for another reason to the error handler, and rates no such input. It
-// returns the error of ctx when a read fails after ctx ends.
+// clock. pick returns kept unless kept has no rate and another input has one, or kept
+// has a rate and another input has an interval shorter by more than a tenth. A failed
+// read of kept keeps it. unclocked holds the inputs that Unclocked returns. It returns
+// nil for no inputs. An input whose read finds no stored channel has no stored data.
+// pick gives a read that fails for another reason to the error handler, and rates no
+// such input. It returns the error of ctx when a read fails after ctx ends.
 func (s *Service) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
@@ -166,7 +171,7 @@ func (s *Service) pick(
 		if in.Virtual {
 			continue
 		}
-		span, r, err := s.rate(ctx, in)
+		span, r, err := s.rate(ctx, in, kept != nil && in.Key() == *kept)
 		if err != nil {
 			return nil, err
 		}
@@ -202,12 +207,15 @@ func (s *Service) pick(
 }
 
 // rate returns the median interval of in, a channel that is not virtual, in its newest
-// stored stretch, and what pick learns from the read. It gives a failed read to the
-// error handler, unless the read finds no stored channel, and returns the error of ctx
-// when a read fails after ctx ends.
+// stored stretch, and what pick learns from the read. When that stretch holds 1 sample
+// and kept is true, it rates in by every sample of the read, so a writer that starts
+// again does not move the primary. It gives a failed read to the error handler, unless
+// the read finds no stored channel, and returns the error of ctx when a read fails
+// after ctx ends.
 func (s *Service) rate(
 	ctx context.Context,
 	in channel.Channel,
+	kept bool,
 ) (telem.TimeSpan, rating, error) {
 	fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()}, telem.TimeStampMax)
 	if err != nil {
@@ -229,11 +237,17 @@ func (s *Service) rate(
 	if span, ok := medianInterval(series); ok {
 		return span, rated, nil
 	}
-	if slices.ContainsFunc(
-		series,
-		func(ser telem.Series) bool { return ser.Len() > 0 },
-	) {
-		return 0, unrated, nil
+	if !kept {
+		return 0, unstored, nil
+	}
+	var stamps []telem.TimeStamp
+	for _, ser := range series {
+		for i := range int(ser.Len()) {
+			stamps = append(stamps, ser.ValueAt[telem.TimeStamp](i))
+		}
+	}
+	if span, ok := median(stamps); ok {
+		return span, rated, nil
 	}
 	return 0, unstored, nil
 }

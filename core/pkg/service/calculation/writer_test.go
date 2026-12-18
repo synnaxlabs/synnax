@@ -1814,6 +1814,23 @@ var _ = Describe("Writer", func() {
 							To(Equal(new(fast.Key())))
 					})
 
+				It("Should pick a clearly faster input beside a primary whose every "+
+					"stretch holds 1 sample", func(ctx SpecContext) {
+					stretches := make([][]telem.TimeStamp, 5)
+					for i := range stretches {
+						stretches[i] = []telem.TimeStamp{
+							start.Add(telem.TimeSpan(i) * telem.Second),
+						}
+					}
+					manual := stored(ctx, "manual", stretches...)
+					c := createAutomatic(ctx, "return manual")
+					Expect(c.Primary).To(Equal(new(manual.Key())))
+					fast := stored(ctx, "fast", every(start, 10*telem.Millisecond, 17))
+					apply(ctx, c.Key, setExpression("return manual + fast"))
+					Expect(retrieve(ctx, c.Output)[0].Primary).
+						To(Equal(new(fast.Key())))
+				})
+
 				It("Should replace a primary with no stored samples by an input with "+
 					"a rate", func(ctx SpecContext) {
 					empty := stored(ctx, "empty")
