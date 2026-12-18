@@ -2766,7 +2766,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 	It("Should take back its commits at Close with an error that keeps the error of a "+
 		"failed SyncClock", func(ctx SpecContext) {
 		errSync := errors.New("clock sync failed")
-		w := openData(ctx, func(context.Context) error { return errSync })
+		w := openData(ctx, func(context.Context) error {
+			return errSync
+		})
 		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
 		Expect(w.Close(ctx)).To(SatisfyAll(
 			MatchError(index.ErrDiscontinuous),

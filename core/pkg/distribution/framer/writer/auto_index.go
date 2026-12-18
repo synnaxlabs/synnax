@@ -10,6 +10,8 @@
 package writer
 
 import (
+	"slices"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -96,10 +98,9 @@ type stampGroup struct {
 	// last is the last stamp of the group.
 	last telem.TimeStamp
 	// clockAt, otherAt, dataLen, and present hold the scan of the current frame: the
-	// raw
-	// position of the series of the clock and of another index of the group, or -1,
-	// the length of its first data series that is not empty, and how many of its data
-	// channels it holds with samples.
+	// raw position of the series of the clock and of another index of the group, or
+	// -1, the length of its first data series that is not empty, and how many of its
+	// data channels it holds with samples.
 	clockAt int
 	otherAt int
 	dataLen int64
@@ -171,7 +172,7 @@ func newIndexStamper(
 
 // sets returns keys with every other index of each group whose index keys holds.
 func (st *indexStamper) sets(keys channel.Keys) channel.Keys {
-	extended := keys
+	extended := slices.Clip(keys)
 	for _, k := range keys {
 		ref, ok := st.groupOf[uint32(k)]
 		if !ok || ref.position < 0 || len(ref.g.indexes) < 2 {
@@ -334,8 +335,8 @@ func (g *stampGroup) next(now telem.TimeStamp) telem.Series {
 	return series
 }
 
-// presentIn returns the channels of g that fr holds with samples.
-func (g *stampGroup) presentIn(fr cesium.Frame) set.Set[channel.Key] {
+// presentIn returns the channels that fr holds with samples.
+func presentIn(fr cesium.Frame) set.Set[channel.Key] {
 	present := set.New[channel.Key]()
 	for i, k := range fr.RawKeys() {
 		if !fr.ShouldExcludeRaw(i) && fr.RawSeriesAt(i).Len() > 0 {
@@ -347,7 +348,7 @@ func (g *stampGroup) presentIn(fr cesium.Frame) set.Set[channel.Key] {
 
 // firstPresent returns the first channel of the time groups of g that fr holds.
 func (g *stampGroup) firstPresent(fr cesium.Frame) channel.Key {
-	present := g.presentIn(fr)
+	present := presentIn(fr)
 	for _, group := range g.declared {
 		for _, k := range group {
 			if present.Contains(k) {
@@ -362,7 +363,7 @@ func (g *stampGroup) firstPresent(fr cesium.Frame) channel.Key {
 // time groups of g. It names a channel of a time group that fr holds in part, or else
 // two channels of groups of g that share an index, one in fr and one not.
 func (g *stampGroup) partialError(fr cesium.Frame) error {
-	present := g.presentIn(fr)
+	present := presentIn(fr)
 	for _, group := range g.declared {
 		var in, out channel.Key
 		for _, k := range group {
