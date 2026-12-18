@@ -124,7 +124,10 @@ func newUndoCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
-			ins := instrumentation.Configure()
+			ins, err := instrumentation.Configure()
+			if err != nil {
+				return err
+			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
@@ -149,7 +152,10 @@ func newRetryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
+			ins, err := instrumentation.Configure()
+			if err != nil {
+				return err
+			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
@@ -181,7 +187,10 @@ func newHistoryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
+			ins, err := instrumentation.Configure()
+			if err != nil {
+				return err
+			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err

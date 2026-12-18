@@ -111,7 +111,10 @@ func stopCore(
 func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins := instrumentation.Configure()
+	ins, err := instrumentation.Configure()
+	if err != nil {
+		return err
+	}
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
