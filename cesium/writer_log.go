@@ -233,6 +233,11 @@ func (db *DB) openLogWriters(
 	if idle {
 		start = telem.NewTimeStamp(db.clock.Now())
 	}
+	if !cfg.Unstored {
+		if err := db.restartError(); err != nil {
+			return nil, err
+		}
+	}
 	picks := false
 	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
@@ -255,11 +260,6 @@ func (db *DB) openLogWriters(
 		writers[i] = opens[i].w
 		writers[i].syncClock, writers[i].lock = g.SyncClock, lock
 		picks = picks || cfg.Clock == 0
-	}
-	if !cfg.Unstored {
-		if err := db.restartError(); err != nil {
-			return nil, err
-		}
 	}
 	if picks {
 		if !cfg.Unstored {

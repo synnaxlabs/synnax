@@ -23,6 +23,7 @@ import (
 // index i of an open: the clock of the visible pointer that holds it, or else the clock
 // of the open writer that claims source at start. It refuses a source that is missing,
 // that is a clock, or that times itself, and a start that is not a sample of source.
+// It returns the restart error while recovery is pending, for an unstored writer too.
 func (db *DB) timeOfClock(
 	source ChannelKey,
 	start telem.TimeStamp,
@@ -30,6 +31,9 @@ func (db *DB) timeOfClock(
 ) (ChannelKey, error) {
 	refuse := func(err error) error {
 		return validate.PathedError(err, "groups", strconv.Itoa(i), "time_of")
+	}
+	if err := db.restartError(); err != nil {
+		return 0, err
 	}
 	db.mu.RLock()
 	ch, ok := db.channelOf(source)
