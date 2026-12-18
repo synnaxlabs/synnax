@@ -232,6 +232,7 @@ cc_test(
     ],
     deps = [
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/common:testutil",
         "//driver/http",
         "//driver/journal",

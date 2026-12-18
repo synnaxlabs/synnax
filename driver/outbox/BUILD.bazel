@@ -36,6 +36,7 @@ cc_library(
         "//client/cpp/errors",
         "//client/cpp/ranger",
         "//client/cpp/status",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/journal",
         "//x/cpp/breaker",
         "//x/cpp/color",
