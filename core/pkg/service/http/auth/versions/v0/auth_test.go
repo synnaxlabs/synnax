@@ -70,6 +70,11 @@ var _ = Describe("Auth", func() {
 			"token",
 		),
 		Entry(
+			"basic auth with a nil password secret",
+			v0.Auth{Variant: v0.BasicAuth{Username: "admin", Password: new(uuid.Nil)}},
+			"password",
+		),
+		Entry(
 			"basic auth with no user name",
 			v0.Auth{Variant: v0.BasicAuth{Password: new(uuid.New())}},
 			"username",

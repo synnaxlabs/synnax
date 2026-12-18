@@ -41,7 +41,12 @@ const basicAuthZSchema = z.object({
   /** username is the user name to authenticate with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. Absent for no password. */
-  password: zod.nullToUndefined(secret.keyZ),
+  password: zod.nullToUndefined(
+    secret.keyZ.refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Password must not be the nil UUID",
+    ),
+  ),
 });
 type BasicAuthZSchema = typeof basicAuthZSchema;
 export interface BasicAuthZ extends BasicAuthZSchema {}

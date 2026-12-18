@@ -34,7 +34,10 @@ Auth union on type {
             @validate required
         }
         password secret.Key? {
-            @doc value "is the secret that holds the password. Absent for no password."
+            @doc value        """
+                is the secret that holds the password. Absent for no password.
+            """
+            @validate non_nil
         }
 
         @doc value "sends a user name and password with HTTP basic authentication."

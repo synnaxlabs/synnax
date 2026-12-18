@@ -86,6 +86,9 @@ func (b BasicAuth) Validate() error {
 	if b.Username != "" {
 		v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
 	}
+	if b.Password != nil {
+		v.NonZero("password", *b.Password)
+	}
 	return v.Error()
 }
 
