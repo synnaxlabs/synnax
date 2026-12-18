@@ -1,8 +1,0 @@
-[
-  {
-    "module": "x/go",
-    "package": "github.com/synnaxlabs/x/diagnostics/testutil",
-    "name": "HaveNoDiagnostics",
-    "caller": "sy-4196-have-no-diagnostics-arc"
-  }
-]
