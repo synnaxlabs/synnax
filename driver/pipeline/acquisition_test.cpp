@@ -593,6 +593,165 @@ TEST(AcquisitionPipeline, EmptyReadResetsRetries) {
     ASSERT_NIL(source->stopped_err);
 }
 
+/// @brief a source that returns a frame with each read, together with the error of the
+/// read in a script.
+class ErrorFrameSource final : public Source {
+    /// @brief the error of each scripted read, in order.
+    std::vector<x::errors::Error> script;
+    /// @brief the error of each read after the script.
+    x::errors::Error after;
+    /// @brief the authorities the first read returns.
+    Authorities auth;
+    /// @brief the number of reads so far.
+    size_t reads = 0;
+
+public:
+    /// @brief the error the pipeline stopped with, or nil.
+    x::errors::Error stopped_err = x::errors::NIL;
+
+    ErrorFrameSource(
+        std::vector<x::errors::Error> script,
+        const x::errors::Error &after,
+        Authorities auth = {}
+    ):
+        script(std::move(script)), after(after), auth(std::move(auth)) {}
+
+    x::errors::Error read(
+        x::breaker::Breaker &,
+        x::telem::Frame &fr,
+        Authorities &authorities
+    ) override {
+        fr.emplace(1, x::telem::Series(x::telem::Timestamp::now()));
+        if (this->reads == 0) authorities = this->auth;
+        const auto i = this->reads++;
+        return i < this->script.size() ? this->script[i] : this->after;
+    }
+
+    void stopped_with_err(const x::errors::Error &err) override {
+        this->stopped_err = err;
+    }
+};
+
+/// @brief it should write a frame that comes with a temporary read error, and back off
+/// without a reset of the retry count.
+TEST(AcquisitionPipeline, WritesFrameOfTemporaryReadErrorThenBacksOff) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        TEMPORARY
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(writes->size(), 3);
+}
+
+/// @brief it should back off after it writes a frame that came with a temporary read
+/// error on a reopened writer, without a reset of the retry count.
+TEST(AcquisitionPipeline, BacksOffAfterRewriteOfTemporaryReadErrorFrame) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(
+        writes,
+        std::vector<x::errors::Error>{},
+        std::vector{freighter::UNREACHABLE},
+        std::vector{1}
+    );
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        TEMPORARY
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
+    ASSERT_EQ(writes->size(), 3);
+}
+
+/// @brief it should set the authorities that come with a temporary read error before
+/// it writes the frame.
+TEST(AcquisitionPipeline, SetsAuthoritiesOfTemporaryReadError) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector{TEMPORARY},
+        x::errors::NIL,
+        Authorities{.keys = {1}, .authorities = {100}}
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_GE(writes->size(), 2);
+    ASSERT_TRUE(pipeline.stop());
+    ASSERT_EQ(factory->authority_changes->size(), 1);
+    ASSERT_EQ(factory->ops->at(0), testutil::OpType::SetAuthority);
+    ASSERT_EQ(factory->ops->at(1), testutil::OpType::Write);
+    ASSERT_NIL(source->stopped_err);
+}
+
+/// @brief it should write nothing when a frame comes with a critical read error.
+TEST(AcquisitionPipeline, DropsFrameOfCriticalReadError) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto critical = x::errors::Error(errors::CRITICAL_HARDWARE_ERROR);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        critical
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(writes->size(), 0);
+}
+
+/// @brief a frame with no read error should reset the retry count after a frame that
+/// came with a temporary read error.
+TEST(AcquisitionPipeline, FrameWithoutErrorResetsRetries) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector{TEMPORARY, x::errors::NIL, TEMPORARY, x::errors::NIL, TEMPORARY},
+        x::errors::NIL
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_GE(writes->size(), 6);
+    ASSERT_TRUE(pipeline.stop());
+    ASSERT_NIL(source->stopped_err);
+}
+
 /// @brief it should not stop the pipeline if it was never started.
 TEST(AcquisitionPipeline, DoesNotStopUnstartedPipeline) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();

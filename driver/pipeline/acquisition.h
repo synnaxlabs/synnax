@@ -53,10 +53,12 @@ public:
     /// are read. It should block using sleep or a similar mechanism. If the source
     /// returns an error matching driver::errors::TEMPORARY_HARDWARE_ERROR, the
     /// acquisition pipeline will trigger a breaker (temporary backoff), and then retry
-    /// the read operation. Any other error type will be considered a permanent error
-    /// and the pipeline will exit. It's recommended that the caller return a sub-error
-    /// of driver::errors::CRITICAL_HARDWARE_ERROR for any error that is not
-    /// recoverable, as this improved traceability.
+    /// the read operation. With a temporary error, the pipeline first writes fr and
+    /// authorities when they are not empty, so the source must clear what it does not
+    /// mean to write. Any other error type will be considered a permanent error
+    /// and the pipeline will exit without a write. It's recommended that the caller
+    /// return a sub-error of driver::errors::CRITICAL_HARDWARE_ERROR for any error that
+    /// is not recoverable, as this improved traceability.
     [[nodiscard]] virtual x::errors::Error read(
         x::breaker::Breaker &breaker,
         x::telem::Frame &fr,
@@ -304,6 +306,9 @@ class Acquisition final : public Base {
         Authorities authorities;
         /// @brief true when a write of fr already failed.
         bool rewrite = false;
+        /// @brief the temporary read error that came with fr. The run waits on the
+        /// breaker after it writes fr, even when the write comes on a later writer.
+        x::errors::Error read_err;
         /// @brief the refusals of the writer for its control subject since the last
         /// other open result.
         SubjectRefusals refusals;
