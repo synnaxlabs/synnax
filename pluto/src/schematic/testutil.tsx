@@ -86,8 +86,9 @@ export const equals = (state: string, value: number): schematic.symbol.Condition
 export const hiddenWhen = (spec: schematic.symbol.Spec, part: string) =>
   spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
 
-/** The keys of the built-in switch and pump enumerations. */
-export const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
+const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
+
+/** The key of the built-in pump enumeration. */
 export const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
 
 /** ON and OFF hold while the active state of a symbol is on or off. */
