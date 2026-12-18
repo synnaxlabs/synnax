@@ -191,44 +191,6 @@ jobs:
             echo "SERVICES=none" >> "$GITHUB_ENV"
           fi
 
-      - name: Start the native services
-        if:
-          env.SERVICES == 'native' && (inputs.core_image != '' && env.FORK != 'true' ||
-          inputs.freighter_image != '')
-        uses: ./.github/actions/start-native
-        env:
-          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        with:
-          artifact: ${{ inputs.native_artifact }}
-          core: ${{ inputs.core_image != '' && env.FORK != 'true' }}
-          freighter: ${{ inputs.freighter_image != '' }}
-
-      - name: Start Core
-        if: env.SERVICES == 'docker' && inputs.core_image != '' && env.FORK != 'true'
-        uses: ./.github/actions/start-service
-        env:
-          SYNNAX_VERBOSE: true
-          SYNNAX_INSECURE: true
-          SYNNAX_MEM: true
-          SYNNAX_PASSWORD: synnax-test-password
-          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        with:
-          name: synnax
-          image: ${{ inputs.core_image }}
-          port: 9090
-          token: ${{ github.token }}
-          variables:
-            SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
-
-      - name: Start the Freighter server
-        if: env.SERVICES == 'docker' && inputs.freighter_image != ''
-        uses: ./.github/actions/start-service
-        with:
-          name: freighter
-          image: ${{ inputs.freighter_image }}
-          port: 8080
-          token: ${{ github.token }}
-
       - name: Install uv
         uses: ./.github/actions/setup-uv
         with:
@@ -333,6 +295,53 @@ jobs:
           read -ra directories <<< "$TYPE_CHECK_DIR"
           uv run mypy --platform win32 "${directories[@]}"
 
+      # An Intel Mac takes up to 22 minutes to check types, and a Core started before
+      # the check did not answer the first login in 5 seconds. The services start after
+      # the check, and a newest run still starts them after a type error.
+      - name: Start the native services
+        if:
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure') && env.SERVICES == 'native' && (inputs.core_image != '' && env.FORK
+          != 'true' || inputs.freighter_image != '')
+        uses: ./.github/actions/start-native
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          artifact: ${{ inputs.native_artifact }}
+          core: ${{ inputs.core_image != '' && env.FORK != 'true' }}
+          freighter: ${{ inputs.freighter_image != '' }}
+
+      - name: Start Core
+        if:
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure') && env.SERVICES == 'docker' && inputs.core_image != '' && env.FORK
+          != 'true'
+        uses: ./.github/actions/start-service
+        env:
+          SYNNAX_VERBOSE: true
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ inputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables:
+            SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
+
+      - name: Start the Freighter server
+        if:
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure') && env.SERVICES == 'docker' && inputs.freighter_image != ''
+        uses: ./.github/actions/start-service
+        with:
+          name: freighter
+          image: ${{ inputs.freighter_image }}
+          port: 8080
+          token: ${{ github.token }}
+
       # A row with no services, and a fork, which starts no Core, skip the tests that
       # need them.
       - name: Skip the tests that need a Core
@@ -365,11 +374,14 @@ jobs:
           COVERAGE_MODULE: ${{ inputs.coverage_module }}
         run: uv run pytest --cov="$COVERAGE_MODULE" --cov-report=xml
 
+      # The Linux x64 upload of a pull request checks the coverage. The other rows run
+      # only in full runs, so a Codecov outage there does not fail the run.
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && matrix.python == '3.15'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         timeout-minutes: 10
-        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        continue-on-error:
+          ${{ github.event_name == 'merge_group' || matrix.os != 'ubuntu-latest' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:

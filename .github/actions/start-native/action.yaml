@@ -37,8 +37,7 @@ runs:
         goos=linux goarch=amd64 exe=""
         if [ "$RUNNER_ARCH" = ARM64 ]; then goarch=arm64; fi
         if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
-        # Windows on ARM64 runs the x64 build.
-        if [ "$RUNNER_OS" = Windows ]; then goos=windows goarch=amd64 exe=.exe; fi
+        if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
         {
           echo "platform=$goos-$goarch"
           echo "exe=$exe"
