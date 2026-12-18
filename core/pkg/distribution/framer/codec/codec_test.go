@@ -1975,6 +1975,43 @@ func BenchmarkEncodeShapes(b *testing.B) {
 	}
 }
 
+// BenchmarkEncodeClocks encodes a steady frame of float32 series, each on its own
+// clock, beside the time series of each clock.
+func BenchmarkEncodeClocks(b *testing.B) {
+	for _, n := range []int{4, 1_000} {
+		b.Run(fmt.Sprintf("clocks=%d", n), func(b *testing.B) {
+			var (
+				keys      = make(channel.Keys, n)
+				dataTypes = make([]telem.DataType, n)
+				frKeys    = make(channel.Keys, 0, 2*n)
+				series    = make([]telem.Series, 0, 2*n)
+			)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+				dataTypes[i] = telem.Float32T
+				clock := uint32(n + i + 1)
+				frKeys = append(frKeys, keys[i], channel.Key(clock))
+				series = append(
+					series,
+					clocked(telem.NewSeriesV[float32](1), clock),
+					clocked(telem.NewSeriesSecondsTSV(1), clock),
+				)
+			}
+			cd := codec.NewStatic(keys, dataTypes)
+			fr := frame.NewMulti(frKeys, series)
+			steadyFrame(b, cd, fr)
+			w := bytes.NewBuffer(nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cd.EncodeStream(b.Context(), w, fr); err != nil {
+					b.Fatal(err)
+				}
+				w.Reset()
+			}
+		})
+	}
+}
+
 // BenchmarkDecodeShapes decodes a steady frame at each gate shape.
 func BenchmarkDecodeShapes(b *testing.B) {
 	for _, sh := range gateShapes {

@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
+import type { closedBounds } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -40,6 +41,7 @@ const SYMBOL_LABEL = ["level", "orientation", "direction", "maxInlineSize", "ali
 const LINE_LABEL = ["level"];
 
 const has = (config: Config, field: string): boolean =>
+  !(config.variant === "vacuum" && field === "strokeColor") &&
   FIELDS.get(config.variant)?.has(field) === true;
 
 const fieldOf = (config: Config, field: string): unknown =>
@@ -65,11 +67,34 @@ const labelOf = (config: Config): Record<string, unknown> | undefined => {
     : undefined;
 };
 
+/** @returns the editable rate of a line or a built-in pump, if it has one. */
+export const rateOf = (config: Config) => {
+  const state = Schematic.Edge.isConfig(config)
+    ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
+    : config.variant === "symbol" && config.spec.type === "builtin"
+      ? Schematic.Node.BUILTINS.get(config.spec.name)?.states.find(
+          (s) => s.key === "rate",
+        )
+      : undefined;
+  if (state?.type !== "number" || !("states" in config)) return;
+  const binding: schematic.StateBinding = config.states.find(
+    (b) => b.key === state.key,
+  ) ?? { key: state.key };
+  return {
+    key: state.key,
+    name: state.name,
+    bounds: binding.bounds ?? state.bounds,
+    withBounds: (bounds: closedBounds.ClosedBounds) =>
+      Schematic.Node.Form.upsert(config.states, { ...binding, bounds }),
+  };
+};
+
 // The fields that a paste of the category from the source sets on the target.
 const writes = (
   source: Config,
   target: Config,
   category: Key,
+  fitted = false,
 ): Array<[string, unknown]> => {
   const out: Array<[string, unknown]> = [];
   // The main colors pair up, so neither pastes by name onto a second color.
@@ -90,7 +115,7 @@ const writes = (
       if (
         !has(target, f) ||
         !Schematic.takesStyle(source, f) ||
-        !Schematic.takesStyle(target, f)
+        !Schematic.takesStyle(target, f, fitted)
       )
         continue;
       if (f === "scale" && source.variant === "symbol")
@@ -109,8 +134,16 @@ const writes = (
       ]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
-    if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))
+    if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target)) {
       out.push(["variant", source.variant]);
+      if (source.variant !== "capillary") out.push(["glow", source.glow]);
+    }
+  }
+  if (category === "telemetry") {
+    const src = rateOf(source);
+    const dst = rateOf(target);
+    if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
+      out.push(["states", dst.withBounds(src.bounds)]);
   }
   if (category === "label") {
     const from = labelOf(source);
@@ -141,10 +174,22 @@ export const applies = (source: Config, target: Config, category: Key): boolean 
  * paste never sets channels, label text, a position, or a field that the target does
  * not have. A color pastes onto the main color of the target.
  */
-export const paste = (source: Config, target: Config, categories: Key[]): Config => {
+export const paste = (
+  source: Config,
+  target: Config,
+  categories: Key[],
+  fitted = false,
+): Config => {
+  // Style can change which channels and overrides a line understands.
+  if (
+    categories.includes("style") &&
+    Schematic.Edge.isConfig(source) &&
+    Schematic.Edge.isConfig(target)
+  )
+    target = Schematic.Edge.Segmented.changeVariant(target, source.variant);
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
-    for (const [field, value] of writes(source, target, c))
+    for (const [field, value] of writes(source, target, c, fitted))
       if (value === undefined) delete next[field];
       else next[field] = value;
   return schematic.elementConfigZ.parse(next);

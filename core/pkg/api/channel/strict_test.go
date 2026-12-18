@@ -310,6 +310,10 @@ var _ = Describe("Strict retrieve", func() {
 			Name:     &filter.String{In: []string{"x"}},
 			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
 		}),
+		Entry("a used filter in an or branch", channel.Where{Or: []channel.Where{
+			{Name: &filter.String{Eq: new("x")}},
+			{Name: &filter.String{Eq: new("y")}, Used: &filter.Bool{Eq: new(false)}},
+		}}),
 		Entry("a name prefix", channel.Where{
 			Name: &filter.String{StartsWith: new("x")},
 		}),

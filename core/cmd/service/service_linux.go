@@ -40,11 +40,8 @@ const (
 	home = "/var/lib/synnax"
 )
 
-// ConfigDir returns the directory where the service config file is stored.
-func ConfigDir() string { return "/etc/synnax" }
-
 // ConfigPath returns the full path to the service config file.
-func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
+func ConfigPath() string { return cmdstart.ServiceConfigPath }
 
 // unit is the systemd unit of the service. systemd does not start the Core again after
 // an error that only a person can fix. LimitRTPRIO lets Arc run on a real-time thread.
@@ -128,7 +125,7 @@ func install(autoStart bool) error {
 	if err != nil {
 		return err
 	}
-	if err = WriteConfig(); err != nil {
+	if err = WriteConfig(ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 	if err = os.Chown(ConfigPath(), 0, group); err != nil {

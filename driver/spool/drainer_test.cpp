@@ -152,6 +152,42 @@ protected:
         });
     }
 
+    /// @returns 50 times a millisecond apart, from an hour ago.
+    static std::vector<x::telem::Timestamp> outage_times() {
+        const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+        std::vector<x::telem::Timestamp> times;
+        times.reserve(50);
+        for (int i = 0; i < 50; i++)
+            times.push_back(start + i * x::telem::MILLISECOND);
+        return times;
+    }
+
+    /// @returns a drainer that reaches the Core through pipe and commits each frame.
+    [[nodiscard]] std::unique_ptr<Drainer> drainer_through(const CorePipe &pipe) const {
+        auto cfg = test_client_config();
+        cfg.port = pipe.port;
+        return std::make_unique<Drainer>(DrainerConfig{
+            .spool = this->spool,
+            .client = std::make_shared<synnax::Synnax>(cfg),
+            .cluster = this->cluster,
+            .commit_bytes = 1,
+            .poll_interval = x::telem::MILLISECOND * 5,
+            .retry = {.base_interval = x::telem::MILLISECOND * 5},
+        });
+    }
+
+    /// @brief cuts pipe once the drain commits the first segment, and waits for the
+    /// drain to empty the spool.
+    void cut_during_drain(CorePipe &pipe) const {
+        ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.offset"));
+        pipe.cut();
+        ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+            this->spool->segments().empty(),
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(5)
+        );
+    }
+
     /// @brief writes three segments, and claims the second for another task during the
     /// drain of the first.
     /// @returns the keys of the segments, and the claimed keys once the claim is done.
@@ -412,9 +448,9 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
     const auto other = this->spool->order().owner();
     // The first segment sends t0 and t1, then waits at t4 for the second at t2.
     ASSERT_EVENTUALLY_FALSE(
-        this->spool->order().blocked(other, {first_only.key}, at(3), true)
+        this->spool->order().blocked(other, {first_only.key}, at(3))
     );
-    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5), true));
+    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5)));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(this->spool->segments().size(), 2);
     ASSERT_EQ(drainer->lost().frames, 0);
@@ -686,32 +722,13 @@ TEST_F(DrainerTest, CountsTheDeletedSamplesOfARefusedCommitOnce) {
 /// cuts the drain and it sends the frames again.
 TEST_F(DrainerTest, CountsTheDeletedSamplesOnceAfterAnOutage) {
     CorePipe pipe(test_client_config().port);
-    auto cfg = test_client_config();
-    cfg.port = pipe.port;
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    std::vector<x::telem::Timestamp> times;
-    times.reserve(50);
-    for (int i = 0; i < 50; i++)
-        times.push_back(start + i * x::telem::MILLISECOND);
+    const auto times = outage_times();
     this->write_deleted_segment(times);
-    Drainer drainer({
-        .spool = this->spool,
-        .client = std::make_shared<synnax::Synnax>(cfg),
-        .cluster = this->cluster,
-        .commit_bytes = 1,
-        .poll_interval = x::telem::MILLISECOND * 5,
-        .retry = {.base_interval = x::telem::MILLISECOND * 5},
-    });
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.offset"));
-    pipe.cut();
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        this->spool->segments().empty(),
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(5)
-    );
+    const auto drainer = this->drainer_through(pipe);
+    this->cut_during_drain(pipe);
     // A frame whose commit the cut hid comes again as an overlap, and counts only in
     // frames.
-    const auto lost = drainer.lost();
+    const auto lost = drainer->lost();
     ASSERT_LE(lost.frames, 1);
     ASSERT_EQ(lost.deleted_samples, 2 * (times.size() - lost.frames));
 }
@@ -955,30 +972,11 @@ TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
 /// the segment once.
 TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {
     CorePipe pipe(test_client_config().port);
-    auto cfg = test_client_config();
-    cfg.port = pipe.port;
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    std::vector<x::telem::Timestamp> times;
-    times.reserve(50);
-    for (int i = 0; i < 50; i++)
-        times.push_back(start + i * x::telem::MILLISECOND);
+    const auto times = outage_times();
     this->write_segment(times);
-    Drainer drainer({
-        .spool = this->spool,
-        .client = std::make_shared<synnax::Synnax>(cfg),
-        .cluster = this->cluster,
-        .commit_bytes = 1,
-        .poll_interval = x::telem::MILLISECOND * 5,
-        .retry = {.base_interval = x::telem::MILLISECOND * 5},
-    });
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.offset"));
-    pipe.cut();
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        this->spool->segments().empty(),
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(5)
-    );
-    const auto lost = drainer.lost().frames;
+    const auto drainer = this->drainer_through(pipe);
+    this->cut_during_drain(pipe);
+    const auto lost = drainer->lost().frames;
     ASSERT_LE(lost, 1);
     // Each frame the Core stored drops as an overlap when it comes again.
     this->write_segment(times);
@@ -987,6 +985,6 @@ TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(5)
     );
-    ASSERT_EQ(drainer.lost().frames - lost, times.size());
+    ASSERT_EQ(drainer->lost().frames - lost, times.size());
 }
 }

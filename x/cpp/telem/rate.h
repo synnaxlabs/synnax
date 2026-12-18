@@ -19,62 +19,68 @@ class Rate {
     double value;
 
 public:
-    [[nodiscard]] double hz() const { return this->value; }
+    [[nodiscard]] constexpr double hz() const { return this->value; }
 
     Rate() = default;
 
-    explicit Rate(const int i): value(i) {}
+    constexpr explicit Rate(const int i): value(i) {}
 
-    explicit Rate(const double i): value(i) {}
+    constexpr explicit Rate(const double i): value(i) {}
 
-    explicit Rate(const TimeSpan period): value(1 / period.seconds()) {}
+    constexpr explicit Rate(const TimeSpan period): value(1 / period.seconds()) {}
 
-    bool operator==(const Rate &other) const { return value == other.value; }
+    constexpr bool operator==(const Rate &other) const { return value == other.value; }
 
-    bool operator!=(const Rate &other) const { return value != other.value; }
+    constexpr bool operator!=(const Rate &other) const { return value != other.value; }
 
-    bool operator<(const Rate &other) const { return value < other.value; }
+    constexpr bool operator<(const Rate &other) const { return value < other.value; }
 
-    bool operator>(const Rate &other) const { return value > other.value; }
+    constexpr bool operator>(const Rate &other) const { return value > other.value; }
 
-    bool operator<=(const Rate &other) const { return value <= other.value; }
+    constexpr bool operator<=(const Rate &other) const { return value <= other.value; }
 
-    bool operator>=(const Rate &other) const { return value >= other.value; }
+    constexpr bool operator>=(const Rate &other) const { return value >= other.value; }
 
-    Rate operator+(const Rate &other) const { return Rate(value + other.value); }
+    constexpr Rate operator+(const Rate &other) const {
+        return Rate(value + other.value);
+    }
 
-    Rate operator-(const Rate &other) const { return Rate(value - other.value); }
+    constexpr Rate operator-(const Rate &other) const {
+        return Rate(value - other.value);
+    }
 
-    Rate operator*(const Rate &other) const { return Rate(value * other.value); }
+    constexpr Rate operator*(const Rate &other) const {
+        return Rate(value * other.value);
+    }
 
-    size_t operator/(const Rate &other) const {
+    constexpr size_t operator/(const Rate &other) const {
         return static_cast<size_t>(value / other.value);
     }
 
-    friend Rate operator+(const double &lhs, const Rate &rhs) {
+    friend constexpr Rate operator+(const double &lhs, const Rate &rhs) {
         return Rate(lhs + rhs.value);
     }
-    Rate operator+(const double &other) const { return Rate(value + other); }
+    constexpr Rate operator+(const double &other) const { return Rate(value + other); }
 
-    friend Rate operator-(const double &lhs, const Rate &rhs) {
+    friend constexpr Rate operator-(const double &lhs, const Rate &rhs) {
         return Rate(lhs - rhs.value);
     }
 
-    Rate operator-(const double &other) const { return Rate(value - other); }
+    constexpr Rate operator-(const double &other) const { return Rate(value - other); }
 
-    friend Rate operator*(const double &lhs, const Rate &rhs) {
+    friend constexpr Rate operator*(const double &lhs, const Rate &rhs) {
         return Rate(lhs * rhs.value);
     }
 
-    Rate operator*(const double &other) const { return Rate(value * other); }
+    constexpr Rate operator*(const double &other) const { return Rate(value * other); }
 
-    Rate operator/(const double &other) const { return Rate(value / other); }
+    constexpr Rate operator/(const double &other) const { return Rate(value / other); }
 
-    Rate operator/(const int &other) const {
+    constexpr Rate operator/(const int &other) const {
         return Rate(value / static_cast<double>(other));
     }
 
-    Rate operator/(const size_t &other) const {
+    constexpr Rate operator/(const size_t &other) const {
         return Rate(value / static_cast<double>(other));
     }
 
@@ -101,9 +107,9 @@ public:
 };
 
 /// @brief a single hertz
-inline const auto HERTZ = Rate(1);
+inline constexpr Rate HERTZ = Rate(1);
 /// @brief a single kilohertz
-inline const Rate KILOHERTZ = 1000 * HERTZ;
+inline constexpr Rate KILOHERTZ = 1000 * HERTZ;
 /// @brief a single megahertz
-inline const Rate MEGAHERTZ = 1000 * KILOHERTZ;
+inline constexpr Rate MEGAHERTZ = 1000 * KILOHERTZ;
 }

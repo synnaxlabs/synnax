@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { type border, type dimensions, type location, xy } from "@synnaxlabs/x";
 
 import { JACKET_GAP } from "@/schematic/assembly/geometry";
+import { Sketch } from "@/schematic/node/common/sketch";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 
 /**
@@ -186,7 +187,7 @@ export const depth = ({ x, y, cone }: Corner, t: number): number => {
   return y * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
 };
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n } = Sketch;
 
 /** corner draws a corner c that ends at x, y. A corner with one run of zero is a
  * straight line, and one with both of zero is the point it starts from. */

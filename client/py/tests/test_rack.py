@@ -70,6 +70,21 @@ class TestRackClient:
         client.racks.rename(rack.key, "After Rename")
         assert client.racks.retrieve(key=rack.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply actions to a rack."""
+        r = client.racks.create(name="Before")
+        client.racks.dispatch(
+            r.key, rack.set(rack.SetPayload(path=["name"], value="After"))
+        )
+        assert client.racks.retrieve(key=r.key).name == "After"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a key no rack has."""
+        with pytest.raises(sy.NotFoundError):
+            client.racks.dispatch(
+                2**31, rack.set(rack.SetPayload(path=["name"], value="R"))
+            )
+
     def test_rename_embedded(self, client: sy.Synnax) -> None:
         """Should rename the embedded rack and keep it embedded."""
         rack = client.racks.retrieve_embedded_rack()
@@ -107,6 +122,13 @@ class TestRackClient:
         """Should delete a rack"""
         rack = client.racks.create(name="test")
         client.racks.delete([rack.key])
+        with pytest.raises(sy.NotFoundError):
+            client.racks.retrieve(key=rack.key)
+
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a rack by one key that is not in a list"""
+        rack = client.racks.create(name="test")
+        client.racks.delete(rack.key)
         with pytest.raises(sy.NotFoundError):
             client.racks.retrieve(key=rack.key)
 

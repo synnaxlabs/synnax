@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Action, UnknownAction } from "@reduxjs/toolkit";
-import type { dimensions, xy } from "@synnaxlabs/x";
+import { dimensions, xy } from "@synnaxlabs/x";
 
 import type { Event, Runtime } from "@/runtime";
 import type { StoreState } from "@/state";
@@ -102,23 +102,23 @@ export class MockRuntime<
     return await Promise.resolve();
   }
 
-  async setPosition(xy: xy.XY): Promise<void> {
-    this.props.position = xy;
+  async setPosition(crude: xy.Crude): Promise<void> {
+    this.props.position = xy.construct(crude);
     return await Promise.resolve();
   }
 
-  async setSize(dims: dimensions.Dimensions): Promise<void> {
-    this.props.size = dims;
+  async setSize(crude: dimensions.Crude): Promise<void> {
+    this.props.size = dimensions.construct(crude);
     return await Promise.resolve();
   }
 
-  async setMinSize(dims: dimensions.Dimensions): Promise<void> {
-    this.props.minSize = dims;
+  async setMinSize(crude: dimensions.Crude): Promise<void> {
+    this.props.minSize = dimensions.construct(crude);
     return await Promise.resolve();
   }
 
-  async setMaxSize(dims: dimensions.Dimensions): Promise<void> {
-    this.props.maxSize = dims;
+  async setMaxSize(crude: dimensions.Crude): Promise<void> {
+    this.props.maxSize = dimensions.construct(crude);
     return await Promise.resolve();
   }
 

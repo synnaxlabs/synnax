@@ -11,15 +11,13 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { color } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import { renderOnPipe } from "@/schematic/node/symboltest";
+import { asNode, center, draw, find, renderOnPipe } from "@/schematic/node/symboltest";
 import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -29,42 +27,6 @@ const SynnaxWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: symbolNode.REGISTRY,
 });
-const MEDIUM = color.construct("#2bc46b");
-
-interface DrawnProps {
-  name: string;
-  values: Map<string, number>;
-}
-
-/** Drawn draws the built-in sensor with each state at its value, as a node does. */
-const Drawn = ({ name, values }: DrawnProps): ReactElement => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
-    builtin: true,
-    nodeColor: MEDIUM,
-  });
-  const readings = Object.fromEntries(
-    [...values].map(([key, value]) => [key, { value }]),
-  );
-  return (
-    <Node.Primitive.Div>
-      <Node.Custom.Drawing spec={spec} builtin paints={paints} readings={readings} />
-    </Node.Primitive.Div>
-  );
-};
-
-const draw = async (name: string, values: Map<string, number>): Promise<Element> => {
-  const { container } = await renderThemed(
-    <SynnaxWrapper>
-      <Drawn name={name} values={values} />
-    </SynnaxWrapper>,
-  );
-  return container;
-};
-
-const find = async (container: Element, selector: string): Promise<SVGElement> =>
-  await vi.waitUntil(() => container.querySelector<SVGElement>(selector));
 
 describe("Sensors", () => {
   describe("display", () => {
@@ -146,6 +108,66 @@ describe("Sensors", () => {
   });
 
   describe("on a pipe", () => {
+    it.each([
+      "pressure_transmitter",
+      "process_switch",
+      "level_transmitter",
+      "differential_pressure_transmitter",
+    ])(
+      "should raise the %s head without moving its ports or enlarging its display",
+      async (name) => {
+        const measure = async (mountingHeight: number) => {
+          const node = await asNode(name, {
+            mountingHeight,
+            scale: 1.5,
+            mirrored: true,
+          });
+          const display = await find(
+            node,
+            name === "process_switch"
+              ? ".pluto-sensor__open"
+              : ".pluto-sensor__reading",
+          );
+          const frame = node.getBoundingClientRect();
+          const ports = [...node.querySelectorAll(".react-flow__handle")].map((el) => {
+            const point = center(el);
+            return { x: point.x - frame.left, y: point.y - frame.top };
+          });
+          expect(ports).toHaveLength(name === "level_transmitter" ? 1 : 2);
+          return {
+            ports,
+            width: display.getBoundingClientRect().width,
+            y: center(display).y - frame.top,
+          };
+        };
+        const low = await measure(30);
+        const high = await measure(55);
+        expect(low.y - high.y).toBeCloseTo(37.5, 1);
+        expect(low.width).toBeGreaterThan(0);
+        expect(high.width).toBeCloseTo(low.width, 1);
+        high.ports.forEach((port, i) => {
+          expect(port.x).toBeCloseTo(low.ports[i].x, 1);
+          expect(port.y).toBeCloseTo(low.ports[i].y, 1);
+        });
+      },
+    );
+
+    it("should spread both ports symmetrically after a quarter turn", async () => {
+      const node = await asNode("differential_pressure_transmitter", {
+        portSpacing: 80,
+        mountingHeight: 40,
+        orientation: "top",
+        mirrored: true,
+        scale: 2,
+      });
+      const reading = center(await find(node, ".pluto-sensor__reading"));
+      const ports = [...node.querySelectorAll(".react-flow__handle")].map(center);
+      expect(ports).toHaveLength(2);
+      expect(ports[0].x).toBeCloseTo(ports[1].x, 1);
+      expect(Math.abs(ports[0].y - ports[1].y)).toBeCloseTo(160, 1);
+      expect((ports[0].y + ports[1].y) / 2).toBeCloseTo(reading.y, 1);
+    });
+
     it.each([0.35, 0.6, 1, 2])(
       "should draw a single bend and meet the other handle at scale %d",
       async (scale) => {
@@ -192,6 +214,19 @@ describe("Sensors", () => {
       const bar = await find(container, ".pluto-sensor__reading");
       expect(computed(bar, "clip-path")).toBe("none");
     });
+
+    it.each([0.5, 1, 2, 4])(
+      "should fit the level transmitter flange to the pipe at scale %d",
+      async (scale) => {
+        for (const width of Tube.WIDTHS) {
+          const node = await renderOnPipe("level_transmitter", width, scale);
+          const ring = await vi.waitUntil(() =>
+            node.querySelector("svg .pluto--solid"),
+          );
+          expect(ring.getBoundingClientRect().width).toBeCloseTo(width + 6 * scale, 1);
+        }
+      },
+    );
 
     it.each([
       "pressure_transmitter",

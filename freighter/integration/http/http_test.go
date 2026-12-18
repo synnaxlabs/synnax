@@ -39,7 +39,7 @@ type message struct {
 
 var _ = Describe("BindTo", func() {
 	It("Should serve every integration endpoint", func() {
-		handler := MustSucceed(ihttp.New(GinkgoT().Context()))
+		handler := MustSucceed(ihttp.New())
 		routes := []string{
 			"/stream/echo",
 			"/stream/sendMessageAfterClientClose",
@@ -68,7 +68,7 @@ var _ = Describe("BindTo", func() {
 	It(
 		"Should respond to /unary/echo with the request payload and the ID incremented",
 		func() {
-			app := MustSucceed(ihttp.New(GinkgoT().Context()))
+			app := MustSucceed(ihttp.New())
 
 			body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 			req := MustSucceed(
@@ -92,7 +92,7 @@ var _ = Describe("BindTo", func() {
 	)
 
 	It("Should reject /unary/middlewareCheck when the Test header is missing", func() {
-		app := MustSucceed(ihttp.New(GinkgoT().Context()))
+		app := MustSucceed(ihttp.New())
 
 		body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 		req := MustSucceed(
@@ -113,7 +113,7 @@ var _ = Describe("BindTo", func() {
 	It(
 		"Should pass /unary/middlewareCheck when the Test header is set to 'test'",
 		func() {
-			app := MustSucceed(ihttp.New(GinkgoT().Context()))
+			app := MustSucceed(ihttp.New())
 
 			body := MustSucceed(json.Marshal(message{Message: "hello", ID: 7}))
 			req := MustSucceed(
@@ -141,7 +141,7 @@ var _ = Describe("BindTo", func() {
 var _ = Describe("unaryParamEcho", func() {
 	postParamEcho := func(query, text string) message {
 		GinkgoHelper()
-		app := MustSucceed(ihttp.New(GinkgoT().Context()))
+		app := MustSucceed(ihttp.New())
 
 		target := "http://localhost/unary/paramEcho"
 		if query != "" {
@@ -213,7 +213,7 @@ var _ = Describe("flakyUnavailable", func() {
 	}
 
 	It("Should respond with a retryable 503 the first time it sees a message", func() {
-		app := MustSucceed(ihttp.New(GinkgoT().Context()))
+		app := MustSucceed(ihttp.New())
 
 		resp := post(app, message{Message: "flaky-first-503", ID: 1})
 		Expect(resp.StatusCode).To(Equal(http.StatusServiceUnavailable))
@@ -226,7 +226,7 @@ var _ = Describe("flakyUnavailable", func() {
 	It(
 		"Should echo nominally with the ID incremented when the same message is retried",
 		func() {
-			app := MustSucceed(ihttp.New(GinkgoT().Context()))
+			app := MustSucceed(ihttp.New())
 
 			first := post(app, message{Message: "flaky-recovers", ID: 1})
 			Expect(first.StatusCode).To(Equal(http.StatusServiceUnavailable))
@@ -240,7 +240,7 @@ var _ = Describe("flakyUnavailable", func() {
 	)
 
 	It("Should track the first-seen state of each message independently", func() {
-		app := MustSucceed(ihttp.New(GinkgoT().Context()))
+		app := MustSucceed(ihttp.New())
 
 		Expect(post(app, message{Message: "flaky-a", ID: 1}).StatusCode).
 			To(Equal(http.StatusServiceUnavailable))
@@ -251,8 +251,8 @@ var _ = Describe("flakyUnavailable", func() {
 	})
 
 	It("Should keep the first-seen state of each server apart", func() {
-		first := MustSucceed(ihttp.New(GinkgoT().Context()))
-		second := MustSucceed(ihttp.New(GinkgoT().Context()))
+		first := MustSucceed(ihttp.New())
+		second := MustSucceed(ihttp.New())
 		msg := message{Message: "flaky-per-server", ID: 1}
 		Expect(post(first, msg).StatusCode).To(Equal(http.StatusServiceUnavailable))
 		Expect(post(second, msg).StatusCode).To(Equal(http.StatusServiceUnavailable))
@@ -261,7 +261,7 @@ var _ = Describe("flakyUnavailable", func() {
 
 var _ = Describe("emptyResponse", func() {
 	It("Should respond with 200 OK and a genuinely empty body", func() {
-		app := MustSucceed(ihttp.New(GinkgoT().Context()))
+		app := MustSucceed(ihttp.New())
 
 		body := MustSucceed(json.Marshal(message{Message: "x", ID: 1}))
 		req := MustSucceed(
@@ -283,7 +283,7 @@ var _ = Describe("emptyResponse", func() {
 
 var _ = Describe("Test error", func() {
 	It("Should encode a test error returned by a middleware", func() {
-		app := MustSucceed(ihttp.New(GinkgoT().Context()))
+		app := MustSucceed(ihttp.New())
 		body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 		req := MustSucceed(http.NewRequest(
 			http.MethodPost,
@@ -311,7 +311,7 @@ type wsMessage struct {
 
 var _ = Describe("Test error over a stream", func() {
 	It("Should decode the test error a client closes with", func(ctx SpecContext) {
-		app := MustSucceed(ihttp.New(ctx))
+		app := MustSucceed(ihttp.New())
 		StartRun(app.Run)
 		srv := httptest.NewServer(app)
 		DeferCleanup(srv.Close)

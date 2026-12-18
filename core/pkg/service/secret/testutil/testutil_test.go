@@ -24,6 +24,19 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
+var _ = Describe("NewCipher", func() {
+	It("Should open what it seals, only with the same associated data", func() {
+		aead := secrettestutil.NewCipher()
+		sealed := aead.Seal(nil, nil, []byte("hunter2"), []byte("a"))
+		Expect(aead.Open(nil, nil, sealed, []byte("a"))).To(Equal([]byte("hunter2")))
+		Expect(aead.Open(nil, nil, sealed, []byte("b"))).Error().
+			To(MatchError(ContainSubstring("message authentication failed")))
+		Expect(secrettestutil.NewCipher().Open(nil, nil, sealed, []byte("a"))).
+			Error().
+			To(MatchError(ContainSubstring("message authentication failed")))
+	})
+})
+
 var _ = Describe("OpenService", func() {
 	It("Should open a service that stores and resolves secrets", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))

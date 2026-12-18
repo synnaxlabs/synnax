@@ -391,13 +391,14 @@ export const Schematic = ({
     if (freed != null) select(freed, null);
   };
 
+  const isJunction = (key: string): boolean => {
+    const config = configsRef.current[key];
+    return config != null && Node.isConfig(config) && Node.isJunction(config);
+  };
+
   // A press on a member takes its whole group, or inside a group the item of the group
   // that holds it. A junction is a grip of its lines, so a press takes it alone.
   const closureOf = (keys: string[]): string[] => {
-    const isJunction = (key: string): boolean => {
-      const config = configsRef.current[key];
-      return config != null && Node.isConfig(config) && Node.isJunction(config);
-    };
     const junctions = keys.filter(isJunction);
     const rest = keys.filter((k) => !isJunction(k));
     return unique.unique([
@@ -741,6 +742,7 @@ export const Schematic = ({
             onSelectionDragStop={handleSelectionDragStop}
             onContextMenu={handleContextMenu}
             pointedNode={pointedAt}
+            isJunction={isJunction}
             onCopy={onCopy}
             onCut={onCut}
             onPaste={onPaste}

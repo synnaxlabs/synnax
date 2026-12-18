@@ -15,6 +15,7 @@ import { auth } from "@/auth";
 import {
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
@@ -77,6 +78,38 @@ describe("auth", () => {
     await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(
       InvalidCredentialsError,
     );
+  });
+
+  test("busy Core", async () => {
+    const session = {
+      key: uuid.create(),
+      subject: { type: "user", key: uuid.create() },
+      credential: uuid.create(),
+      lastActive: 0,
+    };
+    const proofs: unknown[] = [];
+    const unary: UnaryClient = {
+      use: () => {},
+      send: async (_, req, __, resSchema) => {
+        proofs.push((req as { proof: unknown }).proof);
+        if (proofs.length === 1) throw new BusyError("too many password checks");
+        return resSchema.parse({ token: "sys_token", session });
+      },
+    };
+    const onFailure = vi.fn();
+    const client = new auth.Client(
+      unary,
+      { credentials: TEST_CREDENTIALS },
+      { onFailure },
+    );
+    const mw = client.middleware();
+    await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(BusyError);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(await mw(DUMMY_CTX, async () => DUMMY_CTX)).toEqual(DUMMY_CTX);
+    expect(proofs).toEqual([
+      { method: "password", ...TEST_CREDENTIALS },
+      { method: "password", ...TEST_CREDENTIALS },
+    ]);
   });
 
   describe("token retry", () => {

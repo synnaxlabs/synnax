@@ -129,6 +129,7 @@ class TestError:
 
 
 def test_exports_the_connection_errors() -> None:
-    """Should export the Unreachable and Timeout errors of Freighter."""
+    """Should export the errors of Freighter that a caller can catch."""
+    assert sy.StreamClosed is freighter.StreamClosed
     assert sy.Unreachable is freighter.Unreachable
     assert sy.Timeout is freighter.Timeout

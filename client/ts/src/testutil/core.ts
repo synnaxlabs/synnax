@@ -11,6 +11,7 @@ import { EOF, Unreachable } from "@synnaxlabs/freighter";
 import {
   type Aggregation,
   array,
+  caseconv,
   type CrudeRate,
   DataType,
   disposable,
@@ -67,7 +68,7 @@ export interface SyntheticCoreProps {
   /** Streams data series at alignments that none of their index samples have. */
   dataMisaligned?: boolean;
   /**
-   * The text of sample i of a channel retyped to string.
+   * The text of sample i of a channel retyped to string or bytes.
    * @default the sample's index as text
    */
   text?: (i: number) => string;
@@ -213,7 +214,6 @@ export class SyntheticCore {
         dataType: DataType.FLOAT32,
         index: this.calculatedIndex.key,
         virtual: true,
-        expression: "return data_0 * 2",
         calculated: true,
       });
       this.virtual = new channel.Channel({
@@ -273,7 +273,7 @@ export class SyntheticCore {
   rewrite(key: channel.Key, tr: TimeRange, delta: number): void {
     this.rewrites.push({ key, tr, delta });
     const signal = new Series({
-      data: [[{ key, timeRange: tr }]],
+      data: [caseconv.camelToSnake([{ key, timeRange: tr }])],
       dataType: DataType.JSON,
     });
     this.stream(new framer.Frame(this.historyChange.key, signal));
@@ -284,7 +284,10 @@ export class SyntheticCore {
     this.end = this.end == null ? from : TimeStamp.min(this.end, from);
     const timeRange = new TimeRange(from, TimeStamp.MAX);
     const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
-    const signal = new Series({ data: [changes], dataType: DataType.JSON });
+    const signal = new Series({
+      data: [caseconv.camelToSnake(changes)],
+      dataType: DataType.JSON,
+    });
     this.stream(new framer.Frame(this.historyChange.key, signal));
   }
 
@@ -702,14 +705,19 @@ export class SyntheticCore {
     timeRange: TimeRange,
   ): Series {
     const n = to - from;
-    if (this.dataTypes.get(key)?.equals(DataType.STRING))
+    const retyped = this.dataTypes.get(key);
+    if (retyped?.matches(DataType.STRING, DataType.BYTES) === true) {
+      const text = Array.from({ length: n }, (_, i) => this.text(from + i));
       return new Series({
-        data: Array.from({ length: n }, (_, i) => this.text(from + i)),
-        dataType: DataType.STRING,
+        data: retyped.equals(DataType.BYTES)
+          ? text.map((t) => new TextEncoder().encode(t))
+          : text,
+        dataType: retyped,
         timeRange,
         alignment,
         clock: this.clockOf(key),
       });
+    }
     let data:
       | BigInt64Array<ArrayBuffer>
       | Float32Array<ArrayBuffer>

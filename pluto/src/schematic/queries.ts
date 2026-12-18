@@ -18,6 +18,7 @@ import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
+import type { CoilHosts } from "@/schematic/assembly/coilHosts";
 import { reflow } from "@/schematic/assembly/reflow";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
@@ -94,20 +95,30 @@ export const useParentOf = Scope.bindHook(
 const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
   a.size === b.size && [...a].every((k) => b.has(k));
 
-export const useCoilHosts = createSelector<ReadonlySet<string>>(({ nodes }) => {
-  const coils = new Set<string>();
-  for (const node of nodes)
-    if (node.parent != null && kindOf(node) === "coil") coils.add(node.parent);
-  if (coils.size === 0) return coils;
-  const owners = new Set(
-    nodes.filter((n) => coils.has(n.key) && isAssembly(n.config)).map((n) => n.key),
-  );
-  return new Set(
-    nodes
-      .filter((n) => n.parent != null && owners.has(n.parent) && isHost(n))
-      .map((n) => n.key),
-  );
-}, setsEqual);
+export const useCoilHosts = createSelector<CoilHosts>(
+  ({ nodes }) => {
+    const assemblies = new Set<string>();
+    const tanks = new Map<string, string>();
+    const coils = new Map<string, string>();
+    for (const node of nodes) {
+      if (isAssembly(node.config)) assemblies.add(node.key);
+      if (node.parent == null) continue;
+      if (isHost(node)) tanks.set(node.parent, node.key);
+      else if (kindOf(node) === "coil") coils.set(node.key, node.parent);
+    }
+
+    const hosts = new Set<string>();
+    const fitted = new Set<string>();
+    for (const [key, parent] of coils) {
+      const tank = tanks.get(parent);
+      if (tank == null || !assemblies.has(parent)) continue;
+      hosts.add(tank);
+      fitted.add(key);
+    }
+    return { hosts, fitted };
+  },
+  (a, b) => setsEqual(a.hosts, b.hosts) && setsEqual(a.fitted, b.fitted),
+);
 
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(

@@ -212,7 +212,10 @@ cc_test(
 cc_test(
     name = "configure_test",
     srcs = ["configure_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":tasks",
         "//client/cpp/bus",
@@ -241,7 +244,10 @@ cc_test(
         "factory_test.cpp",
         "pty.h",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     # The test plays the device on a pseudo-terminal, which Windows lacks.
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],

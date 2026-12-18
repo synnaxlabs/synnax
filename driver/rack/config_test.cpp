@@ -43,8 +43,8 @@ synnax::Config key_conn(const std::string &key) {
     return conn;
 }
 
-/// @brief returns arguments with the state file and the address of the test Core,
-/// followed by extra.
+/// @brief returns arguments with the state file and the address and login of the test
+/// Core, followed by extra.
 x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
     const auto conn = test_client_config();
     std::vector<std::string> argv{
@@ -55,6 +55,12 @@ x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
         conn.host,
         "--port",
         std::to_string(conn.port),
+        "--username",
+        conn.username,
+        "--password",
+        conn.password,
+        "--insecure",
+        "true",
     };
     argv.insert(argv.end(), extra.begin(), extra.end());
     return x::args::Parser(argv);
@@ -96,6 +102,19 @@ protected:
             "remote_info",
             x::json::json{{"rack_key", key}, {"cluster_key", cluster}}.dump()
         ));
+    }
+
+    /// @brief saves conn as the connection in the persisted state, as is.
+    static void save_raw_conn_params(const std::string &conn) {
+        const auto kv = ASSERT_NIL_P(
+            x::kv::JSONFile::open_file({
+                .path = STATE_PATH,
+                .dir_mode = std::filesystem::perms::owner_all,
+                .file_mode = std::filesystem::perms::owner_read |
+                             std::filesystem::perms::owner_write,
+            })
+        );
+        ASSERT_NIL(kv->set("conn_params", conn));
     }
 
     /// @brief returns the persisted state with each saved value parsed.
@@ -415,9 +434,9 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyAtOtherAddress) {
 /// @brief it should not send the saved API key without TLS when it was saved with TLS.
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithoutTLS) {
     const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
-    auto secure = key_conn(first.connection.api_key);
-    secure.secure = true;
-    ASSERT_NIL(Config::save_api_key(args, secure));
+    auto tls = key_conn(first.connection.api_key);
+    tls.insecure = false;
+    ASSERT_NIL(Config::save_api_key(args, tls));
     const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
@@ -427,19 +446,17 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithoutTLS) {
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
     const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     auto saved = key_conn(first.connection.api_key);
+    saved.insecure.reset();
     saved.ca_cert = "/etc/synnax/ca.pem";
     ASSERT_NIL(Config::save_api_key(args, saved));
-    auto conn = test_client_config();
-    conn.secure = false;
-    const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
 /// @brief it should keep the saved rack when SYNNAX_CLIENT_CA_CERT is set and both the
-/// saved and the new connection set secure.
-TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenSecureIsSet) {
-    auto conn = test_client_config();
-    conn.secure = false;
+/// saved and the new connection set insecure.
+TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenInsecureIsSet) {
+    const auto conn = test_client_config();
     const auto first = ASSERT_NIL_P(Config::log_in(args, conn));
     x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
@@ -612,7 +629,7 @@ TEST_F(RackConfigTest, RejectUserAPIKey) {
 TEST_F(RackConfigTest, PasswordOnly) {
     x::env::set("SYNNAX_DRIVER_PASSWORD", "envpass");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_PASSWORD"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.username, "synnax");
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
@@ -621,7 +638,7 @@ TEST_F(RackConfigTest, PasswordOnly) {
 TEST_F(RackConfigTest, UsernameOnly) {
     x::env::set("SYNNAX_DRIVER_USERNAME", "envuser");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_USERNAME"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.username, "envuser");
     ASSERT_EQ(cfg.connection.password, "seldon");
 }
@@ -1353,18 +1370,29 @@ TEST_F(RackConfigTest, LoadFromEnvironmentVariables) {
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
 
-/// @brief it should load the secure flag from environment variables.
-TEST_F(RackConfigTest, LoadSecureFromEnvironmentVariables) {
-    x::env::set("SYNNAX_DRIVER_SECURE", "true");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+/// @brief it should load the insecure flag from environment variables.
+TEST_F(RackConfigTest, LoadInsecureFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_INSECURE", "true");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
-/// @brief it should leave secure unset when no source sets it.
-TEST_F(RackConfigTest, SecureUnsetByDefault) {
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, std::nullopt);
+/// @brief it should read the deprecated SYNNAX_DRIVER_SECURE as the inverse of
+/// SYNNAX_DRIVER_INSECURE.
+TEST_F(RackConfigTest, LoadDeprecatedSecureFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_SECURE", "false");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should leave insecure unset, and so use TLS, when no source sets it.
+TEST_F(RackConfigTest, TLSByDefault) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, std::nullopt);
+    const auto tls = ASSERT_NIL_P(cfg.connection.tls());
+    ASSERT_TRUE(tls.enabled);
 }
 
 /// @brief it should run every built integration, the bus integrations included, when
@@ -1384,7 +1412,7 @@ TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
 TEST_F(RackConfigTest, LoadCACertFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_CA_CERT", "/etc/synnax/ca.pem");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_CA_CERT"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
 }
 
@@ -1419,9 +1447,9 @@ TEST_F(RackConfigTest, LoadCACertFromConfigFile) {
 }
 
 /// @brief it should turn TLS on when a higher source sets only a CA certificate over a
-/// saved secure false.
-TEST_F(RackConfigTest, CACertOverridesSavedSecureFalse) {
-    ASSERT_NIL(Config::save_conn_params(args, {.secure = false}));
+/// saved insecure true.
+TEST_F(RackConfigTest, CACertOverridesSavedInsecure) {
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = true}));
     x::args::Parser ca_args(
         std::vector<std::string>{
             "program",
@@ -1432,59 +1460,59 @@ TEST_F(RackConfigTest, CACertOverridesSavedSecureFalse) {
         }
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(ca_args, brk));
-    ASSERT_EQ(cfg.connection.secure, std::nullopt);
+    ASSERT_EQ(cfg.connection.insecure, std::nullopt);
     const auto tls = ASSERT_NIL_P(cfg.connection.tls());
     ASSERT_TRUE(tls.enabled);
     ASSERT_EQ(tls.ca_cert, "/etc/synnax/ca.pem");
 }
 
-/// @brief it should drop a saved CA certificate when a higher source sets secure.
-TEST_F(RackConfigTest, SecureOverridesSavedCACert) {
+/// @brief it should drop a saved CA certificate when a higher source sets insecure.
+TEST_F(RackConfigTest, InsecureOverridesSavedCACert) {
     ASSERT_NIL(Config::save_conn_params(args, {.ca_cert = "/etc/synnax/ca.pem"}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "true");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    x::env::set("SYNNAX_DRIVER_INSECURE", "false");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, false);
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should keep the saved CA certificate when no higher source sets secure or
-/// a CA certificate.
+/// @brief it should keep the saved CA certificate when no higher source sets insecure
+/// or a CA certificate.
 TEST_F(RackConfigTest, SavedCACertApplies) {
     ASSERT_NIL(Config::save_conn_params(args, {.ca_cert = "/etc/synnax/ca.pem"}));
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
 }
 
-/// @brief it should read SYNNAX_DRIVER_SECURE on its own, in any case, so it replaces
-/// a saved CA certificate.
-TEST_F(RackConfigTest, EnvironmentSecureIgnoresSavedValue) {
+/// @brief it should read SYNNAX_DRIVER_INSECURE on its own, in any case, so it
+/// replaces a saved CA certificate.
+TEST_F(RackConfigTest, EnvironmentInsecureIgnoresSavedValue) {
     ASSERT_NIL(Config::save_conn_params(args, {.ca_cert = "/etc/synnax/ca.pem"}));
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    x::env::set("SYNNAX_DRIVER_SECURE", "True");
-    auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    x::env::set("SYNNAX_DRIVER_INSECURE", "False");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, false);
     ASSERT_EQ(cfg.connection.ca_cert, "");
-    x::env::set("SYNNAX_DRIVER_SECURE", "0");
-    cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, false);
+    x::env::set("SYNNAX_DRIVER_INSECURE", "1");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, yes,
-/// no, 1, or 0.
-TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
-    ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "on");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+/// @brief it should fail on a SYNNAX_DRIVER_INSECURE value that is not true, false,
+/// yes, no, 1, or 0.
+TEST_F(RackConfigTest, EnvironmentInsecureRejectsInvalidValue) {
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = true}));
+    x::env::set("SYNNAX_DRIVER_INSECURE", "on");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    ASSERT_OCCURRED_AS_P(Config::resolve(state_args, brk), x::errors::VALIDATION);
 }
 
-/// @brief it should load the secure flag from the config file.
-TEST_F(RackConfigTest, LoadSecureFromConfigFile) {
-    const std::string config_path = DIR + "/secure-config.json";
+/// @brief it should load the insecure flag from the config file.
+TEST_F(RackConfigTest, LoadInsecureFromConfigFile) {
+    const std::string config_path = DIR + "/insecure-config.json";
     std::ofstream config_file(config_path);
-    config_file << R"({"connection": {"secure": true}})";
+    config_file << R"({"connection": {"insecure": true}})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
     x::args::Parser config_args(
@@ -1492,31 +1520,76 @@ TEST_F(RackConfigTest, LoadSecureFromConfigFile) {
             std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
-/// @brief it should load the secure flag from command line arguments.
-TEST_F(RackConfigTest, LoadSecureFromCommandLineArgs) {
-    x::args::Parser secure_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--secure", "true"}
-    );
-    const auto cfg = ASSERT_NIL_P(Config::resolve(secure_args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
-}
-
-/// @brief it should load the secure flag saved by the login command.
-TEST_F(RackConfigTest, LoadSecureFromPersistedState) {
-    ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
-}
-
-/// @brief it should let command line arguments turn secure off.
-TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
+/// @brief it should read the deprecated secure of a config file as the inverse of
+/// insecure.
+TEST_F(RackConfigTest, LoadDeprecatedSecureFromConfigFile) {
     const std::string config_path = DIR + "/secure-config.json";
     std::ofstream config_file(config_path);
-    config_file << R"({"connection": {"secure": true}})";
+    config_file << R"({"connection": {"secure": false}})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should fail when a config file gives insecure and secure that disagree.
+TEST_F(RackConfigTest, DisagreeingInsecureAndSecureInConfigFileIsError) {
+    const std::string config_path = DIR + "/both-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"connection": {"insecure": true, "secure": true}})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    ASSERT_OCCURRED_AS_P(Config::resolve(config_args, brk), x::errors::VALIDATION);
+}
+
+/// @brief it should load the insecure flag from command line arguments.
+TEST_F(RackConfigTest, LoadInsecureFromCommandLineArgs) {
+    x::args::Parser insecure_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--insecure", "true"}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(insecure_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should load the insecure flag saved by the login command.
+TEST_F(RackConfigTest, LoadInsecureFromPersistedState) {
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = true}));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should keep the meaning of the secure flag that a Driver before 0.63
+/// saved, and use TLS when that Driver saved neither flag.
+TEST_F(RackConfigTest, UpgradeSavedSecure) {
+    save_raw_conn_params(R"({"host":"localhost","port":9090,"secure":false})");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+    save_raw_conn_params(R"({"host":"localhost","port":9090,"secure":true})");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, false);
+    save_raw_conn_params(R"({"host":"localhost","port":9090})");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, std::nullopt);
+    ASSERT_TRUE(ASSERT_NIL_P(cfg.connection.tls()).enabled);
+}
+
+/// @brief it should let command line arguments turn TLS off over a config file.
+TEST_F(RackConfigTest, ArgsOverrideInsecureFromFile) {
+    const std::string config_path = DIR + "/insecure-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"connection": {"insecure": false}})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
     x::args::Parser insecure_args(
@@ -1526,12 +1599,12 @@ TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
             STATE_PATH,
             "--config",
             config_path,
-            "--secure",
-            "false"
+            "--insecure",
+            "true"
         }
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(insecure_args, brk));
-    ASSERT_EQ(cfg.connection.secure, false);
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
 /// @brief it should respect configuration precedence: args > env > file.

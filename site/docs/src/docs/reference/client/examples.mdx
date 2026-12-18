@@ -3,7 +3,6 @@ title: "Examples"
 description:
   "Runnable Python and TypeScript scripts that write, read, and stream data, run control
   sequences, and set up hardware tasks."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -19,7 +18,11 @@ Core.
 
 ## Run an example
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The examples are Python and TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -79,7 +82,11 @@ first, in a second terminal.
 
 ## Examples by topic
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The examples are Python and TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 

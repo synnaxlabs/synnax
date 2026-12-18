@@ -3,7 +3,6 @@ title: "Write data"
 description:
   "Write samples to channels with the Python and TypeScript clients: one-call writes,
   writers, auto-commit, writer modes, auto-index, and the rules of writes."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -28,7 +27,7 @@ that `time` indexes. To create channels like these, see
 
 `write` stores samples that you already have, such as data from a file:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 
   <Fragment slot="python">
 
@@ -78,7 +77,11 @@ to the Core. Use a writer instead.
 A writer stays open and writes many frames to its channels. Open it with the channels it
 writes to. Each index starts at the first timestamp written to it:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -174,7 +177,11 @@ writer mode sets which of the two the Core does:
 of an index, it must hold samples for all the channels of the writer that share that
 index, as [Rule 1](#rule-1) says.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -237,13 +244,53 @@ await writer.write(
 );
 ```
 
+An array holds many samples, one for each item. An object that you write to a `json`
+channel is one sample, and so is a `Uint8Array` that you write to a `bytes` channel. To
+write one `json` sample that is an array, wrap it in a list. A `json` value that `at` or
+`latest` returns can be an array, so write it back as `[value]`.
+
+In this example, `valve_state` is a `json` channel and `packet` is a `bytes` channel.
+Both are [virtual channels](/reference/channels/create#create-a-virtual-channel), so the
+writes need no index:
+
+```typescript
+await using writer = await client.openWriter({ channels: ["valve_state", "packet"] });
+
+// One sample.
+await writer.write("valve_state", { valve: "open" });
+await writer.write("packet", new Uint8Array([255, 0, 254]));
+
+// Two samples.
+await writer.write("valve_state", [{ valve: "open" }, { valve: "closed" }]);
+
+// One sample that is an array.
+await writer.write("valve_state", [[1, 2]]);
+```
+
   </Fragment>
 
 </Client.Tabs>
 
 Channels with the `string` or `json` data type take strings and objects in the same
-writes. For more about frames, see
-[Series and frames](/reference/client/series-and-frames).
+writes. The clients keep the keys of `json` samples as you write them. For more about
+frames, see [Series and frames](/reference/client/series-and-frames).
+
+In TypeScript, a `json` sample stores `null` as `null`, and these values in another
+form:
+
+| Value                              | Stored as            |
+| ---------------------------------- | -------------------- |
+| `bigint`                           | A string.            |
+| `NaN`, `Infinity`, and `-Infinity` | A string.            |
+| `Uint8Array`                       | A string in base64.  |
+| `BigInt64Array`, `BigUint64Array`  | An array of strings. |
+| Other typed arrays                 | An array of numbers. |
+
+These forms are the same as in the protobuf JSON format. A read gives back the stored
+form, such as `"123"` or `"NaN"`, because a `json` sample has no type to convert it
+back. To get a `bigint` again, parse the sample with a schema such as
+`z.coerce.bigint()`. Zod number schemas refuse `NaN` and infinite values, so turn those
+strings back with `Number`, such as `z.enum(["NaN", "Infinity"]).transform(Number)`.
 
 ### Errors
 
@@ -252,8 +299,31 @@ writes. For more about frames, see
 more writes: close it, and open a new writer.
 
 After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Python and
-`framer.WriterClosedError` in TypeScript. When the Core ends the stream first, Python
-raises `EOF`, and in TypeScript the next `write` returns with no error.
+`framer.WriterClosedError` in TypeScript. When the Core ends the stream first with no
+error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
+TypeScript.
+
+### Write with asyncio in Python
+
+`open_async_writer` gives a writer for `asyncio` code. It has the same options and
+methods as `open_writer`, and you await each method:
+
+```python
+import asyncio
+
+async with await client.open_async_writer(
+    channels=["time", "temperature"],
+) as writer:
+    for i in range(100):
+        await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
+        await asyncio.sleep(0.1)
+```
+
+Make one call at a time: a call made while another one runs raises a `RuntimeError`.
+When a `write` is canceled, for example by `asyncio.timeout`, the writer stays usable,
+but the Core can still receive the samples. After a canceled `commit`, `commit_result`,
+or `set_authority`, each later call raises a `RuntimeError`. Close the writer and open a
+new one.
 
 <Divider.Divider x />
 
@@ -289,7 +359,11 @@ refused a write since the last commit. When the commit itself lacked control, `e
 zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -351,7 +425,11 @@ Set <Client.Var py="mode" ts="mode" /> when you open the writer:
 - <Client.Var py="persist_stream" ts="persistStream" /> -> the Core stores the samples
 and sends them to streamers. This is the default.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -389,7 +467,11 @@ index channel, a write that includes it uses your timestamps.
 These timestamps always increase and never repeat. Do not use this for a write that
 holds many samples taken over time.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -429,7 +511,11 @@ read each sample.
 
 ## Writer options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 

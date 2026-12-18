@@ -101,7 +101,7 @@ export const decode = <C extends Channel>(
     const row = i + 2;
     const cell = (column: string) => {
       const c = columns.indexOf(column);
-      return c === -1 ? "" : (cells[c] ?? "");
+      return c === -1 ? "" : csv.removeFormulaGuard(cells[c] ?? "");
     };
     const nodeId = cell("node_id");
     if (nodeId === "") throw new Error(`Row ${row} has no node_id.`);

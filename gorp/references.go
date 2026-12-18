@@ -36,15 +36,11 @@ func (db *DB) References(table string) []ReferenceInfo {
 	out := make([]ReferenceInfo, len(refs))
 	for i, r := range refs {
 		out[i] = ReferenceInfo{
-			ID:        referenceID(r),
+			ID:        r.referenceID(),
 			OnDelete:  r.onDeletePolicy(),
 			Kind:      r.linkKind(),
 			Retargets: r.canRetarget(),
 		}
 	}
 	return out
-}
-
-func referenceID(r registeredReference) ReferenceID {
-	return ReferenceID{Table: r.ownerTable(), Name: r.referenceName()}
 }

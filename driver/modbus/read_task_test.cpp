@@ -356,6 +356,32 @@ TEST_F(ModbusReadTest, testUnboundDisabledChannel) {
     EXPECT_EQ(task_cfg->data_channel_count, 1);
 }
 
+/// @brief it should bound the samples in one read across the enabled channels only.
+TEST_F(ModbusReadTest, testReadSizeCountsEnabledChannels) {
+    auto cfg = create_base_config();
+    cfg["sample_rate"] = 60'000'000;
+    cfg["stream_rate"] = 1;
+    for (uint16_t addr = 0; addr < 2; addr++) {
+        const auto ch = ASSERT_NIL_P(client->channels.create(
+            make_unique_channel_name("coil"),
+            x::telem::UINT8_T,
+            true
+        ));
+        cfg["channels"].push_back(create_channel_config("coil", ch, addr));
+    }
+
+    auto over = x::json::Parser(cfg);
+    const auto over_cfg = std::make_unique<ReadTaskConfig>(client, over);
+    ASSERT_OCCURRED_AS(over.error(), x::errors::VALIDATION);
+    ASSERT_EQ(over.errors->size(), 1);
+    EXPECT_EQ(over.errors->at(0)["path"], "sample_rate");
+
+    cfg["channels"][1]["disabled"] = true;
+    auto under = x::json::Parser(cfg);
+    const auto under_cfg = std::make_unique<ReadTaskConfig>(client, under);
+    ASSERT_NIL(under.error());
+}
+
 /// @brief it should reject a task with no enabled channels.
 TEST_F(ModbusReadTest, testNoEnabledChannels) {
     auto cfg = create_base_config();

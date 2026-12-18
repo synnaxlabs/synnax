@@ -3,17 +3,32 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 cc_library(
     name = "httplib",
     hdrs = ["httplib.h"],
+    # The macros change the classes and inline functions of httplib.h, so every file that
+    # includes it in one binary must see the same values. A header-only target compiles
+    # nothing itself, so only defines reach those files.
+    defines = [
+        "CPPHTTPLIB_OPENSSL_SUPPORT",
+        # The default backlog of 5 drops connects when tests open more at once and the
+        # accept thread lags. A dropped SYN waits at least 1s for a resend.
+        "CPPHTTPLIB_LISTEN_BACKLOG=128",
+    ],
     features = [
         "parse_headers",
     ],
     includes = ["."],
-    local_defines = [
-        "CPPHTTPLIB_OPENSSL_SUPPORT",
-        "CPPHTTPLIB_ZLIB_SUPPORT",
-    ],
+    # cpp-httplib's TLS system-cert loading calls Apple's Security framework on macOS.
+    linkopts = select({
+        "@platforms//os:macos": [
+            "-framework CoreFoundation",
+            "-framework Security",
+        ],
+        "//conditions:default": [],
+    }),
+    local_defines = ["CPPHTTPLIB_ZLIB_SUPPORT"],
     visibility = ["//visibility:public"],
     deps = [
-        "@boringssl//:ssl",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
         "@zlib",
     ],
 )
