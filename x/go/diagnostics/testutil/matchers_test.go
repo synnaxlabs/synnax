@@ -63,6 +63,24 @@ var _ = Describe("HaveNoDiagnostics", func() {
 		Expect(msg).To(ContainSubstring("6:1 warning: unused variable"))
 	})
 
+	It("Should pass on empty Files", func() {
+		Expect(diagnostics.NewFiles()).To(HaveNoDiagnostics())
+		Expect((*diagnostics.Files)(nil)).To(HaveNoDiagnostics())
+	})
+
+	It("Should fail on Files that hold a warning", func() {
+		files := diagnostics.NewFiles()
+		files.Report(
+			"a.oracle",
+			diagnosticAt(1, 2, protocol.DiagnosticSeverityWarning, "unused import"),
+		)
+		Expect(files).ToNot(HaveNoDiagnostics())
+		Expect(HaveNoDiagnostics().FailureMessage(files)).To(SatisfyAll(
+			ContainSubstring("found 1"),
+			ContainSubstring("a.oracle:\n2:2 warning: unused import"),
+		))
+	})
+
 	It("Should return an error for a value that is not Diagnostics", func() {
 		Expect(HaveNoDiagnostics().Match("not diagnostics")).Error().
 			To(MatchError(ContainSubstring("but got string")))
