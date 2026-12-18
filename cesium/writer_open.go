@@ -51,7 +51,8 @@ type Group struct {
 	Keys []channel.Key
 	// TimeOf identifies a channel of data whose stamps time Keys, from a sample at the
 	// start of the writer. The writer claims no channel of the source. A group sets at
-	// most one of Index and TimeOf, and its Keys hold neither TimeOf nor an index.
+	// most one of Index and TimeOf, and its Keys hold neither TimeOf nor an index. The
+	// clock of the source at the start is the clock of no other group.
 	//
 	// [OPTIONAL]
 	TimeOf channel.Key

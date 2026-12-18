@@ -11,9 +11,11 @@ package cesium
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -81,20 +83,142 @@ func (db *DB) sourceDeleted(source ChannelKey) error {
 	return channel.Wrap(source, ErrSourceDeleted)
 }
 
+// timeOfPlan is the placement of the checked frame of a writer with a source, which the
+// prepare of a write makes. before is the placer before it, which a prepare that ends
+// or
+// starts again puts back. durable holds the pieces whose stamps a wait of an earlier
+// prepare of the write found durable.
+type timeOfPlan struct {
+	made    bool
+	before  placer
+	pieces  []piece
+	durable []piece
+}
+
+// planMoves places the checked frame of w, a writer with a source, before any writer
+// of the frame writes. When the frame moves to another clock, it commits w, and waits
+// for the stamps of its commits and of the pieces on each clock that the frame leaves.
+// The write then moves only onto clocks whose stamps are durable. A wait releases the
+// lock, so the caller then prepares the write again.
+func (w *logWriter) planMoves(ctx context.Context) error {
+	if w.stamps == nil || w.stamps.source == 0 || w.in.n == 0 || w.in.held {
+		return nil
+	}
+	w.unplan()
+	w.plan.before = *w.stamps
+	pieces, err := w.stamps.place(ctx, uint32(w.in.n))
+	if err != nil {
+		return err
+	}
+	w.plan.made, w.plan.pieces = true, append(w.plan.pieces[:0], pieces...)
+	// left is the count of the pieces before the last move, or -1 with no move.
+	left, clock := -1, w.clock
+	for i, p := range pieces {
+		if p.clock != clock {
+			left, clock = i, p.clock
+		}
+	}
+	if w.unstored || left < 0 {
+		return nil
+	}
+	if _, _, err = w.commit(ctx, nil); err != nil {
+		return err
+	}
+	if err = w.waitStamps(ctx, true); err != nil {
+		return err
+	}
+	return w.waitPieces(ctx, pieces[:left])
+}
+
+// waitPieces waits with the lock released until the stamps of pieces are durable on
+// their clocks. It skips the pieces that an earlier prepare of the write found durable.
+func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
+	var waits []piece
+	var needs []*log.Commit
+	for _, p := range pieces {
+		if slices.Contains(w.plan.durable, p) {
+			continue
+		}
+		k, first, last, err := w.e.stampedPrefix(
+			p.clock,
+			p.alignment,
+			p.samples,
+			p.from,
+		)
+		if err != nil {
+			return err
+		}
+		if k < p.samples {
+			continue
+		}
+		waits = append(waits, p)
+		needs = append(needs, &log.Commit{
+			Alignment: uint64(p.alignment),
+			Samples:   p.samples,
+			First:     int64(first),
+			Last:      int64(last),
+		})
+	}
+	if len(waits) == 0 {
+		return nil
+	}
+	var err error
+	w.lock.release(func() {
+		for i, p := range waits {
+			err = w.parkForStamps(ctx, func(ctx context.Context) error {
+				return w.st.WaitStampsOn(ctx, p.clock, needs[i])
+			})
+			if err != nil {
+				return
+			}
+		}
+	})
+	if err == nil {
+		w.plan.durable = append(w.plan.durable, waits...)
+	}
+	return err
+}
+
+// placed returns the pieces of the plan of the write, or else places n samples.
+func (w *logWriter) placed(ctx context.Context, n uint32) ([]piece, error) {
+	if !w.plan.made {
+		return w.stamps.place(ctx, n)
+	}
+	w.plan.made, w.plan.durable = false, w.plan.durable[:0]
+	return w.plan.pieces, nil
+}
+
+// unplan puts back the placer of a plan that no write took.
+func (w *logWriter) unplan() {
+	if w.plan.made {
+		*w.stamps = w.plan.before
+		w.plan.made = false
+	}
+}
+
+// dropPlan puts back the placer of a plan that no write took, for a write that ends
+// in its prepare.
+func (w *logWriter) dropPlan() {
+	w.unplan()
+	w.plan.durable = w.plan.durable[:0]
+}
+
 // moveClock moves w, whose source went on at first on clock, to clock. It commits the
-// samples of w and syncs them first, since the state takes back only the segments that
-// w holds. Each key then starts a new segment on clock.
+// samples of w first, since a commit reads their stamps on the clock of w, and a stored
+// w syncs them, since the state takes back only the segments that w holds. The sync
+// does not wait, since the prepare of the write waited for those stamps. Each key then
+// starts a new segment on clock.
 func (w *logWriter) moveClock(
 	ctx context.Context,
 	clock ChannelKey,
 	first telem.TimeStamp,
 ) error {
+	if _, _, err := w.commit(ctx, nil); err != nil {
+		return err
+	}
 	if w.unstored {
 		w.clock = clock
 		return nil
-	}
-	if _, _, err := w.commit(ctx, nil); err != nil {
-		return err
 	}
 	if w.samples > 0 {
 		return errors.Newf(
@@ -104,7 +228,7 @@ func (w *logWriter) moveClock(
 			clock,
 		)
 	}
-	if err := w.syncIn(ctx, true); err != nil {
+	if err := w.syncIn(ctx, false); err != nil {
 		return err
 	}
 	var err error
@@ -121,6 +245,38 @@ func (w *logWriter) moveClock(
 		return err
 	}
 	w.clock = clock
+	return nil
+}
+
+// named returns the clock that Writer.Clocks names w by: for a group with a source, the
+// clock of the source at start, which a move does not change.
+func (w *logWriter) named() ChannelKey {
+	if w.stamps != nil && w.stamps.source != 0 {
+		return w.stamps.opened
+	}
+	return w.clock
+}
+
+// sharedClock refuses a group with a source whose clock at start is the clock of
+// another group of an open, since Writer.Clocks would then name both groups alike.
+// writers holds the group writers of the open, with the clocks that it did not pick.
+func sharedClock(groups []Group, writers []*logWriter) error {
+	for i, g := range groups {
+		if g.TimeOf == 0 {
+			continue
+		}
+		clock := writers[i].clock
+		for j, o := range writers {
+			if j != i && o.clock == clock {
+				return validate.PathedError(channel.Wrap(g.TimeOf, errors.Wrapf(
+					validate.ErrValidation,
+					"the clock <%d> of the source at start is the clock of group %d",
+					clock,
+					j,
+				)), "groups", strconv.Itoa(i), "time_of")
+			}
+		}
+	}
 	return nil
 }
 

@@ -359,12 +359,12 @@ func (p *placer) noSample() error {
 }
 
 // orphaned returns true when the samples are ahead of the stamps of the source, and no
-// open writer of the source claims a time from start on, so none can write them.
+// open writer of the source claims start, so none can write the sample there.
 func (p *placer) orphaned() (bool, error) {
 	if p.source == 0 || !p.ahead || p.misplaced {
 		return false, nil
 	}
-	clock, err := p.e.state.HolderClock(p.source, p.start, telem.TimeStampMax)
+	clock, err := p.e.state.HolderClock(p.source, p.start, p.start)
 	return clock == 0, err
 }
 
@@ -638,7 +638,7 @@ func (w *logWriter) writeData(
 	n uint32,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	pieces, err := w.stamps.place(ctx, n)
+	pieces, err := w.placed(ctx, n)
 	if err != nil {
 		return fr, false, err
 	}
