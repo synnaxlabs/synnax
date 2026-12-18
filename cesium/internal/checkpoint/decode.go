@@ -536,8 +536,9 @@ func (f *format) decodeSegment(r []byte) (state.Segment, uint64, error) {
 		DataType: r[26],
 		Sealed:   r[27]&flagSealed != 0,
 		File:     binary.LittleEndian.Uint16(r[28:]),
+		Kept:     r[27]&flagKept != 0,
 	}
-	if r[27]&^flagSealed != 0 || !allZero(r[30:32]) {
+	if r[27]&^(flagSealed|flagKept) != 0 || !allZero(r[30:32]) {
 		return state.Segment{}, 0, f.corrupt(
 			"segment %d has unknown flags or a set reserved byte",
 			seg.ID,

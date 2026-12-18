@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Drift } from "@synnaxlabs/drift";
+import { useSelector } from "react-redux";
 
 import {
   type BottomState,
@@ -18,7 +19,6 @@ import {
   type StoreState,
   ZERO_WINDOW_STATE,
 } from "@/session/nav/slice";
-import { Select } from "@/session/select";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
 
@@ -30,28 +30,27 @@ const selectWindowState = (state: StoreState) => {
 
 const selectLeft = (state: StoreState): LeftState => selectWindowState(state).left;
 
-export const useSelectLeft = (): LeftState => Select.useMemo(selectLeft, []);
+export const useSelectLeft = (): LeftState => useSelector(selectLeft);
 
 const selectLeftSelected = (state: StoreState): string | undefined =>
   selectLeft(state).selected;
 
 export const useSelectLeftSelected = (): string | undefined =>
-  Select.useMemo(selectLeftSelected, []);
+  useSelector(selectLeftSelected);
 
 const selectBottom = (state: StoreState): BottomState =>
   selectWindowState(state).bottom;
 
-export const useSelectBottom = (): BottomState => Select.useMemo(selectBottom, []);
+export const useSelectBottom = (): BottomState => useSelector(selectBottom);
 
 const selectBottomVisible = (state: StoreState): boolean => selectBottom(state).visible;
 
-export const useSelectBottomVisible = (): boolean =>
-  Select.useMemo(selectBottomVisible, []);
+export const useSelectBottomVisible = (): boolean => useSelector(selectBottomVisible);
 
 /** Returns the section that the page last showed in this window, if any. */
 export const useSelectSection = (page: Page): string | undefined =>
-  Select.useMemo((state: StoreState) => selectWindowState(state)[page].section, [page]);
+  useSelector((state: StoreState) => selectWindowState(state)[page].section);
 
 /** Returns the key of the item that the page's section should select, if any. */
 export const useSelectItem = (page: Page): string | undefined =>
-  Select.useMemo((state: StoreState) => selectWindowState(state)[page].item, [page]);
+  useSelector((state: StoreState) => selectWindowState(state)[page].item);

@@ -26,7 +26,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createTestLabel } from "@/platform/label/testutil";
 import { Status } from "@/platform/status";
@@ -204,29 +204,36 @@ describe("Status.List.Item", () => {
         Array.from(trigger.querySelectorAll(".lyra-tag"), (t) => t.textContent);
       const snapshots: string[][] = [];
       const removedTags: string[] = [];
-      const observer = new MutationObserver((records) => {
+      const record = (records: MutationRecord[]): void => {
+        if (records.length === 0) return;
         snapshots.push(tagNames());
         for (const r of records)
           r.removedNodes.forEach((n) => {
             if (n instanceof HTMLElement && n.matches(".lyra-tag"))
               removedTags.push(n.textContent);
           });
-      });
+      };
+      const observer = new MutationObserver(record);
       observer.observe(trigger, { childList: true, subtree: true });
+      const written: label.Key[][] = [];
+      onTestFinished(
+        client.statuses.onWrite(({ key, labels }) => {
+          if (key === stat.key) written.push(labels);
+        }),
+      );
       fireEvent.click(trigger);
+      // The picks do not wait for the Core, so its echo of one can come after the next.
       for (const lbl of added) {
         const search = await screen.findByPlaceholderText("Search labels...");
         fireEvent.change(search, { target: { value: lbl.name } });
         fireEvent.click(await screen.findByRole("option", { name: lbl.name }));
       }
+      await waitFor(() => expect(written.at(-1)).toHaveLength(added.length));
+      expect(written.at(-1)).toEqual(added.map(({ key }) => key));
       const names = added.map(({ name }) => name);
       await waitFor(() => expect(tagNames()).toEqual(names));
-      await waitFor(async () =>
-        expect((await client.statuses.retrieve(stat.key)).labels).toHaveLength(3),
-      );
-      await new Promise((r) => setTimeout(r, 500));
+      record(observer.takeRecords());
       observer.disconnect();
-      expect(tagNames()).toEqual(names);
       // Each snapshot holds the first labels added, in the order the user added them.
       for (const snapshot of snapshots)
         expect(snapshot).toEqual(names.slice(0, snapshot.length));

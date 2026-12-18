@@ -98,6 +98,39 @@ type ReadConfig = v3.ReadConfig
 // BaseWriteTarget carries the fields every write target shares.
 type BaseWriteTarget = v3.BaseWriteTarget
 
+// WriteCommand is the command channel of a Sparkplug B write target.
+type WriteCommand = v3.WriteCommand
+
+// WriteCommandVariant is implemented by every WriteCommand variant.
+type WriteCommandVariant = v3.WriteCommandVariant
+
+// WriteCommandType is the "type" value that selects a variant of WriteCommand.
+type WriteCommandType = v3.WriteCommandType
+
+const (
+	// NoneWriteCommandType has no command channel. The Console creates one with a
+	// default name at configure. The Core sends no command for the target.
+	NoneWriteCommandType WriteCommandType = v3.NoneWriteCommandType
+	// ChannelWriteCommandType sends the writes to an existing channel as commands.
+	ChannelWriteCommandType WriteCommandType = v3.ChannelWriteCommandType
+	// CreateWriteCommandType names a command channel that does not exist yet. The
+	// Console creates it at configure and stores its key in a channel command. The Core
+	// refuses to configure a target that still holds this command.
+	CreateWriteCommandType WriteCommandType = v3.CreateWriteCommandType
+)
+
+// NoneWriteCommand has no command channel. The Console creates one with a default name
+// at configure. The Core sends no command for the target.
+type NoneWriteCommand = v3.NoneWriteCommand
+
+// ChannelWriteCommand sends the writes to an existing channel as commands.
+type ChannelWriteCommand = v3.ChannelWriteCommand
+
+// CreateWriteCommand names a command channel that does not exist yet. The Console
+// creates it at configure and stores its key in a channel command. The Core refuses to
+// configure a target that still holds this command.
+type CreateWriteCommand = v3.CreateWriteCommand
+
 // WriteTarget is a single destination of an MQTT write task. The type field selects a
 // plain topic that publishes an ICD message or a Sparkplug B tag command.
 type WriteTarget = v3.WriteTarget
@@ -129,6 +162,37 @@ type WriteConfig = v3.WriteConfig
 
 // ScanConfig configures an MQTT scan task.
 type ScanConfig = v3.ScanConfig
+
+// EdgeCommand is how an edge tag takes values written to it.
+type EdgeCommand = v3.EdgeCommand
+
+// EdgeCommandVariant is implemented by every EdgeCommand variant.
+type EdgeCommandVariant = v3.EdgeCommandVariant
+
+// EdgeCommandType is the "type" value that selects a variant of EdgeCommand.
+type EdgeCommandType = v3.EdgeCommandType
+
+const (
+	// NoneEdgeCommandType rejects writes to the tag.
+	NoneEdgeCommandType EdgeCommandType = v3.NoneEdgeCommandType
+	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
+	ChannelEdgeCommandType EdgeCommandType = v3.ChannelEdgeCommandType
+	// CreateEdgeCommandType names a command channel that does not exist yet. The
+	// Console creates it at configure and stores its key in a channel command. The Core
+	// refuses to configure a tag that still holds this command.
+	CreateEdgeCommandType EdgeCommandType = v3.CreateEdgeCommandType
+)
+
+// NoneEdgeCommand rejects writes to the tag.
+type NoneEdgeCommand = v3.NoneEdgeCommand
+
+// ChannelEdgeCommand writes values written to the tag to an existing channel.
+type ChannelEdgeCommand = v3.ChannelEdgeCommand
+
+// CreateEdgeCommand names a command channel that does not exist yet. The Console
+// creates it at configure and stores its key in a channel command. The Core refuses to
+// configure a tag that still holds this command.
+type CreateEdgeCommand = v3.CreateEdgeCommand
 
 // EdgeTag is a single tag published by a Sparkplug B edge node task.
 type EdgeTag = v3.EdgeTag

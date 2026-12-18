@@ -213,16 +213,20 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 			continue
 		}
 		wCfg := cesium.WriterConfig{
-			Channels:         c.member.keys,
-			Clock:            c.clock,
 			Start:            cfg.Start,
 			Bounded:          cfg.Mode == ModePersistOnly,
 			Unstored:         cfg.Mode == ModeStreamOnly,
 			EnableAutoCommit: cfg.EnableAutoCommit,
 			Holder:           cfg.ControlSubject,
 		}
-		if c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
-			wCfg.SyncClock = c.syncClock
+		if *s.cfg.PointerLogEnabled {
+			group := cesium.Group{Index: c.clock, Keys: c.member.keys}
+			if !slices.Contains(c.member.keys, c.clock) {
+				group.SyncClock = c.syncClock
+			}
+			wCfg.Groups = []cesium.Group{group}
+		} else {
+			wCfg.Clock, wCfg.Channels = c.clock, c.member.keys
 		}
 		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)
 		if err != nil {

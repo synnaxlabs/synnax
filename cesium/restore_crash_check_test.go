@@ -30,30 +30,8 @@ import (
 )
 
 // restoreCrashes are the crashes that each step of a restore takes. Each keeps every
-// write to a file it keeps, so no metadata file is torn: one keeps nothing that is not
-// durable, one keeps all of it, and unordered and ordered entries each keep a part.
-var restoreCrashes = func() []fault.CrashConfig {
-	const keys = 6
-	cfgs := make([]fault.CrashConfig, 0, 2+2*keys)
-	cfgs = append(
-		cfgs,
-		fault.CrashConfig{},
-		fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
-	)
-	for key := range uint64(keys) {
-		cfgs = append(
-			cfgs,
-			fault.CrashConfig{RunKey: key, EntrySurvivalRate: 0.5, DataSurvivalRate: 1},
-			fault.CrashConfig{
-				RunKey:            key,
-				EntrySurvivalRate: 0.5,
-				EntriesOrdered:    true,
-				DataSurvivalRate:  1,
-			},
-		)
-	}
-	return cfgs
-}()
+// write to a file it keeps, so no metadata file is torn.
+var restoreCrashes = crashes(1, 0)
 
 // restoreImage holds two copies of a crash image of a disk at one step of a restore.
 type restoreImage struct {
@@ -99,80 +77,6 @@ func (m *stepImager) take(step string) {
 			returned: m.returned.Load(),
 		})
 	}
-}
-
-// stepFS calls its imager after each change to the disk, in each directory.
-type stepFS struct {
-	xfs.FS
-	m   *stepImager
-	dir string
-}
-
-func (f stepFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	f.m.take("make of " + path.Join(f.dir, name))
-	if err != nil {
-		return nil, err
-	}
-	return stepFS{FS: sub, m: f.m, dir: path.Join(f.dir, name)}, nil
-}
-
-func (f stepFS) Open(name string, flag int) (xfs.File, error) {
-	full := path.Join(f.dir, name)
-	file, err := f.FS.Open(name, flag)
-	f.m.take("open of " + full)
-	if err != nil {
-		return nil, err
-	}
-	return stepFile{File: file, m: f.m, name: full}, nil
-}
-
-func (f stepFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	f.m.take("remove of " + path.Join(f.dir, name))
-	return err
-}
-
-func (f stepFS) Rename(from, to string) error {
-	err := f.FS.Rename(from, to)
-	f.m.take("rename of " + path.Join(f.dir, from))
-	return err
-}
-
-func (f stepFS) SyncDir(name string) error {
-	err := f.FS.SyncDir(name)
-	f.m.take("sync of the directory " + path.Join(f.dir, name))
-	return err
-}
-
-type stepFile struct {
-	xfs.File
-	m    *stepImager
-	name string
-}
-
-func (f stepFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f stepFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f stepFile) Truncate(size int64) error {
-	err := f.File.Truncate(size)
-	f.m.take("truncate of " + f.name)
-	return err
-}
-
-func (f stepFile) Sync() error {
-	err := f.File.Sync()
-	f.m.take("sync of " + f.name)
-	return err
 }
 
 var _ = Describe("Restore crashes", func() {

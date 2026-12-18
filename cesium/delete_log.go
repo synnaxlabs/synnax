@@ -533,6 +533,8 @@ type stampReader struct {
 	// h is the handle of segment hSeg, or nil.
 	h    *segment.Handle
 	hSeg uint64
+	// own is the reader that r takes to decode a version 2 segment when rd is nil.
+	own *segment.Reader
 }
 
 // openStamps returns the reader of the stamps of the samples of the pointer of edge,
@@ -613,18 +615,33 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	})
 	sp := r.spans[s]
 	if r.h == nil || r.hSeg != sp.seg.ID {
-		if err := r.close(); err != nil {
+		if err := r.closeHandle(); err != nil {
 			return 0, err
 		}
 		r.h = r.e.budget.Open(r.e.fs, dataFileName(r.clock, sp.seg.ID, sp.seg.File))
 		r.hSeg = sp.seg.ID
 	}
+	rd := r.rd
+	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
+		if r.own == nil {
+			r.own = r.e.decoder()
+		}
+		rd = r.own
+	}
 	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	stamp, err := com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
+// close closes the handle of the segment that r reads, and gives back the reader that r
+// took to decode a version 2 segment.
 func (r *stampReader) close() error {
+	r.e.giveSegmentReader(r.own)
+	r.own = nil
+	return r.closeHandle()
+}
+
+func (r *stampReader) closeHandle() error {
 	if r.h == nil {
 		return nil
 	}

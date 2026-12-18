@@ -100,7 +100,8 @@ type Config struct {
 	OnDurable func(sequence uint64, records []Record)
 	// OnRefused gets the records of each entry that the log refuses and the error that
 	// refuses it, before the entry's ack. The log calls it on its step, or on the
-	// caller of Append for an entry refused at once. It must return at once.
+	// caller of Append for an entry refused at once. It must return at once. The log
+	// does not hold the entry, unless the error wraps ErrSyncFailed.
 	//
 	// [REQUIRED]
 	OnRefused func(records []Record, err error)
@@ -431,18 +432,20 @@ func (l *Log) refused(records []Record, err error) {
 }
 
 // refuseFit refuses p, which did not fit, with err and the last failure of the next log
-// file, if any. When the flush of the entries ahead of p failed, it refuses p with
-// failed alone. A refused fenced entry stops every later fenced entry until the next
-// log file.
+// file, if any. An entry that is too large for an empty log gets err alone. When the
+// flush of the entries ahead of p failed, it refuses p with failed alone. A refused
+// fenced entry stops every later fenced entry until the next log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
-	l.mu.Lock()
-	err = errors.Join(err, l.mu.prepareErr)
-	l.mu.Unlock()
+	if l.inside(p, FramesStart, int64(FrameHeaderSize+len(p.entry))) {
+		l.mu.Lock()
+		err = errors.Join(err, l.mu.prepareErr)
+		l.mu.Unlock()
+	}
 	l.refuse(p, err)
 }
 
@@ -598,6 +601,16 @@ func (l *Log) write(queue []pending) {
 	flush()
 }
 
+// inside reports whether a frame of size bytes at start, which ends with entry p, stays
+// inside the frame limit and the end limit of p.
+func (l *Log) inside(p pending, start, size int64) bool {
+	limit := l.size - 2*BlockSize
+	if p.fenced {
+		limit = l.size - l.cfg.DeleteReserve
+	}
+	return size <= MaxFrame && start+size <= limit
+}
+
 // fits returns an error that wraps errFull when a frame of size bytes at start, which
 // ends with entry p, passes its end limit, or when p is fenced and a fenced entry did
 // not fit in the log before it. An idle mark and the clean last mark must still fit
@@ -610,11 +623,7 @@ func (l *Log) fits(p pending, start, size int64) error {
 			l.gen,
 		)
 	}
-	limit := l.size - 2*BlockSize
-	if p.fenced {
-		limit = l.size - l.cfg.DeleteReserve
-	}
-	if size > MaxFrame || start+size > limit {
+	if !l.inside(p, start, size) {
 		return errors.Wrapf(
 			errFull,
 			"an entry of %d bytes does not fit in log %d",

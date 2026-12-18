@@ -116,7 +116,10 @@ func (s *splitter) fromZero(d pointer) (_ pointer, ok bool, err error) {
 		return pointer{}, false, err
 	}
 	p, ok, err := s.after(d, d.start, d.offset)
-	return p, ok && p.offset == d.offset, err
+	if err != nil {
+		return pointer{}, false, err
+	}
+	return p, ok && p.offset == d.offset, nil
 }
 
 // single returns d, a whole record with an end of 1 ns, which an old delete can store
@@ -320,14 +323,20 @@ func (s *splitter) sides(
 		return parts, nil
 	}
 	ok, err := s.endsAt(p.end)
-	if err != nil || !ok {
-		return parts, err
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return parts, nil
 	}
 	b, ok, err := s.after(p, low, off)
+	if err != nil {
+		return nil, err
+	}
 	if ok {
 		parts = append(parts, b)
 	}
-	return parts, err
+	return parts, nil
 }
 
 // replace puts the pointers of parts in the place of the ones at their positions in
