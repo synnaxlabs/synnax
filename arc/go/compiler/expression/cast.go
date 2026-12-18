@@ -53,9 +53,10 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if !types.UnitsConvertible(from.Unit, to.Unit) {
 		return emitKindCast(ctx, from, to)
 	}
-	// The wider of the two types holds the value while it converts.
+	// The wider of the two types holds the value while it converts. On a tie, the
+	// source type keeps the sign that the value was read with.
 	wide := to
-	if width(from) > width(to) {
+	if width(from) >= width(to) {
 		wide = from
 	}
 	wide.Unit = from.Unit
@@ -91,11 +92,11 @@ func emitPeriod[ASTNode antlr.ParserRuleContext](
 func width(t types.Type) int {
 	switch {
 	case t.Kind == types.KindF64:
-		return 3
+		return 10
 	case t.Kind == types.KindF32:
-		return 2
-	case t.Is64Bit():
-		return 1
+		return 9
+	case t.IsFixedWidth():
+		return t.Density()
 	default:
 		return 0
 	}

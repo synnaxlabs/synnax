@@ -3911,6 +3911,30 @@ var _ = Describe("Compiler", func() {
 		)
 	})
 
+	Describe("Unit Casts", func() {
+		DescribeTable(
+			"Should convert the unit before it narrows the type",
+			func(ctx SpecContext, from, to, value string, expected int64) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(`
+				func conv() {x %s = %s} %s {
+					return %s(x)
+				}
+
+				func main() i64 {
+					return i64(conv())
+				}
+				`, from, value, to, to)))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a 32-bit integer to an 8-bit integer",
+				"i32 ms", "i8 s", "1500ms", int64(1)),
+			Entry("a 32-bit integer to a 16-bit integer",
+				"i32 ms", "i16 s", "100000ms", int64(100)),
+			Entry("an unsigned integer to a signed integer",
+				"u32 ms", "i32 s", "3000000000ms", int64(3000000)),
+		)
+	})
+
 	Describe("String Operations", func() {
 		var strMod *stlstrings.Host
 		var strState *stlstrings.ProgramState
