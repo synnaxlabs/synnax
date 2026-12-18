@@ -91,6 +91,39 @@ func (f *unsteadyFile) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
+var errRead = errors.New("read failed")
+
+// failFS fails read number at, from zero, of the file name with errRead, and counts the
+// reads of that file in reads. A negative at fails none.
+type failFS struct {
+	xfs.FS
+	name  string
+	at    int
+	reads *int
+}
+
+func (f failFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || name != f.name {
+		return file, err
+	}
+	return failFile{File: file, fs: f}, nil
+}
+
+type failFile struct {
+	xfs.File
+	fs failFS
+}
+
+func (f failFile) ReadAt(p []byte, off int64) (int, error) {
+	n := *f.fs.reads
+	*f.fs.reads++
+	if n == f.fs.at {
+		return 0, errRead
+	}
+	return f.File.ReadAt(p, off)
+}
+
 // segmentsOf returns the segments of ch, in rising order of identity.
 func segmentsOf(ch *state.Channel) []state.Segment {
 	var segs []state.Segment
