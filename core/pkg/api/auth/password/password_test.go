@@ -206,7 +206,7 @@ var _ = Describe("Set", func() {
 			Cookie:          true,
 		}))
 		Expect(res.Token).To(BeEmpty())
-		v := MustBeOk(fctx.Get(apiauth.SessionCookieParam))
+		v := MustBeOK(fctx.Get(apiauth.SessionCookieParam))
 		cookie, ok := v.(apiauth.SessionCookie)
 		Expect(ok).To(BeTrue())
 		Expect(authSvc.Authenticate(ctx, cookie.Token)).To(Equal(*res.Session))

@@ -52,26 +52,26 @@ var _ = Describe("ProgramState", func() {
 
 		It("Should handle strings with special characters", func() {
 			h := s.Create("hello\nworld\ttab\x00null")
-			Expect(MustBeOk(s.Get(h))).To(Equal("hello\nworld\ttab\x00null"))
+			Expect(MustBeOK(s.Get(h))).To(Equal("hello\nworld\ttab\x00null"))
 		})
 
 		It("Should handle UTF-8 multi-byte characters", func() {
 			h := s.Create("こんにちは世界 🌍")
-			Expect(MustBeOk(s.Get(h))).To(Equal("こんにちは世界 🌍"))
+			Expect(MustBeOK(s.Get(h))).To(Equal("こんにちは世界 🌍"))
 		})
 
 		It("Should handle very long strings", func() {
 			long := strings.Repeat("x", 10000)
 			h := s.Create(long)
-			Expect(MustBeOk(s.Get(h))).To(Equal(long))
+			Expect(MustBeOK(s.Get(h))).To(Equal(long))
 		})
 
 		It("Should store duplicate string values with different handles", func() {
 			h1 := s.Create("same")
 			h2 := s.Create("same")
 			Expect(h1).ToNot(Equal(h2))
-			Expect(MustBeOk(s.Get(h1))).To(Equal("same"))
-			Expect(MustBeOk(s.Get(h2))).To(Equal("same"))
+			Expect(MustBeOK(s.Get(h1))).To(Equal("same"))
+			Expect(MustBeOK(s.Get(h2))).To(Equal("same"))
 		})
 	})
 
@@ -99,7 +99,7 @@ var _ = Describe("ProgramState", func() {
 
 		It("Should handle UTF-8 literal strings", func() {
 			h := s.CreateLiteral("配置")
-			Expect(MustBeOk(s.Get(h))).To(Equal("配置"))
+			Expect(MustBeOK(s.Get(h))).To(Equal("配置"))
 		})
 
 		It("Should not collide even after many transient creates", func() {
@@ -108,19 +108,19 @@ var _ = Describe("ProgramState", func() {
 			}
 			ch := s.CreateLiteral("literal")
 			Expect(ch).To(BeNumerically(">=", uint32(1<<24)))
-			Expect(MustBeOk(s.Get(ch))).To(Equal("literal"))
+			Expect(MustBeOK(s.Get(ch))).To(Equal("literal"))
 		})
 	})
 
 	Describe("Get", func() {
 		It("Should retrieve a transient string by handle", func() {
 			h := s.Create("world")
-			Expect(MustBeOk(s.Get(h))).To(Equal("world"))
+			Expect(MustBeOK(s.Get(h))).To(Equal("world"))
 		})
 
 		It("Should retrieve a literal string by handle", func() {
 			h := s.CreateLiteral("persistent")
-			Expect(MustBeOk(s.Get(h))).To(Equal("persistent"))
+			Expect(MustBeOK(s.Get(h))).To(Equal("persistent"))
 		})
 
 		It("Should return false for an unknown handle", func() {
@@ -129,7 +129,7 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should return empty string with ok=true for handle zero", func() {
-			Expect(MustBeOk(s.Get(0))).To(Equal(""))
+			Expect(MustBeOK(s.Get(0))).To(Equal(""))
 		})
 
 		It("Should return false for max uint32 handle", func() {
@@ -141,13 +141,13 @@ var _ = Describe("ProgramState", func() {
 			s.Create("a")
 			s.Create("b")
 			s.CreateLiteral("c")
-			Expect(MustBeOk(s.Get(1))).To(Equal("a"))
-			Expect(MustBeOk(s.Get(2))).To(Equal("b"))
+			Expect(MustBeOK(s.Get(1))).To(Equal("a"))
+			Expect(MustBeOK(s.Get(2))).To(Equal("b"))
 		})
 
 		It("Should fall back to literal when transient handle not found", func() {
 			ch := s.CreateLiteral("fallback")
-			Expect(MustBeOk(s.Get(ch))).To(Equal("fallback"))
+			Expect(MustBeOK(s.Get(ch))).To(Equal("fallback"))
 		})
 
 		It(
@@ -220,7 +220,7 @@ var _ = Describe("ProgramState", func() {
 			ch := s.CreateLiteral("persistent")
 			s.Create("ephemeral")
 			s.Clear()
-			Expect(MustBeOk(s.Get(ch))).To(Equal("persistent"))
+			Expect(MustBeOK(s.Get(ch))).To(Equal("persistent"))
 		})
 
 		It("Should reset transient counter so handles restart from 1", func() {
@@ -235,7 +235,7 @@ var _ = Describe("ProgramState", func() {
 			s.Create("old")
 			s.Clear()
 			h := s.Create("new")
-			Expect(MustBeOk(s.Get(h))).To(Equal("new"))
+			Expect(MustBeOK(s.Get(h))).To(Equal("new"))
 		})
 
 		It("Should be safe to call on empty state", func() {
@@ -257,8 +257,8 @@ var _ = Describe("ProgramState", func() {
 			s.Create("t1")
 			s.Create("t2")
 			s.Clear()
-			Expect(MustBeOk(s.Get(ch1))).To(Equal("c1"))
-			Expect(MustBeOk(s.Get(ch2))).To(Equal("c2"))
+			Expect(MustBeOK(s.Get(ch1))).To(Equal("c1"))
+			Expect(MustBeOK(s.Get(ch2))).To(Equal("c2"))
 		})
 
 		It("Should not affect literal counter", func() {
@@ -274,7 +274,7 @@ var _ = Describe("ProgramState", func() {
 			for cycle := range 10 {
 				h := s.Create("cycle")
 				Expect(h).To(Equal(uint32(1)))
-				Expect(MustBeOk(s.Get(h))).To(Equal("cycle"))
+				Expect(MustBeOK(s.Get(h))).To(Equal("cycle"))
 				s.Clear()
 				_ = cycle
 			}
@@ -286,7 +286,7 @@ var _ = Describe("ProgramState", func() {
 				s.Create("temp")
 				s.Clear()
 			}
-			Expect(MustBeOk(s.Get(ch))).To(Equal("stable"))
+			Expect(MustBeOK(s.Get(ch))).To(Equal("stable"))
 		})
 	})
 
@@ -298,8 +298,8 @@ var _ = Describe("ProgramState", func() {
 			made := s.Create("made")
 			view := s.CreateView("view")
 			s.Release(m)
-			Expect(MustBeOk(s.Get(kept))).To(Equal("kept"))
-			Expect(MustBeOk(s.Get(literal))).To(Equal("literal"))
+			Expect(MustBeOK(s.Get(kept))).To(Equal("kept"))
+			Expect(MustBeOK(s.Get(literal))).To(Equal("literal"))
 			_, ok := s.Get(made)
 			Expect(ok).To(BeFalse())
 			_, ok = s.Get(view)

@@ -75,7 +75,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			MustSucceed(f.ReadAt(b, 0))
 		}
 		Expect(f.Close()).To(Succeed())
-		return MustBeOk(log.HeaderDB(b)) != 0
+		return MustBeOK(log.HeaderDB(b)) != 0
 	}
 	// commitTo commits one sample at a time until log g is live, waits for head g and
 	// for the log that the next switch takes, then commits one more.

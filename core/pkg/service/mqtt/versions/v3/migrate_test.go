@@ -167,7 +167,7 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(pending).To(HaveLen(1))
 		Expect(pending[0].Name).To(Equal("Plant: mode"))
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		f, isFloat := MustBeOk(p, ok).Fields[0].Variant.(icd.FloatJSONField)
+		f, isFloat := MustBeOK(p, ok).Fields[0].Variant.(icd.FloatJSONField)
 		Expect(isFloat).To(BeTrue())
 		Expect(f.States).To(Equal(&icd.States{
 			Enumeration: pending[0].Key,

@@ -209,7 +209,7 @@ var _ = Describe("Writer", func() {
 		func(ctx SpecContext, edit func(*table.ValueCellConfig), msg string) {
 			cfg := valueCfg("")
 			v, ok := cfg.Variant.(table.ValueCellConfig)
-			v = MustBeOk(v, ok)
+			v = MustBeOK(v, ok)
 			edit(&v)
 			cfg.Variant = v
 			t := table.Table{

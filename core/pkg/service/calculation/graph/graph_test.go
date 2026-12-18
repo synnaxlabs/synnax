@@ -1754,7 +1754,7 @@ var _ = Describe("Graph", func() {
 				setExpression(ctx, out.Key(), "return pc_start_b * 2")
 				picked := expectInfo(ctx, out.Key())
 				Expect(g.ClearRuntimeStatus(ctx, out.Key())).To(Succeed())
-				Expect(MustBeOk(fetchStatus(ctx, out.Key()))).To(Equal(picked))
+				Expect(MustBeOK(fetchStatus(ctx, out.Key()))).To(Equal(picked))
 			})
 
 		It("Should keep the status when the Graph opens again", func(ctx SpecContext) {
@@ -1775,7 +1775,7 @@ var _ = Describe("Graph", func() {
 			picked := expectInfo(ctx, out.Key())
 			Expect(g.Close()).To(Succeed())
 			openGraph(ctx)
-			Expect(MustBeOk(fetchStatus(ctx, out.Key()))).To(Equal(picked))
+			Expect(MustBeOK(fetchStatus(ctx, out.Key()))).To(Equal(picked))
 		})
 
 		Describe("A save that names another primary input", func() {
@@ -1839,7 +1839,7 @@ var _ = Describe("Graph", func() {
 					failed,
 				)).To(Succeed())
 				name(ctx, named, "pc_other_err_settle")
-				Expect(MustBeOk(fetchStatus(ctx, out.Key())).Variant).
+				Expect(MustBeOK(fetchStatus(ctx, out.Key())).Variant).
 					To(Equal(status.VariantError))
 			})
 		})
@@ -2300,7 +2300,7 @@ var _ = Describe("Graph", func() {
 
 				Expect(g.ClearRuntimeStatus(ctx, calc.Key())).To(Succeed())
 
-				held := MustBeOk(fetchStatus(ctx, calc.Key()))
+				held := MustBeOK(fetchStatus(ctx, calc.Key()))
 				Expect(held.Description).To(Equal(st.Description))
 			},
 		)
@@ -2416,7 +2416,7 @@ var _ = Describe("Graph", func() {
 				open(ctx, "failed_success")
 				report(ctx, status.VariantError)
 				report(ctx, status.VariantSuccess)
-				Expect(MustBeOk(fetchStatus(ctx, calc.Key())).Variant).
+				Expect(MustBeOK(fetchStatus(ctx, calc.Key())).Variant).
 					To(Equal(status.VariantSuccess))
 				Expect(g.Failed(ctx, calc.Key())).To(BeFalse())
 			},

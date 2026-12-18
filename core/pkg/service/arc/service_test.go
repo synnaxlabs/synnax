@@ -79,7 +79,7 @@ var _ = Describe("CompileProgram", func() {
 
 		result := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		Expect(result.Key).To(Equal(a.Base().Key))
-		add := MustBeOk(result.Program.Functions.Find("add"))
+		add := MustBeOK(result.Program.Functions.Find("add"))
 		Expect(add.Inputs).To(HaveLen(2))
 	})
 

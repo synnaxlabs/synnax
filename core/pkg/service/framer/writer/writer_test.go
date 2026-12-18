@@ -702,7 +702,7 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+				Expect(MustBeOK(errors.AsType[distchannel.Error](w.Close())).Key).
 					To(Equal(dataCh.Key()))
 			},
 		)

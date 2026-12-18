@@ -844,7 +844,7 @@ var _ = Describe("Service", func() {
 				start.Add(-time.Hour),
 				time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
 			)), nil)
-			details := MustBeOk(c.Details())
+			details := MustBeOK(c.Details())
 			Expect(details.NotAfter).To(Equal(telem.TimeStampMax))
 			s := e.expiry(ctx, c.Base().Key)
 			Expect(s.Variant).To(Equal(status.VariantSuccess))

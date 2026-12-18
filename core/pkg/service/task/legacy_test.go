@@ -308,7 +308,7 @@ func expectNoDroppedKeys(path string, legacy, stored any, discarded set.Set[stri
 		if list, ok := stored.([]any); ok {
 			Expect(list).To(HaveLen(len(leg)), "%s: record lost entries", path)
 			for k, v := range leg {
-				el := MustBeOk(findPair(list, k))
+				el := MustBeOK(findPair(list, k))
 				expectNoDroppedKeys(path+"."+k, v, el["value"], discarded)
 			}
 			return
@@ -1072,7 +1072,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			var legacy map[string]any
 			Expect(json.Unmarshal(raw, &legacy)).To(Succeed())
 			deleteEnvelope(legacy)
-			store := MustBeOk(configs.Store(env.Type))
+			store := MustBeOK(configs.Store(env.Type))
 			expected := MustSucceed(
 				MustSucceed(store.Decode(ctx, 0, legacy)).Normalize(ctx, db),
 			)

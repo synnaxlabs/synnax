@@ -342,7 +342,7 @@ var _ = Describe("OIDC invites", func() {
 				Cookie:      true,
 			}))
 			Expect(res.Token).To(BeEmpty())
-			cookie, ok := MustBeOk(
+			cookie, ok := MustBeOK(
 				fctx.Get(apiauth.SessionCookieParam),
 			).(apiauth.SessionCookie)
 			Expect(ok).To(BeTrue())

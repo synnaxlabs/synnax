@@ -625,7 +625,7 @@ var _ = Describe("Move", func() {
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			later := show(ctx, dead.Key())
 			_, err := move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				retargetOf(later, impact.EffectRetarget),
 			))
@@ -660,7 +660,7 @@ var _ = Describe("Move", func() {
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			show(ctx, free.Key())
 			_, err := move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(BeEmpty())
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(exists(ctx, free.Key())).To(BeTrue())
@@ -685,7 +685,7 @@ var _ = Describe("Move", func() {
 					&to,
 					impact.ApplyOptions{Token: planned.Token},
 				)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(
 					changed.Plan,
@@ -1025,7 +1025,7 @@ var _ = Describe("Move", func() {
 			_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
 				Token: planned.Token,
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 		})
@@ -1055,7 +1055,7 @@ var _ = Describe("Move", func() {
 				_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
 					Token: planned.Token,
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(changed.Plan).To(Equal(planRename()))
 				Expect(nameOf(ctx, live.Key())).ToNot(Equal(name))

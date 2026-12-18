@@ -459,7 +459,7 @@ var _ = Describe("Read task", func() {
 			Expect(floats(stored(ctx, data.Key()))).To(Equal([]float64{2.5}))
 			res := MustSucceed(kadm.NewClient(producer).
 				FetchOffsetsForTopics(ctx, group, topic))
-			Expect(MustBeOk(res.Lookup(topic, 0)).At).To(Equal(int64(1)))
+			Expect(MustBeOK(res.Lookup(topic, 0)).At).To(Equal(int64(1)))
 		},
 	)
 

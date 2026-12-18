@@ -119,7 +119,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 	// fail with the plan as it is now, and to delete nothing.
 	expectStale := func(ctx SpecContext, ids []resource.ID, planned impact.Plan) {
 		GinkgoHelper()
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](
 			apply(ctx, ids, planned.Token),
 		))
 		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
@@ -216,7 +216,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Delete(ctx, key, false)
 		})).To(Succeed())
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](
 			apply(ctx, ids, planned.Token),
 		))
 		Expect(changed.Plan).To(Equal(plan(ctx, ids)))
@@ -233,7 +233,7 @@ var _ = Describe("Delete token name checks", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Task.NewWriter(tx).Delete(ctx, key, false)
 		})).To(Succeed())
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](
 			apply(ctx, ids, planned.Token),
 		))
 		Expect(changed.Plan).To(Equal(plan(ctx, ids)))

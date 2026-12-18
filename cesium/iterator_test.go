@@ -2007,7 +2007,7 @@ var _ = Describe("Iterator Behavior", func() {
 					)
 					Expect(ok).To(BeFalse())
 					Expect(err).To(MatchError(ErrFault))
-					Expect(MustBeOk(xerrors.AsType[cesium.ChannelError](err)).Key).
+					Expect(MustBeOK(xerrors.AsType[cesium.ChannelError](err)).Key).
 						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()

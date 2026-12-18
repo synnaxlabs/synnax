@@ -1174,7 +1174,7 @@ var _ = Describe("Registry", func() {
 		It("Should route each store by its type", func() {
 			reg := MustSucceed(config.NewRegistry(store))
 			Expect(reg.IsZero()).To(BeFalse())
-			Expect(MustBeOk(reg.Store(testType))).To(BeIdenticalTo(store))
+			Expect(MustBeOK(reg.Store(testType))).To(BeIdenticalTo(store))
 			Expect(reg.Types()).To(ConsistOf(testType))
 		})
 
@@ -1644,13 +1644,13 @@ var _ = Describe("Holders", func() {
 
 	It("Should return the task whose config record a target names", func() {
 		key := uuid.New()
-		id := MustBeOk(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
+		id := MustBeOK(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
 		Expect(id).To(Equal(task.ResourceID(key)))
 	})
 
 	It("Should return the task whose record in a named table a target names", func() {
 		key := uuid.New()
-		Expect(MustBeOk(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
+		Expect(MustBeOK(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
 			To(Equal(task.ResourceID(key)))
 	})
 

@@ -21,7 +21,7 @@ var _ = Describe("ChannelText", func() {
 
 	DescribeTable("Should write a path whose every segment is one identifier",
 		func(path string, cfg parser.Config) {
-			Expect(MustBeOk(parser.ChannelText(path, cfg, free))).To(Equal(path))
+			Expect(MustBeOK(parser.ChannelText(path, cfg, free))).To(Equal(path))
 		},
 		Entry("a bare name", "pt_01", parser.Config{}),
 		Entry("a path", "stand.sensors.pt_01", parser.Config{}),
@@ -50,7 +50,7 @@ var _ = Describe("ChannelText", func() {
 		taken := func(text string) bool { return text == "stand.pt" }
 		_, ok := parser.ChannelText("stand.pt", parser.Config{}, taken)
 		Expect(ok).To(BeFalse())
-		Expect(MustBeOk(parser.ChannelText("stand.tc", parser.Config{}, taken))).
+		Expect(MustBeOK(parser.ChannelText("stand.tc", parser.Config{}, taken))).
 			To(Equal("stand.tc"))
 	})
 })

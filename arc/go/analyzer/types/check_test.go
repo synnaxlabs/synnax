@@ -686,7 +686,7 @@ var _ = Describe("Hint", func() {
 var _ = Describe("CastOf", func() {
 	It("Should give the type to cast to for a numeric mismatch", func() {
 		err := atypes.Check(constraints.New(), types.F64(), types.I64(), nil, "")
-		Expect(MustBeOk(atypes.CastOf(err))).To(Equal("f64"))
+		Expect(MustBeOK(atypes.CastOf(err))).To(Equal("f64"))
 	})
 
 	DescribeTable("Should give no type for a channel or a series",

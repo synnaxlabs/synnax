@@ -411,7 +411,7 @@ var _ = Describe("Writer", func() {
 					err := db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).CreateMany(ctx, &chs)
 					})
-					pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+					pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 					Expect(pathErr.Path).To(Equal(path))
 				},
 				Entry("a name that is not valid", "bad name", []string{"1", "name"}),
@@ -428,7 +428,7 @@ var _ = Describe("Writer", func() {
 					err := db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})
-					Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
+					Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
 						To(Equal([]string{"0", "name"}))
 				},
 			)

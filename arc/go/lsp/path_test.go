@@ -301,7 +301,7 @@ stage monitor() {
 		typed := "vent_cmd == 1 => tank_a.v"
 		OpenArcDocument(server, ctx, docURI, body+declaration+typed)
 		items := Completion(server, ctx, docURI, 9, uint32(len(typed))).Items
-		item := MustBeOk(FindCompletion(items, "vent"))
+		item := MustBeOK(FindCompletion(items, "vent"))
 		Expect(ItemTextEdit(item).NewText).To(Equal("tank_a.vent"))
 	})
 

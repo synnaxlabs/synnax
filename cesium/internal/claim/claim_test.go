@@ -412,14 +412,14 @@ var _ = Describe("Claim", func() {
 	Describe("ResourceAt", func() {
 		It("Should return the resource of a region the range reaches", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
-			Expect(MustBeOk(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))).
+			Expect(MustBeOK(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))).
 				To(BeIdenticalTo(c.Resource()))
 		})
 
 		It("Should prefer a bounded region", func() {
 			b := MustSucceed(s.Open(bounded(20 * telem.SecondTS)))
 			MustSucceed(s.Open(live(10 * telem.SecondTS)))
-			Expect(MustBeOk(s.ResourceAt((20 * telem.SecondTS).SpanRange(1)))).
+			Expect(MustBeOK(s.ResourceAt((20 * telem.SecondTS).SpanRange(1)))).
 				To(BeIdenticalTo(b.Resource()))
 		})
 
@@ -440,7 +440,7 @@ var _ = Describe("Claim", func() {
 			found := make(chan *int, 1)
 			go func() {
 				defer GinkgoRecover()
-				found <- MustBeOk(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))
+				found <- MustBeOK(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))
 			}()
 			Consistently(found).ShouldNot(Receive())
 			close(release)
@@ -480,7 +480,7 @@ var _ = Describe("Claim", func() {
 			Expect(b.Reach(21 * telem.SecondTS)).To(Succeed())
 			Expect(c.MoveStart(22 * telem.SecondTS)).To(Succeed())
 			Expect(s.Hold(tr)).Error().To(MatchError(claim.ErrHeld))
-			Expect(MustBeOk(s.ResourceAt((23 * telem.SecondTS).SpanRange(1)))).
+			Expect(MustBeOK(s.ResourceAt((23 * telem.SecondTS).SpanRange(1)))).
 				To(BeIdenticalTo(c.Resource()))
 			Expect(b.Reach(23 * telem.SecondTS)).To(MatchError(claim.ErrHeld))
 		})
@@ -658,7 +658,7 @@ var _ = Describe("Claim", func() {
 				Bounded:   true,
 			}))
 			Expect(c.MoveStart(15 * telem.SecondTS)).To(Succeed())
-			Expect(MustBeOk(s.ResourceAt((10 * telem.SecondTS).SpanRange(1)))).
+			Expect(MustBeOK(s.ResourceAt((10 * telem.SecondTS).SpanRange(1)))).
 				To(BeIdenticalTo(c.Resource()))
 		})
 
@@ -670,7 +670,7 @@ var _ = Describe("Claim", func() {
 					TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
 				}))
 				Expect(c.MoveStart(start)).To(Succeed())
-				Expect(MustBeOk(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))).
+				Expect(MustBeOK(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))).
 					To(BeIdenticalTo(c.Resource()))
 			},
 			Entry("at the end", 20*telem.SecondTS),
@@ -683,14 +683,14 @@ var _ = Describe("Claim", func() {
 				TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
 			}))
 			Expect(c.Reach(15 * telem.SecondTS)).To(Succeed())
-			Expect(MustBeOk(s.ResourceAt((18 * telem.SecondTS).SpanRange(1)))).
+			Expect(MustBeOK(s.ResourceAt((18 * telem.SecondTS).SpanRange(1)))).
 				To(BeIdenticalTo(c.Resource()))
 		})
 
 		It("Should move the start of a region back", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			Expect(c.MoveStart(5 * telem.SecondTS)).To(Succeed())
-			Expect(MustBeOk(s.ResourceAt((5 * telem.SecondTS).SpanRange(1)))).
+			Expect(MustBeOK(s.ResourceAt((5 * telem.SecondTS).SpanRange(1)))).
 				To(BeIdenticalTo(c.Resource()))
 			d := MustSucceed(s.Open(claim.Config[*int]{
 				Open:      open,

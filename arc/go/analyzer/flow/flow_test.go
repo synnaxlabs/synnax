@@ -490,7 +490,7 @@ sequence main() {
 			ctx := analyze(bCtx, `compute(src_chan) -> out_chan`)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			sym := expressionNode(ctx)
-			output := MustBeOk(sym.Type.Outputs.Get(ir.DefaultOutputParam))
+			output := MustBeOK(sym.Type.Outputs.Get(ir.DefaultOutputParam))
 			Expect(output.Type).To(Equal(types.F64()))
 			Expect(sym.Channels.Read).To(HaveKeyWithValue(uint32(20), "src_chan"))
 			Expect(*ctx.CallEdges).To(HaveLen(1))
@@ -575,7 +575,7 @@ src_chan -> demux() -> {
 			ctx := analyze(bCtx, `len(label) -> count`)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			sym := expressionNode(ctx)
-			output := MustBeOk(sym.Type.Outputs.Get(ir.DefaultOutputParam))
+			output := MustBeOK(sym.Type.Outputs.Get(ir.DefaultOutputParam))
 			Expect(output.Type).To(Equal(types.I64()))
 		})
 
@@ -1340,10 +1340,10 @@ sequence main() {
 			Expect(hasNamedOutputs).To(BeTrue())
 			Expect(demuxSymbol.Type.Outputs).To(HaveLen(2))
 
-			highParam := MustBeOk(demuxSymbol.Type.Outputs.Get("high"))
+			highParam := MustBeOK(demuxSymbol.Type.Outputs.Get("high"))
 			Expect(highParam.Type).To(Equal(types.F32()))
 
-			lowParam := MustBeOk(demuxSymbol.Type.Outputs.Get("low"))
+			lowParam := MustBeOK(demuxSymbol.Type.Outputs.Get("low"))
 			Expect(lowParam.Type).To(Equal(types.F32()))
 		})
 

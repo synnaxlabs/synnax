@@ -353,7 +353,7 @@ var _ = Describe("Header", func() {
 	DescribeTable(
 		"Should give the database that a header names, with no check",
 		func(b []byte) {
-			Expect(MustBeOk(log.HeaderDB(b))).To(Equal(uint64(db)))
+			Expect(MustBeOK(log.HeaderDB(b))).To(Equal(uint64(db)))
 		},
 		Entry("a valid copy", header.Encode(0)),
 		Entry("a copy that fails its check", func() []byte {

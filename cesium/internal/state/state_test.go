@@ -87,10 +87,10 @@ var _ = Describe("Channel", func() {
 			Entry("after the last", telem.TimeStamp(50), 2),
 		)
 		It("Should start a pointer that goes on from the one before it", func() {
-			r := MustBeOk(ch.At(1))
+			r := MustBeOK(ch.At(1))
 			Expect(r.Segment.ID).To(Equal(uint64(2)))
 			Expect(r.TimeRange()).To(Equal(telem.TimeRange{Start: 13, End: 23}))
-			Expect(MustBeOk(ch.At(2)).TimeRange()).
+			Expect(MustBeOK(ch.At(2)).TimeRange()).
 				To(Equal(telem.TimeRange{Start: 40, End: 42}))
 			Expect(ch.At(3)).To(BeZero())
 			Expect(ch.At(-1)).To(BeZero())
@@ -143,8 +143,8 @@ var _ = Describe("Open segment", func() {
 	)
 
 	It("Should find an open segment by its identity", func() {
-		Expect(MustBeOk(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
-		Expect(MustBeOk(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
+		Expect(MustBeOK(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
+		Expect(MustBeOK(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
 	})
 
 	DescribeTable("Should find no open segment", func(id uint64) {

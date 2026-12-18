@@ -95,7 +95,7 @@ var _ = Describe("Analyzer", func() {
 			table, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeTrue())
 			Expect(diag.String()).To(ContainSubstring("unresolved type: filter.Key"))
-			entry := MustBeOk(table.Get("test.Entry"))
+			entry := MustBeOK(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			field := form.Fields[0]
@@ -222,10 +222,10 @@ var _ = Describe("Analyzer", func() {
 			`
 			table, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
-			entry := MustBeOk(table.Get("test.Entry"))
+			entry := MustBeOK(table.Get("test.Entry"))
 			form, ok := entry.Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			field := MustBeOk(form.Field("value"))
+			field := MustBeOK(form.Field("value"))
 			Expect(field.Domains["validate"].Expressions).To(HaveExactElements(
 				HaveField("Name", "min"),
 				HaveField("Name", "max"),
@@ -267,7 +267,7 @@ var _ = Describe("Analyzer", func() {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
-			valve := MustBeOk(form.Variant("valve"))
+			valve := MustBeOK(form.Variant("valve"))
 			Expect(valve.Domains["go"].Expressions).To(HaveExactElements(
 				HaveField("Name", "output"),
 				HaveField("Name", "name"),
@@ -287,10 +287,10 @@ var _ = Describe("Analyzer", func() {
 				`
 				table, diag := Analyze(source, "test", loader)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				entry := MustBeOk(table.Get("test.Entry"))
+				entry := MustBeOK(table.Get("test.Entry"))
 				form, ok := entry.Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
-				field := MustBeOk(form.Field("items"))
+				field := MustBeOK(form.Field("items"))
 				Expect(validation.Parse(field.Domains["validate"]).Unique).
 					To(HaveExactElements("channel", "key"))
 			},
@@ -641,22 +641,22 @@ Proof union on method Method {
 				node := table.MustGet("v1.Node")
 				form, ok := node.Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
-				valve := MustBeOk(form.Variant("valve"))
+				valve := MustBeOK(form.Variant("valve"))
 				Expect(fieldNames(resolution.UnifiedVariantFields(node, valve, table))).
 					To(Equal([]string{"label", "hidden", "open"}))
-				tank := MustBeOk(form.Variant("tank"))
+				tank := MustBeOK(form.Variant("tank"))
 				Expect(fieldNames(resolution.UnifiedVariantFields(node, tank, table))).
 					To(Equal([]string{"label", "size"}))
 				element, ok := table.MustGet("v1.Element").Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
 				Expect(element.Variants).To(HaveLen(3))
 				Expect(
-					MustBeOk(element.Variant("pipe")).Type.Name,
+					MustBeOK(element.Variant("pipe")).Type.Name,
 				).To(Equal("v0.Labeled"))
 				shape := table.MustGet("v1.Shape")
 				shapeForm, ok := shape.Form.(resolution.UnionForm)
 				Expect(ok).To(BeTrue())
-				circle := MustBeOk(shapeForm.Variant("circle"))
+				circle := MustBeOK(shapeForm.Variant("circle"))
 				Expect(
 					fieldNames(resolution.UnifiedVariantFields(shape, circle, table)),
 				).
@@ -1137,7 +1137,7 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			form, ok := table.MustGet("test.Session").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			hash := MustBeOk(form.Field("hash"))
+			hash := MustBeOK(form.Field("hash"))
 			Expect(omit.IsField(hash, "ts")).To(BeTrue())
 			Expect(omit.IsField(hash, "py")).To(BeTrue())
 			Expect(omit.IsField(hash, "go")).To(BeFalse())
@@ -2558,9 +2558,9 @@ Node union on variant {
 				}
 			`, "test", loader)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
-			entry := MustBeOk(table.Get("test.Entry"))
+			entry := MustBeOK(table.Get("test.Entry"))
 			form := resolution.MustForm[resolution.StructForm](entry)
-			field := MustBeOk(form.Field("value"))
+			field := MustBeOK(form.Field("value"))
 			Expect(validation.NonEmpty(field)).To(BeTrue())
 		})
 
@@ -2641,7 +2641,7 @@ Node union on variant {
 				}
 			`, "test", loader)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				config := MustBeOk(table.Get("test.Config"))
+				config := MustBeOK(table.Get("test.Config"))
 				Expect(validation.SamplesPerReadOf(config)).To(Equal(
 					&validation.SamplesPerRead{
 						Max:        100,
@@ -2651,7 +2651,7 @@ Node union on variant {
 						Flag:       "disabled",
 					},
 				))
-				other := MustBeOk(table.Get("test.Other"))
+				other := MustBeOK(table.Get("test.Other"))
 				Expect(validation.SamplesPerReadOf(other).Counted).To(BeTrue())
 			},
 		)
@@ -4356,7 +4356,7 @@ Node union on variant {
 				Expect(ok).To(BeTrue())
 				key := findField(form.Fields, "key")
 				Expect(key.Domains).To(HaveKey("doc"))
-				doc := MustBeOk(key.Domains["doc"].Expressions.Find("value"))
+				doc := MustBeOK(key.Domains["doc"].Expressions.Find("value"))
 				Expect(
 					doc.Values[0].StringValue,
 				).To(Equal("is the unique identifier for the resource."))
@@ -4388,7 +4388,7 @@ Node union on variant {
 				form, ok := child.Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				key := findField(form.Fields, "key")
-				doc := MustBeOk(key.Domains["doc"].Expressions.Find("value"))
+				doc := MustBeOK(key.Domains["doc"].Expressions.Find("value"))
 				Expect(
 					doc.Values[0].StringValue,
 				).To(Equal("is an optional key; one is assigned if omitted."))
@@ -5346,7 +5346,7 @@ Node union on variant {
 					Expect(action.Alias.Name).To(Equal("test.Set"))
 					Expect(doc.Get(action.Domains)).
 						To(Equal("replaces the value at a path in the cells."))
-					set := MustBeOk(table.Get("test.Set"))
+					set := MustBeOK(table.Get("test.Set"))
 					Expect(doc.Get(set.Domains)).
 						To(Equal("replaces the value at a path."))
 				},
@@ -6257,7 +6257,7 @@ Node union on variant {
 			form, ok := table.MustGet("test.Config").Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
 			for _, name := range []string{"name", "box", "lookup"} {
-				field := MustBeOk(form.Field(name))
+				field := MustBeOK(form.Field(name))
 				Expect(field.Optional).To(BeTrue(), name)
 			}
 		})
@@ -8257,7 +8257,7 @@ var _ = Describe("Union enum discriminator", func() {
 			Expect(ok).To(BeTrue())
 			Expect(form.BorrowsEnum()).To(BeTrue())
 			Expect(form.Enum.Name).To(Equal("payload.Kind"))
-			float := MustBeOk(form.Variant("float"))
+			float := MustBeOK(form.Variant("float"))
 			fields := resolution.UnifiedVariantFields(field, float, table)
 			names := make([]string, len(fields))
 			for i, f := range fields {

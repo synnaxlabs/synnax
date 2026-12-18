@@ -1042,7 +1042,7 @@ var _ = Describe("Text pass", Ordered, func() {
 					},
 				)
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ConsistOf(updateText(a), updateText(later)))
 			Expect(arcText(ctx, a)).To(Equal(fn(f.Name + "." + ch.Name)))
 		})

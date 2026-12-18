@@ -32,7 +32,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	text := func(c versions.CellConfig) versions.TextCellConfig {
 		GinkgoHelper()
 		cfg, ok := c.Variant.(versions.TextCellConfig)
-		return MustBeOk(cfg, ok)
+		return MustBeOK(cfg, ok)
 	}
 
 	type rowLayout struct {

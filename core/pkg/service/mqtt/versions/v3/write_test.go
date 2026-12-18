@@ -48,7 +48,7 @@ func observe() (alamos.Instrumentation, *observer.ObservedLogs) {
 func variantOf[T icd.JSONFieldVariant](f icd.JSONField) T {
 	GinkgoHelper()
 	v, ok := f.Variant.(T)
-	return MustBeOk(v, ok)
+	return MustBeOK(v, ok)
 }
 
 // fields returns the fields of the JSON message msg.

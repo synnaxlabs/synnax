@@ -93,7 +93,7 @@ var _ = Describe("Bare paths", func() {
 
 	DescribeTable("Should offer a rename for the first segment that Arc cannot read",
 		func(name, hint string) {
-			Expect(MustBeOk(parser.UnreadableHint(name, parser.Config{}))).
+			Expect(MustBeOK(parser.UnreadableHint(name, parser.Config{}))).
 				To(Equal(hint))
 		},
 		Entry("a folder with a space", "Stand A.pt",

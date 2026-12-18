@@ -836,7 +836,7 @@ var _ = Describe("Field", func() {
 			e := MustSucceed(xjson.NewEncoder(xjson.Field{DataType: telem.Uint64T}))
 			n, ok := MustSucceed2(e.Number(sample[uint64](math.MaxUint64)))
 			Expect(ok).To(BeTrue())
-			Expect(MustBeOk(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
+			Expect(MustBeOK(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
 		})
 
 		It("Should return no number for a sample that matches an enum", func() {

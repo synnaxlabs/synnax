@@ -2271,7 +2271,7 @@ var _ = Describe("Writer", func() {
 				data := against(false)
 				durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
 				Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
-				Expect(MustBeOk(MustSucceed2(data.Held(5))).ID).To(Equal(clockID))
+				Expect(MustBeOK(MustSucceed2(data.Held(5))).ID).To(Equal(clockID))
 				Expect(data.Close()).To(Succeed())
 			})
 

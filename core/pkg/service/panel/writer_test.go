@@ -51,7 +51,7 @@ var _ = Describe("Writer", func() {
 				p := panel.Panel{Name: "test", Project: &proj.Key}
 				Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 				res := retrieve(ctx, tx, p.Key)
-				leaf := MustBeOk(asLeaf(res.Root))
+				leaf := MustBeOK(asLeaf(res.Root))
 				Expect(leaf.Tabs).To(BeEmpty())
 			},
 		)
@@ -62,7 +62,7 @@ var _ = Describe("Writer", func() {
 			p := panel.Panel{Name: "test", Root: leafNode(tab(key)), Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			res := retrieve(ctx, tx, p.Key)
-			leaf := MustBeOk(asLeaf(res.Root))
+			leaf := MustBeOK(asLeaf(res.Root))
 			Expect(leaf.Tabs).To(HaveLen(1))
 			Expect(leaf.Tabs[0].Key()).To(Equal(key))
 		})
@@ -217,7 +217,7 @@ var _ = Describe("Writer", func() {
 				Expect(svc.NewWriter(tx).CreateMany(ctx, &ps)).To(Succeed())
 				for _, p := range ps {
 					Expect(p.Key).ToNot(Equal(uuid.Nil()))
-					leaf := MustBeOk(asLeaf(retrieve(ctx, tx, p.Key).Root))
+					leaf := MustBeOK(asLeaf(retrieve(ctx, tx, p.Key).Root))
 					Expect(leaf.Tabs).To(BeEmpty())
 				}
 			},
@@ -402,7 +402,7 @@ var _ = Describe("Writer", func() {
 						},
 					),
 				})).To(Succeed())
-				leaf := MustBeOk(asLeaf(retrieve(ctx, db, key).Root))
+				leaf := MustBeOK(asLeaf(retrieve(ctx, db, key).Root))
 				Expect(leaf.Tabs).To(HaveLen(1))
 				Expect(leaf.Tabs[0].Key()).To(Equal(tabKey))
 			},
@@ -424,7 +424,7 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			res := retrieve(ctx, db, key)
 			Expect(res.Name).To(Equal("batched"))
-			Expect(MustBeOk(asLeaf(res.Root)).Tabs).To(HaveLen(1))
+			Expect(MustBeOK(asLeaf(res.Root)).Tabs).To(HaveLen(1))
 		})
 
 		It(
@@ -459,7 +459,7 @@ var _ = Describe("Writer", func() {
 						},
 					),
 				})).To(Succeed())
-				tabs := MustBeOk(asLeaf(retrieve(ctx, db, key).Root)).Tabs
+				tabs := MustBeOK(asLeaf(retrieve(ctx, db, key).Root)).Tabs
 				Expect(tabs).To(HaveLen(1))
 				Expect(tabs[0].Variant).To(Equal(panel.ResourceTab{
 					Key:      tabKey,

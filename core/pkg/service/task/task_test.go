@@ -831,7 +831,7 @@ var _ = Describe("Task", Ordered, func() {
 					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
+				store := MustBeOK(configs.Store(testType))
 				data := MustSucceed(store.Read(ctx, tx, t.Key))
 				Expect(data).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(t.Config).To(HaveKeyWithValue("routing_key", routingKey1))
@@ -895,7 +895,7 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				Expect(w.Delete(ctx, t.Key, false)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
+				store := MustBeOK(configs.Store(testType))
 				Expect(
 					store.Read(ctx, tx, t.Key),
 				).Error().To(MatchError(query.ErrNotFound))
@@ -1369,7 +1369,7 @@ var _ = Describe("Task", Ordered, func() {
 				return MustSucceed(store.Hash(ctx, db, watched.Key))
 			}
 			BeforeEach(func(ctx SpecContext) {
-				store = MustBeOk(configs.Store(watchedType))
+				store = MustBeOK(configs.Store(watchedType))
 				setStatus(ctx, db, stat, stWatch, "a")
 				watched = &task.Task{
 					Type:   watchedType,
@@ -1813,7 +1813,7 @@ var _ = Describe("Task", Ordered, func() {
 				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, m)).To(Succeed())
-			store := MustBeOk(configs.Store(testType))
+			store := MustBeOK(configs.Store(testType))
 			Expect(store.Read(ctx, tx, m.Key)).Error().ToNot(HaveOccurred())
 			Expect(w.Delete(ctx, m.Key, false)).To(Succeed())
 			Expect(
@@ -1864,7 +1864,7 @@ var _ = Describe("Task", Ordered, func() {
 					Internal: true,
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
+				store := MustBeOK(configs.Store(testType))
 				MustSucceed(store.Read(ctx, tx, t.Key))
 				Expect(w.DeleteRacks(ctx, r.Key)).To(Succeed())
 				Expect(store.Read(ctx, tx, t.Key)).Error().

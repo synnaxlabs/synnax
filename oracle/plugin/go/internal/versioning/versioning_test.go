@@ -219,7 +219,7 @@ Channel struct {
 
 		color := func(table *resolution.Table) resolution.Type {
 			GinkgoHelper()
-			return MustBeOk(table.Get("color.Color"))
+			return MustBeOK(table.Get("color.Color"))
 		}
 
 		BeforeEach(func() {
@@ -275,9 +275,9 @@ Channel struct {
 			func() {
 				table := analyzeLive()
 				pins := MustSucceed(versioning.NewPins(table, res))
-				Expect(MustBeOk(pins.Path("channel.Note", color(table)))).
+				Expect(MustBeOK(pins.Path("channel.Note", color(table)))).
 					To(Equal("colorout/versions/v0"))
-				Expect(MustBeOk(pins.Path("channel.Channel", color(table)))).
+				Expect(MustBeOK(pins.Path("channel.Channel", color(table)))).
 					To(Equal("colorout/versions/v1"))
 			})
 
@@ -285,7 +285,7 @@ Channel struct {
 			func() {
 				table := analyzeLive()
 				pins := MustSucceed(versioning.NewPins(table, res))
-				Expect(MustBeOk(pins.CurrentPath(
+				Expect(MustBeOK(pins.CurrentPath(
 					"schemas/synnax/channel", color(table),
 				))).To(Equal("colorout/versions/v1"))
 			})
@@ -294,7 +294,7 @@ Channel struct {
 			func() {
 				table := analyzeLive()
 				pins := MustSucceed(versioning.NewPins(table, res))
-				note := MustBeOk(table.Get("channel.Note"))
+				note := MustBeOK(table.Get("channel.Note"))
 				Expect(pins.Path("channel.Channel", note)).Error().To(BeFalse())
 				Expect(pins.Path("channel.Unknown", color(table))).Error().To(BeFalse())
 				Expect(pins.CurrentPath("schemas/x/color", color(table))).Error().

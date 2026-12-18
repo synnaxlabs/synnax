@@ -412,8 +412,8 @@ var _ = Describe("PathRename", func() {
 			[]channel.Channel{atTop, inFolder},
 			parser.Config{},
 		))
-		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
-		Expect(MustBeOk(renames.Path(inFolder.Key()))).To(Equal("stand.pt_01"))
+		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(MustBeOK(renames.Path(inFolder.Key()))).To(Equal("stand.pt_01"))
 		_, folded := renames.Path(atTop.Key())
 		Expect(folded).To(BeFalse())
 		w := channelv1.Rewriter{Renames: renames, Ambient: stl.NewSymbols()}
@@ -479,7 +479,7 @@ var _ = Describe("ImportRename", func() {
 			[]channel.Channel{inFolder},
 			parser.Config{},
 		))
-		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
 		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
 	})
 
@@ -492,7 +492,7 @@ var _ = Describe("ImportRename", func() {
 			[]channel.Channel{atTop, inFolder},
 			parser.Config{},
 		))
-		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(atTop.Key()))
+		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(atTop.Key()))
 		_, folded := renames.Path(inFolder.Key())
 		Expect(folded).To(BeFalse())
 		Expect(rewrite(ctx, renames)).To(Equal("return pt_01 * 2"))
@@ -508,7 +508,7 @@ var _ = Describe("ImportRename", func() {
 			[]channel.Channel{inStand, inPlant},
 			parser.Config{},
 		))
-		key := MustBeOk(renames.Bound("pt_01"))
+		key := MustBeOK(renames.Bound("pt_01"))
 		Expect(key).To(BeElementOf(inStand.Key(), inPlant.Key()))
 		_, folded := renames.Path(key)
 		Expect(folded).To(BeFalse())

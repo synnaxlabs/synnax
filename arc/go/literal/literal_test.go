@@ -302,7 +302,7 @@ var _ = Describe("Literal Parser", func() {
 					lit := getLiteral(text)
 					name := lit.NumericLiteral().IDENTIFIER().GetText()
 					target := types.Variable("lit", &constraint)
-					target.Unit = MustBeOk(units.Resolve(name))
+					target.Unit = MustBeOK(units.Resolve(name))
 					Expect(
 						MustSucceed(literal.Parse(lit, target)).Value,
 					).To(Equal(expected))
@@ -350,7 +350,7 @@ var _ = Describe("Literal Parser", func() {
 			DescribeTable("Should drop the part of a unit that the target cannot hold",
 				func(text, unit string, expected any, truncated bool) {
 					target := types.I64()
-					target.Unit = MustBeOk(units.Resolve(unit))
+					target.Unit = MustBeOK(units.Resolve(unit))
 					parsed := MustSucceed(literal.Parse(getLiteral(text), target))
 					Expect(parsed.Value).To(Equal(expected))
 					Expect(parsed.Truncated).To(Equal(truncated))
@@ -371,7 +371,7 @@ var _ = Describe("Literal Parser", func() {
 			It("Should return an error for a float that a whole factor leaves in parts",
 				func() {
 					target := types.I64()
-					target.Unit = MustBeOk(units.Resolve("ms"))
+					target.Unit = MustBeOK(units.Resolve("ms"))
 					Expect(literal.Parse(getLiteral("1.0005s"), target)).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})

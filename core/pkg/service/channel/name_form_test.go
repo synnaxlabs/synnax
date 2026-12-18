@@ -156,7 +156,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 				return bsvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})
 			Expect(err).To(MatchError(validate.ErrValidation))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		})
 

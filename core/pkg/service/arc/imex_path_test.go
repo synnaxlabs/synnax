@@ -437,7 +437,7 @@ var _ = Describe("ImEx paths", func() {
 				Expect(diags[0].Range).To(Equal(at(22, 22+n)))
 				Expect(diags[1].Range).To(Equal(at(25+n, 25+2*n)))
 				_, err := svc.CompileProgram(ctx, b.Key)
-				stored := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				stored := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 				Expect(*stored).To(HaveLen(1))
 				for _, d := range diags {
 					Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
