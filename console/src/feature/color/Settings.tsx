@@ -280,8 +280,8 @@ const placeBefore = (
   );
 };
 
-// The list drops a deleted color only at its next frame, and a render before then must not
-// mount the form of that color.
+// The list drops a deleted color only at its next frame, and a render before then
+// must not mount the form of that color.
 const Item = (props: List.ItemProps<color.Key>): ReactElement | null => {
   const named = List.useItem<color.Key, color.Named>(props.itemKey);
   const tombstone = PColor.useTombstone({ key: props.itemKey });
