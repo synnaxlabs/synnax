@@ -113,7 +113,37 @@ var _ = Describe("Formatter", func() {
 		Entry(
 			"leaves a comment above a blank line in place",
 			"sequence main() {\n    stage s {\n        true => next\n    }\n    // section\n\n    a := 1\n}",
-			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n    // section\n\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n    // section\n}",
+		),
+		Entry(
+			"drops the blank line above a moved declaration",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"keeps the blank line between two stages when it is above the declaration",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps one blank line between two stages when it is on both sides",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps one blank line between two stages around consecutive declarations",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n\n    b := 2\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := 1\n    b := 2\n    stage s {\n        true => next\n    }\n\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps the blank line between two stages when it is inside the declarations",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n\n    b := 2\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := 1\n    b := 2\n    stage s {\n        true => next\n    }\n\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps a section comment apart from the next stage",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    // section\n\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n    }\n    // section\n\n    stage t {\n        wait(1s)\n    }\n}",
 		),
 		Entry(
 			"leaves the previous step's trailing comment in place",
@@ -207,6 +237,28 @@ var _ = Describe("Formatter", func() {
 			"a declaration's trailing block comment moves with it",
 			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1 /* start\n       of the\n       time */\n}",
 			[]formatter.LineMove{{Start: 4, End: 7, Anchor: 1}},
+		),
+		Entry(
+			"the blank lines above a declaration go when no step follows it",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n\n\n    b := 2\n}",
+			[]formatter.LineMove{
+				{Blank: 1, Start: 5, End: 6, Anchor: 1},
+				{Blank: 2, Start: 8, End: 9, Anchor: 1},
+			},
+		),
+		Entry(
+			"the blank line above a declaration stays when a step follows it",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
+			[]formatter.LineMove{{Start: 5, End: 6, Anchor: 1}},
+		),
+		Entry(
+			"the first blank line inside the declarations stays when a step follows them",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n    a := 1\n\n    b := 2\n\n    c := 3\n    stage t {\n        wait(1s)\n    }\n}",
+			[]formatter.LineMove{
+				{Start: 4, End: 5, Anchor: 1},
+				{Start: 6, End: 7, Anchor: 1},
+				{Blank: 1, Start: 8, End: 9, Anchor: 1},
+			},
 		),
 		Entry(
 			"no late declaration",
@@ -696,6 +748,18 @@ var _ = Describe("Formatter", func() {
 			"func a() {}\n\nfunc b() {}\n\nsequence s() {\n    stage init {}\n}"),
 		Entry("authority blank line before func",
 			"authority 100\n\nfunc test() {}"),
+		Entry(
+			"declaration after a blank line below a stage",
+			"sequence main() {\n    stage s {\n        wait(1s)\n    }\n\n    a := 1\n}",
+		),
+		Entry(
+			"declaration after a blank line between two stages",
+			"sequence main() {\n    stage s {\n        wait(1s)\n    }\n\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"declaration between blank lines between two stages",
+			"sequence main() {\n    stage s {\n        wait(1s)\n    }\n\n    a := 1\n\n    stage t {\n        wait(1s)\n    }\n}",
+		),
 		Entry(
 			"blank line before the paren of a multiline input list",
 			"func f(\n    a f32, // note\n    b f32\n\n) {}",
