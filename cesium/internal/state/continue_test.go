@@ -72,7 +72,7 @@ var _ = Describe("Clock continuation", func() {
 
 	pick := func(keys ...uint32) uint32 {
 		GinkgoHelper()
-		return MustSucceed(s.PickClocks(ctx, [][]uint32{keys}, nil, 60))[0]
+		return MustSucceed(s.PickClocks(ctx, [][]uint32{keys}, nil, 60, false))[0]
 	}
 	open := func(cfg state.WriterConfig) *state.Writer {
 		GinkgoHelper()
@@ -90,7 +90,9 @@ var _ = Describe("Clock continuation", func() {
 		"Choosing clocks",
 		func(groups [][]uint32, taken []uint32, start int, want []uint32) {
 			Expect(
-				MustSucceed(s.PickClocks(ctx, groups, taken, telem.TimeStamp(start))),
+				MustSucceed(
+					s.PickClocks(ctx, groups, taken, telem.TimeStamp(start), false),
+				),
 			).To(Equal(want))
 		},
 		Entry(
@@ -211,7 +213,11 @@ var _ = Describe("Clock continuation", func() {
 
 	It("Should admit an idle key even when the open time reaches stored data", func() {
 		cfg := writer(10, 30)
-		cfg.Keys = append(cfg.Keys, state.WriterKey{Key: 2, DataType: 4})
+		cfg.Keys = append(
+			cfg.Keys,
+			state.WriterKey{Key: 1, DataType: 4},
+			state.WriterKey{Key: 2, DataType: 4},
+		)
 		cfg.Continuing = true
 		Expect(s.CheckOpen(ctx, cfg)).To(conflict())
 		cfg.Idle = true
@@ -222,11 +228,40 @@ var _ = Describe("Clock continuation", func() {
 		Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
 	})
 
+	DescribeTable("Choosing clocks for an idle writer",
+		func(groups [][]uint32, want []uint32) {
+			Expect(MustSucceed(s.PickClocks(ctx, groups, nil, 60, true))).
+				To(Equal(want))
+		},
+		Entry("Should continue a clock whose last stamp is of a key of the group",
+			[][]uint32{{1}}, []uint32{10}),
+		Entry("Should not continue a clock whose last stamp is of no key of the group",
+			[][]uint32{{9}}, []uint32{0}),
+		Entry("Should fall back to a clock whose last stamp is of a key of the group",
+			[][]uint32{{9, 2}}, []uint32{20}),
+	)
+
+	It("Should refuse an idle open whose clock gained a later stamp of another key",
+		func() {
+			cfg := writer(pick(1), 60)
+			cfg.Keys = append(cfg.Keys, state.WriterKey{Key: 1, DataType: 4})
+			cfg.Continuing, cfg.Idle = true, true
+			w := MustSucceed(s.OpenWriter(ctx, writer(10, 40)))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(1, n, 0, 50, 50, slot(10, 8))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			durable(c)
+			Expect(w.Close()).To(Succeed())
+			Expect(s.OpenWriter(ctx, cfg)).Error().To(MatchError(state.ErrClockTaken))
+			cfg.Idle = false
+			open(cfg)
+		})
+
 	It("Should abandon a queued pick and preflight when the caller cancels", func() {
 		waiting := MustSucceed(state.Open(config(&appended{}), head(10, 10)))
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(waiting.PickClocks(canceled, [][]uint32{{1}}, nil, 60)).Error().
+		Expect(waiting.PickClocks(canceled, [][]uint32{{1}}, nil, 60, false)).Error().
 			To(MatchError(context.Canceled))
 		Expect(waiting.CheckOpen(canceled, writer(1, 60))).
 			To(MatchError(context.Canceled))
@@ -237,6 +272,7 @@ var _ = Describe("Clock continuation", func() {
 
 	It("Should hold an idle clock but no time until the first write", func() {
 		cfg := writer(pick(1), 60)
+		cfg.Keys = append(cfg.Keys, state.WriterKey{Key: 1, DataType: 4})
 		cfg.Continuing, cfg.Idle = true, true
 		w := open(cfg)
 		Expect(pick(1)).To(BeZero())
@@ -267,6 +303,7 @@ var _ = Describe("Clock continuation", func() {
 
 	It("Should give a selected clock to only one concurrent open", func() {
 		cfg := writer(pick(1), 60)
+		cfg.Keys = append(cfg.Keys, state.WriterKey{Key: 1, DataType: 4})
 		cfg.Continuing, cfg.Idle, cfg.Bounded = true, true, true
 		type result struct {
 			w   *state.Writer
