@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/ts/types"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -924,7 +925,7 @@ var _ = Describe("TS Types Plugin", func() {
 				AxisKey enum extends XAxisKey, YAxisKey {}
 			`
 				table, diag := Analyze(source, "lineplot", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -954,7 +955,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "modbus", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -983,7 +984,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "modbus", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -1353,7 +1354,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "task", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -2159,7 +2160,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2191,7 +2192,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2231,7 +2232,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -2266,7 +2267,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2299,7 +2300,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2336,7 +2337,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2372,7 +2373,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2398,7 +2399,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "order", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2436,7 +2437,7 @@ var _ = Describe("TS Types Plugin", func() {
 				RackStatus = Status<StatusDetails>
 			`
 				table, diag := Analyze(source, "rack", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2472,7 +2473,7 @@ var _ = Describe("TS Types Plugin", func() {
 				Stratum = string[]
 			`
 				table, diag := Analyze(source, "arc", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2518,7 +2519,7 @@ var _ = Describe("TS Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "channel", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
