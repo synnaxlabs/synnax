@@ -104,7 +104,13 @@ func AddFlags(cmd *cobra.Command) {
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
-	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
+	cmd.Flags().String(
+		FlagPassword,
+		"",
+		"Password for the admin user. Without it, a new Core writes a random "+
+			"password to "+rootPasswordFilename+" in the data directory, or prints "+
+			"it to standard error with --mem",
+	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
 		false,

@@ -18,14 +18,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
 // ProvisionRoot makes the user whose password holds creds.Username the only root user,
 // promoting or creating it with the role rootRole, and demotes every other root user
 // without changing its role. It writes the password only when creds does not verify,
-// and reports that write. It runs in one transaction and returns a validation error
-// when creds is incomplete.
+// and reports whether that write replaced a stored password. An empty creds.Password
+// keeps the stored password, and then
+// ProvisionRoot returns query.ErrNotFound when no password holds creds.Username. It
+// runs in one transaction and returns a validation error when creds.Username is empty.
 func ProvisionRoot(
 	ctx context.Context,
 	users *Service,
@@ -33,10 +36,7 @@ func ProvisionRoot(
 	creds auth.Credentials,
 	rootRole role.Key,
 ) (User, bool, error) {
-	if err := creds.Validate(); err != nil {
-		return User{}, false, err
-	}
-	changed, err := passwordChanged(ctx, passwords, creds)
+	changed, rotated, err := passwordChanged(ctx, users.cfg.DB, passwords, creds)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -77,25 +77,51 @@ func ProvisionRoot(
 	}); err != nil {
 		return User{}, false, err
 	}
-	return root, changed, nil
+	return root, rotated, nil
 }
 
-// passwordChanged counts a missing record as changed.
+// passwordChanged reports whether creds.Password must be written, and whether that
+// write replaces a stored password. An empty password is not changed, and its username
+// must hold a password.
 func passwordChanged(
 	ctx context.Context,
+	db *gorp.DB,
 	passwords *password.Service,
 	creds auth.Credentials,
-) (bool, error) {
-	_, err := passwords.Authenticate(ctx, auth.Proof{
+) (changed, rotated bool, err error) {
+	v := validate.New()
+	v.NotEmptyString("username", creds.Username)
+	if err = v.Error(); err != nil {
+		return false, false, err
+	}
+	exists, err := passwords.NewRetrieve().
+		Where(password.MatchUsernames(creds.Username)).
+		Exists(ctx, db)
+	if err != nil {
+		return false, false, err
+	}
+	if creds.Password == "" {
+		if exists {
+			return false, false, nil
+		}
+		return false, false, errors.Wrapf(
+			query.ErrNotFound,
+			"password of %q",
+			creds.Username,
+		)
+	}
+	if !exists {
+		return true, false, nil
+	}
+	if _, err = passwords.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{Credentials: creds},
-	})
-	if err == nil {
-		return false, nil
+	}); err == nil {
+		return false, false, nil
 	}
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		return true, nil
+		return true, true, nil
 	}
-	return false, err
+	return false, false, err
 }
 
 // loadRootUsers returns every user record with RootUser=true.
