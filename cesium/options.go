@@ -10,6 +10,7 @@
 package cesium
 
 import (
+	"context"
 	crand "crypto/rand"
 	"encoding/binary"
 	jsonv2 "encoding/json/v2"
@@ -60,6 +61,8 @@ type options struct {
 	clock    xtime.Clock
 	random   rand.Source
 	executor func(f func())
+	// clockKeys returns new clock keys. It is nil without WithClockKeys.
+	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
 	// identity is the database identity that the caller holds, or 0 when it holds none.
@@ -223,6 +226,16 @@ func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id 
 // Open stores nothing, and the caller reads DB.Identity.
 func WithIdentityStore(store func(id uint64) error) Option {
 	return func(o *options) { o.identityStore = store }
+}
+
+// WithClockKeys sets take as the source of new clock keys on the pointer log layout.
+// OpenWriter calls it with the number of groups that need a new clock, and returns its
+// error. Each key that take returns must name no channel and no other clock. Without
+// the option, an open that needs a new clock fails.
+func WithClockKeys(
+	take func(ctx context.Context, n int) ([]ChannelKey, error),
+) Option {
+	return func(o *options) { o.clockKeys = take }
 }
 
 // WithReadsChecked makes each data read of the pointer log check every block that it
