@@ -614,7 +614,7 @@ var _ = Describe("WriteMigration", func() {
 				read(ctx, old.Key).Targets,
 				func(t v3.WriteTarget, _ int) v3.WriteCommandVariant {
 					sp, ok := t.Variant.(v3.SparkplugWriteTarget)
-					return MustBeOk(sp, ok).Command.Variant
+					return MustBeOK(sp, ok).Command.Variant
 				},
 			)
 			Expect(commands).To(HaveExactElements(
