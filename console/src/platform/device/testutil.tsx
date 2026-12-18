@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, type resource, status, type Synnax, task } from "@synnaxlabs/client";
+import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
@@ -166,14 +166,30 @@ const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
 
 /**
  * Reports the rack as running at the rate of a Driver until the returned stop runs.
- * Stop ends the reports, waits for the one in flight, and rejects with the error of the
+ * Resolves once the change stream of the client delivers a status of the rack. Stop
+ * ends the reports, waits for the one in flight, and rejects with the error of the
  * first report that failed.
  */
 export const startRackHeartbeat = async (
   client: Synnax,
   r: rack.Rack,
 ): Promise<() => Promise<void>> => {
-  await reportRackRunning(client, r);
+  // The Core gives a new rack an unknown status, and a command wait that sees it fails.
+  // The stream delivers statuses in order, so the wait ends once that status or the
+  // report after it arrives.
+  await waitForStreamLive(client.connection);
+  const owner = resource.idToString(rack.resourceID(r.key));
+  const { promise: delivered, resolve } = Promise.withResolvers<void>();
+  const stopWrites = client.statuses.onWrite((stat, { local }) => {
+    if (!local && stat.owner != null && resource.idToString(stat.owner) === owner)
+      resolve();
+  });
+  try {
+    await reportRackRunning(client, r);
+    await delivered;
+  } finally {
+    stopWrites();
+  }
   let tick: Promise<void> | null = null;
   let failure: Error | null = null;
   const interval = setInterval(() => {

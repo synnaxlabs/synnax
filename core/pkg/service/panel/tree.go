@@ -114,9 +114,6 @@ func validateNode(
 // pathDirections returns the sequence of child selections (false=first, true=last)
 // needed to walk from the root to the node at pathKey. Returns nil for the root.
 func pathDirections(pathKey int32) []bool {
-	if pathKey <= 1 {
-		return nil
-	}
 	var bits []bool
 	for pathKey > 1 {
 		bits = append([]bool{pathKey&1 == 1}, bits...)
@@ -398,15 +395,19 @@ func directionAndSideForLocation(
 	}
 }
 
-// splitLeafAt replaces the leaf at leafPath with a split node containing the
-// original leaf and a new empty sibling leaf. loc determines which side the
-// new empty leaf occupies. Returns errInvalidPath when the path does not
-// resolve, errNotALeaf when it resolves to a split, or an invalid-split-location
-// error when loc is not one of left/right/top/bottom.
-func splitLeafAt(root *Node, leafPath int32, loc spatial.Location, size float64) error {
+// splitLeafForPlacement replaces the leaf at leafPath with an even split that holds
+// the leaf and a new empty sibling leaf on the side that loc names, and returns the
+// path key of the new leaf. It returns errInvalidPath when the path does not resolve,
+// errNotALeaf when it resolves to a split, or an invalid-split-location error when
+// loc is not one of left/right/top/bottom.
+func splitLeafForPlacement(
+	root *Node,
+	leafPath int32,
+	loc spatial.Location,
+) (int32, error) {
 	direction, side, err := directionAndSideForLocation(loc)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	updated, err := updateAt(
 		*root,
@@ -416,7 +417,7 @@ func splitLeafAt(root *Node, leafPath int32, loc spatial.Location, size float64)
 				return Node{}, errNotALeaf
 			}
 			empty := Node{Variant: LeafNode{Tabs: []Tab{}}}
-			split := SplitNode{Direction: direction, Size: size}
+			split := SplitNode{Direction: direction, Size: 0.5}
 			if side == spatial.OrderFirst {
 				split.First = empty
 				split.Last = n
@@ -428,27 +429,9 @@ func splitLeafAt(root *Node, leafPath int32, loc spatial.Location, size float64)
 		},
 	)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	*root = updated
-	return nil
-}
-
-// splitLeafForPlacement splits the leaf at leafPath at loc and returns the path
-// key of the new empty sibling leaf created by the split. Returns the same
-// errors as splitLeafAt.
-func splitLeafForPlacement(
-	root *Node,
-	leafPath int32,
-	loc spatial.Location,
-) (int32, error) {
-	if err := splitLeafAt(root, leafPath, loc, 0.5); err != nil {
-		return 0, err
-	}
-	_, side, err := directionAndSideForLocation(loc)
-	if err != nil {
-		return 0, err
-	}
 	if side == spatial.OrderFirst {
 		return leafPath * 2, nil
 	}

@@ -15,6 +15,9 @@
 #include "client/cpp/modbus/server/proto.gen.h"
 #include "client/cpp/modbus/server/server.h"
 
+#include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
+#include "core/pkg/transport/grpc/modbus/server/server.pb.h"
+
 namespace synnax::modbus::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

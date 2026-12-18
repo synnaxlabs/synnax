@@ -1,0 +1,224 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium
+
+import (
+	"context"
+	"slices"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// errNoClockKeys is the error of an open that needs a new clock on a DB with no
+// WithClockKeys.
+var errNoClockKeys = errors.New(
+	"no clock keys for a group that continues no clock",
+)
+
+// logGroup is a group of an open on the pointer log layout.
+type logGroup struct {
+	w *logWriter
+	// cfg is the config of the state writer of w. Its Clock is zero while a group with
+	// no index has no clock.
+	cfg state.WriterConfig
+}
+
+// setClock makes key the clock that w writes, which the state picked when continuing is
+// true, and which is new otherwise.
+func (g *logGroup) setClock(key ChannelKey, continuing bool) {
+	lk := &logKey{
+		ch:       clockChannel(key),
+		code:     telem.CodeOf(telem.TimestampT),
+		newClock: !continuing,
+	}
+	g.w.clock, g.w.byKey[key] = key, lk
+	g.w.keys = slices.Insert(g.w.keys, 0, lk)
+	g.cfg.Clock, g.cfg.Continuing = key, continuing
+	g.cfg.Keys = slices.Insert(
+		g.cfg.Keys,
+		0,
+		state.WriterKey{Key: key, DataType: uint8(lk.code)},
+	)
+}
+
+// dropClock takes back setClock.
+func (g *logGroup) dropClock() {
+	delete(g.w.byKey, g.w.clock)
+	g.w.clock, g.w.keys = 0, g.w.keys[1:]
+	g.cfg.Clock, g.cfg.Continuing, g.cfg.Keys = 0, false, g.cfg.Keys[1:]
+}
+
+// checkGroups returns the error that the open of one of groups would return now. It
+// takes no claim.
+func (db *DB) checkGroups(ctx context.Context, groups []logGroup) error {
+	for _, g := range groups {
+		if err := db.engine.state.CheckOpen(ctx, g.cfg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// openGroup opens the state writer of groups[i]. When another writer takes the clock
+// that the group continues before it opens, it gives the group another clock and tries
+// again.
+func (db *DB) openGroup(ctx context.Context, groups []logGroup, i int) error {
+	for {
+		err := groups[i].w.openState(ctx, groups[i].cfg)
+		if !errors.Is(err, state.ErrClockTaken) {
+			return err
+		}
+		groups[i].dropClock()
+		if err = db.pickClocks(ctx, groups); err != nil {
+			return err
+		}
+	}
+}
+
+// pickClocks gives each of groups with no clock the clock that it continues, or else a
+// new clock key. An unstored group continues no clock, since it takes no claim that
+// keeps other writers off the clock.
+func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
+	var pick []*logGroup
+	for i := range groups {
+		if groups[i].cfg.Clock == 0 {
+			pick = append(pick, &groups[i])
+		}
+	}
+	if len(pick) == 0 {
+		return nil
+	}
+	clocks := make([]ChannelKey, len(pick))
+	if !pick[0].w.unstored {
+		var err error
+		if clocks, err = db.continuedClocks(ctx, groups, pick); err != nil {
+			return err
+		}
+	}
+	var fresh []ChannelKey
+	if n := lo.Count(clocks, 0); n > 0 {
+		if db.clockKeys == nil {
+			return errNoClockKeys
+		}
+		var err error
+		if fresh, err = db.clockKeys(ctx, n); err != nil {
+			return err
+		}
+	}
+	for i, g := range pick {
+		if clocks[i] != 0 {
+			g.setClock(clocks[i], true)
+			continue
+		}
+		g.setClock(fresh[0], false)
+		fresh = fresh[1:]
+	}
+	return nil
+}
+
+// continuedClocks returns the clock that each of pick continues, or zero for a group
+// that continues none. No group continues a clock that has a channel, that Open
+// skipped, or that another of groups writes.
+func (db *DB) continuedClocks(
+	ctx context.Context,
+	groups []logGroup,
+	pick []*logGroup,
+) ([]ChannelKey, error) {
+	keys := make([][]ChannelKey, len(pick))
+	for i, g := range pick {
+		keys[i] = lo.Map(
+			g.w.keys,
+			func(lk *logKey, _ int) ChannelKey { return lk.ch.Key },
+		)
+	}
+	for {
+		clocks, err := db.engine.state.PickClocks(
+			ctx,
+			keys,
+			db.takenClocks(groups, keys),
+			pick[0].cfg.Start,
+			pick[0].cfg.Idle,
+		)
+		if err != nil {
+			return nil, err
+		}
+		// A key can gain a segment on an index channel after takenClocks read its
+		// clocks.
+		if !db.anyChannel(clocks) {
+			return clocks, nil
+		}
+	}
+}
+
+// takenClocks returns the clocks that no group with the channels of keys may continue
+// in an open of groups.
+func (db *DB) takenClocks(groups []logGroup, keys [][]ChannelKey) []ChannelKey {
+	taken := set.New[ChannelKey]()
+	for _, g := range groups {
+		if g.cfg.Clock != 0 {
+			taken.Add(g.cfg.Clock)
+		}
+	}
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	for _, group := range keys {
+		for _, key := range group {
+			ch := db.engine.state.Channel(key)
+			if ch == nil {
+				continue
+			}
+			for _, clock := range ch.Clocks() {
+				_, named := db.mu.channels[clock]
+				if named || db.mu.skippedDirs.Contains(clock) {
+					taken.Add(clock)
+				}
+			}
+		}
+	}
+	return lo.Keys(taken)
+}
+
+// anyChannel reports whether one of keys has a channel.
+func (db *DB) anyChannel(keys []ChannelKey) bool {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	return slices.ContainsFunc(keys, func(key ChannelKey) bool {
+		_, ok := db.mu.channels[key]
+		return ok
+	})
+}
+
+// hiddenClock reports whether key is a clock that has no channel. The caller holds
+// db.mu.
+func (db *DB) hiddenClock(key ChannelKey) bool {
+	_, named := db.mu.channels[key]
+	return !named && !db.mu.deleting.Contains(key) &&
+		!db.mu.skippedDirs.Contains(key) && db.engine.storesOwnStamps(key)
+}
+
+// makeClockDir makes the directory of key, a new clock with no channel, and syncs the
+// root, so that the directory is durable before the log names a segment in it.
+func (e *engine) makeClockDir(key ChannelKey) error {
+	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
+		return err
+	}
+	return e.fs.SyncDir("")
+}
+
+// storesOwnStamps reports whether key is a clock by its newest segment, which then
+// holds the stamps of key itself.
+func (e *engine) storesOwnStamps(key ChannelKey) bool {
+	clock, ok := e.state.Channel(key).NewestClock()
+	return ok && clock == key
+}

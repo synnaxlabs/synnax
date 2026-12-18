@@ -549,9 +549,10 @@ export const use = ({
         return;
       const canvasBox = box.construct(canvas);
       if (!box.contains(canvasBox, xy.construct(e))) return;
-      let sf = 1;
-      if (e.deltaY < 0) sf -= 0.035;
-      else sf += 0.035;
+      // A mostly horizontal scroll, such as a sideways trackpad swipe, has no zoom
+      // direction.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const sf = e.deltaY < 0 ? 1 - 0.035 : 1 + 0.035;
       const s2 = constructScale(stateRef.current, canvasBox);
       const cursor = s2.pos(xy.construct(e));
       // The keys come from the last key or pointer event, not the wheel event: a

@@ -87,6 +87,45 @@ keeps its old name.
   channel.
 </Note.Note>
 
+### Edit a channel with dispatch
+
+To make more than one change to a channel, send actions to `dispatch`. The Core applies
+the actions in order, in one transaction. If the Core refuses one action, it applies
+none of them. A `set` action can change only the group and the description of a channel.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.rename(sy.channel.RenamePayload(name="ox_tank_pressure")),
+        sy.channel.set(
+            sy.channel.SetPayload(path=["description"], value="Ox tank pressure")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(tankPressure.key, [
+  channel.rename({ name: "ox_tank_pressure" }),
+  channel.set({ path: ["description"], value: "Ox tank pressure" }),
+]);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
 <Divider.Divider x />
 
 ## Delete channels

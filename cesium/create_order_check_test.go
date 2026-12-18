@@ -79,7 +79,7 @@ var _ = Describe("Create order", func() {
 			m := &createImager{disk: disk}
 			renamed := make(chan struct{})
 			db := openDBOnFS(ctx, indexLastFS{
-				FS:      createImageFS{FS: disk, m: m},
+				FS:      stepFS{FS: disk, m: m},
 				renamed: renamed,
 				signal:  sync.OnceFunc(func() { close(renamed) }),
 				index:   channelKeyToPath(index),

@@ -480,6 +480,86 @@ TEST(Reader, StampsSamplesWithIndexField) {
     ASSERT_EQ(fr.at<double>(2, 0), 2.0);
 }
 
+/// @brief it should drop the samples of an index field at or before the last timestamp
+/// it wrote, and list the drop with the time since that write.
+TEST(Reader, DropsIndexFieldThatDoesNotIncrease) {
+    auto r = ASSERT_NIL_P(indexed().create());
+    x::telem::Frame first(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
+    ASSERT_TRUE(r.drops().empty());
+    for (const auto *payload: {R"({"v": 2, "t": 5})", R"({"v": 3, "t": 4})"}) {
+        x::telem::Frame fr(2);
+        ASSERT_EQ(
+            ASSERT_NIL_P(r.read(bytes(payload), RECEIVED + x::telem::SECOND, fr)),
+            0U
+        );
+        ASSERT_EQ(fr.size(), 0);
+        ASSERT_TRUE(r.failures().empty());
+        ASSERT_EQ(r.drops().size(), 1);
+        ASSERT_EQ(r.drops()[0].channel, 1);
+        ASSERT_EQ(r.drops()[0].stalled, x::telem::SECOND);
+    }
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 4, "t": 6})"), RECEIVED, fr));
+    ASSERT_TRUE(r.drops().empty());
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), 6);
+    ASSERT_EQ(fr.at<double>(2, 0), 4.0);
+}
+
+/// @brief it should drop only the index group of the index field that does not
+/// increase, and keep the groups stamped on arrival.
+TEST(Reader, DropsOnlyGroupOfIndexFieldThatDoesNotIncrease) {
+    auto e = indexed();
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 4));
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame first(4);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": 1, "t": 5})"), RECEIVED, first));
+    x::telem::Frame fr(4);
+    ASSERT_NIL_P(
+        r.read(bytes(R"({"v": 2, "w": 2, "t": 5})"), RECEIVED + x::telem::SECOND, fr)
+    );
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3}));
+    ASSERT_EQ(fr.at<double>(3, 0), 2.0);
+}
+
+/// @brief it should warn about an index field only once it has not increased for the
+/// delay, and name its index channel.
+TEST(Reader, WarnsWhenIndexFieldStalls) {
+    auto e = indexed();
+    e.channels.at(1).name = "time";
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame first(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
+    ASSERT_EQ(r.stall_warning(), "");
+    x::telem::Frame early(2);
+    ASSERT_NIL_P(
+        r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED + x::telem::SECOND, early)
+    );
+    ASSERT_EQ(r.stall_warning(), "");
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(
+        r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED + STALL_WARNING_DELAY, fr)
+    );
+    ASSERT_EQ(
+        r.stall_warning(),
+        "The timestamps of time have not increased for 5s or more, so the Driver "
+        "drops their samples. Check that the device updates its clock"
+    );
+}
+
+/// @brief it should write the next sample of an index field after a reset, whatever its
+/// timestamp.
+TEST(Reader, WritesIndexFieldAfterReset) {
+    auto r = ASSERT_NIL_P(indexed().create());
+    x::telem::Frame first(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5})"), RECEIVED, first));
+    r.reset();
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 2, "t": 3})"), RECEIVED, fr));
+    ASSERT_TRUE(r.drops().empty());
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), 3);
+}
+
 /// @brief it should list each channel that it writes, with index channels last.
 TEST(Reader, ListsChannelsWithIndexesLast) {
     auto e = indexed();
