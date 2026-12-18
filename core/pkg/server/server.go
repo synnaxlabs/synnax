@@ -61,7 +61,7 @@ func (l Listener) bindsIPv6Loopback() bool {
 	return l.Loopback && l.Address.Host() == "localhost"
 }
 
-// bindAddress returns the address the Listener passes to net.Listen.
+// bindAddress returns the address the Listener passes to Config.Listen.
 func (l Listener) bindAddress() string {
 	if l.Loopback {
 		return loopbackHost + l.Address.PortString()
@@ -86,6 +86,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	FaultGuard fault.Guard
+	// Listen binds every socket of every Listener. It has the signature of
+	// net.ListenConfig.Listen.
+	//
+	// [OPTIONAL] - Defaults to the Listen method of a zero net.ListenConfig.
+	Listen func(ctx context.Context, network, address string) (net.Listener, error)
 }
 
 // Report implements the alamos.ReportProvider interface.
@@ -128,6 +133,7 @@ func defaultConfig() Config {
 		Security: SecurityConfig{
 			Insecure: new(false),
 		},
+		Listen: (&net.ListenConfig{}).Listen,
 	}
 }
 
@@ -137,6 +143,7 @@ func (c Config) Override(other Config) Config {
 	c.Security.Insecure = override.Nil(c.Security.Insecure, other.Security.Insecure)
 	c.Branches = override.Slice(c.Branches, other.Branches)
 	c.Debug = override.Nil(c.Debug, other.Debug)
+	c.Listen = override.Nil(c.Listen, other.Listen)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
 	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
@@ -188,7 +195,7 @@ func (s *Server) start() (err error) {
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
 	s.addresses = make([]address.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
-		bound, err := net.Listen("tcp", l.bindAddress())
+		bound, err := s.Listen(sCtx, "tcp", l.bindAddress())
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.
@@ -221,7 +228,7 @@ func (s *Server) start() (err error) {
 // IPv4, so a failed bind is only logged.
 func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
 	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
-	bound, err := net.Listen("tcp", addr)
+	bound, err := s.Listen(sCtx, "tcp", addr)
 	if err != nil {
 		s.L.Warn(
 			"failed to bind the IPv6 loopback interface, serving IPv4 only",
