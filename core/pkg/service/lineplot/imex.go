@@ -41,7 +41,7 @@ func (*Service) RequiresLinks() bool { return false }
 // Decode decodes env into a LinePlot that its Write creates under opts.Parent, which
 // must be a project. A group must be in the parent project. The key on the wire is
 // discarded so every import mints a new resource. The plot drops each channel the Core
-// does not hold. A file older than the current version holds no x1 kind, so its plot
+// never issued. A file older than the current version holds no x1 kind, so its plot
 // takes the kind of its x1 channel. A current file must hold the kind that matches the
 // channel. An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {

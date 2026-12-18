@@ -198,6 +198,13 @@ jobs:
           cache-dependency-glob: |
             uv.lock
             ${{ inputs.directory }}/uv.lock
+          # The key names the runner's Python, not the matrix Python, and each package
+          # shares the root lock. A lowest or newest run relocks after setup-uv hashes
+          # the lock. Without the suffix, one row saves the cache and the other rows
+          # restore it without the wheels that they build from source.
+          cache-suffix:
+            ${{ inputs.directory }}-${{ matrix.python }}${{ inputs.lowest && '-lowest'
+            || inputs.newest && '-newest' || '' }}
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
       # resolution does not match uv.lock, so it relocks instead, and skips releases
@@ -275,6 +282,9 @@ jobs:
         if:
           (runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows) &&
           !inputs.lowest
+        # The step takes up to 25 minutes on macos-26-intel. A hang fails here, so the
+        # log names the step.
+        timeout-minutes: 35
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}

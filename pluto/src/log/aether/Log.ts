@@ -76,8 +76,8 @@ export const logStateZ = log.logZ
     region: box.box,
     // Whether the view is paused. Main sets it only when it creates the log.
     scrolling: z.boolean(),
-    // The count of lines that streamed in since the log paused.
-    newLines: z.number().default(0),
+    // Whether lines streamed in that the paused view has not shown.
+    unseen: z.boolean().default(false),
     empty: z.boolean(),
     loading: z.boolean().default(false),
     blank: z.boolean().default(false),
@@ -181,8 +181,6 @@ export class Log
   private anchors: Anchors = {};
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
-  // The source and its streamed line count when the log paused. Null while live.
-  private pausedAt: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
   // Whether a press drags the end of the selection.
   private dragging = false;
@@ -263,7 +261,7 @@ export class Log
     this.syncStatus();
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => this.handleChange());
-    this.syncNewLines();
+    this.syncUnseen();
     this.loadNearEdges();
     if (!this.state.visible) return i.render.loop.remove(this.renderKey);
     this.requestRender("layout");
@@ -273,7 +271,7 @@ export class Log
     this.entries = this.internal.telem.value().data;
     this.reanchor();
     this.syncStatus();
-    this.syncNewLines();
+    this.syncUnseen();
     this.loadNearEdges();
     if (this.state.visible) this.requestRender("data");
   }
@@ -352,7 +350,6 @@ export class Log
   // status syncs after the reads start, and after a resume that cancels one.
   private moved(): void {
     this.setAnchors();
-    this.syncNewLines();
     this.loadNearEdges();
     this.syncStatus();
     if (this.state.visible) this.requestRender("layout");
@@ -366,7 +363,7 @@ export class Log
   }
 
   private resume(): void {
-    this.setState((s) => ({ ...s, scrolling: false }));
+    this.setState((s) => ({ ...s, scrolling: false, unseen: false }));
     this.internal.telem.wrapped.resume?.();
   }
 
@@ -396,14 +393,10 @@ export class Log
     if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
   }
 
-  private syncNewLines(): void {
-    const source = this.internal.telem.wrapped;
-    const streamed = source.streamedLines ?? 0;
-    if (!this.state.scrolling) this.pausedAt = null;
-    // A new source counts from zero, so the count restarts from it.
-    else if (this.pausedAt?.source !== source) this.pausedAt = { source, streamed };
-    const newLines = this.pausedAt == null ? 0 : streamed - this.pausedAt.streamed;
-    if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
+  private syncUnseen(): void {
+    const arrived = this.internal.telem.wrapped.arrived?.() ?? false;
+    const unseen = this.state.scrolling && (this.state.unseen || arrived);
+    if (unseen !== this.state.unseen) this.setState((s) => ({ ...s, unseen }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet.

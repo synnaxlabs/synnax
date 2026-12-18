@@ -436,7 +436,7 @@ jobs:
         if: inputs.test
         # The reporters feed the coverage upload, which only vitest packages have.
         shell: bash
-        timeout-minutes: ${{ inputs.test_timeout }}
+        timeout-minutes: ${{ fromJSON(inputs.test_timeout || 20) }}
         env:
           PACKAGE: ${{ inputs.package }}
           TEST_ARGS: ${{ inputs.test_args }}

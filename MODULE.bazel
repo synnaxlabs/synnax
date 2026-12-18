@@ -24,7 +24,6 @@ bazel_dep(name = "curl", version = "8.23.0")
 bazel_dep(name = "google_benchmark", version = "1.10.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
 bazel_dep(name = "grpc", version = "1.85.1")
-bazel_dep(name = "mbedtls", version = "3.6.8")
 bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.2")
 
 # The TLS library of gRPC, curl, and cpp-httplib. curl asks for OpenSSL 4, and the
