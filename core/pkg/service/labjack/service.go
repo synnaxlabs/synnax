@@ -197,7 +197,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 					return err
 				}
 				for _, loss := range v4.ToModel(c, model) {
-					cfg.Instrumentation.L.Warn(
+					cfg.L.Warn(
 						"changed an imported LabJack read channel to fit the model "+
 							"of its device",
 						zap.Stringer("device", *c.Device),

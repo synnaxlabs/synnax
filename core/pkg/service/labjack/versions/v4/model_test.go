@@ -25,24 +25,38 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func analogChannel(key string, rng float64, negChan *uint16) v4.ReadChannel {
+func analogChannel(rng float64, negChan *uint16) v4.ReadChannel {
 	return v4.ReadChannel{Variant: v4.AnalogReadChannel{
-		BaseReadChannel: v4.BaseReadChannel{Key: key, Port: "AIN0"},
+		BaseReadChannel: v4.BaseReadChannel{Key: "ai", Port: "AIN0"},
 		Range:           rng,
 		NegChan:         negChan,
 		Scale:           task.Scale{Variant: task.NoneScale{}},
 	}}
 }
 
-func thermocoupleChannel(key string, negChan *uint16) v4.ReadChannel {
+func thermocoupleChannel(negChan *uint16) v4.ReadChannel {
 	return v4.ReadChannel{Variant: v4.ThermocoupleReadChannel{
-		BaseReadChannel: v4.BaseReadChannel{Key: key, Port: "AIN0"},
+		BaseReadChannel: v4.BaseReadChannel{Key: "tc", Port: "AIN0"},
 		NegChan:         negChan,
 	}}
 }
 
 func rangeOf(ch v4.ReadChannel) float64 {
-	return ch.Variant.(v4.AnalogReadChannel).Range
+	analog, ok := ch.Variant.(v4.AnalogReadChannel)
+	Expect(ok).To(BeTrue())
+	return analog.Range
+}
+
+func negChanOf(ch v4.ReadChannel) *uint16 {
+	switch v := ch.Variant.(type) {
+	case v4.AnalogReadChannel:
+		return v.NegChan
+	case v4.ThermocoupleReadChannel:
+		return v.NegChan
+	default:
+		Fail("channel has no negative channel")
+		return nil
+	}
 }
 
 var _ = Describe("ToModel", func() {
@@ -50,7 +64,7 @@ var _ = Describe("ToModel", func() {
 		"Should set each range to the smallest range of the model that covers it",
 		func(model device.Model, in, out float64, lossy bool) {
 			cfg := v4.ReadConfig{
-				Channels: []v4.ReadChannel{analogChannel("ai", in, nil)},
+				Channels: []v4.ReadChannel{analogChannel(in, nil)},
 			}
 			losses := v4.ToModel(&cfg, model)
 			Expect(rangeOf(cfg.Channels[0])).To(Equal(out))
@@ -82,14 +96,12 @@ var _ = Describe("ToModel", func() {
 		"Should keep negative channels only on a T7",
 		func(model device.Model, kept bool) {
 			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{
-				analogChannel("ai", 10, new(uint16(1))),
-				thermocoupleChannel("tc", new(uint16(1))),
+				analogChannel(10, new(uint16(1))),
+				thermocoupleChannel(new(uint16(1))),
 			}}
 			Expect(v4.ToModel(&cfg, model)).To(BeEmpty())
-			Expect(cfg.Channels[0].Variant.(v4.AnalogReadChannel).NegChan != nil).
-				To(Equal(kept))
-			Expect(cfg.Channels[1].Variant.(v4.ThermocoupleReadChannel).NegChan != nil).
-				To(Equal(kept))
+			Expect(negChanOf(cfg.Channels[0]) != nil).To(Equal(kept))
+			Expect(negChanOf(cfg.Channels[1]) != nil).To(Equal(kept))
 		},
 		Entry("T7", device.ModelT7, true),
 		Entry("T8", device.ModelT8, false),
@@ -97,14 +109,14 @@ var _ = Describe("ToModel", func() {
 
 	It("Should drop each thermocouple channel on a T4", func() {
 		cfg := v4.ReadConfig{Channels: []v4.ReadChannel{
-			thermocoupleChannel("tc", nil),
-			analogChannel("ai", 10, new(uint16(1))),
+			thermocoupleChannel(nil),
+			analogChannel(10, new(uint16(1))),
 		}}
 		Expect(v4.ToModel(&cfg, device.ModelT4)).To(ConsistOf(SatisfyAll(
 			HaveField("Channel", "tc"),
 			HaveField("Message", ContainSubstring("thermocouple")),
 		)))
-		Expect(cfg.Channels).To(Equal([]v4.ReadChannel{analogChannel("ai", 10, nil)}))
+		Expect(cfg.Channels).To(Equal([]v4.ReadChannel{analogChannel(10, nil)}))
 	})
 })
 
