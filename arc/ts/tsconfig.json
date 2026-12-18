@@ -2,6 +2,7 @@
   "extends": "@synnaxlabs/tsconfig/base.json",
   "compilerOptions": {
     "composite": true,
+    "noUncheckedIndexedAccess": true,
     "resolveJsonModule": true,
     "noEmit": true,
     "types": ["node"],
