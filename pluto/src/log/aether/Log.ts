@@ -55,6 +55,7 @@ import {
   namesOf,
   type Row,
   rowCapacity,
+  rowsOf,
   type Scrollbar,
   topOf,
 } from "@/log/aether/layout";
@@ -86,6 +87,16 @@ const LINE_TEXT_KEYS = [
   "channelDataTypes",
 ] as const;
 
+const directionZ = z.enum(["next", "previous"]);
+
+/** Where a jump moves through the matches of a search. */
+export type Direction = z.infer<typeof directionZ>;
+
+const jumpStatusZ = z.enum(["", "reading", "none"]);
+
+/** How a jump between matches stands. */
+export type JumpStatus = z.infer<typeof jumpStatusZ>;
+
 export const logStateZ = log.logZ
   .pick({
     channels: true,
@@ -116,6 +127,8 @@ export const logStateZ = log.logZ
     // The oldest time a filtered log has read back to, as position holds a time. Empty
     // when no filter runs or the reads hold every stored sample.
     searchedTo: z.string().default(""),
+    // reading while a jump reads stored samples, none when no match is left.
+    jumpStatus: jumpStatusZ.default(""),
     telem: logSourceSpecZ.default(noopLogSourceSpec),
     font: text.levelZ.default("p"),
     color: color.colorZ.optional(),
@@ -159,6 +172,8 @@ export const methodsZ = {
   /** Selects every line, the lines that arrive later included. */
   selectAll: z.function({ input: z.tuple([]), output: VOID }),
   clearSelection: z.function({ input: z.tuple([]), output: VOID }),
+  /** Pauses the view and moves it to the next match of the search in a direction. */
+  jump: z.function({ input: z.tuple([directionZ]), output: VOID }),
 };
 
 const CANVAS: render.Canvas2DVariant = "lower2d";
@@ -257,6 +272,17 @@ export class Log
   // after the draw are not on screen yet.
   private drawn: LogEntry[] = [];
   private drawnRows: Row[] = [];
+  // The match of the last jump.
+  private cursor: LogEntry | null = null;
+  // The direction of a jump that waits for reads.
+  private jumping: Direction | null = null;
+  // The line a pending jump scans from, and whether the scan has passed it. Null scans
+  // from the edge of the entries behind the jump: reads that evict the line evict every
+  // line behind it too.
+  private origin: { entry: LogEntry; passed: boolean } | null = null;
+  // The lines a jump that waits for reads found no match in. Reads can insert lines
+  // anywhere, so each change walks every line but matches only the new ones.
+  private unmatched = new WeakSet<LogEntry>();
 
   get lineHeight(): number {
     return this.internal.lineHeight;
@@ -316,8 +342,18 @@ export class Log
     const pattern = compile(s.search, "g");
     // Keeps the pattern while the search holds, so its cached matches stay valid.
     if (String(pattern) !== String(i.pattern)) i.pattern = pattern;
-    i.formats = formatsOf(s.channels, s.channelDataTypes);
-    i.names = nameColumnsOf(s);
+    const formats = formatsOf(s.channels, s.channelDataTypes);
+    const names = nameColumnsOf(s);
+    // A new format or name column changes the text a jump matches, so its verdicts go
+    // stale.
+    if (!deep.equal(formats, i.formats) || !deep.equal(names, i.names))
+      this.unmatched = new WeakSet();
+    i.formats = formats;
+    i.names = names;
+    if (!deep.equal(s.search, prev.search)) {
+      this.cursor = null;
+      this.endJump("");
+    }
     // A selection of characters keeps its whole lines when their text changes.
     if (
       s.selectionStartChar >= 0 &&
@@ -356,6 +392,7 @@ export class Log
   private handleChange(): void {
     this.entries = this.internal.telem.value().data;
     this.reanchor();
+    this.findMatch();
     this.syncStatus();
     this.syncUnread();
     // A page that kept no lines under the filter waits for a scroll to read on, unless
@@ -376,6 +413,7 @@ export class Log
   wheel(deltaY: number): void {
     if (deltaY < 0 && !this.state.scrolling) this.pause();
     if (!this.state.scrolling) return;
+    this.stopJump();
     this.scrollBy(deltaY);
     this.moved();
   }
@@ -383,6 +421,7 @@ export class Log
   press(position: xy.XY, shift: boolean): void {
     const point = this.pointAt(position);
     if (point == null) return;
+    this.stopJump();
     this.dragging = true;
     this.down = shift ? null : point;
     const next = pressAt(this.state, point.entry, shift);
@@ -461,6 +500,103 @@ export class Log
     this.select({ ...WHOLE, selectionStart: -1, selectionEnd: -1 });
   }
 
+  // A live log has no line below the view, so either jump starts at its newest match.
+  jump(direction: Direction): void {
+    if (!this.state.scrolling) {
+      this.pause();
+      direction = "previous";
+    }
+    this.jumping = direction;
+    this.origin = this.originOf(direction);
+    this.unmatched = new WeakSet();
+    this.findMatch();
+    this.moved();
+  }
+
+  // Moves the view to the next match of a pending jump. With no match in the entries,
+  // it reads more in the jump's direction until the stored samples run out.
+  private findMatch(): void {
+    const direction = this.jumping;
+    if (direction == null) return;
+    const { pattern, telem } = this.internal;
+    if (pattern == null) return this.endJump("");
+    const { entries, origin, unmatched } = this;
+    const step = direction === "next" ? 1 : -1;
+    const located = origin == null ? -1 : locate(entries, origin.entry);
+    const edge = direction === "next" ? -1 : entries.length;
+    const from = located < 0 ? edge : located - (origin?.passed === true ? 0 : step);
+    const matches = (entry: LogEntry): boolean => {
+      if (unmatched.has(entry)) return false;
+      if (find(pattern, searchedText(entry, this.internal)).length > 0) return true;
+      unmatched.add(entry);
+      return false;
+    };
+    let i = from + step;
+    while (i >= 0 && i < entries.length && !matches(entries[i])) i += step;
+    if (i < 0 || i >= entries.length) {
+      const { wrapped } = telem;
+      const ended =
+        direction === "next" ? wrapped.live !== false : wrapped.exhausted !== false;
+      if (ended) {
+        // Reads that evicted the line the jump left from return the view to its time.
+        if (origin != null && locate(entries, origin.entry) < 0) {
+          this.seeking = origin.entry.timestamp.valueOf();
+          this.seek(this.seeking);
+          this.setAnchors();
+        }
+        return this.endJump("none");
+      }
+      if (direction === "next") wrapped.loadNewer?.();
+      else wrapped.loadOlder?.();
+      if (this.state.jumpStatus !== "reading")
+        this.setState((s) => ({ ...s, jumpStatus: "reading" }));
+      return;
+    }
+    this.cursor = entries[i];
+    this.seeking = null;
+    const { lines, scrollState: view } = this;
+    view.offset = i + 1;
+    view.tail = 0;
+    // Up to half a screen of rows below the match, as lines below it can wrap, while
+    // the first row of the match stays on screen. A match on the first screen shows
+    // from the top.
+    const capacity = rowCapacity(lines);
+    const onFirstScreen = i + 1 < topOf(lines).offset;
+    const spare = Math.max(capacity - 1, 1) - rowsOf(lines, i);
+    const down = spare >= 0 ? Math.min(Math.floor(capacity / 2), spare) : spare;
+    moveView(lines, view, onFirstScreen ? 0 : -down);
+    // Only a scroll after the jump counts toward resuming.
+    rebase(view);
+    view.awayFromEnd = view.offset < entries.length;
+    this.setAnchors();
+    this.endJump("");
+    if (this.state.visible) this.requestRender("layout");
+  }
+
+  // Returns where a new jump scans from: past its last match, or else from the first
+  // line in its direction from the view.
+  private originOf(direction: Direction): { entry: LogEntry; passed: boolean } | null {
+    const { entries, cursor } = this;
+    const located = cursor == null ? -1 : locate(entries, cursor);
+    if (located >= 0) return { entry: entries[located], passed: true };
+    const { offset } = this.scrollState;
+    const first = direction === "next" ? offset : offset - 1;
+    if (entries[first] != null) return { entry: entries[first], passed: false };
+    const behind = entries[direction === "next" ? first - 1 : first + 1];
+    return behind == null ? null : { entry: behind, passed: true };
+  }
+
+  // A scroll or a press takes the view from a jump, so its status goes stale.
+  private stopJump(): void {
+    this.endJump("");
+  }
+
+  private endJump(status: JumpStatus): void {
+    this.jumping = null;
+    if (this.state.jumpStatus !== status)
+      this.setState((s) => ({ ...s, jumpStatus: status }));
+  }
+
   private select(next: SelectionState): void {
     this.setState((p) => ({ ...p, ...next }));
     this.moved();
@@ -476,14 +612,17 @@ export class Log
     if (this.state.visible) this.requestRender("layout");
   }
 
-  // Pauses the view at the newest entry.
+  // Pauses the view at the newest entry. Its jumps start from the view, past the
+  // matches that arrived live.
   private pause(): void {
     this.seeking = null;
+    this.cursor = null;
     this.scrollState = { ...ZERO_SCROLL_STATE, offset: this.entries.length };
     this.setState((s) => ({ ...s, scrolling: true }));
   }
 
   private resume(): void {
+    this.endJump("");
     this.setState((s) => ({ ...s, scrolling: false }));
     this.internal.telem.wrapped.resume?.();
   }
@@ -693,6 +832,9 @@ export class Log
     view.offset = Math.max(topOf(lines).offset, lo);
     view.tail = 0;
     if (!reached && waiting) return;
+    // Newer pages can still reach a time past the newest entry.
+    const newest = entries[entries.length - 1].timestamp.valueOf();
+    if (time > newest && wrapped.live === false) return;
     this.seeking = null;
     // A view that lands on the newest entry starts there, as a pause does.
     rebase(view);

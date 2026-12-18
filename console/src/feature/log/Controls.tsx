@@ -16,8 +16,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Log as Base } from "@synnaxlabs/pluto";
-import { location } from "@synnaxlabs/x";
-import { type ReactElement, useRef, useState } from "react";
+import { location, TimeSpan } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
@@ -38,6 +38,31 @@ const ROW_TOOLTIP_LOCATION = {
 // Keeps a press or a copy in the search box from reaching the log around it.
 const stopPropagation = (e: React.SyntheticEvent): void => e.stopPropagation();
 
+const NEXT_BINDING = Shortcut.parse("Enter");
+const PREVIOUS_BINDING = Shortcut.parse("Shift+Enter");
+
+// A read shows only once it lasts this long, and then stays for at least MIN_SHOWN,
+// so a fast read does not flash.
+const SHOW_DELAY = TimeSpan.milliseconds(200);
+const MIN_SHOWN = TimeSpan.milliseconds(300);
+
+const useShownAfterDelay = (active: boolean): boolean => {
+  const [shown, setShown] = useState(false);
+  const shownAt = useRef(0);
+  useEffect(() => {
+    if (active === shown) return;
+    const wait = active
+      ? SHOW_DELAY.milliseconds
+      : Math.max(0, MIN_SHOWN.milliseconds - (performance.now() - shownAt.current));
+    const timeout = setTimeout(() => {
+      if (active) shownAt.current = performance.now();
+      setShown(active);
+    }, wait);
+    return () => clearTimeout(timeout);
+  }, [active, shown]);
+  return shown;
+};
+
 interface CloseProps {
   onClose: () => void;
 }
@@ -57,6 +82,8 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
+  const { jump, status } = Base.useJump();
+  const reading = useShownAfterDelay(status === "reading");
   const searchedTo = Base.useSearchedTo();
   const set = (change: Partial<Session.Log.SearchState>): void => {
     dispatch(Session.Log.setSearch({ key, ...change }));
@@ -86,11 +113,41 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
             // The field blurs and keeps Escape, so the Cancel command never hears it.
             onKeyDown={(e) => {
               if (e.key === "Escape") onClose();
+              else if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                jump(e.shiftKey ? "previous" : "next");
             }}
             placeholder="Search"
             aria-label="Search text"
             status={invalid ? "error" : undefined}
           />
+          <Button.Button
+            size="small"
+            onClick={() => jump("previous")}
+            tooltipLocation={TOOLTIP_LOCATION}
+            tooltip={
+              <Text.Text level="small" color={11}>
+                Previous match
+                <Shortcut.Text binding={PREVIOUS_BINDING} level="small" />
+              </Text.Text>
+            }
+            aria-label="Previous match"
+          >
+            <Icon.Caret.Up />
+          </Button.Button>
+          <Button.Button
+            size="small"
+            onClick={() => jump("next")}
+            tooltipLocation={TOOLTIP_LOCATION}
+            tooltip={
+              <Text.Text level="small" color={11}>
+                Next match
+                <Shortcut.Text binding={NEXT_BINDING} level="small" />
+              </Text.Text>
+            }
+            aria-label="Next match"
+          >
+            <Icon.Caret.Down />
+          </Button.Button>
           <Button.Toggle
             value={search.mode === "regex"}
             onChange={(regex) => set({ mode: regex ? "regex" : "text" })}
@@ -113,6 +170,10 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
           </Button.Toggle>
         </Flex.Box>
         {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
+        {reading && status !== "none" && (
+          <Input.HelpText>Reading stored lines</Input.HelpText>
+        )}
+        {status === "none" && <Input.HelpText>No more matches</Input.HelpText>}
         {searchedTo !== "" && (
           <Text.Text level="small" color={9}>
             Searched back to {searchedTo}
