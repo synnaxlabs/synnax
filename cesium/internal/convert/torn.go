@@ -697,10 +697,9 @@ type written struct {
 }
 
 // writeOrder returns where d, which starts at from in the index, and prev, the whole
-// record
-// before it whose bytes end at off, lie in the order of the writes. The index file
-// holds the stamp of each sample in that order. ok is false unless the stamps of both
-// lie in one index file and prev has a stamp for each sample.
+// record before it whose bytes end at off, lie in the order of the writes. The index
+// file holds the stamp of each sample in that order. ok is false unless the stamps of
+// both lie in one index file and prev has a stamp for each sample.
 func (s *splitter) writeOrder(
 	d, prev pointer,
 	off uint32,
