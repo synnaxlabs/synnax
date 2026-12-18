@@ -993,10 +993,9 @@ var _ = Describe("Go Types Plugin", func() {
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
 					)
-					file, ok := lo.Find(resp.Files, func(f plugin.File) bool {
+					file := MustBeOK(lo.Find(resp.Files, func(f plugin.File) bool {
 						return strings.HasPrefix(f.Path, "core/modbus/")
-					})
-					Expect(ok).To(BeTrue())
+					}))
 					content := string(file.Content)
 					Expect(content).To(ContainSubstring(`type DataType string`))
 					Expect(
