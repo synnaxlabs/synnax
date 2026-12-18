@@ -124,6 +124,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the source of the engine.
 	Random rand.Source
+	// ClockKeys returns n new clock keys for the time-series engine, which no channel
+	// and no other clock has. An open of a writer that needs a new clock returns its
+	// error.
+	//
+	// [OPTIONAL] - Without it, an open that needs a new clock fails.
+	ClockKeys func(ctx context.Context, n int) ([]cesium.ChannelKey, error)
 	// Executor runs each step of the owners of the time-series engine and each sync of
 	// its files.
 	//
@@ -217,6 +223,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.TSFS = override.Nil(cfg.TSFS, other.TSFS)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.Random = override.Nil(cfg.Random, other.Random)
+	cfg.ClockKeys = override.Nil(cfg.ClockKeys, other.ClockKeys)
 	cfg.Executor = override.Nil(cfg.Executor, other.Executor)
 	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.ReadsChecked = override.Nil(cfg.ReadsChecked, other.ReadsChecked)
@@ -705,6 +712,9 @@ func openTS(
 	}
 	if cfg.Random != nil {
 		opts = append(opts, cesium.WithRandom(cfg.Random))
+	}
+	if cfg.ClockKeys != nil {
+		opts = append(opts, cesium.WithClockKeys(cfg.ClockKeys))
 	}
 	if cfg.Executor != nil {
 		opts = append(opts, cesium.WithExecutor(cfg.Executor))

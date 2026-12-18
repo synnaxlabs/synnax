@@ -120,10 +120,11 @@ type freed struct {
 }
 
 // free takes out of cover and returns each dead segment that the log covers and that no
-// read may use: no read holds it or a count below that of the segment. It also takes
-// each dropped part that no read may use in the same way, and has the part cache forget
-// it, and each directory that is due. After close, it takes none, and the next Open
-// removes the files. The caller holds e.cover, and passes the result to unlinkLater.
+// read may use: no read holds it or a count below that of the segment. A segment of an
+// old data file also waits for countOldFiles. It also takes each dropped part that no
+// read may use in the same way, and has the part cache forget it, and each directory
+// that is due. After close, it takes none, and the next Open removes the files. The
+// caller holds e.cover, and passes the result to unlinkLater.
 func (e *engine) free() freed {
 	if e.cover.closed {
 		return freed{}
@@ -131,7 +132,8 @@ func (e *engine) free() freed {
 	var f freed
 	waiting := e.cover.dead[:0]
 	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered && e.cover.unread(d.Count) {
+		if d.Sequence < e.cover.covered && e.cover.unread(d.Count) &&
+			(d.File == 0 || e.cover.counted) {
 			f.dead = append(f.dead, d)
 			e.cover.unlinking[d.Key]++
 		} else {
@@ -198,8 +200,11 @@ type cover struct {
 	closed bool
 	// oldFiles counts, for each old data file, the version 0 segments that name it and
 	// that no unlink has taken. A conversion can split one old file into several
-	// segments, so only the unlink of the last one removes the file.
+	// segments, so only the unlink of the last one removes the file. Until counted is
+	// true, free keeps each dead segment that names an old data file, so countOldFiles
+	// counts it.
 	oldFiles map[oldFile]int
+	counted  bool
 	// parts holds the parts that switches dropped, whose files reads may still use.
 	// partUnlinks counts the unlinks of parts that have not ended.
 	parts       []retired
@@ -382,7 +387,7 @@ func (e *engine) countOldFiles(files map[oldFile]int, unread set.Set[ChannelKey]
 			}
 		}
 	}
-	e.cover.oldFiles = files
+	e.cover.oldFiles, e.cover.counted = files, true
 	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)

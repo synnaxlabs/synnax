@@ -14,6 +14,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -160,6 +161,8 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
+	// newClock is true for a new clock with no channel until its directory is durable.
+	newClock bool
 	// unclaimed is the refusal of a write of the key while another writer claims it.
 	unclaimed error
 	// committed is the committed stream length, and dirty is true when bytes since the
@@ -206,7 +209,8 @@ type keyRange struct {
 // openLogWriters opens a log writer for each group of cfg on the pointer log layout, or
 // for its clock and channels when it has no group. It reads the channels of every group
 // before it opens the first, and closes each writer that it opened when a later one
-// fails.
+// fails. When a group names no index, it first checks that every group can open, so an
+// open that it refuses there takes no clock key.
 func (db *DB) openLogWriters(
 	ctx context.Context,
 	cfg WriterConfig,
@@ -215,31 +219,51 @@ func (db *DB) openLogWriters(
 	if len(groups) == 0 {
 		groups = []Group{{Index: cfg.Clock, Keys: cfg.Channels}}
 	}
+	start, idle := cfg.Start, cfg.Start.IsZero()
+	if idle {
+		start = telem.NewTimeStamp(db.clock.Now())
+	}
+	picks := false
+	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
-	states := make([]state.WriterConfig, len(groups))
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
 		err := db.checkStart(cfg)
 		if err != nil {
 			return nil, err
 		}
-		if writers[i], states[i], err = db.newLogWriter(cfg); err != nil {
+		if opens[i], err = db.newLogGroup(cfg, i); err != nil {
 			return nil, err
 		}
+		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
+		writers[i] = opens[i].w
 		writers[i].syncClock = g.SyncClock
+		picks = picks || g.Index == 0
+	}
+	if !cfg.Unstored {
+		if err := db.restartError(); err != nil {
+			return nil, err
+		}
+	}
+	if picks {
+		if !cfg.Unstored {
+			if err := db.checkGroups(ctx, opens); err != nil {
+				return nil, err
+			}
+		}
+		if err := db.pickClocks(ctx, opens); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.Unstored {
 		return writers, nil
 	}
-	if err := db.restartError(); err != nil {
-		return nil, err
-	}
-	for i, w := range writers {
-		err := w.openState(ctx, db, cfg, states[i])
+	for i := range opens {
+		err := db.openGroup(ctx, opens, i)
 		if err == nil {
 			continue
 		}
-		for _, opened := range writers[:i] {
+		for _, opened := range slices.Backward(writers[:i]) {
 			err = errors.Join(err, opened.close(context.WithoutCancel(ctx), true))
 		}
 		return nil, err
@@ -247,10 +271,11 @@ func (db *DB) openLogWriters(
 	return writers, nil
 }
 
-// newLogWriter returns a writer of the clock and the channels of cfg that is not open
-// yet, and the config of its state writer. It holds db.mu only while it reads the
-// channels of cfg, since the open of the state writer can wait.
-func (db *DB) newLogWriter(cfg WriterConfig) (*logWriter, state.WriterConfig, error) {
+// newLogGroup returns the group at index i of an open, whose writer writes the clock
+// and the channels of cfg and is not open yet. The config of its state writer has no
+// start. It holds db.mu only while it reads the channels of cfg, since the open of the
+// state writer can wait.
+func (db *DB) newLogGroup(cfg WriterConfig, i int) (logGroup, error) {
 	w := &logWriter{
 		e:          db.engine,
 		clock:      cfg.Clock,
@@ -262,39 +287,55 @@ func (db *DB) newLogWriter(cfg WriterConfig) (*logWriter, state.WriterConfig, er
 		fresh:      true,
 	}
 	w.skipHeldKeys = w.heldOrSkipped
-	stateCfg, err := db.readLogChannels(w, cfg)
-	return w, stateCfg, err
+	stateCfg, err := db.readLogChannels(w, cfg, i)
+	if err != nil {
+		return logGroup{}, err
+	}
+	return logGroup{w: w, cfg: stateCfg}, nil
 }
 
-// readLogChannels reads the channel of each key of cfg into w under db.mu, and returns
-// the config of its state writer with no start. It returns ErrDBClosed when db is
-// closed.
+// readLogChannels reads the channel of each key of cfg, the group at index i of an
+// open, into w under db.mu, and returns the config of its state writer with no start.
+// It returns ErrDBClosed when db is closed.
 func (db *DB) readLogChannels(
 	w *logWriter,
 	cfg WriterConfig,
+	i int,
 ) (state.WriterConfig, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	if db.closed.Load() {
 		return state.WriterConfig{}, ErrDBClosed
 	}
-	clock, ok := db.channelOf(cfg.Clock)
-	if !ok {
-		return state.WriterConfig{}, db.noChannelError(cfg.Clock)
-	}
-	if !clock.IsIndex {
-		return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
-			validate.ErrValidation,
-			"writer clock is not an index",
-		))
+	picked := cfg.Clock == 0
+	var clock Channel
+	if !picked {
+		var ok bool
+		if clock, ok = db.channelOf(cfg.Clock); !ok {
+			return state.WriterConfig{}, db.noChannelError(cfg.Clock)
+		}
+		if !clock.IsIndex {
+			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
+				validate.ErrValidation,
+				"writer clock is not an index",
+			))
+		}
 	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
 	for _, key := range cfg.Channels {
 		ch, ok := db.channelOf(key)
-		if !ok {
+		switch {
+		case !ok:
 			return state.WriterConfig{}, db.noChannelError(key)
-		}
-		if ch.Clock() != cfg.Clock {
+		case picked && ch.IsIndex:
+			return state.WriterConfig{}, validate.PathedError(
+				channel.Wrap(key, errors.Wrap(
+					validate.ErrValidation,
+					"an index channel is the clock of its own group",
+				)),
+				"groups", strconv.Itoa(i), "keys",
+			)
+		case !picked && ch.Clock() != cfg.Clock:
 			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
 				validate.ErrValidation,
 				"channel is not timed by the writer clock <%d>",
@@ -306,7 +347,7 @@ func (db *DB) readLogChannels(
 		w.keys = append(w.keys, lk)
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
 	}
-	if _, ok := w.byKey[w.clock]; !ok {
+	if _, ok := w.byKey[w.clock]; !ok && !picked {
 		w.clockKey = &logKey{ch: clock, code: telem.CodeOf(clock.DataType)}
 		w.stamps = &placer{
 			e:      db.engine,
@@ -319,28 +360,20 @@ func (db *DB) readLogChannels(
 		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
 	})
 	return state.WriterConfig{
-		Keys:  keys,
-		Clock: w.clock,
-		Drops: db.engine.state.Drops(),
+		Keys:       keys,
+		Clock:      w.clock,
+		Bounded:    cfg.Bounded,
+		Inheriting: cfg.Inheriting,
+		Drops:      db.engine.state.Drops(),
+		Holder:     cfg.Holder,
 	}, nil
 }
 
-// openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// and takes over the open segments of its keys that the state hands over.
-func (w *logWriter) openState(
-	ctx context.Context,
-	db *DB,
-	cfg WriterConfig,
-	stateCfg state.WriterConfig,
-) error {
-	stateCfg.Start = cfg.Start
-	if w.idle = cfg.Start.IsZero(); w.idle {
-		stateCfg.Start, stateCfg.Idle = telem.NewTimeStamp(db.clock.Now()), true
-	}
-	stateCfg.Bounded = cfg.Bounded
-	stateCfg.Inheriting = cfg.Inheriting
-	stateCfg.Holder = cfg.Holder
-	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
+// openState opens the state writer of w on cfg, and takes over the open segments of its
+// keys that the state hands over.
+func (w *logWriter) openState(ctx context.Context, cfg state.WriterConfig) error {
+	w.idle = cfg.Idle
+	st, err := w.e.state.OpenWriter(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -349,7 +382,7 @@ func (w *logWriter) openState(
 		w.stamps.st = st
 	}
 	w.readUnclaimed()
-	if err = w.takeOver(w.keys, stateCfg.Start); err != nil {
+	if err = w.takeOver(w.keys, cfg.Start); err != nil {
 		for _, lk := range w.keys {
 			if lk.h != nil {
 				err = errors.Join(err, lk.h.Close())
@@ -360,7 +393,9 @@ func (w *logWriter) openState(
 	return nil
 }
 
-// takeOver appends to each open segment of the keys of w that the state hands over. It
+// takeOver appends to each open segment of keys that the state hands over. It cuts the
+// proved loss of each short segment from every key of its clock, and returns the error
+// of a refused cut with no segment sealed, so the next takeover checks them again. It
 // seals a segment that is at a bound at start, and one that it cannot resume, which it
 // reports: a file that it cannot open, or a tail that fails its check or its read. The
 // key then starts a new segment.
@@ -839,6 +874,12 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		id, err := w.st.NewSegment(lk.ch.Key)
 		if err != nil {
 			return err
+		}
+		if lk.newClock {
+			if err = w.e.makeClockDir(lk.ch.Key); err != nil {
+				return err
+			}
+			lk.newClock = false
 		}
 		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
 		if err != nil {
