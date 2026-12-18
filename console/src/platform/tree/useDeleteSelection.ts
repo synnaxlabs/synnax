@@ -33,6 +33,8 @@ interface Plan {
   /** The selected resources and everything inside them. */
   ids: resource.ID[];
   batches: Batch[];
+  /** Whether the selection holds only empty containers, which delete with no prompt. */
+  empty: boolean;
 }
 
 // Returns null when a type in the selection or its contents has no delete.
@@ -65,7 +67,8 @@ const createPlan = async (
       holds: item.contents != null,
     });
   }
-  return { ids, batches };
+  const empty = contents.flat().length === 0 && batches.every(({ holds }) => holds);
+  return { ids, batches, empty };
 };
 
 interface Failure {
@@ -89,7 +92,8 @@ const runBatches = async (
 
 /**
  * Returns the handler that deletes the selection and everything inside it after one
- * prompt, or null when the selection cannot be deleted. Resources that hold others
+ * prompt, or null when the selection cannot be deleted. A selection of only empty
+ * containers deletes with no prompt. Resources that hold others
  * delete last, and stay when anything inside them fails.
  */
 export const useDeleteSelection = ({
@@ -126,7 +130,7 @@ export const useDeleteSelection = ({
   if (plan == null || !granted) return null;
   return () =>
     handleError(async () => {
-      if (!(await confirm(resources))) return;
+      if (!plan.empty && !(await confirm(resources))) return;
       const inner = plan.batches.filter(({ holds }) => !holds);
       const failures = await runBatches(inner, { client, store });
       if (failures.length === 0)

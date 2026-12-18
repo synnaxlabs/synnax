@@ -103,12 +103,23 @@ const expectGroupGone = async (key: group.Key) =>
   );
 
 describe("deleting a group", () => {
-  it("should delete an empty group", async () => {
+  it("should delete an empty group with no prompt", async () => {
     const proj = await createProject();
     const g = await createGroup(project.resourceID(proj.key));
     await renderMenu(proj, g);
-    await confirmDelete(g, "1 group");
+    fireEvent.click(await screen.findByText("Delete"));
     await expectGroupGone(g.key);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should prompt for a group that holds only an empty group", async () => {
+    const proj = await createProject();
+    const outer = await createGroup(project.resourceID(proj.key));
+    const inner = await createGroup(group.resourceID(outer.key));
+    await renderMenu(proj, outer);
+    await confirmDelete(outer, "2 groups");
+    await expectGroupGone(outer.key);
+    await expectGroupGone(inner.key);
   });
 
   it("should delete a group and each resource in it", async () => {
