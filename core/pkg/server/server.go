@@ -86,11 +86,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	FaultGuard fault.Guard
-	// Listen binds every socket of every Listener. It defaults to a zero
-	// net.ListenConfig.
+	// Listen binds every socket of every Listener. It has the signature of
+	// net.ListenConfig.Listen.
 	//
-	// [OPTIONAL]
-	Listen *net.ListenConfig
+	// [OPTIONAL] - Defaults to the Listen method of a zero net.ListenConfig.
+	Listen func(ctx context.Context, network, address string) (net.Listener, error)
 }
 
 // Report implements the alamos.ReportProvider interface.
@@ -133,7 +133,7 @@ func defaultConfig() Config {
 		Security: SecurityConfig{
 			Insecure: new(false),
 		},
-		Listen: &net.ListenConfig{},
+		Listen: (&net.ListenConfig{}).Listen,
 	}
 }
 
@@ -195,7 +195,7 @@ func (s *Server) start() (err error) {
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
 	s.addresses = make([]address.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
-		bound, err := s.Listen.Listen(sCtx, "tcp", l.bindAddress())
+		bound, err := s.Listen(sCtx, "tcp", l.bindAddress())
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.
@@ -228,7 +228,7 @@ func (s *Server) start() (err error) {
 // IPv4, so a failed bind is only logged.
 func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
 	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
-	bound, err := s.Listen.Listen(sCtx, "tcp", addr)
+	bound, err := s.Listen(sCtx, "tcp", addr)
 	if err != nil {
 		s.L.Warn(
 			"failed to bind the IPv6 loopback interface, serving IPv4 only",
