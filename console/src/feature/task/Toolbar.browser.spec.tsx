@@ -226,7 +226,7 @@ const renderToolbar = async ({
         <Task.RegistryProvider registry={Task.REGISTRY}>
           <HaulProvider>
             {Task.TOOLBAR.content}
-            {layout && <ProbeMosaic types={["task"]} />}
+            {layout && <ProbeMosaic types={["task", "arc"]} />}
           </HaulProvider>
           <Modals.Stack />
           {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
@@ -428,6 +428,15 @@ describe("task/Toolbar Arc rows", () => {
     const { created } = await renderToolbar();
     await screen.findByText(a.name);
     fireEvent.doubleClick(screen.getByText(a.name));
+    expect(await awaitArcTab(created)).toBe(a.key);
+  });
+
+  it("opens an Arc dropped on the layout as its tab", async () => {
+    const { arc: a } = await createBoundArc();
+    const { created } = await renderToolbar({ layout: true });
+    await screen.findByText(a.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(a.name), leaf);
     expect(await awaitArcTab(created)).toBe(a.key);
   });
 
