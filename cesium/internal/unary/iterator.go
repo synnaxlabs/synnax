@@ -437,11 +437,20 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	// A domain that ends after the view can hold samples the next span needs, so the
 	// iterator stays on it.
 	i.accumulate(ctx)
-	for i.err == nil &&
-		i.internal.ReadRange().End.Before(i.view.End) &&
-		i.internal.Next(ctx) &&
-		i.internal.ReadRange().Start.Before(i.view.End) {
-		i.accumulate(ctx)
+	for i.err == nil && i.internal.ReadRange().End.Before(i.view.End) {
+		// On the pointer log, a step stays in the load of the last seek, while the end
+		// of the view can come from a later load. So a step that finds no domain seeks
+		// from the end of the last one, and reads only after it, since the seek can
+		// land on a domain that a commit grew.
+		from := i.internal.ReadRange().End
+		if !i.internal.Next(ctx) && !i.internal.SeekGE(ctx, from) {
+			break
+		}
+		tr := i.internal.ReadRange()
+		if !tr.Start.Before(i.view.End) || !from.Before(tr.End) {
+			break
+		}
+		i.accumulateIn(ctx, from.Range(i.view.End))
 	}
 	return ok
 }
@@ -973,6 +982,15 @@ func (i *Iterator) accumulate(ctx context.Context) {
 	if _, err = i.read(ctx, start, end); err != nil && !errors.Is(err, io.EOF) {
 		i.err = err
 	}
+}
+
+// accumulateIn reads the samples of the current domain that lie in both the view and
+// tr into the frame.
+func (i *Iterator) accumulateIn(ctx context.Context, tr telem.TimeRange) {
+	view := i.view
+	i.view = view.BoundBy(tr)
+	i.accumulate(ctx)
+	i.view = view
 }
 
 // loadSegments loads the index segments of samples [start, end) of the current domain
