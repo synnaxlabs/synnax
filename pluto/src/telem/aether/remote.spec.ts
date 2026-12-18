@@ -1398,6 +1398,21 @@ describe("remote", () => {
       });
     });
 
+    it("should notify when a retry finds the channel deleted", async () => {
+      const client = connect(createCore());
+      let failures = 1;
+      const flaky = withRetrieve(client, async () => {
+        if (failures-- > 0) throw new Error("connection refused");
+        throw new NotFoundError("channels not found matching [1]");
+      });
+      const y = create(flaky, { channel: 1 });
+      // A line reads its status again only when the source notifies.
+      let notified: cstatus.Status | undefined;
+      y.onChange(() => (notified = y.value().status));
+      y.value();
+      await expect.poll(() => notified, POLL).toBe(telem.DELETED_STATUS);
+    });
+
     it("should drop a channel retrieval that lands after cleanup", async () => {
       const core = createCore();
       const client = connect(core);
