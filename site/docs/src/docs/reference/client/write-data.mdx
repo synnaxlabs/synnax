@@ -475,7 +475,7 @@ const writer = await client.openWriter({
 With <Client.Var py="arrival_timed" ts="arrivalTimed" /> on, the Core makes the
 timestamps. Each write gets the time at which the Core receives it. The samples in one
 write are 1 nanosecond apart. A write that includes the index channel fails. To write
-some data with your own timestamps, open a second writer.
+some data with your own timestamps, close this writer and open one without this option.
 
 These timestamps always increase and never repeat. Do not use this for a write that
 holds many samples taken over time.
@@ -777,10 +777,10 @@ These writes are not valid:
 Write to an index channel before or together with its data channels.
 
 A writer that is open on `time` and `temperature` must write `time` in each write,
-unless the Core makes the timestamps. To write only `temperature`, open a writer on
-`temperature` alone after the timestamps are in `time`, with `start` at the first of
-those timestamps. Use this to calculate a new channel from stored data with the same
-index.
+unless the Core makes the timestamps. To write only `temperature` after the timestamps
+are in `time`, open a writer on `temperature` with <Client.Var py="time_of" ts="timeOf"
+/> set to `time`. Its samples take the stored timestamps in order. Use this to calculate
+a new channel from stored data with the same index.
 
 ### What the rules mean for your channels
 
