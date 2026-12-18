@@ -367,6 +367,13 @@ var _ = Describe("String", func() {
 				).To(MatchError(ContainSubstring("expected UUID or string")))
 			})
 
+			Specify("invalid type error names the received type", func() {
+				var dest string
+				Expect(zyn.String().UUID().Parse(42, &dest)).To(MatchError(
+					ContainSubstring("expected UUID or string but received int"),
+				))
+			})
+
 			Specify("nil value", func() {
 				var dest string
 				Expect(
