@@ -128,7 +128,7 @@ var _ = Describe(
 				MustSucceed2(to.Commit(ctx, nil))
 				follow("after the handoff that passes", 5)
 
-				Expect(stored(ctx, own)).To(Equal(append(stamps, 30, 31)))
+				Expect(stored(ctx, own)).To(Equal([]int64{10, 11, 12, 20, 21, 30, 31}))
 				Expect(stored(ctx, other)).To(Equal(stamps))
 			},
 			Entry(
