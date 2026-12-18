@@ -113,7 +113,7 @@ var _ = Describe("Config", func() {
 
 var _ = Describe("Console", func() {
 	Describe("New", func() {
-		It("Should use the build tag defaults when no file system is provided", func() {
+		It("Should use the embedded files when no file system is provided", func() {
 			cons := MustSucceed(console.New(console.Config{Insecure: new(false)}))
 			report := cons.Report()
 			Expect(report["console"]).To(Or(Equal("enabled"), Equal("disabled")))
@@ -329,7 +329,11 @@ var _ = Describe("Console", func() {
 			app  http.Handler
 		)
 		BeforeEach(func() {
-			cons = MustSucceed(console.New(console.Config{Insecure: new(false)}))
+			cons = MustSucceed(console.New(console.Config{
+				FS:       fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				UpdateFS: fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				Insecure: new(false),
+			}))
 			app = cons
 		})
 
@@ -344,7 +348,7 @@ var _ = Describe("Console", func() {
 				html := string(body)
 				Expect(html).To(ContainSubstring("<title>Synnax Core</title>"))
 				Expect(html).To(ContainSubstring("built without embedded Console"))
-				Expect(html).To(ContainSubstring("<code>-tags=console</code>"))
+				Expect(html).To(ContainSubstring("<code>core/pkg/console/dist</code>"))
 				Expect(res.Header.Get("Content-Security-Policy")).
 					To(ContainSubstring("default-src 'self'"))
 			})

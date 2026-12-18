@@ -365,12 +365,24 @@ var _ = Describe("Open", func() {
 			Expect(d.Close()).To(Succeed())
 		})
 
+		It("Should need no rack key when the binary is unavailable", func(
+			ctx SpecContext,
+		) {
+			d := MustSucceed(driver.Open(ctx, driver.Config{
+				FS:       fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				Enabled:  new(true),
+				Insecure: new(true),
+			}))
+			Expect(d.Close()).To(Succeed())
+		})
+
 		It(
 			"Should return a non-nil no-op driver when the binary is unavailable",
 			func(ctx SpecContext) {
 				logger, buffer := newTestLogger()
 				d := MustSucceed(driver.Open(ctx, driver.Config{
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					FS:              fstest.MapFS{".gitkeep": &fstest.MapFile{}},
 					Insecure:        new(true),
 					Address:         "localhost:9090",
 					Keys:            keys,
