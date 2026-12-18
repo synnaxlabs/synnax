@@ -29,8 +29,8 @@ var _ = Describe("MatchOpcodes", func() {
 			Expect(actual).To(MatchOpcodes(expected))
 		})
 
-		It("should match when comparing OPCodes directly", func() {
-			opcodes := wasm.OPCodes{wasm.OpF32Add, wasm.OpF32Mul}
+		It("should match when comparing Opcodes directly", func() {
+			opcodes := Opcodes{wasm.OpF32Add, wasm.OpF32Mul}
 			Expect(opcodes).To(MatchOpcodes(wasm.OpF32Add, wasm.OpF32Mul))
 		})
 
