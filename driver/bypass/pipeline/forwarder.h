@@ -688,6 +688,9 @@ class Forwarder {
     /// @brief the channels that the backlog writer removes from its frames, as the
     /// filter dropped their index.
     std::set<std::uint32_t> backlog_orphans;
+    /// @brief the position in the backlog writer of each time group of the segment
+    /// header, from keep_present. Empty while the writer has every group.
+    std::vector<std::uint32_t> backlog_map;
     /// @brief true once the backlog replay reaches a frame with other dropped channels,
     /// so the backlog writer closes and opens again on the channels that it keeps.
     bool regroup = false;
@@ -712,6 +715,9 @@ class Forwarder {
         size_t size = FRAME_OVERHEAD;
         for (const auto &s: *fr.series)
             size += SERIES_OVERHEAD + s.byte_size();
+        if (fr.times != nullptr)
+            for (const auto &t: *fr.times)
+                size += SERIES_OVERHEAD + t.series.byte_size();
         return size;
     }
 
@@ -1234,8 +1240,11 @@ class Forwarder {
         const auto channels = std::set(header.channels.begin(), header.channels.end());
         auto keys = this->spool->claim(
             [&](const spool::Header &h) {
+                // A frame names a time group by its position, so the groups must
+                // keep their order.
                 return h.cluster == header.cluster && h.task == header.task &&
-                       std::set(h.channels.begin(), h.channels.end()) == channels;
+                       std::set(h.channels.begin(), h.channels.end()) == channels &&
+                       h.time_groups == header.time_groups;
             },
             this->owner
         );
@@ -1564,13 +1573,27 @@ class Forwarder {
         return err.matches(x::errors::VALIDATION) && !err.matches(x::errors::OVERLAP);
     }
 
-    /// @returns the index group of channel in header: its index, or the channel itself
-    /// when it has none.
+    /// @returns the index of channel in header, or 0 when it has none.
+    [[nodiscard]] static std::uint32_t
+    index_of(const spool::Header &header, const std::uint32_t channel) {
+        for (size_t i = 0; i < header.channels.size(); i++)
+            if (header.channels[i] == channel) return header.indexes[i];
+        return 0;
+    }
+
+    /// @returns the index group of channel in header: the index of the first channel of
+    /// its time group that has one, or else the first channel of its time group. A
+    /// channel in no time group takes its index, or itself when it has none. The
+    /// Core reads the stored data of a group by this channel.
     [[nodiscard]] static std::uint32_t
     group_of(const spool::Header &header, const std::uint32_t channel) {
-        for (size_t i = 0; i < header.channels.size(); i++)
-            if (header.channels[i] == channel && header.indexes[i] != 0)
-                return header.indexes[i];
+        for (const auto &group: header.time_groups) {
+            if (std::ranges::find(group, channel) == group.end()) continue;
+            for (const auto key: group)
+                if (const auto index = index_of(header, key); index != 0) return index;
+            return group.front();
+        }
+        if (const auto index = index_of(header, channel); index != 0) return index;
         return channel;
     }
 
@@ -1592,11 +1615,11 @@ class Forwarder {
         const x::telem::Frame &fr,
         const std::uint32_t group
     ) {
-        x::telem::Frame part;
-        for (size_t i = 0; i < fr.size(); i++)
-            if (group_of(header, fr.channels->at(i)) == group)
-                part.emplace(fr.channels->at(i), fr.series->at(i).deep_copy());
-        return part;
+        return fr
+            .keep([&](const std::uint32_t key) {
+                return group_of(header, key) == group;
+            })
+            .deep_copy();
     }
 
     /// @brief a replayed frame of several index groups that the Core refused. The next
@@ -1689,12 +1712,9 @@ class Forwarder {
                     refused.push_back(group);
             }
         if (refused.empty()) return 0;
-        x::telem::Frame kept;
-        for (size_t i = 0; i < fr.size(); i++)
-            if (std::ranges::find(refused, group_of(header, fr.channels->at(i))) ==
-                refused.end())
-                kept.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
-        fr = std::move(kept);
+        fr = fr.keep([&](const std::uint32_t key) {
+            return std::ranges::find(refused, group_of(header, key)) == refused.end();
+        });
         return refused.size();
     }
 
@@ -2452,6 +2472,8 @@ class Forwarder {
                     }
                     stripped += spool::strip(this->backlog_orphans, *fr);
                     if (fr->empty()) continue;
+                    if (!this->backlog_map.empty())
+                        *fr = spool::remap(*fr, this->backlog_map);
                 }
                 // An earlier writer sent a marked frame, so the replay commits each one
                 // alone to learn whether the Core holds it.
@@ -2685,7 +2707,7 @@ class Forwarder {
         config.start = spool::first_timestamp(header, frames.front())
                            .value_or(x::telem::Timestamp(0));
         config.enable_auto_commit = false;
-        keep_present(config, dropped, orphaned);
+        const auto map = keep_present(config, dropped, orphaned);
         auto canceler = std::make_shared<freighter::Canceler>();
         {
             std::lock_guard lock(this->mu);
@@ -2699,7 +2721,8 @@ class Forwarder {
         auto [writer, err] = this->server->open_writer(config, canceler);
         if (!err) {
             for (const auto &fr: frames) {
-                err = writer->write(fr);
+                err = map.empty() ? writer->write(fr)
+                                  : writer->write(spool::remap(fr, map));
                 if (err) break;
             }
             if (!err) err = writer->commit();
@@ -2718,6 +2741,7 @@ class Forwarder {
         this->backlog = nullptr;
         this->backlog_dropped.clear();
         this->backlog_orphans.clear();
+        this->backlog_map.clear();
         this->regroup = false;
         this->refused_ranges.clear();
         this->end_hold();
@@ -2813,8 +2837,13 @@ class Forwarder {
         config.mode = synnax::framer::PersistOnly;
         config.start = *start;
         config.enable_auto_commit = false;
+        this->backlog_map.clear();
         if (!this->backlog_dropped.empty())
-            keep_present(config, this->backlog_dropped, this->backlog_orphans);
+            this->backlog_map = keep_present(
+                config,
+                this->backlog_dropped,
+                this->backlog_orphans
+            );
         auto canceler = std::make_shared<freighter::Canceler>();
         {
             std::lock_guard lock(this->mu);
@@ -2838,9 +2867,11 @@ class Forwarder {
     }
 
     /// @brief removes from config the channels of dropped and of orphaned, with their
-    /// authorities.
+    /// authorities, and from its time groups, with the groups that lose every channel.
     /// @param dropped sorted.
-    static void keep_present(
+    /// @returns the new position of each time group of config, or x::telem::NO_GROUP
+    /// for a group it removed, as spool::remap takes it.
+    static std::vector<std::uint32_t> keep_present(
         synnax::framer::WriterConfig &config,
         const std::vector<std::uint32_t> &dropped,
         const std::set<std::uint32_t> &orphaned
@@ -2858,6 +2889,22 @@ class Forwarder {
         }
         config.channels = std::move(channels);
         if (each) config.authorities = std::move(authorities);
+        std::vector<std::uint32_t> map;
+        std::vector<std::vector<synnax::channel::Key>> groups;
+        for (const auto &group: config.time_groups) {
+            std::vector<synnax::channel::Key> keys;
+            for (const auto key: group)
+                if (std::ranges::find(config.channels, key) != config.channels.end())
+                    keys.push_back(key);
+            if (keys.empty()) {
+                map.push_back(x::telem::NO_GROUP);
+                continue;
+            }
+            map.push_back(static_cast<std::uint32_t>(groups.size()));
+            groups.push_back(std::move(keys));
+        }
+        config.time_groups = std::move(groups);
+        return map;
     }
 
     /// @brief moves the read offset of the first segment of backlog with an unread
@@ -3380,6 +3427,10 @@ class Forwarder {
         auto fr = std::move(this->reusable.back());
         this->reusable.pop_back();
         fr.clear();
+        // A frame with groups gives each emplaced series no group, so a frame filled
+        // again by emplace would lose the time of its groups.
+        fr.groups.reset();
+        fr.writer = 0;
         return fr;
     }
 
@@ -3785,6 +3836,17 @@ public:
             *copy.channels = *fr.channels;
             for (const auto &s: *fr.series)
                 copy.series->push_back(s.shallow_copy());
+            copy.writer = fr.writer;
+            if (fr.groups != nullptr)
+                copy.groups = std::make_unique<std::vector<std::uint32_t>>(*fr.groups);
+            if (fr.times != nullptr) {
+                if (copy.times == nullptr)
+                    copy.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+                for (const auto &t: *fr.times)
+                    copy.times->push_back(
+                        {.group = t.group, .series = t.series.shallow_copy()}
+                    );
+            }
         }
         return this->write_frame(copy, std::move(routed));
     }

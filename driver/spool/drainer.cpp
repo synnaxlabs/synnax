@@ -30,6 +30,9 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
     std::uint64_t size = 0;
     for (std::size_t i = 0; i < fr.size(); i++)
         size += fr.series->at(i).byte_size();
+    if (fr.times != nullptr)
+        for (const auto &t: *fr.times)
+            size += t.series.byte_size();
     return size;
 }
 
@@ -65,21 +68,32 @@ earliest_other(const Heads &heads, const std::uint64_t key) {
     return earliest;
 }
 
-/// @brief removes from fr the series of the channels that prune removed from header.
+/// @brief removes from fr the series of the channels that prune removed from header,
+/// and the time of each group that keeps no series. fr keeps the time group positions
+/// of the reader, so a second call removes nothing.
 /// @returns the samples it removed.
 std::uint64_t
 keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     if (header.channels.size() == reader.header.channels.size()) return 0;
     const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
-    x::telem::Frame out(fr.size());
     std::uint64_t removed = 0;
     for (std::size_t i = 0; i < fr.size(); i++)
-        if (kept.contains(fr.channels->at(i)))
-            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
-        else
-            removed += fr.series->at(i).size();
-    fr = std::move(out);
+        if (!kept.contains(fr.channels->at(i))) removed += fr.series->at(i).size();
+    fr = fr.keep([&](const std::uint32_t key) { return kept.contains(key); });
     return removed;
+}
+
+/// @brief writes fr, whose times name the time groups of reader by position, to a
+/// writer that opened on header.
+/// @param map the position in header of each time group of reader, from group_map.
+x::errors::Error write_placed(
+    synnax::framer::Writer &writer,
+    const Reader &reader,
+    const std::vector<std::uint32_t> &map,
+    const x::telem::Frame &fr
+) {
+    if (reader.header.time_groups.empty()) return writer.write(fr);
+    return writer.write(remap(fr, map));
 }
 }
 
@@ -253,17 +267,9 @@ bool Drainer::prune(Header &header) const {
     for (const auto &ch: found)
         missing.erase(ch.key);
     if (missing.empty()) return false;
-    Header kept = header;
-    kept.channels.clear();
-    kept.indexes.clear();
-    kept.data_types.clear();
-    for (std::size_t i = 0; i < header.channels.size(); i++) {
-        if (missing.contains(header.channels[i]) || missing.contains(header.indexes[i]))
-            continue;
-        kept.channels.push_back(header.channels[i]);
-        kept.indexes.push_back(header.indexes[i]);
-        kept.data_types.push_back(header.data_types[i]);
-    }
+    auto kept = subset(header, [&](const std::uint32_t key) {
+        return missing.contains(key);
+    });
     if (kept.channels.empty()) return false;
     LOG(WARNING) << "[spool.drainer] dropping the samples of "
                  << header.channels.size() - kept.channels.size()
@@ -288,6 +294,7 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
             .mode = synnax::framer::PersistOnly,
             .enable_auto_commit = false,
             .err_on_unauthorized = true,
+            .time_groups = header.time_groups,
         },
         this->canceler
     );
@@ -315,7 +322,12 @@ x::errors::Error Drainer::flush_each(
             err = open_err;
             if (!err) {
                 removed.deleted += keep_channels(header, reader, fr);
-                err = writer.write(fr);
+                err = write_placed(
+                    writer,
+                    reader,
+                    group_map(reader.header, header),
+                    fr
+                );
                 if (!err) err = writer.commit().second;
                 if (const auto close_err = writer.close(); !err) err = close_err;
             }
@@ -376,11 +388,12 @@ x::errors::Error Drainer::flush(
         writer = std::move(opened);
     }
     auto &w = writer.value();
+    const auto map = group_map(reader.header, header);
     x::errors::Error err;
     for (std::size_t i = 0; !err && i < frames.size(); i++) {
         if (frames[i].empty()) continue;
         removed[i].deleted = keep_channels(header, reader, frames[i]);
-        err = w.write(frames[i]);
+        err = write_placed(w, reader, map, frames[i]);
     }
     if (!err) err = w.commit().second;
     if (!err) {

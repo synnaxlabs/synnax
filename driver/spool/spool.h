@@ -135,24 +135,44 @@ struct Header {
     x::telem::Timestamp created;
     /// @brief the version of the Driver that writes the frames.
     std::string version;
+    /// @brief the channels of each time group of the writer. A frame names a group by
+    /// its position. Empty when the frames take their time from index channels.
+    std::vector<std::vector<std::uint32_t>> time_groups;
 };
 
-/// @returns the earliest sample of an index channel in fr, or the earliest time range
-/// start of its series when it holds no index sample, or std::nullopt when it has
-/// neither.
+/// @returns the earliest sample of a time series or an index channel in fr, or the
+/// earliest time range start of its series when it holds neither, or std::nullopt
+/// when it has none.
 std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr);
 
-/// @returns one past the latest sample of an index channel in fr, or the latest time
-/// range end of its series when it holds no index sample, or std::nullopt when it has
-/// neither.
+/// @returns one past the latest sample of a time series or an index channel in fr, or
+/// the latest time range end of its series when it holds neither, or std::nullopt
+/// when it has none.
 std::optional<x::telem::Timestamp>
 end_timestamp(const Header &header, const x::telem::Frame &fr);
+
+/// @returns header without each channel that gone holds and each channel whose index
+/// gone holds. Removes those channels from the time groups, and the groups that lose
+/// every channel.
+Header subset(const Header &header, const std::function<bool(std::uint32_t)> &gone);
 
 /// @returns the channels of header that a writer opens on while the authority filter
 /// drops dropped: each channel that is not dropped and whose index is not dropped.
 /// @param dropped sorted, as from Reader::dropped after a sort.
 Header present(const Header &header, const std::vector<std::uint32_t> &dropped);
+
+/// @returns the position in to of each time group of from, by position in from, or
+/// x::telem::NO_GROUP for a group with no channel in to. to is from or a subset of it.
+std::vector<std::uint32_t> group_map(const Header &from, const Header &to);
+
+/// @returns a shallow copy of fr with the position of each time and channel group
+/// moved by map, as from group_map. Leaves out each time whose group map takes to
+/// x::telem::NO_GROUP.
+x::telem::Frame remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map);
+
+/// @returns the time group of each channel of header, by key.
+std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &header);
 
 /// @returns the channels of header that the authority filter kept while it dropped
 /// their index.
@@ -297,6 +317,8 @@ class Reader {
     Spool &spool;
     std::uint64_t key;
     std::unordered_map<std::uint32_t, x::telem::DataType> types;
+    /// @brief the time group of each channel in a time group of the header.
+    std::unordered_map<std::uint32_t, std::uint32_t> group_keys;
     std::unique_ptr<journal::Reader> file;
     std::uint64_t pos = 0;
     x::errors::Error failed;
