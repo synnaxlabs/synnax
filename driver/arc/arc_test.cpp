@@ -5468,10 +5468,11 @@ TEST_F(OutageTest, RetriesFailedReloadWhenControlReopens) {
         nullptr,
         control
     );
+    // The edit comes before the watch opens, so only the reload of the open fails.
+    this->set_expression(inner, b.name + " * 3");
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    this->set_expression(inner, b.name + " * 3");
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     // The failed reload keeps the old calculations.
     ASSERT_EVENTUALLY_TRUE([&] {
