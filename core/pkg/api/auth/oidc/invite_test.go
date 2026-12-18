@@ -468,6 +468,8 @@ var _ = Describe("OIDC invites", func() {
 			token := inviteDave(ctx)
 			Expect(redeemWithPassword(ctx, token, configuredRoot)).Error().
 				To(MatchError(auth.ErrRepeatedUsername))
+			Expect(redeemWithPassword(ctx, token, "Configured-Root")).Error().
+				To(MatchError(auth.ErrRepeatedUsername))
 			MustSucceed(redeemWithPassword(ctx, token, "dave-"+uuid.New().String()))
 		})
 		It("Should not reveal the root username to a wrong token", func(

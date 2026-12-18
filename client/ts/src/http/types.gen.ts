@@ -50,6 +50,12 @@ const writeEndpointZSchema = z.object({
   disabled: z.boolean().default(false),
   /** method is the HTTP method used to send the request. */
   method: http.methodZ.default("POST"),
+  /**
+   * idempotent is true when a command sent twice has the same effect as one, so the
+   * task may send it again after the device may have run it. A PUT or DELETE endpoint
+   * is idempotent whatever this value is.
+   */
+  idempotent: z.boolean().default(false),
   /** path is the URL path appended to the device's base URL. */
   path: http.pathZ.default(""),
   /** headers contains additional headers merged into the request. */

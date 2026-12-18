@@ -165,7 +165,10 @@ cc_test(
 cc_test(
     name = "factories_darwin_test",
     srcs = ["factories_darwin_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     target_compatible_with = ["@platforms//os:macos"],
     deps = [
         "//client/cpp/testutil",
@@ -222,7 +225,10 @@ cc_test(
         "config_test.cpp",
         "rack_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/common:testutil",

@@ -65,8 +65,9 @@ type CoreConfig struct {
 	// license against.
 	//
 	// [OPTIONAL] - Defaults to version.Get()
-	Version              string
-	insecure             *bool
+	Version  string
+	insecure *bool
+	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
 	debug                *bool
@@ -139,7 +140,6 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 func (c CoreConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("insecure", c.insecure)
-	v.NotNil("fips", c.fips)
 	v.Ternaryf(
 		"key_exchange",
 		!c.keyExchange.IsValid(),
@@ -638,7 +638,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		Storage:            b.storage,
 		ErrorHandler:       b.faults.Handle,
 		RootCredentials:    b.cfg.rootCredentials,
-		FIPS:               b.cfg.fips,
+		FIPS:               new(lo.FromPtr(b.cfg.fips)),
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
 		SessionIdleTimeout: b.cfg.sessionIdleTimeout,
 		IdempotencyTTL:     b.cfg.idempotencyTTL,
