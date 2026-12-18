@@ -461,7 +461,9 @@ type WriterResponse struct {
 	// without this field sends no value, which reads as authorized.
 	Unauthorized bool `protobuf:"varint,6,opt,name=unauthorized,proto3" json:"unauthorized,omitempty"`
 	// clocks holds, in the reply to the open command only, each distinct index of the
-	// writer's stored channels that the writer may write, in no set order.
+	// writer's stored channels that the writer may write, in no set order. For a writer
+	// with time_groups, clocks holds the clock of each group instead, in the order of the
+	// groups. Groups that share an index share a clock.
 	Clocks        []uint32 `protobuf:"varint,7,rep,packed,name=clocks,proto3" json:"clocks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

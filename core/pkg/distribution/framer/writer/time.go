@@ -226,7 +226,7 @@ func (s *Service) checkUnwrittenClocks(
 	sets := newTimeSets(cfg.TimeGroups, func(k channel.Key) channel.Key {
 		return channel.Key(byKey[k].Index)
 	})
-	for i, ts := range sets {
+	for _, ts := range sets {
 		for _, index := range ts.indexes {
 			if _, written := byKey[index]; written {
 				continue
@@ -239,7 +239,7 @@ func (s *Service) checkUnwrittenClocks(
 				return validate.PathedError(channelInvalid(
 					ts.groups[0][0],
 					"already has samples at or after the start",
-				), "time_groups", strconv.Itoa(ts.first(i)))
+				), "time_groups", strconv.Itoa(ts.positions[0]))
 			}
 		}
 	}
@@ -285,9 +285,10 @@ func (s *Service) checkTimeOf(
 		source = ch
 	}
 	if source.Key == 0 || source.Virtual {
-		return channel.Error{Key: cfg.TimeOf, Err: invalid(
+		return channelInvalid(
+			cfg.TimeOf,
 			"is the time_of source, and has no stored time",
-		)}
+		)
 	}
 	if source.IsIndex {
 		return channelInvalid(
@@ -331,15 +332,6 @@ type timeSet struct {
 	groups []channel.Keys
 	// positions holds the position of each group of groups in the writer.
 	positions []int
-}
-
-// first returns the position in the writer of the first group of ts, or fallback when
-// ts holds none.
-func (ts timeSet) first(fallback int) int {
-	if len(ts.positions) == 0 {
-		return fallback
-	}
-	return ts.positions[0]
 }
 
 // newTimeSets returns the connected sets of groups over shared indexes, in the order of
