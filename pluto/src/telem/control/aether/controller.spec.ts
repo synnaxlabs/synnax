@@ -521,6 +521,61 @@ describe("control/aether/Controller", SUITE, () => {
       .toEqual(1);
   });
 
+  it("should write two channels on one index together and refuse one alone", async () => {
+    const a = await createIndexed();
+    const b = await client.channels.create({
+      name: `control_data_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      index: a.index,
+    });
+    const { controller, source } = await setup([a.key, b.key]);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.create(control.setChannelValue({ channel: b.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [a.key]: [1], [b.key]: [2] });
+    await expect
+      .poll(async () => (await client.read(TimeRange.MAX, b.key)).length, POLL)
+      .toEqual(1);
+    // The Core refuses the write after it returns, so a later write reports it.
+    await expect
+      .poll(async () => {
+        try {
+          await controller.set({ [a.key]: [3] });
+          return "";
+        } catch (e) {
+          return String(e);
+        }
+      }, POLL)
+      .toContain("exactly one series");
+  });
+
+  it("should stamp writes later across a handoff from another writer", async () => {
+    const ch = await createIndexed();
+    const other = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: [ch.key],
+      timeGroups: [[ch.key]],
+      arrivalTimed: true,
+    });
+    await other.write(ch.key, [1]);
+    await other.close();
+    const { controller, source } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [ch.key]: [2] });
+    await expect
+      .poll(async () => (await client.read(TimeRange.MAX, ch.index)).length, POLL)
+      .toEqual(2);
+    const [first, second] = Array.from(
+      await client.read(TimeRange.MAX, ch.index),
+      (t) => BigInt(t as bigint),
+    );
+    expect(second).toBeGreaterThan(first);
+    expect(Array.from(await client.read(TimeRange.MAX, ch.key))).toEqual([1, 2]);
+  });
+
   it("should reopen the writer and replay the write on a closed stream", async () => {
     const ch = await createIndexed();
     const { openWriter, openCount, writeCount } = interceptWrites((attempt) =>

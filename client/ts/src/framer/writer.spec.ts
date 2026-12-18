@@ -222,6 +222,45 @@ describe("Writer", () => {
         data.write(now, new Float64Array([1]), { time: [now], arrivalTimed: true }),
       ).rejects.toThrow("takes its time on arrival");
     });
+
+    describe("one-call writes on a range", () => {
+      const rangeAt = async (first: number) =>
+        await client.ranges.create({
+          name: id.create(),
+          timeRange: new TimeRange(TimeStamp.seconds(first), TimeStamp.MAX),
+        });
+
+      test("should store one channel at its time option", async () => {
+        const [, data] = await newIndexedPair(client);
+        const rng = await rangeAt(1);
+        await rng.write(data.key, new Float64Array([1, 2]), { time: stamps(1, 2) });
+        expect(await timesOf(data)).toEqual(stamps(1, 2));
+      });
+
+      test("should store a record at its time", async () => {
+        const [, data] = await newIndexedPair(client);
+        const rng = await rangeAt(1);
+        await rng.write({ time: stamps(1, 2), [data.key]: [1, 2] });
+        expect(await timesOf(data)).toEqual(stamps(1, 2));
+      });
+
+      test("should store a list with its index channel, with no options", async () => {
+        const [index, data] = await newIndexedPair(client);
+        const rng = await rangeAt(1);
+        await rng.write([index.key, data.key], [stamps(1, 2), [1, 2]]);
+        expect(await timesOf(data)).toEqual(stamps(1, 2));
+      });
+
+      test("should stamp one channel that is timed on arrival", async () => {
+        const [, data] = await newIndexedPair(client);
+        const before = TimeStamp.now();
+        const rng = await rangeAt(1);
+        await rng.write(data.key, new Float64Array([1, 2]), { arrivalTimed: true });
+        const [first, last] = await timesOf(data);
+        expect(first).toBeGreaterThanOrEqual(before.valueOf());
+        expect(last).toBeGreaterThan(first);
+      });
+    });
   });
 
   describe("Writer", () => {

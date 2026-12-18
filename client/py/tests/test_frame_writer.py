@@ -253,6 +253,52 @@ class TestTimeGroups:
         assert _times(client, derived) == [int(t) for t in stamps]
         assert list(derived.read(sy.TimeRange.MAX)) == [2.0, 4.0, 6.0]
 
+    @pytest.mark.asyncio
+    async def test_arrival_timed_async(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should stamp the writes of an async arrival_timed writer on arrival, and
+        refuse a time that a script gives."""
+        _, data = indexed_pair
+        before = sy.Timestamp.now()
+        async with await client.open_async_writer(
+            before, data.key, arrival_timed=True
+        ) as w:
+            await w.write(data.key, [1.0, 2.0])
+            await w.commit()
+        after = sy.Timestamp.now()
+        first, last = _times(client, data)
+        assert int(before) <= first < last <= int(after)
+        with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
+            async with await client.open_async_writer(
+                sy.Timestamp.now(), data.key, arrival_timed=True
+            ) as w:
+                await w.write({"time": [sy.Timestamp.now()], data.key: [3.0]})
+                await w.commit()
+
+    @pytest.mark.asyncio
+    async def test_time_of_async(self, client: sy.Synnax) -> None:
+        """Should store the samples of an async time_of writer at the stamps of the
+        source channel, and refuse a time that a script gives."""
+        idx, source = create_indexed(client, sy.DataType.FLOAT64)
+        stamps = seconds_linspace(1, count=2)
+        client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0]})
+        derived = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
+        )
+        async with await client.open_async_writer(
+            stamps[0], derived.key, time_of=source.key
+        ) as w:
+            await w.write(derived.key, [3.0, 4.0])
+            await w.commit()
+        assert _times(client, derived) == [int(t) for t in stamps]
+        with pytest.raises(sy.ValidationError, match="takes its time from"):
+            async with await client.open_async_writer(
+                stamps[0], derived.key, time_of=source.key
+            ) as w:
+                await w.write({"time": stamps, derived.key: [5.0, 6.0]})
+                await w.commit()
+
     def test_one_channel_with_time(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
