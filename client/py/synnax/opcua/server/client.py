@@ -55,9 +55,11 @@ class Client:
     """Creates, retrieves, dispatches to, and deletes OPC UA servers."""
 
     _client: UnaryClient
-    _tasks: task.Client
+    _tasks: task.Client | None
 
-    def __init__(self, *, client: UnaryClient, tasks: task.Client) -> None:
+    def __init__(
+        self, *, client: UnaryClient, tasks: task.Client | None = None
+    ) -> None:
         self._client = client
         self._tasks = tasks
 
@@ -259,7 +261,10 @@ class Client:
             UA scan task.
         :raises RuntimeError: If the Driver cannot browse the node.
         :raises TimeoutError: If the Driver does not answer in time.
+        :raises ValueError: If the client was built without the task client.
         """
+        if self._tasks is None:
+            raise ValueError("browse needs a client built with the task client")
         if not isinstance(server, Server):
             server = self.retrieve(server)
         scan = self._tasks.retrieve(type=SCAN_TYPE, rack=server.rack, one=True)
