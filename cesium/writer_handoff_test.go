@@ -452,12 +452,12 @@ var _ = Describe("Handoff", func() {
 	DescribeTable("Should refuse a handoff that changes the writer",
 		func(
 			ctx SpecContext,
-			change func(cfg *cesium.WriterConfig),
+			change func(ctx SpecContext, cfg *cesium.WriterConfig),
 			refusal types.GomegaMatcher,
 		) {
 			first := committedFirst(ctx, clock, data)
 			cfg := next(clock, data)
-			change(&cfg)
+			change(ctx, &cfg)
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
 			Expect(db.Handoff(ctx, first, w)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -469,13 +469,25 @@ var _ = Describe("Handoff", func() {
 			Expect(stored(ctx, data)).To(Equal(int64(4)))
 		},
 		Entry("to a writer that does not write the clock",
-			func(cfg *cesium.WriterConfig) {
+			func(_ SpecContext, cfg *cesium.WriterConfig) {
 				cfg.Channels = []cesium.ChannelKey{data}
 			},
 			MatchError(ContainSubstring("writes that clock")),
 		),
+		Entry("to a writer of another clock",
+			func(ctx SpecContext, cfg *cesium.WriterConfig) {
+				other := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key:      other,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				})).To(Succeed())
+				cfg.Clock, cfg.Channels = other, []cesium.ChannelKey{other}
+			},
+			MatchError(ContainSubstring("writes that clock")),
+		),
 		Entry("to a writer that does not store samples",
-			func(cfg *cesium.WriterConfig) { cfg.Unstored = true },
+			func(_ SpecContext, cfg *cesium.WriterConfig) { cfg.Unstored = true },
 			MatchError(ContainSubstring("keeps whether it stores samples")),
 		),
 	)

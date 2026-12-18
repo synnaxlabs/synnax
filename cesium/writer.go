@@ -25,8 +25,6 @@ import (
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
 // break it.
 type Writer struct {
-	// cfg is the configuration that the writer opened with.
-	cfg WriterConfig
 	// idx writes the clock of the writer and the channels it times.
 	idx *idxWriter
 	// autoCommit commits each Write right after it writes.
