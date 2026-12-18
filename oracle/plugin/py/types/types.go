@@ -1708,8 +1708,15 @@ func pyDefaultLiteral(
 	case resolution.ValueKindArray:
 		elem := pyArrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
+		wrapper := resolveDistinctWrapper(elem, table, data)
 		for _, el := range val.Elements {
-			parts = append(parts, pyDefaultLiteral(elem, el, table, data))
+			part := pyDefaultLiteral(elem, el, table, data)
+			if wrapper != "" && (el.Kind == resolution.ValueKindInt ||
+				el.Kind == resolution.ValueKindFloat ||
+				el.Kind == resolution.ValueKindString) {
+				part = wrapper + "(" + part + ")"
+			}
+			parts = append(parts, part)
 		}
 		if _, fixed := resolution.ArraySize(typeRef, table); !fixed {
 			return "[" + strings.Join(parts, ", ") + "]"

@@ -3944,6 +3944,30 @@ var _ = Describe("TS Types Plugin", func() {
 			)
 
 			It(
+				"Should construct telem instances for the elements of an array default",
+				func() {
+					source := `
+					import "schemas/telem"
+
+					@ts output "out"
+
+					Config struct {
+						windows telem.TimeSpan[] = [100, 0]
+						rates   telem.Rate[] = [10, 2.5]
+					}
+				`
+					resp := MustGenerate(source, "config", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").
+						ToContain(
+							`windows: telem.timeSpanZ.array()`+
+								`.default([new TimeSpan(100), TimeSpan.ZERO])`,
+							`rates: telem.rateZ.array()`+
+								`.default([new Rate(10), new Rate(2.5)])`,
+						)
+				},
+			)
+
+			It(
 				"Should emit a plain number default when a telem field is overridden to number",
 				func() {
 					source := `
