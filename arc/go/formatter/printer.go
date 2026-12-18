@@ -96,9 +96,9 @@ func newPrinter() *printer {
 func (p *printer) print(tokens []antlr.Token) string {
 	visibleTokens, comments := p.separateTokens(tokens)
 	visibleTokens = dropEmptyImports(visibleTokens)
-	visibleTokens = reorderAuthorityEntries(visibleTokens, comments)
 	p.allComments = comments
-	commentAttacher := newCommentAttacher(comments)
+	commentAttacher := newCommentAttacher(visibleTokens, comments)
+	visibleTokens = reorderAuthorityEntries(visibleTokens)
 
 	for i, tok := range visibleTokens {
 		if tok.GetTokenType() == antlr.TokenEOF {
@@ -112,12 +112,9 @@ func (p *printer) print(tokens []antlr.Token) string {
 		if p.shouldAddTrailingComma(tok, i, visibleTokens) {
 			p.emitChar(",")
 		}
-		if p.isLastTokenOnLine(tok, i, visibleTokens) {
-			trailing := commentAttacher.getTrailingComment(tok)
-			if trailing != nil {
-				p.pendingTrailingComment = " " + strings.TrimSpace(trailing.GetText())
-				p.prevLine = lastLine(trailing)
-			}
+		if trailing := commentAttacher.getTrailingComment(tok); trailing != nil {
+			p.pendingTrailingComment = " " + strings.TrimSpace(trailing.GetText())
+			p.prevLine = lastLine(trailing)
 		}
 		p.prevToken = tok
 	}
@@ -135,11 +132,7 @@ func (p *printer) print(tokens []antlr.Token) string {
 	return out + "\n"
 }
 
-func (p *printer) isLastTokenOnLine(
-	tok antlr.Token,
-	idx int,
-	tokens []antlr.Token,
-) bool {
+func isLastTokenOnLine(tok antlr.Token, idx int, tokens []antlr.Token) bool {
 	if idx+1 >= len(tokens) {
 		return true
 	}
@@ -282,7 +275,11 @@ func (p *printer) emitToken(
 	leadingComments := ca.getLeadingComments(tok)
 	hasLeadingComments := len(leadingComments) > 0
 
-	if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
+	if hasLeadingComments && !p.atLineStart && p.inAuthorityParenContext() {
+		// Reordered entries break the source line order, so a comment above an
+		// entry always starts a new line.
+		p.writeNewline()
+	} else if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
 		switch {
 		case p.inAuthorityParenContext():
 			// Skip general newline handling inside authority blocks;
@@ -1411,9 +1408,7 @@ type authorityEntry struct {
 //	    valve 100
 //	    vent 150
 //	)
-//
-// A block that holds comments keeps its order, as comments attach to entries by line.
-func reorderAuthorityEntries(tokens, comments []antlr.Token) []antlr.Token {
+func reorderAuthorityEntries(tokens []antlr.Token) []antlr.Token {
 	result := make([]antlr.Token, 0, len(tokens))
 	for i := 0; i < len(tokens); i++ {
 		result = append(result, tokens[i])
@@ -1427,11 +1422,7 @@ func reorderAuthorityEntries(tokens, comments []antlr.Token) []antlr.Token {
 			end++
 		}
 		result = append(result, tokens[i+1])
-		block := tokens[i+2 : end]
-		if !hasCommentAfter(comments, tokens[i+1], tokens[end:]) {
-			block = defaultEntriesFirst(block)
-		}
-		result = append(result, block...)
+		result = append(result, defaultEntriesFirst(tokens[i+2:end])...)
 		// The next pass appends the closing paren.
 		i = end - 1
 	}
@@ -1468,17 +1459,4 @@ func defaultEntriesFirst(block []antlr.Token) []antlr.Token {
 		}
 	}
 	return ordered
-}
-
-// hasCommentAfter reports whether a comment starts after open and before the first of
-// rest, or anywhere after open when rest is empty.
-func hasCommentAfter(
-	comments []antlr.Token,
-	open antlr.Token,
-	rest []antlr.Token,
-) bool {
-	return slices.ContainsFunc(comments, func(c antlr.Token) bool {
-		return c.GetStart() > open.GetStop() &&
-			(len(rest) == 0 || c.GetStart() < rest[0].GetStart())
-	})
 }

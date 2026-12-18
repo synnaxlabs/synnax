@@ -1201,14 +1201,39 @@ var _ = Describe("Formatter", func() {
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
 		),
 		Entry(
-			"keeps the trailing comments of entries on their lines",
-			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)",
-			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)\n",
+			"comment on its own line between entries",
+			"authority (\n    valve 100\n    // vent note\n    vent 150\n)",
+			"authority (\n    valve 100\n    // vent note\n    vent 150\n)\n",
 		),
 		Entry(
-			"keeps the trailing comment of the default entry on its line",
+			"comment on its own line after the last entry",
+			"authority (\n    valve 100\n    // end\n)",
+			"authority (\n    valve 100\n    // end\n)\n",
+		),
+		Entry(
+			"comment between entries stays with its entry when a default moves up",
+			"authority (\n    valve 100\n    // vent note\n    vent 150\n    200\n)",
+			"authority (\n    200\n    valve 100\n    // vent note\n    vent 150\n)\n",
+		),
+		Entry(
+			"comment above the first entry stays with it when a default moves up",
+			"authority (\n    // valve note\n    valve 100\n    200\n)",
+			"authority (\n    200\n    // valve note\n    valve 100\n)\n",
+		),
+		Entry(
+			"comment above a default entry moves up with it",
+			"authority (\n    valve 100\n    // default note\n    200\n)",
+			"authority (\n    // default note\n    200\n    valve 100\n)\n",
+		),
+		Entry(
+			"trailing comment on a default entry moves up with it",
 			"authority (\n    valve 100\n    200 // default note\n)",
-			"authority (\n    valve 100\n    200 // default note\n)\n",
+			"authority (\n    200 // default note\n    valve 100\n)\n",
+		),
+		Entry(
+			"trailing comments stay with their entries when a default moves up",
+			"authority (\n    valve 100 // valve note\n    vent 50 // vent note\n    200\n)",
+			"authority (\n    200\n    valve 100 // valve note\n    vent 50 // vent note\n)\n",
 		),
 		Entry(
 			"default already at top stays",
