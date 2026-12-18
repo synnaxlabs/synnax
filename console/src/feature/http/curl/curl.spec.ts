@@ -75,6 +75,15 @@ describe("Curl.parse", () => {
     });
   });
 
+  it("should keep the Content-Type that curl gives the body apart", () => {
+    const { request } = Curl.parse(createServer(), "curl -d x=1 http://192.168.1.20/a");
+    expect(request).toMatchObject({
+      headers: [],
+      body: "x=1",
+      contentType: "application/x-www-form-urlencoded",
+    });
+  });
+
   it("should take the path under the base path of the server", () => {
     const server = createServer({
       address: { host: "plc.local", port: 8443 },
@@ -297,6 +306,15 @@ describe("Curl.format", () => {
     });
     expect(command).toContain("-H 'content-type: text/plain'");
     expect(command).not.toContain("application/json");
+  });
+
+  it("should send the contentType of a request with no Content-Type header", () => {
+    const command = Curl.format(createServer(), {
+      ...request,
+      contentType: "text/csv",
+    });
+    expect(command).toContain("-H 'Content-Type: text/csv'");
+    expect(command).not.toContain("Content-Type: application/json");
   });
 
   it("should send a GET to the base URL with no path", () => {

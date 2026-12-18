@@ -14,9 +14,15 @@ export interface Command {
   method: http.Method;
   /** url always has a scheme. curl takes http when the command gives none. */
   url: string;
+  /** headers hold each header that curl sends, except contentType. */
   headers: http.Header[];
   /** body is empty when the command sends none. */
   body: string;
+  /**
+   * contentType is the Content-Type that curl gives the body when no -H gives or
+   * removes one, as for -d and --json. It is absent when curl gives none.
+   */
+  contentType?: string;
   /** user holds the credentials of -u, as user:password. */
   user?: string;
   /**
@@ -32,6 +38,8 @@ export interface CrudeCommand {
   url: string;
   headers?: http.Header[];
   body?: string;
+  /** contentType goes out as a Content-Type header when headers hold none. */
+  contentType?: string;
   user?: string;
 }
 
@@ -284,8 +292,9 @@ export const isProgram = (word: string): boolean => /(^|\/)curl(\.exe)?$/i.test(
 /**
  * Parses a curl command, as device docs give it, into the request that it sends. The
  * command can span lines joined by a backslash, a caret, or a backtick, and can quote
- * words as a POSIX shell does. The headers include those that curl adds, such as the
- * Content-Type of a body, unless a -H gives or removes them.
+ * words as a POSIX shell does. The headers include those that curl adds, unless a -H
+ * gives or removes them. The Content-Type that curl adds for the body is apart from
+ * the headers, so a caller that drops the body can drop it too.
  * @throws {Error} if the command is not a curl command, has an option that it cannot
  * read, reads a file, or has no URL or more than one.
  */
@@ -428,11 +437,13 @@ export const parseCommand = (command: string): Command => {
   if (urls.length > 1) throw new Error("The command has more than one URL");
   let url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(target) ? target : `http://${target}`;
   let body = data.join("&");
+  let contentType = implied.get("content-type")?.value;
+  implied.delete("content-type");
   if (get && body !== "") {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
     body = "";
-  } else if (form && !implied.has("content-type"))
-    imply("Content-Type", "application/x-www-form-urlencoded");
+  } else if (form) contentType ??= "application/x-www-form-urlencoded";
+  if (given.has("content-type")) contentType = undefined;
   for (const [name, header] of implied) if (!given.has(name)) headers.push(header);
   // curl sends POST when the command gives any data option, even an empty one.
   if (method == null)
@@ -446,6 +457,7 @@ export const parseCommand = (command: string): Command => {
     url,
     headers,
     body,
+    ...(contentType == null ? {} : { contentType }),
     ...(user == null ? {} : { user }),
     ...(rest === "" ? {} : { rest }),
   };
@@ -461,10 +473,16 @@ const quote = (word: string): string =>
 export const formatCommand = ({
   method = "GET",
   url,
-  headers = [],
+  headers: given = [],
   body = "",
+  contentType,
   user,
 }: CrudeCommand): string => {
+  const typed = given.some((h) => h.name.toLowerCase() === "content-type");
+  const headers =
+    contentType == null || typed
+      ? given
+      : [...given, { name: "Content-Type", value: contentType }];
   const first = ["curl"];
   if (method === "HEAD") first.push("--head");
   else if (method !== "GET" || body !== "") first.push("-X", method);

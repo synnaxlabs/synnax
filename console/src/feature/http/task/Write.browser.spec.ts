@@ -775,6 +775,24 @@ describe("cURL", () => {
       expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
         method: "PATCH",
         path: "/speed",
+        headers: [],
+      }),
+    );
+  });
+
+  it("should keep the Content-Type that a cURL command gives with -H", async () => {
+    const { draft } = await renderCapturing();
+    await addEndpoint();
+    pasteText(
+      screen.getByLabelText(/^Path/),
+      `curl -X PUT https://api.example.com/speed \\
+        -H 'Content-Type: application/json' -d '{"rpm":10}'`,
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+        method: "PUT",
+        path: "/speed",
+        headers: [{ name: "Content-Type", value: "application/json" }],
       }),
     );
   });

@@ -108,7 +108,7 @@ const IdempotentField = ({ path }: { path: deep.Path<WriteEndpoint> }) => {
 const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
   const ctx = PForm.useContext();
   const isPreview = Task.useIsPreview();
-  const handlePaste = Curl.usePaste(server, ({ body, ...req }) => {
+  const handlePaste = Curl.usePaste(server, ({ body, contentType: _, ...req }) => {
     if (!WRITE_METHODS.has(req.method))
       throw new Error(
         `A write endpoint sends POST, PUT, or PATCH, and the command sends ${req.method}.`,

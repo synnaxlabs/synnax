@@ -1527,7 +1527,11 @@ describe("cURL", () => {
       ),
     );
     await waitFor(async () =>
-      expect((await retrieveEndpoints(draft.key))[0].path).toBe("/data"),
+      expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
+        path: "/data",
+        headers: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }],
+        body: "x=1",
+      }),
     );
     expect(JSON.stringify(await retrieveEndpoints(draft.key))).not.toContain("hunter2");
   });
@@ -1589,6 +1593,7 @@ describe("cURL", () => {
       expect((await retrieveEndpoints(draft.key))[0]).toMatchObject({
         method: "GET",
         path: "/a",
+        headers: [],
         body: "",
       }),
     );

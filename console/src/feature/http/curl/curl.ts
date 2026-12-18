@@ -19,6 +19,11 @@ export interface Request {
   queryParams: xhttp.QueryParam[];
   headers: xhttp.Header[];
   body: string;
+  /**
+   * contentType is the Content-Type of the body when headers hold none. An endpoint
+   * that drops the body drops it too.
+   */
+  contentType?: string;
 }
 
 /** A change that an import made to the command, which the user must know of. */
@@ -211,10 +216,15 @@ export const parse = (server: Server, command: string): Imported => {
       description: `The command sends to ${url.origin}${url.pathname}, and ${server.name} is at ${baseURL(server)}. The endpoint uses the path of the command. To send to the address of the command, change the server.`,
     });
   }
-  return {
-    request: { method: req.method, path, queryParams, headers, body: req.body },
-    notes,
+  const request: Request = {
+    method: req.method,
+    path,
+    queryParams,
+    headers,
+    body: req.body,
   };
+  if (req.contentType != null) request.contentType = req.contentType;
+  return { request, notes };
 };
 
 const AUTH_PLACEHOLDERS = {
@@ -242,7 +252,8 @@ const encodeParam = ({ parameter, value }: xhttp.QueryParam): string =>
 /**
  * @returns a cURL command that sends the request of an endpoint to the server. The
  * command holds no secret of the server: a placeholder such as <TOKEN> stands for it.
- * A body with no Content-Type header gets application/json, as the Driver sends it.
+ * A body with no Content-Type header or contentType gets application/json, as the
+ * Driver sends it.
  */
 export const format = (server: Server, req: Request): string => {
   const headers = [...req.headers];
@@ -261,7 +272,10 @@ export const format = (server: Server, req: Request): string => {
     req.body !== "" &&
     !headers.some(({ name }) => name.toLowerCase() === "content-type")
   )
-    headers.push({ name: "Content-Type", value: "application/json" });
+    headers.push({
+      name: "Content-Type",
+      value: req.contentType ?? "application/json",
+    });
   const [path, query] = joinPath(baseURL(server), req.path);
   const queries = [query, ...params].filter((q) => q !== "");
   const url = queries.length === 0 ? path : `${path}?${queries.join("&")}`;

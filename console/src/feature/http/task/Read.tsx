@@ -134,7 +134,7 @@ const RequestSection: FC<RequestSectionProps> = ({
   const ctx = PForm.useContext();
   const method = PForm.useFieldValue(path.method);
   const isPreview = Task.useIsPreview();
-  const handlePaste = Curl.usePaste(server, (req) => {
+  const handlePaste = Curl.usePaste(server, ({ contentType, ...req }) => {
     if (!READ_METHODS.has(req.method))
       throw new Error(
         `A read endpoint sends GET or POST, and the command sends ${req.method}.`,
@@ -146,10 +146,15 @@ const RequestSection: FC<RequestSectionProps> = ({
         message: "Left out body of cURL command",
         description: "A GET request sends no body. To send the body, use POST.",
       });
+    const post = req.method === "POST";
     ctx.set(path, {
       ...ctx.get(path).value,
       ...req,
-      body: req.method === "POST" ? req.body : "",
+      headers:
+        post && contentType != null
+          ? [...req.headers, { name: "Content-Type", value: contentType }]
+          : req.headers,
+      body: post ? req.body : "",
     });
     return notes;
   });
