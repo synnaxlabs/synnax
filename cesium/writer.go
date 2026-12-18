@@ -344,12 +344,13 @@ func (w *Writer) commitGroups(
 // each channel that it does not skip from the first on, as far as the clock stamps
 // them, and keeps the rest for a later commit. With none of them stamped, it returns as
 // with nothing to commit. When the clock does not stamp the start of the writer yet,
-// the first sample takes the next alignment of the writer of the clock whose claim
-// holds the start, and a commit stores no sample until the clock stamps the start
-// there. With no such writer, the samples of each write until one finds the stamp of
-// the start or such a writer stream with an alignment that is never stored, and never
-// store. The commit fails when the start lies inside the stamps of the clock and is not
-// a stamp.
+// the first sample takes the alignment of the stamp that equals the start among the
+// stamps that the writer of the clock whose claim holds the start wrote and did not
+// commit, or else the next alignment of that writer, and a commit stores no sample
+// until the clock stamps the start there. With no such writer, the samples of each
+// write until one finds the stamp of the start or such a writer stream with an
+// alignment that is never stored, and never store. The commit fails when the start lies
+// inside the stamps of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

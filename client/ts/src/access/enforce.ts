@@ -45,15 +45,10 @@ const retrievesOwn = (
  * @returns true if the request is allowed, false otherwise
  *
  * @remarks
- * A request is allowed when:
- * - For each requested object, check if any policy allows the action
- * - A subject can always retrieve its own record and the policies of its role
- * - A policy allows an action if:
- *   1. The policy's actions include the requested action or "all"
- *   2. The policy's objects include the requested object, either:
- *      - Type-level match: policy object has empty key and matching type
- *      - Instance-level match: policy object has matching type and key
- * - ALL requested objects must be allowed for the request to succeed
+ * A request is allowed only when a policy allows the action on each requested object. A
+ * policy allows it when its actions include the requested action, and one of its
+ * objects has the type of the requested object and either an empty key or the same key.
+ * A subject can always retrieve its own record and the policies of its role.
  */
 export const allowRequest = (req: Request, policies: policy.Policy[]): boolean => {
   const objs = array.toArray(req.objects);

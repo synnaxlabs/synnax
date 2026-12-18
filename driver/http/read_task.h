@@ -60,17 +60,22 @@ class ReadTaskSource : public common::Source {
     /// @brief keys holds each channel that the readers write.
     std::vector<synnax::channel::Key> keys;
     common::SoftwareTimedSampleClock sample_clock;
+    /// @brief how long an index field may stop increasing before a read warns.
+    x::telem::TimeSpan stalled_warning_delay;
 
 public:
     /// @param cfg the read task configuration.
     /// @param processor the shared HTTP processor for executing requests.
     /// @param requests pre-built requests (one per endpoint).
     /// @param readers the readers of the responses (one per endpoint).
+    /// @param stalled_warning_delay how long the timestamps of an index field may stay
+    /// at or before the last one written before a read warns that it drops them.
     ReadTaskSource(
         ReadTaskConfig cfg,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
-        Readers readers
+        Readers readers,
+        x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY
     );
 
     /// @brief returns the writer configuration for the task.
@@ -79,7 +84,8 @@ public:
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
-    /// @brief reads data from the task.
+    /// @brief reads data from the task. An index field and the channels it indexes
+    /// take no sample when it is at or before the last timestamp the task wrote.
     /// @param breaker the breaker used to stop the read.
     /// @param frame the frame to write the data to.
     /// @returns the read result.

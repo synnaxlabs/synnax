@@ -2132,25 +2132,7 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}
 		for _, v := range vals {
-			member := v.IDENT().GetText()
-			if !form.Narrows() {
-				checkEnumValueKind(c, name, vals[0], v)
-			}
-			if bare := v.EQUALS() == nil; bare != form.Narrows() {
-				format := "enum %s: member %s needs a value"
-				if !bare {
-					format = "enum %s: member %s takes its value from the narrowed enum"
-				}
-				c.report(diagnostics.Errorf(v, format, name, member))
-			}
-			if form.Exclusion && v.EnumValueBody() != nil {
-				c.report(diagnostics.Errorf(
-					v,
-					"enum %s: omitted member %s takes no domains",
-					name,
-					member,
-				))
-			}
+			checkEnumMember(c, name, form, vals[0], v)
 			form.Values = append(form.Values, collectEnumValue(c, v))
 		}
 		for _, d := range body.AllDomain() {
@@ -2172,6 +2154,35 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// checkEnumMember reports member v of enum name when its value or body does not fit
+// form. first is the enum's first member.
+func checkEnumMember(
+	c *analysisCtx,
+	name string,
+	form resolution.EnumForm,
+	first, v parser.IEnumValueContext,
+) {
+	member := v.IDENT().GetText()
+	if !form.Narrows() {
+		checkEnumValueKind(c, name, first, v)
+	}
+	if bare := v.EQUALS() == nil; bare != form.Narrows() {
+		format := "enum %s: member %s needs a value"
+		if !bare {
+			format = "enum %s: member %s takes its value from the narrowed enum"
+		}
+		c.report(diagnostics.Errorf(v, format, name, member))
+	}
+	if form.Exclusion && v.EnumValueBody() != nil {
+		c.report(diagnostics.Errorf(
+			v,
+			"enum %s: omitted member %s takes no domains",
+			name,
+			member,
+		))
+	}
 }
 
 // checkEnumValueKind reports member v of enum name when its value is not of the same

@@ -9,7 +9,7 @@
 
 import { generateKeyPairSync, verify } from "node:crypto";
 
-import type { APIContext } from "astro";
+import type { APIContext, APIRoute } from "astro";
 import { expect } from "vitest";
 
 import type { Portal } from "@/portal";
@@ -22,7 +22,12 @@ import {
 import { type Audience, type Contact, memory as audience } from "@/server/audience";
 import { schema } from "@/server/db";
 import type { Memory } from "@/server/db/testutil";
-import { type Directory, memory as directory, type Records } from "@/server/directory";
+import {
+  type Directory,
+  memory as directory,
+  type Records,
+  type Team,
+} from "@/server/directory";
 import { local } from "@/server/license/sign";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { type Mailer, memory as mailer, type Message } from "@/server/mail";
@@ -46,17 +51,29 @@ export interface Harness {
   analytics: Analytics & { recorded: Session[]; captured: Capture[] };
   /** signIn makes later sessions resolve as the user, or as nobody for null. */
   signIn: (userID: string | null) => void;
+  /** addPerson adds a person in the teams to the directory, named name. */
+  addPerson: (userID: string, teams?: Team[], name?: string) => void;
+  /** call calls the route with a context built from args. */
+  call: (route: APIRoute, args?: ContextArgs) => Promise<Response>;
+}
+
+export interface HarnessConfig {
+  /** emailDomain is the domain of the email of each person addPerson adds. */
+  emailDomain?: string;
 }
 
 /** createHarness wires a portal whose clock reads {@link NOW}. */
-export const createHarness = (store: Memory): Harness => {
+export const createHarness = (
+  store: Memory,
+  { emailDomain = "example.com" }: HarnessConfig = {},
+): Harness => {
   const dir = directory();
   const mail = mailer();
   const list = audience();
   const notes = slack();
   const sessions = analytics();
   let userID: string | null = null;
-  return {
+  const harness: Harness = {
     store,
     directory: dir,
     mail,
@@ -66,6 +83,12 @@ export const createHarness = (store: Memory): Harness => {
     signIn: (id) => {
       userID = id;
     },
+    addPerson: (id, teams = [], name = id) => {
+      dir.people[id] = { email: `${id}@${emailDomain}`, name };
+      dir.members[id] = teams;
+    },
+    call: async (route, args = {}) =>
+      await route(createAPIContext(harness.portal, args)),
     portal: {
       store,
       signer: local(privateKey, "test"),
@@ -83,6 +106,7 @@ export const createHarness = (store: Memory): Harness => {
       now: () => NOW,
     },
   };
+  return harness;
 };
 
 /**

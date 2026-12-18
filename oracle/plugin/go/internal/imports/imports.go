@@ -11,7 +11,9 @@
 package imports
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -117,12 +119,7 @@ func (m *Manager) HasImports() bool {
 
 // ExternalImports returns sorted external import paths.
 func (m *Manager) ExternalImports() []string {
-	result := make([]string, 0, len(m.external))
-	for imp := range m.external {
-		result = append(result, imp)
-	}
-	sort.Strings(result)
-	return result
+	return slices.Sorted(maps.Keys(m.external))
 }
 
 // stdlib reports whether an import path belongs to the standard library: its first

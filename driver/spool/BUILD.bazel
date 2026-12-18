@@ -53,6 +53,7 @@ cc_test(
         "//driver/journal",
         "//x/cpp/fs",
         "//x/cpp/fs:file",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
         "@googletest//:gtest_main",

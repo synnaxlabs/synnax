@@ -38,6 +38,23 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Version uint16
+	// Threshold is the share of the length of a sealed segment of Version that a
+	// rewrite must free for the segment to be a candidate of it, at most 1. Zero names
+	// no candidate.
+	//
+	// [OPTIONAL]
+	Threshold float32
+	// Block is the stream bytes of a block of a segment. A rewrite pads its output to
+	// whole blocks, and a candidate of encoding as progressions holds 2 blocks or more
+	// live. Zero pads nothing and names no candidate of encoding.
+	//
+	// [OPTIONAL]
+	Block uint32
+	// EntryLimit is the most bytes of a log entry. A segment is a candidate only when
+	// the entry of its Replace, with the Create of the new segment, fits in it.
+	//
+	// [REQUIRED] when Threshold is above zero.
+	EntryLimit int64
 	// Append queues an entry for the log and returns at once. The state appends a
 	// Reserve with it before it gives out a value above the durable limit.
 	//
@@ -132,6 +149,12 @@ func (c Config) validate() error {
 		"must not be negative",
 	)
 	v.Ternary("open_pointers", c.OpenPointers < 0, "must not be negative")
+	v.Ternary("threshold", c.Threshold < 0 || c.Threshold > 1, "must be in [0, 1]")
+	v.Ternary(
+		"entry_limit",
+		c.Threshold > 0 && c.EntryLimit <= 0,
+		"must be positive when threshold is set",
+	)
 	return v.Error()
 }
 
@@ -180,6 +203,8 @@ type State struct {
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
 	deletes []*Delete
+	// rep is the Replace whose entry is in the log, or nil.
+	rep *replacing
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -203,7 +228,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	}
 	s := &State{
 		cfg:     cfg,
-		core:    newCore(cfg.Versions),
+		core:    newCore(cfg),
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
@@ -455,6 +480,7 @@ func (r *durableRequest) run(s *State) {
 	}
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
+	s.endReplace(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}

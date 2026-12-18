@@ -87,6 +87,26 @@ func run(program string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// recentLogs returns the last 10 warnings and errors of the service, from logFile, or
+// from journald when logFile is empty.
+func recentLogs(logFile string) ([]string, error) {
+	if logFile != "" {
+		return readRecentLogs(logFile, 10)
+	}
+	out, err := run(
+		"journalctl",
+		"--unit", name,
+		"--grep", "WARN|ERROR|FATAL|PANIC",
+		"--lines", "10",
+		"--output", "cat",
+		"--no-pager",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), nil
+}
+
 // show returns the given properties of the service.
 func show(properties ...string) (map[string]string, error) {
 	out, err := run(

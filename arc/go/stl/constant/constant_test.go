@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -49,7 +50,7 @@ func newConstState(ctx SpecContext) *node.ProgramState {
 		}},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diagnostics.Ok()).To(BeTrue())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(analyzed))
 }
 
@@ -258,7 +259,7 @@ var _ = Describe("Constant", func() {
 				},
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(inter))
 			cfg := node.Config{
 				Node:  constantNode(types.I64(), int64(999)),
