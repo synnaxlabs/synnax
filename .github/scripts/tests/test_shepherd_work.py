@@ -70,6 +70,8 @@ class Harness:
         self.ok()
         self.runs()
         self.gate("success")
+        self.group_gate("success")
+        self.group_gate("success", sha="old")
         self.codeql(check="success")
         self.graphql()
         self.comments()
@@ -89,6 +91,7 @@ class Harness:
         *conclusions: str | None,
         groups: tuple[str, ...] = (),
         status: str = "completed",
+        shas: tuple[str, ...] = (),
     ) -> None:
         """Serves the CI and CodeQL runs on the head, then the merge group runs."""
         runs = [
@@ -96,7 +99,12 @@ class Harness:
             for i, c in enumerate(conclusions)
         ]
         runs += [
-            {"id": 9 + i, "conclusion": c, "head_branch": QUEUE_BRANCH}
+            {
+                "id": 9 + i,
+                "conclusion": c,
+                "head_branch": QUEUE_BRANCH,
+                "head_sha": shas[i] if shas else "group",
+            }
             for i, c in enumerate(groups)
         ]
         self.gh.serve("api */actions/*", {"workflow_runs": runs})
@@ -137,6 +145,12 @@ class Harness:
         for ref, numbers in (("refs/pull/7/merge", pull), ("refs/heads/main", main)):
             alerts = [gate_alert(n) for n in numbers]
             self.gh.serve(f"api *ref={ref}*tool_name=CodeQL*", [alerts])
+
+    def group_gate(self, state: str, sha: str = "group") -> None:
+        """Serves the Review gate status of a merge group commit. It must be served
+        before the CodeQL check, whose pattern also matches."""
+        status = {"context": "Review gate", "state": state}
+        self.gh.serve(f"api */commits/{sha}/status", {"statuses": [status]})
 
     def ok(self, conclusion: str | None = None) -> None:
         jobs = [{"name": "OK", "conclusion": conclusion}]
@@ -315,6 +329,35 @@ class TestShepherdWork:
         gh.runs("success", groups=("cancelled", "failure"))
         gh.removed(at="2026-01-01T13:00:00Z")
         assert gh.run() == ["queue 10"]
+
+    def test_should_report_a_removal_by_the_review_gate_alone(
+        self, gh: Harness
+    ) -> None:
+        gh.runs("success", groups=("cancelled",))
+        gh.group_gate("failure")
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue-gate"]
+
+    def test_should_report_a_failed_run_over_a_failed_review_gate(
+        self, gh: Harness
+    ) -> None:
+        gh.runs("success", groups=("cancelled", "failure"))
+        gh.group_gate("failure")
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue 10"]
+
+    def test_should_judge_only_the_newest_group(self, gh: Harness) -> None:
+        """Should report a CI break of a requeued group as a removal, though an
+        older group failed its Review gate."""
+        gh.group_gate("failure", sha="old")
+        gh.runs("success", groups=("cancelled", "cancelled"), shas=("group", "old"))
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue 9"]
+
+    def test_should_name_the_failed_run_of_the_newest_group(self, gh: Harness) -> None:
+        gh.runs("success", groups=("cancelled", "failure"), shas=("group", "old"))
+        gh.removed(at="2026-01-01T13:00:00Z")
+        assert gh.run() == ["queue 9"]
 
     def test_should_report_a_queue_removal_without_a_merge_group_run(
         self, gh: Harness

@@ -246,7 +246,7 @@ func decodeTagged[T ~string](dec *msgpack.Decoder, key string) ([]byte, T, error
 		return nil, "", err
 	}
 	var fields map[string]msgpack.RawMessage
-	if err = msgpack.Unmarshal(raw, &fields); err != nil {
+	if err := msgpack.Unmarshal(raw, &fields); err != nil {
 		return nil, "", err
 	}
 	var tag T

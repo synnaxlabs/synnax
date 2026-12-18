@@ -202,7 +202,7 @@ func (o *overrides) copy(
 	if !(c.Data.Scale > 0) {
 		c.Data.Scale = 1
 	}
-	if err = o.create(ctx, &c); err != nil {
+	if err := o.create(ctx, &c); err != nil {
 		return uuid.Nil(), err
 	}
 	o.copies[id] = c.Key

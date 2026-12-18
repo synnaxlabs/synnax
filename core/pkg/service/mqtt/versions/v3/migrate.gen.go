@@ -23,13 +23,19 @@ import (
 
 func autoMigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, error) {
 	device := migrateEdgeConfigDevice(ctx, old.Device)
+	tags, err := lo.MapErr(old.Tags, func(v v2.EdgeTag, _ int) (EdgeTag, error) {
+		return MigrateEdgeTag(ctx, v)
+	})
+	if err != nil {
+		return EdgeConfig{}, err
+	}
 	return EdgeConfig{
 		StartConfig: old.StartConfig,
 		Device:      device,
 		Group:       old.Group,
 		EdgeNode:    old.EdgeNode,
 		Authority:   old.Authority,
-		Tags:        old.Tags,
+		Tags:        tags,
 	}, nil
 }
 
@@ -60,6 +66,16 @@ func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfi
 		StartConfig: old.StartConfig,
 		Device:      device,
 		Targets:     targets,
+	}, nil
+}
+
+func autoMigrateEdgeTag(_ context.Context, old v2.EdgeTag) (EdgeTag, error) {
+	return EdgeTag{
+		Key:      old.Key,
+		Disabled: old.Disabled,
+		Name:     old.Name,
+		Channel:  old.Channel,
+		TagType:  old.TagType,
 	}, nil
 }
 
@@ -117,8 +133,6 @@ func autoMigrateWriteTarget(_ context.Context, old v2.WriteTarget) (WriteTarget,
 			Device:          variant.Device,
 			Tag:             variant.Tag,
 			TagType:         variant.TagType,
-			Channel:         variant.Channel,
-			Name:            variant.Name,
 		}}, nil
 	default:
 		return WriteTarget{}, errors.Newf("unknown WriteTarget variant %T", variant)

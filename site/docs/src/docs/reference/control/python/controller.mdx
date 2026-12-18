@@ -50,15 +50,16 @@ that do not exist, with no error.
 
 <Field.Item name="write" type="channels or None" required id="acquire-write">
 
-One channel or a list of channels to command, or `None`. The controller also writes
-their index channels.
+One channel or a list of channels to command, or `None`. The controller also takes
+control of their index channels.
 
 </Field.Item>
 
 <Field.Item name="write_authorities" type="int or list[int]" default="255" id="acquire-write_authorities">
 
-The authority on every `write` channel. Pass one value. For a different authority on
-each channel, call [`set_authority`](#set_authority) after `acquire`.
+The authority on the `write` channels: one value for all of them, or a list with one
+value for each channel, in the same order. An index channel that is not in `write` gets
+the highest authority of its data channels.
 
 </Field.Item>
 
@@ -101,16 +102,17 @@ The value for one channel. Leave it out with a dictionary.
 
 </Field.List>
 
-For each channel that has an index channel, `set` also writes the current time to the
-index. A dictionary sends every value in one write. Values are converted to the data
-type of the channel. If a different writer controls a channel, Synnax drops the value
-and `set` raises no error.
+The Core stamps each command when it arrives, so `set` takes no index channel. A
+dictionary sends every value in one write. Values are converted to the data type of the
+channel. If a different writer controls a channel, Synnax drops the value and `set`
+raises no error.
 
-| Raises           | When                                                    |
-| ---------------- | ------------------------------------------------------- |
-| `NotFoundError`  | A channel does not exist.                               |
-| `PathError`      | A channel is not in `write`. It is a `ValidationError`. |
-| `AssertionError` | `channel` is one channel and `value` is `None`.         |
+| Raises            | When                                                    |
+| ----------------- | ------------------------------------------------------- |
+| `NotFoundError`   | A channel does not exist.                               |
+| `ValidationError` | A channel is an index channel.                          |
+| `PathError`       | A channel is not in `write`. It is a `ValidationError`. |
+| `AssertionError`  | `channel` is one channel and `value` is `None`.         |
 
 The Core reports a write error after `set` returns. The next `set` raises the error, and
 the controller cannot write again.
