@@ -837,18 +837,28 @@ func segmentFile(name string) bool {
 // cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[uint64]int64)
+	keep := func(key ChannelKey, seg state.Segment) {
+		com := e.committed(key, seg)
+		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
+	}
 	files := make(map[oldFile]int)
 	name := func(key ChannelKey, seg state.Segment) {
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
 			return
 		}
-		com := e.committed(key, seg)
-		named[seg.ID] = com.FileOffset(com.Length)
+		keep(key, seg)
 	}
+	// A read registered before a repair at Run can use a segment of snapshot that the
+	// repair took out. Cover removes its file once no such read remains.
 	keys := make([]ChannelKey, len(snapshot.Channels))
 	for i, ch := range snapshot.Channels {
 		keys[i] = ch.Key
+		for seg := range ch.All() {
+			if seg.File == 0 && seg.Part == 0 {
+				keep(ch.Key, *seg)
+			}
+		}
 	}
 	unread, err := e.scanSegments(keys, name)
 	if err != nil {
