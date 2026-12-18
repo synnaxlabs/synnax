@@ -85,6 +85,7 @@ const Body = ({
       onResizeStart={(from) => {
         start.current = { box: from, tank: dimensions };
       }}
+      resizeValue={dimensions}
       onResize={({ width, height }) => {
         // A drag that keeps the aspect keeps the aspect of the node's box, supports
         // included, so the tank keeps its own aspect and its supports their height.
@@ -130,8 +131,7 @@ const Filled = (props: VesselProps): ReactElement => {
     caretHidden: !caretVisible,
     scaleHidden: !scaleVisible,
   });
-  const { outer, openings } = props.geometry;
-  const covers = openings.flatMap((o) => o.covers);
+  const { outer, covers, coverPath } = props.geometry;
   const origin = position ?? xy.ZERO;
   const { stale } = VisScale.use({
     ...vis,
@@ -147,7 +147,7 @@ const Filled = (props: VesselProps): ReactElement => {
     outline:
       covers.length === 0
         ? level(outer, dims, Tube.WALL)
-        : contents(outer, dims, Tube.WALL) + covers.map((c) => c.d).join(""),
+        : contents(outer, dims, Tube.WALL) + coverPath,
     extent:
       covers.length === 0
         ? undefined

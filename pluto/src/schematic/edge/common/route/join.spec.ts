@@ -139,6 +139,103 @@ describe("Route.join", () => {
     );
   });
 
+  it("should align a chain of tees with the ports beyond a short step", () => {
+    const paths = new Map([
+      ["a", [at(96.5, 0), at(96.5, 60), at(100, 60)]],
+      ["link", [at(100, 60), at(100, 130)]],
+      ["step", [at(100, 130), at(96, 130), at(96, 210)]],
+      ["b", [at(96, 210), at(96.5, 250)]],
+      ["branch", [at(100, 130), at(20, 130)]],
+    ]);
+    const tees = [
+      junction("first", at(100, 60), [
+        { line: "a", first: false },
+        { line: "link", first: true },
+      ]),
+      junction("second", at(100, 130), [
+        { line: "link", first: false },
+        { line: "step", first: true },
+        { line: "branch", first: true },
+      ]),
+      junction("third", at(96, 210), [
+        { line: "step", first: false },
+        { line: "b", first: true },
+      ]),
+    ];
+    const joined = Route.join(paths, tees);
+    for (const key of ["a", "link", "step", "b"])
+      expect(joined.get(key)?.map((p) => p.x)).toEqual([96.5, 96.5]);
+    expect(joined.get("branch")).toEqual([at(96.5, 130), at(20, 130)]);
+  });
+
+  it.each([
+    { x: 96.5, step: [] },
+    { x: 93, step: [at(93, 120)] },
+  ])("should keep an offset to $x clear of the branch at a tee", ({ x, step }) => {
+    const paths = new Map([
+      ["top", [at(100, 0), at(100, 50)]],
+      ["link", [at(100, 50), at(96, 50), at(96, 120)]],
+      ["bottom", [at(96, 120), ...step, at(x, 150)]],
+      ["side", [at(96, 120), at(0, 120)]],
+    ]);
+    const tees = [
+      junction("a", at(100, 50), [
+        { line: "top", first: false },
+        { line: "link", first: true },
+      ]),
+      junction("b", at(96, 120), [
+        { line: "link", first: false },
+        { line: "bottom", first: true },
+        { line: "side", first: true },
+      ]),
+    ];
+    const joined = Route.join(paths, tees);
+    expect(joined.get("bottom")).toEqual([
+      at(100, 120),
+      at(100, 135),
+      at(x, 135),
+      at(x, 150),
+    ]);
+    expect(joined.get("side")).toEqual([at(100, 120), at(0, 120)]);
+  });
+
+  it("should not move fixed lines for a passive link between tees", () => {
+    const paths = new Map([
+      ["a", [at(100, 0), at(100, 50)]],
+      ["link", [at(100, 50), at(96, 50), at(96, 120)]],
+      ["b", [at(96, 120), at(96, 160)]],
+    ]);
+    const tees = [
+      junction("first", at(100, 50), [
+        { line: "a", first: false },
+        { line: "link", first: true, passive: true },
+      ]),
+      junction("last", at(96, 120), [
+        { line: "link", first: false, passive: true },
+        { line: "b", first: true },
+      ]),
+    ];
+    const joined = Route.join(paths, tees);
+    expect(joined.get("a")).toEqual(paths.get("a"));
+    expect(joined.get("b")).toEqual(paths.get("b"));
+  });
+
+  it("should not accumulate small offsets across a staircase of tees", () => {
+    const paths = new Map([["top", [at(100, 0), at(100, 50)]]]);
+    const tees: Route.Junction[] = [];
+    for (let i = 0; i < 5; i++) {
+      const x = 100 + i * 9,
+        y = 50 + i * 60;
+      const ends = [{ line: i === 0 ? "top" : String(i - 1), first: false }];
+      if (i < 4) {
+        paths.set(String(i), [at(x, y), at(x + 9, y), at(x + 9, y + 60)]);
+        ends.push({ line: String(i), first: true });
+      }
+      tees.push(junction(String(i), at(x, y), ends));
+    }
+    expect(Route.join(paths, tees).get("3")?.at(-1)).toEqual(at(136, 290));
+  });
+
   it("should leave a line alone when its end is off the junction", () => {
     const paths = new Map([["a", [at(0, 48), at(90, 48)]]]);
     const tee = junction("j", at(100, 50), [{ line: "a", first: false }]);

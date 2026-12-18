@@ -50,6 +50,15 @@ build --incompatible_remote_local_fallback_for_remote_cache
 # must download on disk, so it runs the symlink actions again.
 build --remote_download_regex=.*/_virtual_(includes|imports)/.*
 
+# gRPC, curl, and cpp-httplib use OpenSSL, so no binary links two libraries that
+# define the same symbols.
+common --@grpc//third_party:grpc_use_openssl=true
+common --@curl//:ssl_lib=openssl
+# gRPC asks OpenSSL not to clean up at exit, but its root store calls OpenSSL first,
+# which registers the cleanup. The cleanup then drops the per-thread state of each gRPC
+# thread that is still running, and that state leaks when the thread stops.
+build --per_file_copt=external/openssl.*@-DOPENSSL_NO_ATEXIT
+
 # Static linking keeps hidden symbol visibility from breaking shared library links.
 build --dynamic_mode=off
 

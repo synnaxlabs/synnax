@@ -19,6 +19,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -237,6 +238,7 @@ describe("TCP server", async () => {
       const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.tcp.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
       const sent = client.tcp.servers.dispatch(s.key, [
         tcp.server.set({ path: ["reads"], value: reads }),
         tcp.server.set({ path: ["writes"], value: writes }),
@@ -328,9 +330,7 @@ describe("TCP server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["tcp_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.tcp.servers.dispatch(
         s.key,
         tcp.server.set({ path: ["name"], value: `${token} renamed` }),

@@ -119,6 +119,7 @@ class Api:
 
 
 MISSING = subprocess.CalledProcessError(1, "gh")
+DISPATCHED = r"workflows/nightly\.yaml/runs\?event=workflow_dispatch&branch=main&"
 EMPTY = {
     r"issues\?labels=flake": "",
     r"^search/issues": "",
@@ -134,6 +135,7 @@ def api(
     routes: dict[str, str | Exception] = {
         r"workflows/ci\.yaml/runs\?event=merge_group": lines(*runs),
         r"workflows/nightly\.yaml/runs\?event=schedule": "",
+        DISPATCHED: "",
         r"actions/runs\?event=push": "",
         r"runs/1/jobs": lines(*jobs),
         r"jobs/\d+/logs$": log,
@@ -819,6 +821,100 @@ def nightly(id: int = 1, **fields: Any) -> dict[str, Any]:
     return run(id, event="schedule", conclusion="failure", head_branch="main", **fields)
 
 
+def dispatched(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed Nightly run that a person started on main."""
+    return run(
+        id,
+        **{
+            "name": "Nightly",
+            "path": ".github/workflows/nightly.yaml",
+            "event": "workflow_dispatch",
+            "conclusion": "failure",
+            "head_branch": "main",
+            **fields,
+        },
+    )
+
+
+class TestDispatchedNightly:
+    """A Nightly that a person started."""
+
+    KEY = (
+        "cesium/internal/segment/read_test.go: Reader osFS Should read with no"
+        " allocation"
+    )
+
+    def test_should_file_and_post_a_failure_on_main(self) -> None:
+        fake = api(
+            [],
+            [job(5, "Cesium / Test (macos)")],
+            fixture("ginkgo"),
+            **{
+                DISPATCHED: lines(dispatched()),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.issue) for f in result.failures] == [("new", 77)]
+        [create] = fake.posted(r"issues$")
+        assert f"title=Flaky test: {self.KEY}" in create
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            f"• `{self.KEY}`: 1 failure, <{URL}/issues/77|#77>"
+        )
+
+    def test_should_comment_on_the_issue_of_a_scheduled_failure(self) -> None:
+        fake = api(
+            [],
+            [job(5, "Cesium / Test (macos)")],
+            fixture("ginkgo"),
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly(1)),
+                DISPATCHED: lines(dispatched(2)),
+                r"runs/2/jobs": lines(job(6, "Cesium / Test (macos)")),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+                r"issues/77/comments$": "{}",
+            },
+        )
+        run_sweep(fake)
+        assert len(fake.posted(r"issues$")) == 1
+        assert len(fake.posted(r"issues/77/comments$")) == 1
+
+    def test_should_read_no_other_dispatched_run(self) -> None:
+        fake = api([], [], "")
+        run_sweep(fake)
+        reads = [c[0] for c in fake.calls if "workflow_dispatch" in c[0]]
+        assert len(reads) == 1
+        assert re.search(DISPATCHED, reads[0])
+
+    @pytest.mark.parametrize(
+        ("fields", "posts"),
+        [
+            pytest.param({}, True, id="nightly-on-main"),
+            pytest.param({"head_branch": "sy-1-fix"}, False, id="other-branch"),
+            pytest.param(
+                {"name": "CI", "path": ".github/workflows/ci.yaml"},
+                False,
+                id="other-workflow",
+            ),
+        ],
+    )
+    def test_should_post_only_a_nightly_on_main(
+        self, fields: dict[str, Any], posts: bool
+    ) -> None:
+        fake = api(
+            [],
+            [job(5, "Cesium / Test (macos)")],
+            fixture("ginkgo"),
+            **{
+                r"actions/runs/1$": lines(dispatched(**fields)),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+            },
+        )
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        assert (slack(sweep(sweeper, SINCE, UNTIL, {1: 1})) is not None) == posts
+
+
 class TestDigest:
     def main_api(
         self, jobs: dict[int, list[dict[str, Any]]], log: str, **more: Any
@@ -1225,11 +1321,10 @@ class TestStuckNightly:
 
     def fake(self, failed: dict[str, Any], jobs: int = 1, newest: int = 1) -> Api:
         """Returns a sweep of the run failed, where jobs jobs filled the disk."""
-        source = (
-            r"workflows/nightly\.yaml/runs\?event=schedule"
-            if failed["event"] == "schedule"
-            else r"actions/runs\?event=push"
-        )
+        source = {
+            "schedule": r"workflows/nightly\.yaml/runs\?event=schedule",
+            "workflow_dispatch": DISPATCHED,
+        }.get(failed["event"], r"actions/runs\?event=push")
         return api(
             [],
             [job(i, f"core / Test {i}") for i in range(1, jobs + 1)],
@@ -1256,8 +1351,15 @@ class TestStuckNightly:
             f"<{URL}/actions/runs/1|run>"
         )
 
-    def test_should_post_a_nightly_that_cannot_rerun(self) -> None:
-        _, result = run_sweep(self.fake(nightly(name="Nightly"), newest=99))
+    @pytest.mark.parametrize(
+        "failed",
+        [nightly(name="Nightly"), dispatched()],
+        ids=["scheduled", "dispatched"],
+    )
+    def test_should_post_a_nightly_that_cannot_rerun(
+        self, failed: dict[str, Any]
+    ) -> None:
+        _, result = run_sweep(self.fake(failed, newest=99))
         assert slack(result) == (
             f"{self.HEADER}• `Nightly` has only infrastructure faults and got no rerun:"
             f" core / Test 1, <{URL}/actions/runs/1|run>"
@@ -1309,11 +1411,17 @@ class TestStuckNightly:
         run_sweep(fake)
         created = {
             source: next(c[0] for c in fake.calls if source in c[0]).split(">=")[1]
-            for source in ("event=merge_group", "event=schedule", "event=push")
+            for source in (
+                "event=merge_group",
+                "event=schedule",
+                "event=workflow_dispatch",
+                "event=push",
+            )
         }
         assert created == {
             "event=merge_group": "2026-12-09T09:00:00Z&per_page=100",
             "event=schedule": "2026-12-07T15:00:00Z&per_page=100",
+            "event=workflow_dispatch": "2026-12-07T15:00:00Z&per_page=100",
             "event=push": "2026-12-09T09:00:00Z&per_page=100",
         }
 

@@ -46,6 +46,20 @@ describe("Symbol Client", () => {
       scope: "schematic_symbol",
     });
   });
+  describe("retrieveLines", () => {
+    it("should describe the states that each line can bind", async () => {
+      const lines = await client.schematics.symbols.retrieveLines();
+      expect(lines.map((l) => l.name).sort()).toEqual(
+        [...schematic.EDGE_CONFIG_TYPES].sort(),
+      );
+      expect(lines.find((l) => l.name === "pipe")?.states.map((s) => s.key)).toEqual([
+        "active",
+        "rate",
+        "contents",
+      ]);
+      expect(lines.every((l) => l.commands.length === 0)).toBe(true);
+    });
+  });
   describe("create", () => {
     it("should create a single symbol", async () => {
       const symbol = await client.schematics.symbols.create({
@@ -254,6 +268,7 @@ describe("Symbol Client", () => {
       });
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.create({
           name: "second",
           data: SYMBOL_DATA,
@@ -284,6 +299,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         const doomed = created.find(
           (s) => s.name === "drop",
         ) as schematic.symbol.Symbol;
@@ -532,6 +548,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toHaveLength(1);
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.deleteGroup(target.key);
         await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {
@@ -550,6 +567,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.deleteGroup(target.key);
         await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {

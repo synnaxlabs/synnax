@@ -81,7 +81,7 @@ const deploySamplingZ = z.discriminatedUnion("type", [
 ]);
 
 export const deployReadConfigZ = opcua.readConfigZ
-  .extend({
+  .safeExtend({
     device: Task.deviceKeyZ,
     sampleRate: z.number().positive().max(10000),
     sampling: deploySamplingZ,

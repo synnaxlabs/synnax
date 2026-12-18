@@ -11,6 +11,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Callable, Iterator
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -21,6 +22,8 @@ from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
 from tests.channel import RetrieveCounter
+from tests.conftest import HOST, PORT
+from tests.user import create_user
 from x.strings import random_name
 from x.testutil import assert_eventually
 
@@ -835,6 +838,45 @@ class TestControllerChannelResolution:
             counter.count = 0
             assert not hasattr(ctrl, "__array__")
             assert counter.count == 0
+
+
+@pytest.mark.control
+@pytest.mark.access
+class TestControllerAcquireFailure:
+    """Tests that a failed acquire releases what it opened."""
+
+    def test_failed_read_lookup_releases_control(self, client: sy.Synnax) -> None:
+        """Should release the write channels when a read channel cannot be looked up"""
+        cmd, hidden = (
+            client.channels.create(
+                name=f"test_{random_name()}",
+                virtual=True,
+                data_type=sy.DataType.FLOAT64,
+            )
+            for _ in range(2)
+        )
+        role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="control",
+                objects=[
+                    cmd.resource_id,
+                    sy.resource.ID(type="framer", key=str(cmd.key)),
+                ],
+                actions=["retrieve", "create"],
+                role=role.key,
+            )
+        )
+        username = str(uuid4())
+        create_user(client, username, "control", role.key)
+        user_client = sy.Synnax(
+            host=HOST, port=PORT, username=username, password="control", insecure=True
+        )
+        with pytest.raises(sy.AccessDenied):
+            user_client.control.acquire(
+                name="failed_acquire", read=[hidden.name], write=[cmd.key]
+            )
+        assert client.control.retrieve(key=cmd.key) is None
 
 
 @pytest.mark.control

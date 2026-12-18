@@ -54,6 +54,74 @@ describe("csv", () => {
         ]);
       });
     });
+    describe("formula text", () => {
+      it("should put a ' before a string that a spreadsheet would run as a formula", () => {
+        expect(csv.formatValue("=1+1")).toBe(`"'=1+1"`);
+        expect(csv.formatValue("+cmd")).toBe(`"'+cmd"`);
+        expect(csv.formatValue("-cmd")).toBe(`"'-cmd"`);
+        expect(csv.formatValue("@SUM(A1)")).toBe(`"'@SUM(A1)"`);
+        expect(csv.formatValue("\t=1")).toBe(`"'\t=1"`);
+        expect(csv.formatValue("\r=1")).toBe(`"'\r=1"`);
+        expect(csv.formatValue('=HYPERLINK("a","b")')).toBe(
+          `"'=HYPERLINK(""a"",""b"")"`,
+        );
+        expect(csv.formatValue("-")).toBe(`"'-"`);
+        expect(csv.formatValue("-.")).toBe(`"'-."`);
+        expect(csv.formatValue("-1e")).toBe(`"'-1e"`);
+        expect(csv.formatValue("--1")).toBe(`"'--1"`);
+      });
+
+      it("should leave a string that is only a decimal number as it is", () => {
+        expect(csv.formatValue("-12.5")).toBe("-12.5");
+        expect(csv.formatValue("+.5")).toBe("+.5");
+        expect(csv.formatValue("-2e3")).toBe("-2e3");
+        expect(csv.formatValue("+1E-3")).toBe("+1E-3");
+        expect(csv.formatValue("-1.")).toBe("-1.");
+      });
+
+      it("should leave text that starts with a different character as it is", () => {
+        expect(csv.formatValue("a=1")).toBe("a=1");
+        expect(csv.formatValue("'1")).toBe("'1");
+        expect(csv.formatValue("'-12.5")).toBe("'-12.5");
+      });
+
+      it("should put a ' before text whose leading ' characters hide formula text", () => {
+        expect(csv.formatValue("'=1")).toBe(`"''=1"`);
+        expect(csv.formatValue("''-flow")).toBe(`"'''-flow"`);
+      });
+
+      it("should put a ' before formula text in a block", () => {
+        expect(csv.formatBlock([["=1", "-2"]])).toBe(`"'=1"\t-2`);
+      });
+    });
+
+    describe("removeFormulaGuard", () => {
+      it("should remove the ' that formatValue adds", () => {
+        for (const value of [
+          "=1+1",
+          "+cmd",
+          "-cmd",
+          "@a",
+          "\t=1",
+          "\r=1",
+          "'-flow",
+          "''=x",
+          "'abc",
+          "'-12.5",
+        ]) {
+          const [[field = ""] = []] = csv.parseBlock(csv.formatValue(value), ",");
+          expect(csv.removeFormulaGuard(field)).toBe(value);
+        }
+      });
+
+      it("should keep a ' that formatValue does not add", () => {
+        expect(csv.removeFormulaGuard("'abc")).toBe("'abc");
+        expect(csv.removeFormulaGuard("'-12.5")).toBe("'-12.5");
+        expect(csv.removeFormulaGuard("'")).toBe("'");
+        expect(csv.removeFormulaGuard("abc")).toBe("abc");
+      });
+    });
+
     describe("symbols", () => {
       it("should format symbols correctly", () => {
         expect(csv.formatValue(Symbol("hello"))).toBe("Symbol(hello)");

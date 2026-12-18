@@ -118,8 +118,10 @@ of a MUST rule that a maintainer waived for the case named. Any other break is:
 - `docs/agents/toolchains/<language>.md` for every touched language.
 - The `console-testing` skill for any `console/src/**/*.spec.ts[x]` in the diff;
   `oracle/AGENTS.md` for schemas or generated code.
-- The Resolved decisions sections of related RFCs (`docs/tech/rfc/`). A diff that
-  re-proposes a rejected alternative gets flagged with the RFC number.
+- The decisions in related RFCs (`docs/tech/rfc/`), in their Design sections or, in
+  older RFCs, their Resolved decisions sections. A diff that re-proposes a rejected
+  alternative gets flagged with the RFC number. A sentence that starts with `Open:` is
+  not a decision: a diff may settle it another way.
 - Session memories for the touched area — but re-verify any file:line they cite before
   repeating it (Rule 5).
 

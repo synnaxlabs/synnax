@@ -8,15 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { DataType, errors, id } from "@synnaxlabs/x";
+import { DataType, id } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import type { framer } from "@/framer";
 import { ValidationError } from "@/index";
 import {
   countRequests,
+  countWrites,
   createTestClient,
+  FrameHold,
   RECONCILE_RETRY,
   retrievesOf,
   waitForCacheCurrent,
@@ -81,88 +82,8 @@ class ResponseHold {
   }
 }
 
-interface Reader {
-  resolve: (frame: framer.Frame) => void;
-  reject: (error: Error) => void;
-}
-
-/** Wraps the streamers of a client, and holds their frames from hold() on. */
-class FrameHold {
-  opened = false;
-  private holding = false;
-  private error: Error | null = null;
-  private readonly held: framer.Frame[] = [];
-  private readonly ready: framer.Frame[] = [];
-  private readonly readers: Reader[] = [];
-
-  wrap(inner: framer.Streamer): framer.Streamer {
-    this.opened = true;
-    void this.pump(inner);
-    return new Proxy(inner, {
-      get: (target, prop) => {
-        if (prop === "read") return async () => await this.next();
-        const value: unknown = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  }
-
-  hold(): void {
-    this.holding = true;
-  }
-
-  releaseAll(): void {
-    this.holding = false;
-    this.held.splice(0).forEach((frame) => this.deliver(frame));
-  }
-
-  private async pump(inner: framer.Streamer): Promise<void> {
-    try {
-      for (;;) {
-        const frame = await inner.read();
-        if (this.holding) this.held.push(frame);
-        else this.deliver(frame);
-      }
-    } catch (exc) {
-      const error = errors.fromUnknown(exc);
-      this.error = error;
-      this.readers.splice(0).forEach(({ reject }) => reject(error));
-    }
-  }
-
-  private deliver(frame: framer.Frame): void {
-    const reader = this.readers.shift();
-    if (reader != null) reader.resolve(frame);
-    else this.ready.push(frame);
-  }
-
-  private async next(): Promise<framer.Frame> {
-    const frame = this.ready.shift();
-    if (frame != null) return frame;
-    if (this.error != null) throw this.error;
-    return await new Promise((resolve, reject) =>
-      this.readers.push({ resolve, reject }),
-    );
-  }
-}
-
 const INITIAL = "return i32(1)";
 const NEXT = "return f64(1)";
-
-/** Counts the writes to the key, echoes that leave its record as it was included. */
-const countWrites = (
-  store: channel.Client["store"],
-  key: channel.Key,
-): { count: () => number; release: () => void } => {
-  let count = 0;
-  const release = store.hold({
-    held: () => [key],
-    written: (keys) => {
-      if (keys.includes(key)) count++;
-    },
-  });
-  return { count: () => count, release };
-};
 
 interface HeldClient {
   client: ReturnType<typeof createTestClient>;
@@ -200,17 +121,18 @@ describe("Check: the re-read of a calculation dispatch", () => {
 
   beforeEach(async () => {
     ({ client, frames, retrieves } = openHeldClient());
-    output = await client.channels.create({
+    const created = await client.calculations.create({
       name: id.create(),
-      dataType: DataType.INT32,
       expression: INITIAL,
     });
+    calculation = created.key;
+    output = await client.channels.retrieve(created.output);
     expect(output.dataType).toEqual(DataType.INT32);
-    const key = output.payload.calculation;
-    if (key == null) throw new Error("the output names no calculation");
-    calculation = key;
-    await client.channels.retrieve(output.key);
-    await waitForCacheCurrent(client);
+    // The dispatch re-reads only the cached outputs that name their calculation.
+    expect(output.payload.calculation).toEqual(calculation);
+    // The read of the output is a cache miss. Wait out the refetch that a miss can
+    // start, or a case can hold that refetch in place of the re-read.
+    await countRequests(client);
     expect(frames.opened).toBe(true);
   });
 
@@ -286,16 +208,15 @@ describe("Check: the re-read of a calculation create and delete", () => {
   const cached = (key: channel.Key) => {
     const ch = client.channels.store.get(key);
     if (ch == null) throw new Error("the client does not cache the channel");
-    const { calculated, expression, dataType, payload } = ch;
+    const { calculated, dataType, payload } = ch;
     return {
       calculated,
-      expression,
       dataType: dataType.toString(),
       calculation: payload.calculation,
     };
   };
 
-  const NONE = { calculated: false, expression: "", calculation: undefined };
+  const NONE = { calculated: false, calculation: undefined };
 
   it(
     "Should cache every created calculation from the re-read alone",
@@ -310,13 +231,11 @@ describe("Check: the re-read of a calculation create and delete", () => {
       ]);
       expect(cached(a)).toEqual({
         calculated: true,
-        expression: INITIAL,
         dataType: "int32",
         calculation: first.key,
       });
       expect(cached(b)).toEqual({
         calculated: true,
-        expression: "return i64(2)",
         dataType: "int64",
         calculation: second.key,
       });
@@ -366,7 +285,6 @@ describe("Check: the re-read of a calculation create and delete", () => {
     const { key } = await create;
     const want = {
       calculated: true,
-      expression: INITIAL,
       dataType: "int32",
       calculation: key,
     };
@@ -417,7 +335,6 @@ describe("Check: the re-read of a calculation create and delete", () => {
     await client.calculations.delete(key);
     expect(cached(output)).toEqual({
       calculated: true,
-      expression: NEXT,
       dataType: "float64",
       calculation: next.key,
     });

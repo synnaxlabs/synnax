@@ -4,7 +4,6 @@ heading: "Export data"
 description:
   "Download channel data from a range or a line plot as a CSV file, or export it in
   code."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -87,6 +86,13 @@ before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download
   epoch (UTC).
 - Each line holds the samples that share one timestamp. Lines are in time order.
 - A cell is empty when a channel has no sample at the timestamp of that line.
+- A channel name, string, JSON, or bytes value that starts with `=`, `+`, `-`, `@`, a
+  tab, or a carriage return has a `'` in front of it and is in quotes, so a spreadsheet
+  does not run it as a formula. A value that starts with `'` gets one more `'` when
+  formula text follows its `'` characters. A value that is only a number, such as
+  `-12.5`, does not change. Code that reads the file must remove one `'` from a cell
+  that starts with `'` only when formula text follows its `'` characters. A cell such as
+  `'abc` or `'-12.5` holds that exact text.
 
 <Divider.Divider x />
 
@@ -95,7 +101,11 @@ before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download
 A script exports data on a schedule, or as the last step of a test. The Core writes the
 file, so the script never holds the whole export in memory.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The Console steps are in "Export a range" and "Export from a line plot".',
+  }}
+>
 
   <Fragment slot="python">
 

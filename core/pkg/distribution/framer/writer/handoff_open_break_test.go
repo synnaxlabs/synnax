@@ -29,12 +29,7 @@ var _ = Describe("Break: the open of a writer of a clock on a handoff", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, xfs.NewMem())
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		idx, data = db.createIndexed(ctx, telem.Int64T)
 		keys = []cesium.ChannelKey{idx, data}
 	})
 	fr := func(stamps ...int64) cesium.Frame {

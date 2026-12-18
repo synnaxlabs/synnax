@@ -10,11 +10,13 @@
 package framer_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -65,7 +67,6 @@ func openServices(ctx context.Context, node testutil.Node) {
 		DB:          db,
 		RBAC:        svc.RBAC,
 		Channel:     svc.Channel,
-		Status:      svc.Status,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
 		Impact:      svc.Impact,
@@ -98,3 +99,12 @@ func onPointerLog() {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// encode writes value with e and returns the body.
+func encode(ctx context.Context, e http.Encoder, value any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := e.EncodeStream(ctx, &buf, value); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

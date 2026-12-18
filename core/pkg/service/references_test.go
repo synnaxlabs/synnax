@@ -349,19 +349,25 @@ var _ = Describe("References", Ordered, func() {
 					return err
 				})).To(Succeed())
 				use := func(d channel.Direction) any {
-					return HaveExactElements(SatisfyAll(
+					return SatisfyAll(
 						HaveField("Holder.Key", key),
 						HaveField("Direction", d),
-					))
+					)
 				}
 				keys := []channel.Key{b.idx, b.state}
 				expected := []any{
-					use(channel.DirectionWrite),
-					use(channel.DirectionWrite),
+					ConsistOf(use(channel.DirectionWrite), channel.Use{
+						Holder:    gorp.NewTarget("channel", b.state),
+						Direction: channel.DirectionRead,
+					}),
+					HaveExactElements(use(channel.DirectionWrite)),
 				}
 				if commands {
 					keys = append(keys, b.cmd)
-					expected = append(expected, use(channel.DirectionRead))
+					expected = append(
+						expected,
+						HaveExactElements(use(channel.DirectionRead)),
+					)
 				}
 				Expect(layer.Channel.Uses(ctx, db, keys)).
 					To(HaveExactElements(expected...))

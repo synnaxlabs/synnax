@@ -94,11 +94,11 @@ The client does not test the connection.
 
 ## Connection
 
-| Console label | Client field   | Notes                                            |
-| ------------- | -------------- | ------------------------------------------------ |
-| Host          | `address.host` | An IPv4 address, an IPv6 address, or a hostname. |
-| Port          | `address.port` | The TCP port of the device, from 1 to 65535.     |
-| Connect from  | `rack`         | The Driver that connects to the device.          |
+| Field          | Notes                                                                    |
+| -------------- | ------------------------------------------------------------------------ |
+| `address.host` | An IPv4 address, an IPv6 address, or a hostname.                         |
+| `address.port` | The TCP port of the device, from 1 to 65535.                             |
+| `rack`         | **Connect from** in the Console. The Driver that connects to the device. |
 
 All tasks on one device share one connection. The Driver waits up to 2 seconds for the
 connection to open. When the connection drops, the Driver connects again, and waits up
@@ -109,7 +109,16 @@ device that stops answering in about 25 seconds, or 60 seconds on Windows.
 
 ## Find and delete servers
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+  <Fragment slot="console">
+
+In the [devices toolbar](/reference/hardware/devices#devices-toolbar), each server shows
+under the Driver that connects to it. Hover over its status dot to see its status.
+
+To delete servers, select them, right-click one, and select **Delete**. Then click
+**Delete** to confirm.
+
+  </Fragment>
   <Fragment slot="python">
 
 ```python

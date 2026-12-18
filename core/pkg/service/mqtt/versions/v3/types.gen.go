@@ -651,8 +651,218 @@ func (w WriteConfig) Validate() error {
 // ScanConfig configures an MQTT scan task.
 type ScanConfig = v2.ScanConfig
 
+// EdgeCommandType is the "type" value that selects a variant of EdgeCommand.
+type EdgeCommandType string
+
+const (
+	// NoneEdgeCommandType rejects writes to the tag.
+	NoneEdgeCommandType EdgeCommandType = "none"
+	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
+	ChannelEdgeCommandType EdgeCommandType = "channel"
+	// CreateEdgeCommandType names a command channel that does not exist yet. The
+	// Console creates it at configure and stores its key in a channel command. The Core
+	// refuses to configure a tag that still holds this command.
+	CreateEdgeCommandType EdgeCommandType = "create"
+)
+
+// EdgeCommandVariant is implemented by every EdgeCommand variant.
+type EdgeCommandVariant interface {
+	isEdgeCommandVariant()
+}
+
+// NoneEdgeCommand rejects writes to the tag.
+type NoneEdgeCommand struct {
+}
+
+func (NoneEdgeCommand) isEdgeCommandVariant() {}
+
+// ChannelEdgeCommand writes values written to the tag to an existing channel.
+type ChannelEdgeCommand struct {
+	// Channel is the Synnax channel that takes values written to the tag.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
+func (ChannelEdgeCommand) isEdgeCommandVariant() {}
+
+// CreateEdgeCommand names a command channel that does not exist yet. The Console
+// creates it at configure and stores its key in a channel command. The Core refuses to
+// configure a tag that still holds this command.
+type CreateEdgeCommand struct {
+	// Name is the name of the command channel to create.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (CreateEdgeCommand) isEdgeCommandVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CreateEdgeCommand) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("name", c.Name)
+	return v.Error()
+}
+
+// EdgeCommand is how an edge tag takes values written to it.
+type EdgeCommand struct {
+	Variant EdgeCommandVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u EdgeCommand) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case NoneEdgeCommand:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeCommandType `json:"type"`
+			NoneEdgeCommand
+		}{Type: NoneEdgeCommandType, NoneEdgeCommand: v})
+	case ChannelEdgeCommand:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeCommandType `json:"type"`
+			ChannelEdgeCommand
+		}{Type: ChannelEdgeCommandType, ChannelEdgeCommand: v})
+	case CreateEdgeCommand:
+		return json.MarshalEncode(enc, struct {
+			Type EdgeCommandType `json:"type"`
+			CreateEdgeCommand
+		}{Type: CreateEdgeCommandType, CreateEdgeCommand: v})
+	default:
+		return errors.Newf("EdgeCommand: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *EdgeCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type EdgeCommandType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case NoneEdgeCommandType:
+		var v struct {
+			Type EdgeCommandType `json:"type"`
+			NoneEdgeCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.NoneEdgeCommand
+	case ChannelEdgeCommandType:
+		var v struct {
+			Type EdgeCommandType `json:"type"`
+			ChannelEdgeCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ChannelEdgeCommand
+	case CreateEdgeCommandType:
+		var v struct {
+			Type EdgeCommandType `json:"type"`
+			CreateEdgeCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CreateEdgeCommand
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"EdgeCommand: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u EdgeCommand) Type() EdgeCommandType {
+	switch u.Variant.(type) {
+	case NoneEdgeCommand:
+		return NoneEdgeCommandType
+	case ChannelEdgeCommand:
+		return ChannelEdgeCommandType
+	case CreateEdgeCommand:
+		return CreateEdgeCommandType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u EdgeCommand) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case CreateEdgeCommand:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
 // EdgeTag is a single tag published by a Sparkplug B edge node task.
-type EdgeTag = v2.EdgeTag
+type EdgeTag struct {
+	// Key uniquely identifies the tag within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Disabled is true when the tag is excluded from the task.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// Name is the Sparkplug B name of the tag.
+	Name string `json:"name" msgpack:"name"`
+	// Channel is the Synnax channel whose value the tag publishes.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// TagType is the Sparkplug B data type the tag is published as.
+	TagType SparkplugDataType `json:"tag_type" msgpack:"tag_type"`
+	// Command is how the tag takes values written to it.
+	Command EdgeCommand `json:"command" msgpack:"command"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (e *EdgeTag) SetDefaults() {
+	e.TagType = SparkplugDataTypeDouble
+	e.Command.Variant = NoneEdgeCommand{}
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (e *EdgeTag) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain EdgeTag
+	if reflect.ValueOf(*e).IsZero() {
+		e.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(e))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (e *EdgeTag) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain EdgeTag
+	if reflect.ValueOf(*e).IsZero() {
+		e.SetDefaults()
+	}
+	return dec.Decode((*plain)(e))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EdgeTag) Validate() error {
+	v := validate.New()
+	v.Ternaryf("tag_type", !e.TagType.IsValid(), "invalid tag_type: %v", e.TagType)
+	v.Exec(func() error { return validate.PathedError(e.Command.Validate(), "command") })
+	return v.Error()
+}
 
 // EdgeConfig configures a Sparkplug B edge node task, which publishes Synnax channels
 // as the tags of one edge node and writes inbound tag commands to Synnax channels.

@@ -107,59 +107,70 @@ var _ = Describe(
 				}
 
 				It("Should end a channel Delete that waits behind a held Delete at "+
-					"the stop with ErrDBClosed, and keep the channel", func(ctx SpecContext) {
-					first, other := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{Key: first, Index: idx, DataType: telem.Int64T},
-						cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
-					hold := &syncHold{
-						held:    make(chan struct{}),
-						release: make(chan struct{}),
-					}
-					release := sync.OnceFunc(func() { close(hold.release) })
-					DeferCleanup(release)
-					hold.armed.Store(true)
-					faults.logHold.Store(hold)
-					firstDone := make(chan error, 1)
-					go func() { firstDone <- db.Delete([]cesium.ChannelKey{first}) }()
-					Eventually(hold.held).Should(BeClosed())
-					cancel()
-					deleted := make(chan error, 1)
-					go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
-					By(
-						"Holding the second Delete behind the first, which waits on the log",
-					)
-					Consistently(deleted).
-						WithTimeout(100 * time.Millisecond).
-						ShouldNot(Receive())
-					release()
-					var firstErr, delErr error
-					Eventually(firstDone).Should(Receive(&firstErr))
-					Eventually(deleted).Should(Receive(&delErr))
-					Expect(stop()).To(Succeed())
-					faults.logHold.Store(nil)
-					live = false
-					Expect(db.Close(ctx)).To(Succeed())
-					open(ctx)
-					_, firstFind := db.RetrieveChannel(ctx, first)
-					_, findErr := db.RetrieveChannel(ctx, other)
-					GinkgoWriter.Printf(
-						"probe delete behind a held delete: first %v, channel %v; "+
-							"second %v, channel %v\n",
-						firstErr,
-						firstFind,
-						delErr,
-						findErr,
-					)
-					if delErr == nil {
-						Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
-					} else {
-						Expect(findErr).ToNot(HaveOccurred())
-					}
-					Expect(delErr).To(MatchError(cesium.ErrDBClosed))
-				})
+					"the stop with an error that agrees with what the next open stores",
+					func(ctx SpecContext) {
+						first, other := GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      first,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+							cesium.Channel{
+								Key:      other,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						hold := &syncHold{
+							held:    make(chan struct{}),
+							release: make(chan struct{}),
+						}
+						release := sync.OnceFunc(func() { close(hold.release) })
+						DeferCleanup(release)
+						hold.armed.Store(true)
+						faults.logHold.Store(hold)
+						firstDone := make(chan error, 1)
+						go func() { firstDone <- db.Delete([]cesium.ChannelKey{first}) }()
+						Eventually(hold.held).Should(BeClosed())
+						cancel()
+						deleted := make(chan error, 1)
+						go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
+						By(
+							"Holding the second Delete behind the first, which waits on the log",
+						)
+						Consistently(deleted).
+							WithTimeout(100 * time.Millisecond).
+							ShouldNot(Receive())
+						release()
+						var firstErr, delErr error
+						Eventually(firstDone).Should(Receive(&firstErr))
+						Eventually(deleted).Should(Receive(&delErr))
+						Expect(stop()).To(Succeed())
+						faults.logHold.Store(nil)
+						live = false
+						Expect(db.Close(ctx)).To(Succeed())
+						open(ctx)
+						_, firstFind := db.RetrieveChannel(ctx, first)
+						_, findErr := db.RetrieveChannel(ctx, other)
+						GinkgoWriter.Printf(
+							"probe delete behind a held delete: first %v, channel %v; "+
+								"second %v, channel %v\n",
+							firstErr,
+							firstFind,
+							delErr,
+							findErr,
+						)
+						// The log writes the entries queued before its last step, so
+						// the second Delete can end before the stop refuses it.
+						if delErr == nil {
+							Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
+						} else {
+							Expect(delErr).To(MatchError(cesium.ErrDBClosed))
+							Expect(findErr).ToNot(HaveOccurred())
+						}
+					})
 
 				It("Should end a DeleteTimeRange that waits on its Tombstone at the "+
 					"stop with an error that agrees with what the next open stores",

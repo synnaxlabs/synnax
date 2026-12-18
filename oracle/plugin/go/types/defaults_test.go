@@ -1311,6 +1311,23 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should check a present optional uuid for non_nil", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					role uuid? {
+						@validate non_nil
+					}
+					owner uuid?
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(`v.NonZero("role", *c.Role)`).
+				ToNotContain(`v.NonZero("owner"`)
+		})
+
 		It("Should emit NotEmptySlice for a required list", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -2058,6 +2075,114 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				`v.NotEmptySlice("coeffs", c.Coeffs)`,
 				`v.Increasing("coeffs", "", len(c.Coeffs), func(i int) bool { return c.Coeffs[i-1] < c.Coeffs[i] })`,
 			)
+		})
+
+		Describe("max_samples_per_read", func() {
+			It("Should check the samples of the struct items that count", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Chan struct {
+						disabled bool = false
+					}
+
+					Cfg struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+					}
+
+					All struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`func (c Cfg) Validate() error {`,
+					`v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(c.SampleRate),
+		float64(c.StreamRate),
+		len(c.Channels),
+		func(i int) bool { return !c.Channels[i].Disabled },
+		100,
+		"must be at most 100 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)`,
+					`func (a All) Validate() error {`,
+					`		len(a.Channels),
+		nil,
+		100,`,
+				)
+			})
+
+			It("Should read the flag of union items through their base", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						enabled bool
+					}
+
+					Chan union on type extends Base {
+						a {}
+						b {}
+					}
+
+					Cfg struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`func(i int) bool { return c.Channels[i].Base().Enabled },`,
+				)
+			})
+
+			It("Should switch on the variant of union items with no base", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						disabled bool = false
+						port     uint16
+					}
+
+					Chan union on type extends Base {
+						a {}
+						b { -port }
+					}
+
+					Cfg struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`		func(i int) bool {
+			switch item := c.Channels[i].Variant.(type) {
+			case AChan:
+				return !item.Disabled
+			case BChan:
+				return !item.Disabled
+			}
+			return true
+		},`,
+				)
+			})
 		})
 
 		It("Should check each unique rule of a list", func() {

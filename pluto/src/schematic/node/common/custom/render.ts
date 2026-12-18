@@ -13,7 +13,9 @@ import { color } from "@synnaxlabs/x";
 import { type RefCallback, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import { cycleOf } from "@/schematic/node/common/custom/builtin";
 import {
+  CycleMotion,
   Motion,
   type MotionParams,
   moves,
@@ -170,7 +172,7 @@ interface RenderState {
   prevSvg: string | undefined;
   // The paints on the drawing, so the next paints can undo them.
   prevPaints: Paint[];
-  motion: Motion | null;
+  motion: Motion | CycleMotion | null;
 }
 
 const NO_PAINTS: Paint[] = [];
@@ -194,8 +196,16 @@ const applyMotion = (
 ) => {
   const { drawing } = state;
   if (drawing == null) return;
-  if (params == null || state.motion?.loop !== params.loop) stopMotion(state);
+  const cycle = cycleOf(spec);
+  if (
+    params == null ||
+    state.motion?.loop !== params.loop ||
+    (state.motion instanceof CycleMotion ? state.motion.cycle : undefined) !== cycle
+  )
+    stopMotion(state);
   if (params == null) return;
+  if (state.motion == null && cycle != null)
+    state.motion = new CycleMotion(params.loop, drawing, cycle);
   if (state.motion == null) {
     if (!spec.looks.some(moves)) return;
     const box = Region.measure(spec.drawing.markup);
@@ -351,7 +361,15 @@ export const useRender = (params: UseRenderParams): RefCallback<Element> => {
   useLayoutEffect(() => {
     const { spec, motion } = paramsRef.current;
     if (spec != null) applyMotion(spec, motion, stateRef.current);
-  }, [paramsRef, stateRef, spec?.looks, spec?.parts, spec?.states, motion]);
+  }, [
+    paramsRef,
+    stateRef,
+    spec?.looks,
+    spec?.parts,
+    spec?.states,
+    spec?.drawing,
+    motion,
+  ]);
 
   return (el) => {
     if (el == null) {
