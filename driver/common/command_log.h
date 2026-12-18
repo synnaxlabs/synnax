@@ -52,13 +52,13 @@ class CommandLog {
             line += x::telem::to_string(s.at(-1));
             return;
         }
-        line += "[";
+        line += '[';
         for (std::size_t i = 0; i < size && i < MAX_VALUES; i++) {
             if (i > 0) line += ", ";
             line += x::telem::to_string(s.at(static_cast<int>(i)));
         }
         if (size > MAX_VALUES) line += ", ...";
-        line += "]";
+        line += ']';
     }
 
 public:
@@ -106,7 +106,7 @@ public:
             const auto it = this->names.find(key);
             text += it != this->names.end() ? it->second
                                             : "channel " + std::to_string(key);
-            text += "=";
+            text += '=';
             append_values(text, s);
         }
         return text;

@@ -2361,6 +2361,7 @@ TEST(HTTPWriteTask, BuildWritersSendsEachEndpoint) {
          create_icd_endpoint(client, "/b", second)}
     ));
     std::vector<std::pair<synnax::channel::Key, std::string>> commands;
+    commands.reserve(built.commands.size());
     for (const auto &ch: built.commands)
         commands.emplace_back(ch.key, ch.name);
     std::vector<std::pair<synnax::channel::Key, std::string>> want{
