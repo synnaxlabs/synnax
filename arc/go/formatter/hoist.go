@@ -30,25 +30,40 @@ type LineMove struct {
 // DeclarationHoists returns the moves that put each late declaration of a sequence or
 // stage body above its first step. The comments directly above an item and after it on
 // its last line move with it. Unparsable content yields none, and so does a body whose
-// items share a line with another item or a brace.
-func DeclarationHoists(content string, cfgs ...parser.Config) []LineMove {
+// items share a line with another item or a brace. A variable of a sequence that copies
+// a stage or sequence is a step and stays. imported reports that for a qualified name,
+// and with a nil imported the moves of a sequence stop at such a name.
+func DeclarationHoists(
+	content string,
+	imported func(parser.Name) bool,
+	cfgs ...parser.Config,
+) []LineMove {
 	program, diags := parser.Parse(content, cfgs...)
 	if program == nil || (diags != nil && !diags.Ok()) {
 		return nil
 	}
-	comments := lineComments(content, parser.ConfigOf(cfgs...))
+	h := hoister{
+		comments: lineComments(content, parser.ConfigOf(cfgs...)),
+		bodies:   make(set.Set[string]),
+		imported: imported,
+	}
+	for _, item := range program.AllTopLevelItem() {
+		if d := parser.DeclarationOf(item); d != nil && d.IDENTIFIER() != nil {
+			h.bodies.Add(d.IDENTIFIER().GetText())
+		}
+	}
 	var moves []LineMove
 	walk(program, func(node antlr.Tree) {
 		if body, ok := node.(parser.IBodyContext); ok {
-			moves = append(moves, bodyHoists(body, comments)...)
+			moves = append(moves, h.bodyHoists(body)...)
 		}
 	})
 	return moves
 }
 
-// HoistDeclarations applies DeclarationHoists to content.
+// HoistDeclarations applies DeclarationHoists with a nil imported to content.
 func HoistDeclarations(content string, cfgs ...parser.Config) string {
-	moves := DeclarationHoists(content, cfgs...)
+	moves := DeclarationHoists(content, nil, cfgs...)
 	if len(moves) == 0 {
 		return content
 	}
@@ -71,17 +86,30 @@ func HoistDeclarations(content string, cfgs ...parser.Config) string {
 	return strings.Join(out, "\n")
 }
 
+// hoister finds the late declarations of one document.
+type hoister struct {
+	comments commentLines
+	// bodies holds the name of each top-level stage and sequence of the document.
+	bodies   set.Set[string]
+	imported func(parser.Name) bool
+}
+
 // bodyHoists returns one move per declaration that follows the body's first step.
-func bodyHoists(body parser.IBodyContext, comments commentLines) []LineMove {
+func (h hoister) bodyHoists(body parser.IBodyContext) []LineMove {
 	items := body.AllBodyItem()
-	if !onSeparateLines(body, items, comments) {
+	if !onSeparateLines(body, items, h.comments) {
 		return nil
 	}
 	anchor := -1
 	var moves []LineMove
 	for _, item := range items {
-		start := comments.leadingLine(item.GetStart().GetLine() - 1)
-		if item.VariableDeclaration() == nil {
+		start := h.comments.leadingLine(item.GetStart().GetLine() - 1)
+		step, known := h.isStep(item)
+		if !known {
+			// A move across this line can change the order of the steps.
+			return moves
+		}
+		if step {
 			if anchor < 0 {
 				anchor = start
 			}
@@ -92,11 +120,37 @@ func bodyHoists(body parser.IBodyContext, comments commentLines) []LineMove {
 		}
 		moves = append(moves, LineMove{
 			Start:  start,
-			End:    comments.lastLine(item) + 1,
+			End:    h.comments.lastLine(item) + 1,
 			Anchor: anchor,
 		})
 	}
 	return moves
+}
+
+// isStep reports whether item is a step of its body and not a declaration that
+// moves. known is false for a call that only its module can show to be a step.
+func (h hoister) isStep(item parser.IBodyItemContext) (step, known bool) {
+	decl := item.VariableDeclaration()
+	if decl == nil {
+		return true, true
+	}
+	local := decl.LocalVariable()
+	if local == nil || local.Type_() != nil || !parser.InSequence(decl) {
+		return false, true
+	}
+	if local.VariableBody() != nil {
+		return true, true
+	}
+	name, call := parser.ExpressionCall(local.Expression())
+	switch {
+	case call == nil:
+		return false, true
+	case name.Tail == "":
+		return h.bodies.Contains(name.Head), true
+	case h.imported == nil:
+		return false, false
+	}
+	return h.imported(name), true
 }
 
 // commentLines holds the zero-based lines of a document's comments.

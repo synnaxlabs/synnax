@@ -645,6 +645,36 @@ var _ = Describe("AST Utilities", func() {
 		})
 	})
 
+	Describe("InSequence", func() {
+		// first returns the first item of the first body that the item at path holds.
+		first := func(source string, depth int) parser.IBodyItemContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse(source))
+			body := parser.DeclarationOf(prog.TopLevelItem(0)).Body()
+			for range depth {
+				body = parser.DeclarationOf(parser.BodyItems(body)[0]).Body()
+			}
+			return parser.BodyItems(body)[0]
+		}
+
+		DescribeTable("Should report if the nearest stage or sequence is a sequence",
+			func(source string, depth int, expected bool) {
+				Expect(parser.InSequence(first(source, depth))).To(Equal(expected))
+			},
+			Entry("a line of a sequence", "sequence main() {\n1 -> a\n}", 0, true),
+			Entry("a line of a stage", "stage main() {\n1 -> a\n}", 0, false),
+			Entry("a line of a stage in a sequence",
+				"sequence main() {\nstage one {\n1 -> a\n}\n}", 1, false),
+			Entry("a line of a sequence in a stage",
+				"stage main() {\nsequence one {\n1 -> a\n}\n}", 1, true),
+		)
+
+		It("Should report false for a line at the top level", func() {
+			prog := MustSucceed(parser.Parse("1 -> a"))
+			Expect(parser.InSequence(prog.TopLevelItem(0))).To(BeFalse())
+		})
+	})
+
 	Describe("Stages and sequences in a body", func() {
 		// items returns the items of the stage that source declares.
 		items := func(source string) []parser.IBodyItemContext {

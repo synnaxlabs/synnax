@@ -172,6 +172,56 @@ var _ = Describe("Formatter", func() {
 		),
 	)
 
+	const (
+		fill = "sequence fill() {\n    stage open {\n        wait(1s)\n    }\n}\n"
+		head = "sequence main() {\n    stage s {\n        true => next\n    }\n"
+	)
+
+	DescribeTable(
+		"Declaration hoisting in a sequence with a variable that is a step",
+		func(input, expected string) {
+			Expect(formatter.HoistDeclarations(input)).To(Equal(expected))
+		},
+		Entry(
+			"keeps a variable that calls a sequence of the document at its line",
+			fill+head+"    f := fill()\n    stage t {\n        wait(1s)\n    }\n}",
+			fill+head+"    f := fill()\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps a variable that declares its stage at its line",
+			head+"    v := stage {\n        wait(1s)\n    }\n}",
+			head+"    v := stage {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"moves a declaration above a variable that is the first step",
+			fill+"sequence main() {\n    f := fill()\n    a := 1\n}",
+			fill+"sequence main() {\n    a := 1\n    f := fill()\n}",
+		),
+		Entry(
+			"moves a declaration that calls a function of the document",
+			"func one() f64 {\n    return 1.0\n}\n"+head+"    a := one()\n}",
+			"func one() f64 {\n    return 1.0\n}\nsequence main() {\n    a := one()\n"+
+				"    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"moves a declaration with a type that calls a qualified name",
+			head+"    t i64 := time.now()\n}",
+			"sequence main() {\n    t i64 := time.now()\n    stage s {\n"+
+				"        true => next\n    }\n}",
+		),
+		Entry(
+			"stops at a variable of a sequence that calls a qualified name",
+			head+"    a := 1\n    t := time.now()\n    b := 2\n}",
+			"sequence main() {\n    a := 1\n    stage s {\n        true => next\n"+
+				"    }\n    t := time.now()\n    b := 2\n}",
+		),
+		Entry(
+			"moves a variable of a stage that calls a qualified name",
+			"stage main() {\n    wait(1s) -> done\n    t := time.now()\n}",
+			"stage main() {\n    t := time.now()\n    wait(1s) -> done\n}",
+		),
+	)
+
 	It("hoists a body written on one line after expanding it", func() {
 		Expect(
 			formatter.Format("sequence main() { 1 -> out, x := 1, y := 2 }"),
@@ -183,7 +233,7 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"DeclarationHoists",
 		func(input string, expected []formatter.LineMove) {
-			Expect(formatter.DeclarationHoists(input)).To(Equal(expected))
+			Expect(formatter.DeclarationHoists(input, nil)).To(Equal(expected))
 		},
 		Entry(
 			"one move per late declaration, anchored at the first step",
@@ -219,6 +269,34 @@ var _ = Describe("Formatter", func() {
 			nil,
 		),
 		Entry("unparsable content", "sequence main() {\n    a := 1", nil),
+	)
+
+	DescribeTable(
+		"DeclarationHoists with the names of a module",
+		func(input string, expected []formatter.LineMove) {
+			imported := func(n parser.Name) bool { return n.String() == "m.fill" }
+			Expect(formatter.DeclarationHoists(input, imported)).To(Equal(expected))
+		},
+		Entry(
+			"a variable that calls a sequence of the module stays",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n"+
+				"    f := m.fill()\n}",
+			nil,
+		),
+		Entry(
+			"a variable that calls a function of a module moves",
+			"sequence main() {\n    stage s {\n        true => next\n    }\n"+
+				"    t := time.now()\n    f := m.fill()\n    b := 2\n}",
+			[]formatter.LineMove{
+				{Start: 4, End: 5, Anchor: 1},
+				{Start: 6, End: 7, Anchor: 1},
+			},
+		),
+		Entry(
+			"a variable that calls a sequence of the module is the first step",
+			"sequence main() {\n    f := m.fill()\n    a := 1\n}",
+			[]formatter.LineMove{{Start: 2, End: 3, Anchor: 1}},
+		),
 	)
 
 	It("hoists once and then holds", func() {

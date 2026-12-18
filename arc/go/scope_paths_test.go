@@ -328,7 +328,7 @@ a == 1 => arm()`,
 				{{"arm", "main[x]", "first"}, {"arm", "main[y]", "first"}},
 			},
 		),
-		Entry("a variable that a sequence declares, as a step", `sequence main() {
+		Entry("a variable of a sequence that a line goes to", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -337,11 +337,10 @@ a == 1 => arm()`,
     }
 }
 sequence holder() {
-    x := main()
     stage idle {
         b == 1 => x
     }
-    x
+    x := main()
 }
 a == 1 => holder()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
@@ -512,26 +511,26 @@ a == 1 => main()`,
 			`stage vent() {
 }
 sequence main() {
-    abort := vent()
     stage hold {
         b == 1 => abort
         go == 1 => next
     }
     vent()
+    abort := vent()
 }
 a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
-			[][][]string{{{"main", "hold"}}, {{"main", "vent[9]"}}},
+			[][][]string{{{"main", "hold"}}, {{"main", "vent[8]"}}},
 		),
 		Entry("a variable of a body that is also a step, with its name", `stage vent() {
 }
 sequence main() {
-    abort := vent()
     stage hold {
         b == 1 => abort
         go == 1 => next
     }
     vent()
+    abort := vent()
 }
 a == 1 => main()`,
 			[]write{{a, 1}, {b, 1}},
@@ -560,8 +559,6 @@ a == 1 => main()`,
 sequence main() {
     x := fill(1)
     y := fill(2)
-    x
-    y
 }
 a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
@@ -580,7 +577,7 @@ a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
 		),
-		Entry("a variable at its place as a step", `sequence main() {
+		Entry("a variable of a sequence as the next step", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -589,11 +586,10 @@ a == 1 => main()`,
     }
 }
 sequence holder() {
-    x := main()
     stage idle {
         b == 1 => next
     }
-    x
+    x := main()
 }
 a == 1 => holder()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},

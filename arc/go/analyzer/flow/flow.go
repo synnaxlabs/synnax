@@ -218,9 +218,6 @@ func parseFunction(
 	ctx context.Context[parser.IFunctionContext],
 	prevNode parser.IFlowNodeContext,
 ) {
-	if prevNode != nil && !checkGoToCall(ctx) {
-		return
-	}
 	if analyzeBodyCall(ctx) {
 		return
 	}
@@ -1194,9 +1191,6 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
-		if !checkGoToCall(ctx.Child(fn)) {
-			return
-		}
 		if path := ctx.AST.MemberPath(); path != nil {
 			analyzeMemberStart(ctx, fn, path)
 		}

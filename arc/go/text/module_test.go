@@ -221,7 +221,7 @@ hidden := fill(out8)
 			Entry("the variable", "m.a",
 				"top-level variable 'm.a' is not a member of stage 'holder'"),
 			Entry("a stage of the variable", "m.a.close",
-				"'m.a.close' already has its place, in 'm.a'"),
+				"'m.a.close' already runs in 'm.a'"),
 		)
 
 		It("Should report a member inside a stage of the variable", func(
@@ -582,9 +582,9 @@ export waiter := starter(` + argument + `)
 			})
 
 			It(
-				"Should report a go to a module sequence from a stage, not a sibling stage",
+				"Should run a copy of a module sequence in a stage, not a sibling",
 				func(ctx SpecContext) {
-					diag := analyze(ctx, `
+					i, diag := analyzeIR(ctx, `
 import m
 
 sequence main() {
@@ -594,11 +594,9 @@ sequence main() {
 
 trig > 0 => main()
 `)
-					Expect(diag.Errors()).To(HaveLen(1), diag.String())
-					Expect(diag.Errors()[0].Message).To(Equal(
-						"invalid transition target: 'm.s' is not a member of " +
-							"sequence 'main'",
-					))
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(findTopLevelScope(i, "main").Transitions).To(BeEmpty())
+					Expect(findTopLevelScope(i, "m.s").Activations).To(HaveLen(1))
 				},
 			)
 

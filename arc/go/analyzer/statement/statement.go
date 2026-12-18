@@ -81,14 +81,47 @@ func AnalyzeVariableDeclaration(
 	reportShadowers(ctx)
 }
 
+// DeclaresStep reports whether ctx declares a variable with a call or a body in braces
+// in a sequence. The copy that the declaration makes is a step of that sequence.
+func DeclaresStep(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+	local := ctx.AST.LocalVariable()
+	if local == nil || local.Type_() != nil || !parser.InSequence(ctx.AST) {
+		return false
+	}
+	if local.VariableBody() != nil {
+		return true
+	}
+	body, _, call := flow.CopiedBody(ctx, local.Expression())
+	return body != nil && call != nil
+}
+
+// DeclareStep declares the variable of ctx if ctx declares a step. A sequence calls it
+// for each of its declarations first, so each line of the sequence can name the step.
+func DeclareStep(ctx context.Context[parser.IVariableDeclarationContext]) {
+	if !DeclaresStep(ctx) {
+		return
+	}
+	local := ctx.AST.LocalVariable()
+	if local.VariableBody() != nil {
+		declareBodyVariable(ctx, local)
+		return
+	}
+	body, _, _ := flow.CopiedBody(ctx, local.Expression())
+	addBodyCopy(ctx, local, body, nil)
+}
+
 // declareBodyCopy declares the variable of ctx if it names a copy of a body.
 func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bool {
 	local := ctx.AST.LocalVariable()
 	if local == nil || local.Type_() != nil {
 		return false
 	}
+	// DeclareStep declares the variable of a step.
+	step := DeclaresStep(ctx)
 	if local.VariableBody() != nil {
-		declareBodyVariable(ctx, local)
+		if !step {
+			declareBodyVariable(ctx, local)
+		}
 		return true
 	}
 	body := flow.AnalyzeBodyCopy(ctx.Child(local.Expression()))
@@ -112,7 +145,9 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 			"a variable names a whole stage or sequence. Use " + name + " in the line",
 		))
 	}
-	addBodyCopy(ctx, local, body, origin)
+	if !step {
+		addBodyCopy(ctx, local, body, origin)
+	}
 	return true
 }
 

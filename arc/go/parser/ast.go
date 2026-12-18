@@ -435,6 +435,20 @@ func BodyItems(body IBodyContext) []IBodyItemContext {
 	return body.AllBodyItem()
 }
 
+// InSequence reports whether the nearest stage or sequence that holds node is a
+// sequence, so that node is a step or a part of one.
+func InSequence(node antlr.Tree) bool {
+	for n := node.GetParent(); n != nil; n = n.GetParent() {
+		switch n.(type) {
+		case IStageDeclarationContext:
+			return false
+		case ISequenceDeclarationContext:
+			return true
+		}
+	}
+	return false
+}
+
 // PlacedName returns the name that item holds alone on its line, or the zero Name.
 func PlacedName(item IBodyItemContext) Name {
 	single := item.SingleInvocation()

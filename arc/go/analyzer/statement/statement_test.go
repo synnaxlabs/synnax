@@ -3581,6 +3581,99 @@ var _ = Describe("Unit checks", func() {
 	)
 })
 
+var _ = Describe("A variable that is a step", func() {
+	const declarations = "stage vent() {\n}\nsequence fill() {\nstage open {\n}\n}\n" +
+		"func one() f64 {\nreturn 1.0\n}\n"
+	// analyze returns the context of the last declaration of the last body of source.
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IVariableDeclarationContext] {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(declarations + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		items := ast.AllTopLevelItem()
+		last := items[len(items)-1]
+		body := last.VariableDeclaration()
+		if seq := last.SequenceDeclaration(); seq != nil {
+			lines := parser.BodyItems(seq.Body())
+			body = lines[len(lines)-1].VariableDeclaration()
+		} else if stage := last.StageDeclaration(); stage != nil {
+			lines := parser.BodyItems(stage.Body())
+			body = lines[len(lines)-1].VariableDeclaration()
+		}
+		Expect(body).ToNot(BeNil())
+		return ctx.Child(body)
+	}
+
+	DescribeTable("DeclaresStep",
+		func(bCtx SpecContext, source string, expected bool) {
+			Expect(statement.DeclaresStep(analyze(bCtx, source))).To(Equal(expected))
+		},
+		Entry("a call of a stage in a sequence",
+			"sequence main() {\nv := vent()\n}", true),
+		Entry("a call of a sequence in a sequence",
+			"sequence main() {\nf := fill()\n}", true),
+		Entry("a stage in braces in a sequence",
+			"sequence main() {\nv := stage {\n}\n}", true),
+		Entry("a sequence in braces in a sequence",
+			"sequence main() {\nf := sequence {\nstage open {\n}\n}\n}", true),
+		Entry("a call of a stage in a stage",
+			"stage main() {\nv := vent()\n}", false),
+		Entry("a stage in braces in a stage",
+			"stage main() {\nv := stage {\n}\n}", false),
+		Entry("a call of a stage at the top level", "v := vent()", false),
+		Entry("a second name of a variable in a sequence",
+			"sequence main() {\nv := vent()\nw := v\n}", false),
+		Entry("a value in a sequence", "sequence main() {\nx := 1.0\n}", false),
+		Entry("a call of a function in a sequence",
+			"sequence main() {\nx := one()\n}", false),
+		Entry("a value with a type in a sequence",
+			"sequence main() {\nx f64 := 1.0\n}", false),
+	)
+
+	Describe("DeclareStep", func() {
+		It("Should declare the variable of a step in the scope", func(
+			bCtx SpecContext,
+		) {
+			// The analysis declares v in main, so the root scope does not hold it.
+			ctx := analyze(bCtx, "sequence main() {\nv := vent()\n}")
+			Expect(ctx.Scope.Resolve(bCtx, "v")).Error().
+				To(MatchError("undefined symbol: v"))
+			statement.DeclareStep(ctx)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			v := MustSucceed(ctx.Scope.Resolve(bCtx, "v"))
+			Expect(v.NamesBodyCopy()).To(BeTrue())
+			Expect(v.Target.Name).To(Equal("vent"))
+		})
+
+		It("Should declare the variable of a stage in braces for its sequence", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(bCtx, "sequence main() {\nv := stage {\n}\n}")
+			main := MustSucceed(ctx.Scope.Resolve(bCtx, "main"))
+			v := main.FindChild("v")
+			Expect(v).ToNot(BeNil())
+			Expect(v.NamesBodyCopy()).To(BeTrue())
+			Expect(v.Target.Kind).To(Equal(symbol.KindStage))
+		})
+
+		DescribeTable("Should declare nothing for a variable that is no step",
+			func(bCtx SpecContext, source string) {
+				ctx := analyze(bCtx, source)
+				statement.DeclareStep(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Scope.Resolve(bCtx, "v")).Error().
+					To(MatchError("undefined symbol: v"))
+			},
+			Entry("a variable of a stage", "stage main() {\nv := vent()\n}"),
+			Entry("a value in a sequence", "sequence main() {\nv := 1.0\n}"),
+		)
+	})
+})
+
 var _ = Describe("A variable that declares its stage or sequence", func() {
 	analyze := func(
 		bCtx SpecContext,

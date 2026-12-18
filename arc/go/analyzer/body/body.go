@@ -592,21 +592,28 @@ func collectStageDecl(
 }
 
 // analyzeBody analyzes the items of a stage or sequence body in ctx.Scope, and flags
-// each declaration that follows a step.
+// each declaration of a value that follows a step.
 func analyzeBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	body parser.IBodyContext,
 ) {
+	// A line of a sequence can name a step below it.
+	for _, item := range parser.BodyItems(body) {
+		if varDecl := item.VariableDeclaration(); varDecl != nil {
+			statement.DeclareStep(ctx.Child(varDecl))
+		}
+	}
 	sawStep := false
 	for _, item := range parser.BodyItems(body) {
 		varDecl := item.VariableDeclaration()
-		if varDecl == nil {
-			sawStep = true
-		} else {
+		if varDecl != nil {
 			AnalyzeVariableDeclaration(ctx.Child(varDecl))
-			if sawStep {
-				ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
-			}
+		}
+		switch {
+		case varDecl == nil || statement.DeclaresStep(ctx.Child(varDecl)):
+			sawStep = true
+		case sawStep:
+			ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
 		}
 		decl := parser.DeclarationOf(item)
 		switch decl := decl.(type) {

@@ -383,6 +383,72 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		`),
 	)
 
+	It("Should report a use of a variable of a stage above its declaration", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyze(bCtx, `
+			stage holder() {
+				start => a
+				a := main(50.0, valve_a)
+			}
+		`)
+		errs := ctx.Diagnostics.Errors()
+		Expect(errs).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect(errs[0].Code).To(Equal(codes.SymbolUndefined.Code))
+		Expect(errs[0].Message).To(Equal("undefined symbol: a"))
+	})
+
+	DescribeTable(
+		"Should accept a use of a variable of a sequence above its declaration",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a line that goes to it", `
+			sequence holder() {
+				stage idle {
+					start => a
+				}
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("a line that goes to a stage of it", `
+			sequence holder() {
+				stage idle {
+					start => a.vent
+				}
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("an argument of a call", `
+			stage watch(target sequence) {
+				start => target
+			}
+			sequence holder() {
+				watch(a)
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("an argument of a variable above it", `
+			stage watch(target sequence) {
+				start => target
+			}
+			sequence holder() {
+				w := watch(a)
+				a := main(50.0, valve_a)
+			}
+		`),
+		Entry("a variable that declares its stage", `
+			sequence holder() {
+				stage idle {
+					start => a
+				}
+				a := stage {
+				}
+			}
+		`),
+	)
+
 	DescribeTable("Should report a call of a member of a variable one time",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, `
@@ -1404,7 +1470,7 @@ var _ = Describe("PlacedMember", func() {
 			d := flow.PlacedMember(node, "f.open")
 			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
 			Expect(d.Message).To(Equal(
-				"invalid transition target: 'f.open' already has its place, in 'f'",
+				"invalid transition target: 'f.open' already runs in 'f'",
 			))
 			Expect(d.Notes).To(HaveExactElements(
 				HaveField("Message", "did you mean 'cond => f.open'?"),
@@ -1498,8 +1564,6 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			},
 			Entry("a variable that the stage declares",
 				"stage holder() {\na := main(1.0)\n    a\n}"),
-			Entry("a variable that the sequence declares",
-				"sequence outer() {\na := main(1.0)\nstage first {\n}\na\n}"),
 			Entry("a second name of a variable",
 				"stage holder() {\na := main(1.0)\nb := a\nb\n}"),
 			Entry("a sequence parameter in a stage",
@@ -1522,7 +1586,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
 			Expect(
 				d.Message,
-			).To(Equal("invalid transition target: 'press' already has its place at line 10"))
+			).To(Equal("invalid transition target: 'press' already runs at line 10"))
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal("did you mean 'cond => press'?"))
 			Expect(d.Fixes).To(BeEmpty())
@@ -1546,7 +1610,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Entry("a sequence with parameters", "main"),
 		)
 
-		DescribeTable("Should report a name that cannot have its place at the line",
+		DescribeTable("Should report a name that cannot run at the line",
 			func(bCtx SpecContext, source, message string, line, character int) {
 				ctx, _ := analyze(bCtx, source)
 				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
@@ -1560,13 +1624,13 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Entry(
 				"a step of the body of a variable",
 				"stage holder() {\na := main(1.0)\n    a.press\n}",
-				"'a.press' already has its place, in 'a'", 9, 4,
+				"'a.press' already runs in 'a'", 9, 4,
 			),
 			Entry(
 				"a stage inside a stage of a variable",
 				"stage monitor() {\nstage watch {\n}\n}\nstage holder() {\nm := monitor()\n"+
 					"  m.watch\n}",
-				"'m.watch' already has its place, in 'm'",
+				"'m.watch' already runs in 'm'",
 				13,
 				2,
 			),
@@ -1586,14 +1650,34 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				"top-level variable 'b' is not a member of stage 'holder'", 10, 2,
 			),
 			Entry(
+				"a variable of a sequence below its declaration",
+				"sequence outer() {\nstage first {\n}\na := main(1.0)\na\n}",
+				"'a' already runs at line 11", 11, 0,
+			),
+			Entry(
+				"a variable of a sequence above its declaration",
+				"sequence outer() {\na\nstage first {\n}\na := main(1.0)\n}",
+				"'a' already runs at line 12", 8, 0,
+			),
+			Entry(
+				"a second name of a variable of a sequence",
+				"sequence outer() {\nb := a\na := main(1.0)\nb\n}",
+				"'b' already runs at line 10", 10, 0,
+			),
+			Entry(
+				"a variable of a sequence that declares its stage",
+				"sequence outer() {\na := stage {\n}\na\n}",
+				"'a' already runs at line 9", 10, 0,
+			),
+			Entry(
 				"a variable of a sequence in a stage of the sequence",
 				"sequence outer() {\na := main(1.0)\nstage first {\n  a\n}\n}",
-				"'a' can have its place only in the sequence that declares it", 10, 2,
+				"'a' already runs at line 9", 10, 2,
 			),
 			Entry(
 				"a step of a sequence parameter",
 				"stage holder(run sequence) {\n    run.press\n}",
-				"'run.press' already has its place, in 'run'", 8, 4,
+				"'run.press' already runs in 'run'", 8, 4,
 			),
 			Entry(
 				"a parameter of a sequence in a stage of the sequence",
@@ -1799,7 +1883,15 @@ var _ = Describe("A go to in a stage or sequence", func() {
 				start => a
 			}
 		`),
-		Entry("a variable that the sequence of the line declares", `
+		Entry("a variable that the sequence of the line declares below the line", `
+			sequence main() {
+				stage idle {
+					start => f
+				}
+				f := fill(20.0)
+			}
+		`),
+		Entry("a variable that the sequence of the line declares above the line", `
 			sequence main() {
 				f := fill(20.0)
 				stage idle {
@@ -1809,10 +1901,49 @@ var _ = Describe("A go to in a stage or sequence", func() {
 		`),
 		Entry("a member of a variable that the sequence of the line declares", `
 			sequence main() {
-				f := fill(20.0)
 				stage idle {
 					start => f.close
 				}
+				f := fill(20.0)
+			}
+		`),
+		Entry("a call of a top-level stage from a stage", `
+			stage main() {
+				start => abort()
+			}
+		`),
+		Entry("a call of a top-level sequence from a stage", `
+			stage main() {
+				start => fill(20.0)
+			}
+		`),
+		Entry("a member after a call of a top-level sequence from a stage", `
+			stage main() {
+				start => fill(20.0).close
+			}
+		`),
+		Entry("a call of a top-level stage from a stage of a sequence", `
+			sequence main() {
+				stage idle {
+					start => abort()
+				}
+			}
+		`),
+		Entry("a call of a top-level stage from a routing table", `
+			func pick() {value f64} (low f64, high f64) {
+				low = value
+				high = value
+			}
+			stage main() {
+				pressure -> pick() -> {
+					low: abort(),
+					high: next
+				}
+			}
+		`),
+		Entry("a call of a top-level stage from a stage in place", `
+			start => stage {
+				pressure > 1.0 => abort()
 			}
 		`),
 		Entry("a top-level stage alone on a line", `
@@ -1839,81 +1970,6 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(note))
 		},
-		Entry("a top-level stage from a stage", `
-			stage main() {
-				start => abort()
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := abort()', and go to 'x'",
-		),
-		Entry("a call of a top-level sequence from a stage", `
-			stage main() {
-				start => fill(20.0)
-			}
-		`,
-			"invalid transition target: 'fill' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := fill(20.0)', and go to 'x'",
-		),
-		Entry("a member after a call of a top-level sequence from a stage", `
-			stage main() {
-				start => fill(20.0).close
-			}
-		`,
-			"invalid transition target: 'fill' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := fill(20.0)', and go to 'x'",
-		),
-		Entry("a top-level stage from a stage of a sequence", `
-			sequence main() {
-				stage idle {
-					start => abort()
-				}
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of sequence 'main'",
-			"declare a variable in the sequence, such as 'x := abort()', and go to 'x'",
-		),
-		Entry("a top-level stage from a routing table", `
-			func pick() {value f64} (low f64, high f64) {
-				low = value
-				high = value
-			}
-			stage main() {
-				pressure -> pick() -> {
-					low: abort(),
-					high: next
-				}
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of stage 'main'",
-			"declare a variable in the stage, such as 'x := abort()', and go to 'x'",
-		),
-		Entry("a top-level stage from a stage in place", `
-			start => stage {
-				pressure > 1.0 => abort()
-			}
-		`,
-			"invalid transition target: 'abort' is not a member of this stage",
-			"declare a variable in the stage, such as 'x := abort()', and go to 'x'",
-		),
-		Entry("the sequence that holds the line", `
-			sequence main() {
-				stage idle {
-					start => main()
-				}
-			}
-		`,
-			"invalid transition target: 'main' is not a member of sequence 'main'",
-			"go to the first step of the sequence to run it again",
-		),
-		Entry("the stage that holds the line", `
-			stage main() {
-				start => main()
-			}
-		`,
-			"invalid transition target: 'main' is not a member of stage 'main'",
-			"",
-		),
 		Entry("a top-level variable", `
 			stage main() {
 				start => top

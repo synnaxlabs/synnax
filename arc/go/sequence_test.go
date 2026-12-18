@@ -2082,11 +2082,11 @@ var _ = Describe("Sequence", func() {
 				p.writeOnce("a")
 				Expect(p.phase()).To(Equal(phase{log: []string{"flight"}}))
 			},
-			Entry("a member of a sequence", `
+			Entry("a variable of a sequence", `
 			sequence flight() { stage f { "flight" -> log } }
 			sequence main() {
-			    f := flight()
 			    stage armed { a == 1 => f }
+			    f := flight()
 			}
 			start == 1 => main()`),
 			Entry("a member of a stage", `
@@ -10827,38 +10827,18 @@ var _ = Describe("Sequence", func() {
 				Expect(written(out, valveA)).To(BeFalse())
 			})
 
-			It("Should not go to a member of a sequence from its last stage", func(
-				ctx SpecContext,
-			) {
-				h := open(ctx, fill+`
-				sequence main() {
-				    a := fill(10, valve_a)
-				    stage idle {
-				        tank -> out_a
-				        gate == 1 => next
-				    }
-				}
-				start_a == 1 => main()`)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, gate)
-				level(h, ctx, 5)
-				out, _ := h.Flush()
-				Expect(written(out, outA)).To(BeFalse())
-				Expect(written(out, valveA)).To(BeFalse())
-			})
-
 			It(
-				"Should go to a member of a sequence and end the stage of the line",
+				"Should go to a variable of a sequence and end the stage of the line",
 				func(
 					ctx SpecContext,
 				) {
 					h := open(ctx, fill+`
 				sequence main() {
-				    a := fill(10, valve_a)
 				    stage idle {
 				        tank -> out_a
 				        gate == 1 => a
 				    }
+				    a := fill(10, valve_a)
 				}
 				start_a == 1 => main()`)
 					trigger(h, ctx, startA)
@@ -10878,15 +10858,15 @@ var _ = Describe("Sequence", func() {
 				},
 			)
 
-			It("Should stop a member of a sequence when the sequence stops", func(
+			It("Should stop a variable of a sequence when the sequence stops", func(
 				ctx SpecContext,
 			) {
 				h := open(ctx, fill+`
 				sequence run() {
-				    a := fill(10, valve_a)
 				    stage idle {
 				        gate == 1 => a
 				    }
+				    a := fill(10, valve_a)
 				}
 				sequence main() {
 				    stage one {
@@ -10910,15 +10890,15 @@ var _ = Describe("Sequence", func() {
 				Expect(written(out, valveA)).To(BeFalse())
 			})
 
-			It("Should give each copy of a sequence its own member", func(
+			It("Should give each copy of a sequence its own variable", func(
 				ctx SpecContext,
 			) {
 				h := open(ctx, fill+`
 				sequence arm(l f32, v chan u8) {
-				    a := fill(l, v)
 				    stage idle {
 				        gate == 1 => a
 				    }
+				    a := fill(l, v)
 				}
 				start_a == 1 => arm(10, valve_a)
 				start_b == 1 => arm(30, valve_b)`)
@@ -11019,10 +10999,9 @@ var _ = Describe("Sequence", func() {
 			}
 
 			DescribeTable("Should run a step of a sequence where it is written",
-				func(ctx SpecContext, declaration, step string) {
+				func(ctx SpecContext, step string) {
 					h := open(ctx, pulse+`
 					sequence main() {
-					    `+declaration+`
 					    stage wait {
 					        gate == 1 => next
 					    }
@@ -11042,8 +11021,8 @@ var _ = Describe("Sequence", func() {
 					out, _ = h.Flush()
 					Expect(lastF32(out, outA)).To(Equal(float32(3)))
 				},
-				Entry("a call", "", "pulse(valve_a)"),
-				Entry("a variable", "p := pulse(valve_a)", "p"),
+				Entry("a call", "pulse(valve_a)"),
+				Entry("a variable", "p := pulse(valve_a)"),
 			)
 
 			DescribeTable("Should run a line of a stage while the stage runs",
@@ -11068,19 +11047,18 @@ var _ = Describe("Sequence", func() {
 				Entry("a variable", "p := pulse(valve_a)", "p"),
 			)
 
-			It("Should go to a variable at the step where it is written", func(
+			It("Should go to a variable from a line above it and a line below it", func(
 				ctx SpecContext,
 			) {
 				h := open(ctx, pulse+`
 				sequence main() {
-				    p := pulse(valve_a)
 				    stage wait {
 				        gate == 1 => p
 				    }
 				    stage skipped {
 				        1 -> valve_b
 				    }
-				    p
+				    p := pulse(valve_a)
 				    stage done {
 				        tank -> out_a
 				        start_b == 1 => p
@@ -11158,7 +11136,7 @@ var _ = Describe("Sequence", func() {
 			)
 
 			DescribeTable(
-				"Should go to the place of a variable from a member that gets it",
+				"Should go to a variable from the step that gets it",
 				func(ctx SpecContext, key uint32, after bool) {
 					h := open(ctx, `
 					stage safe(valve chan u8) {
@@ -11172,13 +11150,11 @@ var _ = Describe("Sequence", func() {
 					    }
 					}
 					sequence main() {
-					    s := safe(valve_a)
 					    w := work(valve_a, s)
-					    w
 					    stage after {
 					        tank -> out_a
 					    }
-					    s
+					    s := safe(valve_a)
 					}
 					start_a == 1 => main()`)
 					trigger(h, ctx, startA)
@@ -11193,12 +11169,12 @@ var _ = Describe("Sequence", func() {
 					Expect(written(out, outA)).To(Equal(after))
 					Expect(written(out, valveA)).To(Equal(!after))
 				},
-				Entry("at the next step when the member ends", gate, true),
-				Entry("at the place when the member goes to it", startB, false),
+				Entry("at the next step when the step ends", gate, true),
+				Entry("at the variable when the step goes to it", startB, false),
 			)
 
 			It(
-				"Should go to the place of a parameter from a member with no place",
+				"Should go to the place of a parameter from the step that gets it",
 				func(
 					ctx SpecContext,
 				) {
@@ -11210,10 +11186,10 @@ var _ = Describe("Sequence", func() {
 				    }
 				}
 				sequence run(last sequence) {
-				    w := work(valve_b, last)
 				    stage wait {
-				        gate == 1 => w
+				        gate == 1 => next
 				    }
+				    w := work(valve_b, last)
 				    last
 				}
 				x := pulse(valve_a)
@@ -11254,17 +11230,16 @@ var _ = Describe("Sequence", func() {
 			})
 
 			It(
-				"Should give each copy of a sequence the place of its own variable",
+				"Should give each copy of a sequence the step of its own variable",
 				func(
 					ctx SpecContext,
 				) {
 					h := open(ctx, pulse+`
 				sequence main(v chan u8) {
-				    p := pulse(v)
 				    stage wait {
 				        gate == 1 => next
 				    }
-				    p
+				    p := pulse(v)
 				}
 				start_a == 1 => main(valve_a)
 				start_b == 1 => main(valve_b)`)
@@ -11290,34 +11265,22 @@ var _ = Describe("Sequence", func() {
 					out, _ = h.Flush()
 					Expect(lastU8(out, key)).To(BeEquivalentTo(value))
 				},
-				Entry("a variable with its place", `
+				Entry("a variable", `
 				sequence run() {
-				    a := fill(10, valve_a)
 				    stage wait {
 				        gate == 1 => next
 				    }
-				    a
+				    a := fill(10, valve_a)
 				}
 				r := run()
 				start_a == 1 => r
 				start_b == 1 => r.a`, valveA, 1),
-				Entry("a variable with no place", `
-				sequence run() {
-				    b := fill(10, valve_b)
-				    stage wait {
-				        gate == 1 => next
-				    }
-				}
-				r := run()
-				start_a == 1 => r
-				start_b == 1 => r.b`, valveB, 1),
 				Entry("a stage of a variable", `
 				sequence run() {
-				    a := fill(10, valve_a)
 				    stage wait {
 				        gate == 1 => next
 				    }
-				    a
+				    a := fill(10, valve_a)
 				}
 				r := run()
 				start_a == 1 => r
@@ -11335,20 +11298,18 @@ var _ = Describe("Sequence", func() {
 				start_b == 1 => r.last`, valveA, 1),
 				Entry("a stage of a step, from the sequence that declares it", `
 				sequence run() {
-				    a := fill(10, valve_a)
 				    stage wait {
 				        start_b == 1 => a.close
 				    }
-				    a
+				    a := fill(10, valve_a)
 				}
 				start_a == 1 => run()`, valveA, 0),
 				Entry("a stage of a step, from a sequence that no trigger starts", `
 				sequence run() {
-				    a := fill(10, valve_a)
 				    stage wait {
 				        start_b == 1 => a.close
 				    }
-				    a
+				    a := fill(10, valve_a)
 				}
 				stage main() {
 				    run()
@@ -11376,14 +11337,12 @@ var _ = Describe("Sequence", func() {
 				    }
 				}
 				sequence hotfire() {
-				    s := safe(valve_a)
-				    a := abort(valve_b, s)
-				    w := work(valve_a, a)
 				    stage ready {
 				        gate == 1 => next
 				    }
-				    w
-				    s
+				    w := work(valve_a, a)
+				    s := safe(valve_a)
+				    a := abort(valve_b, s)
 				}
 				hf := hotfire()
 				start_a == 1 => hf
@@ -11639,12 +11598,12 @@ var _ = Describe("Sequence", func() {
 			) {
 				h := open(ctx, `
 				main := sequence {
-				    safe := stage {
-				        2 -> out_a
-				    }
 				    stage run {
 				        1 -> out_a
 				        gate == 1 => safe
+				    }
+				    safe := stage {
+				        2 -> out_a
 				    }
 				}
 				start_a == 1 => main`)
@@ -12154,10 +12113,10 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 			),
 			Entry("in a callee of a sequence", "valve chan u8", set220, `
 			sequence arm(valve chan u8) {
-			    t := take(valve)
 			    stage wait {
 			        gate == 1 => t
 			    }
+			    t := take(valve)
 			}
 			start_a == 1 => arm(valve_a)
 			start_b == 1 => arm(valve_b)`,
@@ -12232,10 +12191,10 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 		) {
 			h := open(ctx, fill+`
 			sequence arm(limit f32, valve chan u8) {
-			    f := fill(limit, valve)
 			    stage wait {
 			        gate == 1 => f
 			    }
+			    f := fill(limit, valve)
 			}
 			start_a == 1 => arm(10, valve_a)
 			start_b == 1 => arm(20, valve_b)`)
@@ -13128,11 +13087,11 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 				}
 				sequence caller() {
 				    amount f32 := 1
-				    a := lift(`+argument+`, tank, out_a)
 				    stage set {
 				        10 -> amount
 				        gate == 1 => a
 				    }
+				    a := lift(`+argument+`, tank, out_a)
 				}
 				start_a == 1 => caller()`)
 				trigger(h, ctx, startA)
@@ -13159,11 +13118,11 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 			}
 			sequence caller() {
 			    amount f32 $= 1
-			    s := shift(amount, out_a)
 			    stage set {
 			        10 -> amount
 			        gate == 1 => s
 			    }
+			    s := shift(amount, out_a)
 			}
 			start_a == 1 => caller()`)
 			trigger(h, ctx, startA)
@@ -13178,7 +13137,6 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 			return `
 			sequence timed() {
 			    t $= 2s
-			    ` + declaration + `
 			    stage wait {
 			        start_b == 1 => later
 			        gate == 1 => ` + target + `
@@ -13186,6 +13144,7 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 			    stage later {
 			        3s -> t
 			    }
+			    ` + declaration + `
 			}
 			start_a == 1 => timed()`
 		}
@@ -13421,6 +13380,226 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 				Entry("after an arrow", `gate == 1 => r`),
 				Entry("alone on a line", `r`),
 			)
+		})
+
+		Describe("A call at its line", func() {
+			// pulse opens its valve until tank is above 10 and ends when it is below 5.
+			const pulse = `
+			sequence pulse(valve chan u8) {
+			    stage open {
+			        1 -> valve
+			        tank > 10 => next
+			    }
+			    stage close {
+			        0 -> valve
+			        tank < 5 => next
+			    }
+			}`
+
+			Describe("A variable in a sequence", func() {
+				It("Should run the copy from the start as the first step", func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, pulse+`
+					sequence main() {
+					    p := pulse(valve_a)
+					}
+					start_a => main()`)
+					trigger(h, ctx, startA)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				})
+
+				It("Should run a stage in braces as a step at the line of its variable",
+					func(ctx SpecContext) {
+						h := open(ctx, `
+						sequence main() {
+						    stage wait {
+						        gate => next
+						    }
+						    v := stage {
+						        1 -> valve_a
+						    }
+						}
+						start_a => main()`)
+						trigger(h, ctx, startA)
+						out, _ := h.Flush()
+						Expect(written(out, valveA)).To(BeFalse())
+
+						trigger(h, ctx, gate)
+						out, _ = h.Flush()
+						Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+					},
+				)
+
+				It(
+					"Should pass the variable to a call above it",
+					func(ctx SpecContext) {
+						h := open(ctx, pulse+`
+					stage wait(run sequence) {
+					    tank -> out_a
+					    gate => run
+					}
+					sequence main() {
+					    wait(p)
+					    p := pulse(valve_a)
+					}
+					start_a => main()`)
+						trigger(h, ctx, startA)
+						level(h, ctx, 5)
+						out, _ := h.Flush()
+						Expect(lastF32(out, outA)).To(Equal(float32(5)))
+						Expect(written(out, valveA)).To(BeFalse())
+
+						trigger(h, ctx, gate)
+						out, _ = h.Flush()
+						Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+						level(h, ctx, 15)
+						out, _ = h.Flush()
+						Expect(written(out, outA)).To(BeFalse())
+					},
+				)
+			})
+
+			Describe("A call after a trigger", func() {
+				It("Should run the copy beside the lines of its stage", func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, pulse+`
+					stage main() {
+					    tank -> out_a
+					    gate => pulse(valve_a)
+					}
+					start_a => main()`)
+					trigger(h, ctx, startA)
+					level(h, ctx, 5)
+					out, _ := h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(5)))
+					Expect(written(out, valveA)).To(BeFalse())
+
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(15)))
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				})
+
+				It("Should stop the copy when its stage ends", func(ctx SpecContext) {
+					h := open(ctx, pulse+`
+					sequence main() {
+					    stage one {
+					        gate => pulse(valve_a)
+					        start_b => next
+					    }
+					    stage two {
+					        tank -> out_a
+					    }
+					}
+					start_a => main()`)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					trigger(h, ctx, startB)
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(15)))
+					Expect(written(out, valveA)).To(BeFalse())
+				})
+
+				It("Should start the copy again only after it ends", func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, pulse+`
+					stage main() {
+					    gate => pulse(valve_a)
+					}
+					start_a => main()`)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(written(out, valveA)).To(BeFalse())
+
+					level(h, ctx, 15)
+					level(h, ctx, 2)
+					h.Flush()
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				})
+
+				It("Should give each line its own copy", func(ctx SpecContext) {
+					h := open(ctx, pulse+`
+					stage main() {
+					    gate => pulse(valve_a)
+					    start_b => pulse(valve_b)
+					}
+					start_a => main()`)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+					Expect(written(out, valveB)).To(BeFalse())
+
+					trigger(h, ctx, startB)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+				})
+
+				It("Should bind the parameters of the stage that holds the line", func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, pulse+`
+					stage arm(v chan u8) {
+					    gate => pulse(v)
+					}
+					start_a => arm(valve_a)
+					start_b => arm(valve_b)`)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+					Expect(written(out, valveB)).To(BeFalse())
+				})
+
+				It("Should run the copy as the step of its line in a sequence", func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, pulse+`
+					sequence main() {
+					    gate => pulse(valve_a)
+					    stage done {
+					        tank -> out_a
+					    }
+					}
+					start_a => main()`)
+					trigger(h, ctx, startA)
+					level(h, ctx, 3)
+					out, _ := h.Flush()
+					Expect(written(out, valveA)).To(BeFalse())
+					Expect(written(out, outA)).To(BeFalse())
+
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					level(h, ctx, 15)
+					level(h, ctx, 2)
+					h.Flush()
+					level(h, ctx, 3)
+					out, _ = h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(3)))
+				})
+			})
 		})
 
 		Describe("A call of a stage or sequence as an argument", func() {

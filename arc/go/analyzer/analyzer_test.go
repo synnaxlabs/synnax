@@ -1826,6 +1826,45 @@ var _ = Describe("Declaration order", func() {
 		}
 	})
 
+	DescribeTable("Should not warn on a variable that is a step of a sequence",
+		func(bCtx SpecContext, declaration string) {
+			ctx := analyzeAndExpect(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    `+declaration+`
+			    stage b {
+			    }
+			}
+			true => main()`)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a call", "v := vent()"),
+		Entry("a stage in braces", "v := stage {\n}"),
+		Entry("a sequence in braces", "v := sequence {\nstage c {\n}\n}"),
+	)
+
+	It("Should warn on a declaration after a variable that is a step", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpect(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    v := vent()
+			    count $= 0
+			    w := v
+			}
+			true => main()`)
+		Expect(*ctx.Diagnostics).To(HaveLen(2), ctx.Diagnostics.String())
+		for _, d := range *ctx.Diagnostics {
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+		}
+	})
+
 	It("Should accept declarations before the steps", func(bCtx SpecContext) {
 		ctx := analyzeAndExpect(bCtx, `
 			import time
@@ -2040,6 +2079,34 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				}
 			}
 		`, `^circular function call: sequence '(one|two)' cannot hold a copy of itself$`),
+		Entry("a call of the stage after a trigger", `
+			stage hold() {
+				ch > 0 => hold()
+			}
+		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
+		Entry("a call of the sequence after a trigger in one of its stages", `
+			sequence main() {
+				stage run {
+					ch > 0 => main()
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a member after a call of the sequence after a trigger", `
+			sequence main() {
+				stage run {
+					ch > 0 => main().run
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("two stages that call each other after a trigger", `
+			stage fill() {
+				ch > 0 => drain()
+			}
+			stage drain() {
+				ch > 0 => fill()
+			}
+		`, `^circular function call: stage '(fill|drain)' cannot hold a copy of `+
+			`itself$`),
 	)
 
 	It("Should show the chain of a cycle of copies", func(bCtx SpecContext) {
@@ -2126,7 +2193,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
 			Expect((*ctx.Diagnostics)[0].Message).
-				To(Equal("invalid transition target: 'press' already has its place at line 3"))
+				To(Equal("invalid transition target: 'press' already runs at line 3"))
 		},
 	)
 })

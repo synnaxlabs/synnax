@@ -11151,14 +11151,15 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(copies[0].Scope.Activations).To(HaveLen(1))
 	})
 
-	It("Should hold the copy of a body of a variable of a sequence as its last step",
+	It(
+		"Should hold the copy of the body of a variable of a sequence at its line",
 		func(ctx SpecContext) {
 			inter := analyze(ctx, declaration+`
 				sequence holder() {
-					a := main(50.0, valve)
 					stage idle {
 						pressure > 80.0 => a
 					}
+					a := main(50.0, valve)
 					stage done {
 					}
 				}
@@ -11168,8 +11169,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			holder := findTopLevelScope(inter, "holder")
 			Expect(lo.Map(holder.Steps, func(m ir.Member, _ int) string {
 				return m.Scope.Key
-			})).To(Equal([]string{"idle", "done", "$a_0"}))
-			Expect(holder.Steps[2].Scope.Activations).To(BeEmpty())
+			})).To(Equal([]string{"idle", "$a_0", "done"}))
+			Expect(holder.Steps[1].Scope.Activations).To(BeEmpty())
 			Expect(holder.Transitions).To(HaveLen(1))
 			Expect(holder.Transitions[0].Target.Variant).To(
 				Equal(ir.StepTarget{Key: "$a_0"}),
@@ -11177,7 +11178,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		},
 	)
 
-	It("Should start a sequence that holds only variables at a step that is empty",
+	It("Should start a sequence that holds only a variable at the copy of its body",
 		func(ctx SpecContext) {
 			inter := analyze(ctx, declaration+`
 				sequence holder() {
@@ -11186,10 +11187,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				start => holder()
 			`)
 			holder := findTopLevelScope(inter, "holder")
-			Expect(holder.Steps).To(HaveLen(2))
-			Expect(holder.Steps[0].Scope.Strata).To(BeEmpty())
-			Expect(holder.Steps[0].Scope.Steps).To(BeEmpty())
-			Expect(holder.Steps[1].Scope.Key).To(Equal("$a_0"))
+			Expect(holder.Steps).To(HaveLen(1))
+			Expect(holder.Steps[0].Scope.Key).To(Equal("$a_0"))
 			Expect(holder.Transitions).To(BeEmpty())
 		},
 	)
@@ -11209,42 +11208,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(started.Activations[0].Path).To(Equal([]string{"vent"}))
 		Expect(findTopLevelScope(inter, "holder").Transitions).To(BeEmpty())
 	})
-
-	DescribeTable("Should report a member with no place that can end",
-		func(ctx SpecContext, line string, messages ...string) {
-			parsed := MustSucceed(text.Parse(text.Text{Raw: `sequence fill() {
-    stage open {
-        start => next
-    }
-}
-sequence run(last sequence) {
-    last
-}
-sequence holder() {
-    a := fill()
-    r := run(a)
-    stage idle {
-        ` + line + `
-    }
-    r
-}
-start => holder()`}))
-			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-			errs := diagnostics.Errors()
-			Expect(errs).To(HaveLen(len(messages)), diagnostics.String())
-			for i, message := range messages {
-				Expect(
-					errs[i].Message,
-				).To(Equal("invalid transition target: " + message))
-				Expect(errs[i].Range.Start.Line + 1).To(BeEquivalentTo(10))
-			}
-		},
-		Entry("when a line goes to it", "start => a",
-			"'a' unused in sequence 'holder'"),
-		Entry("when a line goes to a member of it", "start => a.open",
-			"'a' unused in sequence 'holder'"),
-		Entry("not when only a call gets it", "start => next"),
-	)
 
 	It("Should hold the copy of a call that is an argument in the stage that takes it",
 		func(ctx SpecContext) {
@@ -12446,7 +12409,7 @@ start => holder(fill())`}))
 		})
 
 		DescribeTable(
-			"Should report a place that a stage or sequence cannot have",
+			"Should report a line that a stage or sequence cannot run at",
 			func(ctx SpecContext, source, message string, line int) {
 				// The three declarations take the first eleven lines of each program.
 				source = "sequence fill() {\n    stage open {\n        1.0 -> valve\n" +
@@ -12464,43 +12427,39 @@ start => holder(fill())`}))
 				).To(Equal("invalid transition target: " + message))
 				Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(line))
 			},
-			Entry("a second place of a variable", `sequence outer() {
+			Entry("a variable alone on a line", `sequence outer() {
 				a := fill()
-				a
 				stage wait {
 					start => next
 				}
 				a
 			}
-			start => outer()`, "'a' already has its place at line 14", 18),
-			Entry("a place of a second name of a variable", `sequence outer() {
-				a := fill()
+			start => outer()`, "'a' already runs at line 13", 17),
+			Entry("a second name of a variable alone on a line", `sequence outer() {
 				b := a
-				a
+				a := fill()
 				b
 			}
-			start => outer()`, "'a' already has its place at line 15", 16),
-			Entry("a second place of a parameter", `sequence outer(last sequence) {
+			start => outer()`, "'b' already runs at line 14", 15),
+			Entry("a second line of a parameter", `sequence outer(last sequence) {
 				last
 				last
-			}`, "'last' already has its place at line 13", 14),
-			Entry("a step that a call gives a place", `sequence outer() {
+			}`, "'last' already runs at line 13", 14),
+			Entry("a step that a call runs at a line", `sequence outer() {
 				stage first {
 					start => next
 				}
 				r := hold(first)
-				r
 			}
-			start => outer()`, "'first' is a step, which already has its place", 16),
+			start => outer()`, "'first' is a step, which already runs at its line", 16),
 			Entry(
-				"a member of a variable that a call gives a place",
+				"a member of a variable that a call runs at a line",
 				`sequence outer() {
 				a := fill()
 				r := hold(a.open)
-				r
 			}
 			start => outer()`,
-				"'a.open' already has its place, in 'a'",
+				"'a.open' already runs in 'a'",
 				14,
 			),
 		)
@@ -12569,7 +12528,7 @@ start => holder(fill())`}))
 				}
 				abort_cmd => main()
 			`, "E4011", "vent.m does not exist", "vent)"),
-			Entry("a step, for a parameter that has its place", `
+			Entry("a step, for a parameter alone on a line", `
 				stage bad(t stage) {
 					t
 				}
@@ -12583,7 +12542,7 @@ start => holder(fill())`}))
 				}
 				abort_cmd => main()
 			`, "E5005", "invalid transition target: 'vent' is a step, which already "+
-				"has its place", "vent)"),
+				"runs at its line", "vent)"),
 			Entry("a stage that runs in place the variable that names it", `
 				x := c()
 				stage wrap(p stage) {

@@ -789,8 +789,8 @@ export sequence s() {
 import m as mm
 
 sequence main() {
-    s := mm.s()
     stage go { trig == 1 => s }
+    s := mm.s()
 }
 
 true => main()
@@ -814,8 +814,8 @@ trig == 2 => m.run.abort
 `, map[string]string{"m": `
 stage vent() { 2 -> seq_out }
 sequence main() {
-    abort := vent()
     stage hold { 1 -> seq_out }
+    abort := vent()
 }
 export run := main()
 `}, resolver, digests...)
@@ -955,10 +955,10 @@ sequence set(out chan i64, value i64) {
 }
 
 export sequence arm(out chan i64) {
-    s := set(out, 9)
     stage wait {
         trig2 == 1 => s
     }
+    s := set(out, 9)
 }
 `}, resolver, digests...)
 			defer h.Close(ctx)
@@ -981,10 +981,10 @@ sequence set(out chan i64, value i64) {
 }
 
 export sequence s() {
-    c := set(fn_out, 3)
     stage wait {
         trig2 == 1 => c
     }
+    c := set(fn_out, 3)
 }
 `}, resolver, digests...)
 			defer h.Close(ctx)

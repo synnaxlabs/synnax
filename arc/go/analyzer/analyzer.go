@@ -326,7 +326,7 @@ func bodyName(body *symbol.Symbol) string {
 
 // bodyUses calls visit with each named stage or sequence that a line under node holds
 // a copy of, and the node of the use. A name resolves in the stage or sequence that
-// holds it. A name after an arrow is no use, because the line leaves for its copy.
+// holds it. A variable or a step after an arrow is no use, because the line goes to it.
 func bodyUses(
 	ctx acontext.Context[parser.IProgramContext],
 	scope, holder *symbol.Symbol,
@@ -341,7 +341,7 @@ func bodyUses(
 	case parser.IFunctionDeclarationContext:
 		return
 	case parser.IFunctionContext:
-		passed = symbol.FunctionArguments(n)
+		use, passed = n, symbol.FunctionArguments(n)
 	case parser.IFunctionCallSuffixContext:
 		passed = symbol.CallArguments(n)
 	case parser.ISequenceDeclarationContext:
@@ -349,9 +349,7 @@ func bodyUses(
 	case parser.IStageDeclarationContext:
 		scope, holder = declaredBody(scope, holder, n)
 	case parser.ISingleInvocationContext:
-		if fn := n.Function(); fn != nil {
-			use = fn
-		} else if expr := n.Expression(); expr != nil {
+		if expr := n.Expression(); expr != nil {
 			use = expr
 		}
 	case parser.ILocalVariableContext:

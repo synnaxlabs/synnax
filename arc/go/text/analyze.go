@@ -856,7 +856,7 @@ func lowerUse[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
-	step := declaredAsStep(ctx.AST)
+	step := parser.InSequence(ctx.AST)
 	if !body.IsTemplate() {
 		scope, nodes, edges, ok := lowerBody(ctx, body, step, kg, shell)
 		scope.Key = shell.scopeKey(body)
@@ -1811,11 +1811,7 @@ func lowerBodyCopy(
 		// The copy is lowered at its place.
 		return e, true
 	}
-	var frame *seqFrame
-	if declaredAsStep(ctx.AST) {
-		frame = shell.top()
-	}
-	return lowerCopy(ctx, sym, ctx.AST, frame, kg, shell, func() (
+	return lowerCopy(ctx, sym, ctx.AST, nil, kg, shell, func() (
 		map[*symbol.Symbol]argument, bool,
 	) {
 		return bindDeclared(ctx, sym, kg, shell)
@@ -1860,7 +1856,7 @@ func reservePlace[T antlr.ParserRuleContext](
 			return "", true
 		case variable == nil:
 			ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-				ref.site, "'%s' is a step, which already has its place", ref.name,
+				ref.site, "'%s' is a step, which already runs at its line", ref.name,
 			))
 			return "", false
 		case ref.path != "":
@@ -3423,7 +3419,8 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 	}
 
 	node := result.node
-	if isSink && node.node.Key == "" && len(p.nodes) == 0 && declaredAsStep(p.ctx.AST) {
+	if isSink && node.node.Key == "" && len(p.nodes) == 0 &&
+		parser.InSequence(p.ctx.AST) {
 		p.readStepSource()
 	}
 	if p.prevNode != nil {
@@ -4059,13 +4056,18 @@ type stepInfo struct {
 	item parser.IBodyItemContext
 	// named is true when the source declares the step by name.
 	named bool
+	// variable is the variable that item declares with the copy that is the step.
+	variable *symbol.Symbol
 }
 
 // collectStepKeys pre-scans a sequence's items to compute their member keys.
 // Named stages and nested sequences keep their source-level name; anonymous
 // flow and single-invocation steps receive a synthesized "step_N" key, or "$step_N"
-// when a sibling has the name step_N.
-func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
+// when a sibling has the name step_N. The step of a variable gets its key later.
+func collectStepKeys(
+	items []parser.IBodyItemContext,
+	stepVariable func(parser.IBodyItemContext) *symbol.Symbol,
+) []stepInfo {
 	var (
 		steps = make([]stepInfo, 0, len(items))
 		names = make(set.Set[string], len(items))
@@ -4077,6 +4079,9 @@ func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
 	}
 	for i, item := range items {
 		if item.VariableDeclaration() != nil {
+			if variable := stepVariable(item); variable != nil {
+				steps = append(steps, stepInfo{item: item, variable: variable})
+			}
 			continue
 		}
 		key := stepName(item)
@@ -4091,6 +4096,22 @@ func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
 		steps = append(steps, stepInfo{key: key, item: item, named: named})
 	}
 	return steps
+}
+
+// stepVariable returns the variable that item declares with a copy of its own, or nil.
+func stepVariable[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	item parser.IBodyItemContext,
+) *symbol.Symbol {
+	decl := item.VariableDeclaration()
+	if decl == nil || decl.LocalVariable() == nil {
+		return nil
+	}
+	sym, err := ctx.Scope.GetChildByParserRule(decl.LocalVariable())
+	if err != nil || !sym.NamesBodyCopy() || sym.Origin != nil {
+		return nil
+	}
+	return sym
 }
 
 // stepName returns the name of the stage or sequence that item declares, or "".
@@ -4159,20 +4180,6 @@ func autoWireTransition(
 	})
 }
 
-// declaredAsStep reports whether node sits in a step position: the nearest stage or
-// sequence that holds it is a sequence.
-func declaredAsStep(node antlr.ParserRuleContext) bool {
-	for n := node.GetParent(); n != nil; n = n.GetParent() {
-		switch n.(type) {
-		case parser.IStageDeclarationContext:
-			return false
-		case parser.ISequenceDeclarationContext:
-			return true
-		}
-	}
-	return false
-}
-
 // lowerDeclaration lowers the stage or sequence that ctx declares, in place.
 func lowerDeclaration[T identifierAST](
 	ctx acontext.Context[T],
@@ -4183,7 +4190,7 @@ func lowerDeclaration[T identifierAST](
 	if !ok {
 		return ir.Scope{}, nil, nil, false
 	}
-	return lowerBody(ctx, body, declaredAsStep(ctx.AST), kg, shell)
+	return lowerBody(ctx, body, parser.InSequence(ctx.AST), kg, shell)
 }
 
 // lowerSequence lowers a sequence declaration to a sequential scope. A sequence that
@@ -4210,7 +4217,9 @@ func lowerSequence(
 	)
 	ctx = ctx.WithScope(seqScope)
 	items := parser.BodyItems(ctx.AST.Body())
-	steps := collectStepKeys(items)
+	steps := collectStepKeys(items, func(item parser.IBodyItemContext) *symbol.Symbol {
+		return stepVariable(ctx, item)
+	})
 	var (
 		memberKeys = make([]string, len(steps))
 		names      = make(set.Set[string], len(steps))
@@ -4227,42 +4236,40 @@ func lowerSequence(
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
 
-	// A line above a place can go to it, so each place gets its key first.
+	// A line above a step can go to it, so the copy of each step gets its key first.
 	for i, s := range steps {
-		key, ok := reservePlace(ctx, s.item, frame, kg, shell)
-		if !ok {
+		var key string
+		if s.variable != nil {
+			key = variableCopyKey(s.variable, kg)
+			shell.varNodes[s.variable] = varEntry{key: key, frame: frame}
+		} else if placed, ok := reservePlace(ctx, s.item, frame, kg, shell); ok {
+			key = placed
+		} else {
 			return ir.Scope{}, nil, nil, false
 		}
 		if key != "" {
 			steps[i].key, frame.memberKeys[i] = key, key
 		}
 	}
-	// The copy of a body of a variable is a step with no place, so no step is next.
+	// The copy of a call that is an argument is no step of its own, so no step is next.
 	frame.activeIdx = len(steps)
-	var copies ir.Members
 	for _, item := range items {
-		if decl := item.VariableDeclaration(); decl != nil {
-			frame.ends = false
-			e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
-			if !ok {
-				return ir.Scope{}, nil, nil, false
-			}
-			if e.init != nil {
-				allNodes = append(allNodes, *e.init)
-			}
-			if e.scope != nil {
-				copies = append(copies, ir.Member{Scope: e.scope})
-			}
-			if e.scope != nil && frame.ends {
-				shell.loose[e.key] = decl
-			}
+		decl := item.VariableDeclaration()
+		if decl == nil || stepVariable(ctx, item) != nil {
+			continue
+		}
+		e, ok := lowerVarDecl(ctx.Child(decl), kg, shell)
+		if !ok {
+			return ir.Scope{}, nil, nil, false
+		}
+		if e.init != nil {
+			allNodes = append(allNodes, *e.init)
 		}
 	}
-	owned, ok := lowerCallCopies(ctx, seqScope, frame, kg, shell)
+	copies, ok := lowerCallCopies(ctx, seqScope, frame, kg, shell)
 	if !ok {
 		return ir.Scope{}, nil, nil, false
 	}
-	copies = append(copies, owned...)
 	if vm := scopeVarMembers(seqScope, shell); len(vm) > 0 {
 		scope.Strata = []ir.Members{vm}
 	}
@@ -4311,6 +4318,16 @@ func lowerStep(
 			scope.Key = si.key
 		}
 		return ir.Members{{Scope: &scope}}, nodes, edges, true
+	}
+	if si.variable != nil {
+		decl := si.item.VariableDeclaration()
+		e, ok := lowerCopy(
+			ctx.Child(decl), si.variable, decl, shell.top(), kg, shell,
+			func() (map[*symbol.Symbol]argument, bool) {
+				return bindDeclared(ctx, si.variable, kg, shell)
+			},
+		)
+		return ir.Members{{Scope: e.scope}}, nil, nil, ok
 	}
 	if scope, named, ok := lowerPlace(ctx, si.item, kg, shell); named {
 		if scope == nil {
