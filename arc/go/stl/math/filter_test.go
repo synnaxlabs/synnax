@@ -406,11 +406,16 @@ var _ = Describe("Filter cutoff arguments", func() {
 		Entry("two cutoffs", "band_pass(low=1hz, high=10hz)"),
 		Entry("two positional cutoffs", "band_pass(1hz, 10hz)"),
 	)
-	DescribeTable("Should reject cutoffs that are not valid",
+	DescribeTable(
+		"Should reject cutoffs that are not valid",
 		func(ctx SpecContext, call, message string) {
 			Expect(compile(ctx, call)).To(MatchError(ContainSubstring(message)))
 		},
-		Entry("no cutoff", "low_pass()", "cutoff"),
+		Entry(
+			"no cutoff",
+			"low_pass()",
+			"missing required argument: parameter 'cutoff' of func 'math.low_pass'",
+		),
 		Entry("a zero cutoff", "low_pass(cutoff=0hz)", "cutoff must be positive"),
 		Entry("a negative cutoff", "high_pass(-1hz)", "cutoff must be positive"),
 		Entry("a zero low cutoff", "band_pass(low=0, high=1)", "low must be positive"),
@@ -418,6 +423,10 @@ var _ = Describe("Filter cutoff arguments", func() {
 			"band_pass(low=2hz, high=2hz)", "high must be above low"),
 		Entry("a low cutoff above the high cutoff",
 			"band_pass(1khz, 10hz)", "high must be above low"),
-		Entry("a time", "low_pass(cutoff=5s)", "E"),
+		Entry(
+			"a time",
+			"low_pass(cutoff=5s)",
+			"incompatible dimensions: cannot write s to parameter 'cutoff' of 'math.low_pass' (Hz)",
+		),
 	)
 })
