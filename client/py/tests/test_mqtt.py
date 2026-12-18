@@ -256,7 +256,7 @@ class TestMQTTWriteTask:
                         "edge_node": "Line7",
                         "device": "Pump1",
                         "tag": "setpoint",
-                        "channel": 12,
+                        "command": {"type": "channel", "channel": 12},
                         "tag_type": "float",
                     }
                 ],
@@ -265,13 +265,21 @@ class TestMQTTWriteTask:
         target = cfg.targets[0]
         assert isinstance(target, sy.mqtt.SparkplugWriteTarget)
         assert target.device == "Pump1"
-        assert target.channel == 12
+        assert target.command == sy.mqtt.ChannelWriteCommand(channel=12)
         assert target.tag_type == "float"
 
     def test_sparkplug_target_defaults_to_double(self) -> None:
         """Should send a command as a double unless the target names a type."""
         target = sy.mqtt.SparkplugWriteTarget(group="Plant", edge_node="Line7")
         assert target.tag_type == "double"
+        assert target.command == sy.mqtt.NoneWriteCommand()
+
+    def test_sparkplug_target_names_a_channel_to_create(self) -> None:
+        """Should parse a command channel that the target names but has not created."""
+        target = sy.mqtt.SparkplugWriteTarget.model_validate(
+            {"command": {"type": "create", "name": "setpoint_cmd"}}
+        )
+        assert target.command == sy.mqtt.CreateWriteCommand(name="setpoint_cmd")
 
     def test_parse_plain_target(self) -> None:
         """Should parse the message and each kind of binding of a plain target."""
@@ -369,7 +377,7 @@ class TestMQTTEdgeTask:
         """Should default a tag to a double that rejects writes."""
         tag = sy.mqtt.EdgeTag(name="temperature", channel=7)
         assert tag.tag_type == "double"
-        assert tag.command_channel == 0
+        assert tag.command == sy.mqtt.NoneEdgeCommand()
         assert tag.disabled is False
         assert tag.key != ""
 
@@ -405,7 +413,7 @@ class TestMQTTEdgeTask:
                     name="setpoint",
                     channel=4321,
                     tag_type="float",
-                    command_channel=4322,
+                    command=sy.mqtt.ChannelEdgeCommand(channel=4322),
                 )
             ],
         )
@@ -420,7 +428,7 @@ class TestMQTTEdgeTask:
         assert cfg.edge_node == "Line1"
         assert cfg.authority == 150
         assert cfg.tags[0].tag_type == "float"
-        assert cfg.tags[0].command_channel == task.config.tags[0].command_channel
+        assert cfg.tags[0].command == task.config.tags[0].command
 
 
 @pytest.mark.mqtt

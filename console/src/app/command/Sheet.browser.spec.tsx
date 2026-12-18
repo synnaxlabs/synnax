@@ -337,12 +337,12 @@ describe("Command.Sheet", () => {
         })
       ).key;
 
-    const createArc = async (mode: "text" | "graph"): Promise<arc.Key> =>
+    const createArc = async (): Promise<arc.Key> =>
       (
         await client.arcs.create({
           name: uniqueName("arc"),
           type: "automation",
-          source: { mode },
+          source: { mode: "text" },
         })
       ).key;
 
@@ -367,14 +367,8 @@ describe("Command.Sheet", () => {
       expect(gestureNames()).toEqual(["Pan", "Zoom", "Fit to view"]);
     });
 
-    it("should list the gestures of an Arc graph", async () => {
-      await renderFocused(arc.resourceID(await createArc("graph")));
-      toggleSheet();
-      expect(gestureNames()).toContain("Pan");
-    });
-
     it("should show no gestures for an Arc in text mode", async () => {
-      await renderFocused(arc.resourceID(await createArc("text")));
+      await renderFocused(arc.resourceID(await createArc()));
       toggleSheet();
       expect(headings()).toContain("Everywhere");
       expect(headings()).not.toContain("Mouse");

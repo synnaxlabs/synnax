@@ -143,7 +143,7 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
+			if err := w.prepare(ctx, updated); err != nil {
 				return nil, err
 			}
 			next = updated

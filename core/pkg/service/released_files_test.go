@@ -104,7 +104,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			if err != nil {
 				return err
 			}
-			if err = imp.Err(); err != nil {
+			if err := imp.Err(); err != nil {
 				return err
 			}
 			id, err = write(ctx, tx, opts)

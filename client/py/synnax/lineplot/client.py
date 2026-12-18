@@ -12,7 +12,9 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_
+from synnax import channel as channel_, group as group_, project as project_
+from synnax.channel.retrieve import Retriever
+from synnax.exceptions import NotFoundError
 from synnax.group import member as group_member
 from synnax.lineplot import actions_gen
 from synnax.lineplot.types_gen import (
@@ -20,9 +22,13 @@ from synnax.lineplot.types_gen import (
     LinePlot,
     RetrieveRequest,
     RetrieveResponse,
+    TimeXAxisKind,
+    ValueXAxisKind,
     Where,
     WhereInput,
+    XAxisKind,
 )
+from synnax.telem import DataType
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
@@ -42,9 +48,11 @@ class Client:
     """
 
     _client: UnaryClient
+    _channels: Retriever
 
-    def __init__(self, client: UnaryClient) -> None:
+    def __init__(self, client: UnaryClient, channels: Retriever) -> None:
         self._client = client
+        self._channels = channels
 
     @overload
     def create(self, *, name: str, project: project_.Key) -> LinePlot: ...
@@ -189,6 +197,40 @@ class Client:
         """
         req = DispatchRequest[Key, actions_gen.Action](
             key=key, actions=normalize(actions)
+        )
+        self._client.send("/lineplot/dispatch", req, Empty)
+
+    def set_x_channel(self, key: Key, channel: channel_.Key | None = None) -> None:
+        """Plot the lines of a line plot against a channel, or against time when the
+        channel is None. A timestamp channel plots against time in the time mode the
+        plot has, or absolute time when the plot does not plot against time. Any other
+        channel plots against its values. A change of the channel or of what the plot
+        plots against returns the x-axis bounds to auto.
+
+        :param key: The key of the line plot.
+        :param channel: The key of the x channel, or None to plot against time.
+        :raises NotFoundError: If no channel has the key.
+        """
+        kind: XAxisKind | None = None
+        if channel is not None:
+            found = self._channels.retrieve(channel)
+            if len(found) == 0:
+                raise NotFoundError(f"Channel {channel} not found")
+            if found[0].data_type != DataType.TIMESTAMP:
+                kind = ValueXAxisKind()
+        if kind is None:
+            # Only a time kind carries state of the plot: its time mode.
+            current = self.retrieve(key=key).axes.x1.kind
+            kind = (
+                TimeXAxisKind(mode=current.mode)
+                if isinstance(current, TimeXAxisKind)
+                else TimeXAxisKind()
+            )
+        action = actions_gen.set_x_channel(
+            actions_gen.SetXChannelPayload(channel=channel, kind=kind)
+        )
+        req = DispatchRequest[Key, actions_gen.SetXChannelAction](
+            key=key, actions=[action]
         )
         self._client.send("/lineplot/dispatch", req, Empty)
 
