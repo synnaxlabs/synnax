@@ -352,8 +352,20 @@ var _ = Describe("Meta backup", func() {
 			start telem.TimeStamp,
 		) []string {
 			GinkgoHelper()
+			// Open skips a directory with old data files and no meta.json, so the old
+			// data files stay aside while the pointer log writes, then go back.
+			aside := map[string][]byte{}
 			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
 				Expect(fs.Remove(file)).To(Succeed())
+				dir := path.Dir(file)
+				for _, name := range entryNames(fs, dir) {
+					if !strings.HasSuffix(name, ".domain") {
+						continue
+					}
+					old := path.Join(dir, name)
+					aside[old] = MustSucceed(xfs.ReadFile(fs, old))
+					Expect(fs.Remove(old)).To(Succeed())
+				}
 			}
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
 			stop := StartRun(db.Run)
@@ -361,6 +373,9 @@ var _ = Describe("Meta backup", func() {
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			for old, b := range aside {
+				Expect(xfs.WriteFile(fs, old, b)).To(Succeed())
+			}
 			return logFiles(fs)
 		}
 		// undone returns the names that an undo gives files of the database whose

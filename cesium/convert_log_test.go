@@ -472,6 +472,9 @@ var _ = Describe("Conversion on the pointer log", func() {
 		expectSkippedDir()
 		Expect(filesOf(sub)).To(Equal(files))
 	},
+		// A power loss during a create of the old layout can leave old data files
+		// with no meta.json.
+		Entry("with no meta.json", func(xfs.FS) {}),
 		// A crash can leave an empty meta.json beside the old data files.
 		Entry("with an empty meta.json", func(disk xfs.FS) {
 			sub := MustSucceed(disk.Sub("7"))

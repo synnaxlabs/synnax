@@ -14,6 +14,8 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/convert"
@@ -139,17 +141,32 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	return nil
 }
 
-// oldDirSkips reports whether the directory of key, which holds no channel file, holds
-// the meta.json of the old layout that the conversion skipped as the old layout's Open
-// does: one that is invalid or unread, or of a channel whose index the conversion
-// skipped. It reports false for a virtual channel and for one that the old layout
-// ignores.
+// oldDirSkips reports whether the directory of key, which holds no channel file, is one
+// of the old layout that the conversion skipped as the old layout's Open does: one with
+// old data files and no meta.json, or with a meta.json that is invalid or unread, or of
+// a channel whose index the conversion skipped. It reports false for a virtual channel
+// and for one that the old layout ignores.
 func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
-	exists, err := db.fs.Exists(path.Join(keyToDirName(key), meta.File))
-	if err != nil || !exists {
+	dir := keyToDirName(key)
+	exists, err := db.fs.Exists(path.Join(dir, meta.File))
+	if err != nil {
 		return false, err
 	}
+	if !exists {
+		return db.holdsOldFile(dir)
+	}
 	return convert.Skips(convert.Config{FS: db.fs, Codec: db.metaCodec}, key)
+}
+
+// holdsOldFile reports whether dir holds a data file of the old layout.
+func (db *DB) holdsOldFile(dir string) (bool, error) {
+	infos, err := db.fs.List(dir)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(infos, func(info os.FileInfo) bool {
+		return !info.IsDir() && strings.HasSuffix(info.Name(), ".domain")
+	}), nil
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
