@@ -509,6 +509,15 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 			}
 		}
 		if closed = endSample < limit; closed {
+			// On a clock in order, the edge lies inside the view, and past its start
+			// unless the chunk is full. On a clock that falls it may not, and the next
+			// chunk would read samples twice, skip them, or never move.
+			at := i.view.BoundBy(readTR)
+			if endSample < startSample || edge < at.Start || edge >= at.End ||
+				(edge == at.Start && nRemaining > 0) {
+				i.err = i.unordered()
+				return false
+			}
 			end = edge
 			i.view.End = end
 		}
@@ -583,6 +592,15 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 			}
 		}
 		if closed = startSample > first; closed {
+			// On a clock in order, the edge lies inside the view, and before its end
+			// unless the chunk is full. On a clock that falls it may not, and the next
+			// chunk would read samples twice, skip them, or never move.
+			at := i.view.BoundBy(readTR)
+			if startSample > endSample || edge <= at.Start || edge > at.End ||
+				(edge == at.End && nRemaining > 0) {
+				i.err = i.unordered()
+				return false
+			}
 			start = edge
 			i.view.Start = start
 		}
@@ -1993,7 +2011,21 @@ func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error
 	if err = i.resolveGroupSize(ctx); err != nil {
 		return 0, 0, err
 	}
-	return i.samples(ctx, i.view)
+	if start, end, err = i.samples(ctx, i.view); err == nil && start > end {
+		return 0, 0, i.unordered()
+	}
+	return start, end, err
+}
+
+// unordered returns the error of a read of the current domain, whose clock does not
+// hold its stamps in order, so a search by time cannot place the samples.
+func (i *Iterator) unordered() error {
+	return errors.Wrapf(
+		index.ErrDiscontinuous,
+		"the stamps of clock %d in %s are not in order",
+		i.index().Channel.Key,
+		i.internal.TimeRange(),
+	)
 }
 
 // samples returns the positions of the first sample of the current domain in tr and its
