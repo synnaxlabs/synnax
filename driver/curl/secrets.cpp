@@ -32,11 +32,14 @@ std::pair<std::string, x::errors::Error> read_secret(
     return {std::move(values.at(key)), x::errors::NIL};
 }
 
-/// @returns true when value is empty, with a warning that the login sends nothing.
+/// @returns true when value is empty, with a warning that the login sends nothing. A
+/// health check reads the login at each scan, so the warning logs at most once a
+/// minute.
 bool warn_empty(const std::string &value, const std::string &item) {
     if (!value.empty()) return false;
-    LOG(WARNING) << "[curl] the " << item
-                 << " secret is empty, so requests send no credentials";
+    LOG_EVERY_N_SEC(WARNING, 60) << "[curl] the " << item
+                                 << " secret is empty, so requests send no "
+                                    "credentials";
     return true;
 }
 }
