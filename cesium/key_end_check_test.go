@@ -29,7 +29,7 @@ import (
 
 var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock pointer",
 	func() {
-		DescribeTable("Should keep the verified clock suffix at a take over",
+		DescribeTable("Should cut only the data key at a take over and keep the clock",
 			func(ctx SpecContext, first telem.TimeStamp, n int, shared bool) {
 				var (
 					mu   sync.Mutex
@@ -141,19 +141,18 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 					id,
 					data,
 				))
-				Expect(strings.Count(msg, "dropped the samples of key")).To(Equal(2))
-				for _, key := range keys {
-					Expect(msg).To(ContainSubstring(
-						"dropped the samples of key %d from %d to %d ",
-						key, stamps[0], stamps[n-1]+1,
-					))
-				}
+				// No replayed Commit links the tail, so the cut keeps the clock whole.
+				Expect(strings.Count(msg, "dropped the samples of key")).To(Equal(1))
+				Expect(msg).To(ContainSubstring(
+					"dropped the samples of key %d from %d to %d ",
+					data, stamps[0], stamps[n-1]+1,
+				))
 				at := []telem.TimeStamp{30 * telem.SecondTS}
 				MustSucceed2(w.Write(ctx, frame(at, 30), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Close(ctx)).To(Succeed())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
-				want := append(slices.Clone(stamps[n:]), at...)
+				want := append(slices.Clone(stamps), at...)
 				got := make([]telem.TimeStamp, 0, len(want))
 				for _, series := range fr.Get(idx).Series {
 					got = append(got, series.Unmarshal[telem.TimeStamp]()...)

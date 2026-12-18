@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -241,6 +242,34 @@ var _ = Describe("Conversion on the pointer log", func() {
 		closeDB()
 	})
 
+	It("Should read the samples of an old data file that only an old compaction's "+
+		"N.domain_temp holds, at the first open and after a reopen",
+		func(ctx SpecContext) {
+			root := oldRootOf("two-writers")
+			held := heldBy(ctx, root)
+			disk := xfs.NewMem()
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			moved := 0
+			for _, k := range keysOf(root) {
+				dir := strconv.Itoa(int(k))
+				for _, info := range MustSucceed(disk.List(dir)) {
+					name := path.Join(dir, info.Name())
+					if info.Name() == "index.domain" || path.Ext(name) != ".domain" {
+						continue
+					}
+					Expect(disk.Rename(name, name+"_temp")).To(Succeed())
+					moved++
+				}
+			}
+			Expect(moved).To(BeNumerically(">", 0))
+			db, closeDB := openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+			closeDB()
+			db, closeDB = openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+			closeDB()
+		})
+
 	It("Should convert the channels of a root with no samples", func(ctx SpecContext) {
 		root := oldRootOf("no-samples")
 		disk := xfs.NewMem()
@@ -399,12 +428,13 @@ var _ = Describe("Conversion on the pointer log", func() {
 		for _, err := range reported {
 			Expect(err).ToNot(MatchError(os.ErrNotExist))
 		}
-		// The repair cuts stamps 5 to 8 out of the one converted pointer of each key.
+		// No replayed Commit gave late and the clock samples together, so the repair
+		// cuts late alone.
 		Expect(bytesOf(ctx, recovered, []cesium.ChannelKey{idx, data, text, late})).
 			To(Equal(map[cesium.ChannelKey][]byte{
-				idx:  telem.NewSeries(slices.Delete(stamps, 4, 8)).Data,
-				data: telem.NewSeries(slices.Delete(values, 4, 8)).Data,
-				text: telem.NewSeries(slices.Delete(words, 4, 8)).Data,
+				idx:  telem.NewSeries(stamps).Data,
+				data: telem.NewSeries(values).Data,
+				text: telem.NewSeries(words).Data,
 				late: {},
 			}))
 	})

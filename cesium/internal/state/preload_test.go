@@ -239,6 +239,15 @@ var _ = Describe("Preloads", func() {
 		Expect(d.Release()).To(Succeed())
 	})
 
+	It("Should refuse a writer that starts inside preloaded records before it "+
+		"checks the claims on its key", func() {
+		ctx := context.Background()
+		held := MustSucceed(s.OpenWriter(ctx, writer(40)))
+		DeferCleanup(func() { Expect(held.Close()).To(Succeed()) })
+		records[5], records[6] = []state.Segment{five}, []state.Segment{six}
+		Expect(s.OpenWriter(ctx, writer(15))).Error().To(inside)
+	})
+
 	Describe("Open writers", func() {
 		var (
 			w  *state.Writer

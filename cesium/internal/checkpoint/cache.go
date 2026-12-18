@@ -598,7 +598,8 @@ func (c *Cache) Scan(
 
 // reachingPart appends to out the live records of key in hp whose pointers reach s, in
 // no order, and returns out and true. Each record names hp. With cachedOnly, it reads
-// no part, and returns false when the cache lacks the part or its records.
+// no part, and returns false when the cache lacks the part or its records. It returns
+// no records with an error.
 func (c *Cache) reachingPart(
 	hp state.Part,
 	key uint32,
@@ -611,8 +612,11 @@ func (c *Cache) reachingPart(
 		return out, true, nil
 	}
 	e, ok, err := c.records(hp.ID, key, cachedOnly)
-	if err != nil || !ok {
-		return out, false, err
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return out, false, nil
 	}
 	if s.pre != nil && s.pre.Neighbors {
 		s.neighbors(e, hp.Dead, key, kills)

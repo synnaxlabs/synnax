@@ -616,7 +616,10 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		if err := r.close(); err != nil {
 			return 0, err
 		}
-		r.h = r.e.budget.Open(r.e.fs, dataFileName(r.clock, sp.seg.ID, sp.seg.File))
+		r.h = r.e.budget.Open(
+			r.e.dataFS(sp.seg.File),
+			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
+		)
 		r.hSeg = sp.seg.ID
 	}
 	com := r.e.committed(r.clock, sp.seg)
@@ -644,7 +647,10 @@ func (e *engine) variableOffset(
 	k int,
 ) (uint32, error) {
 	p := edge.Pointer
-	h := e.budget.Open(e.fs, dataFileName(key, edge.Segment.ID, edge.Segment.File))
+	h := e.budget.Open(
+		e.dataFS(edge.Segment.File),
+		dataFileName(key, edge.Segment.ID, edge.Segment.File),
+	)
 	com := e.committed(key, edge.Segment)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
