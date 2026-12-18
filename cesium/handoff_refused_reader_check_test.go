@@ -21,8 +21,8 @@ import (
 )
 
 var _ = Describe(
-	"Check: a writer against a clock whose handoff is refused for a channel "+
-		"held back",
+	"Check: a writer against a clock whose handoff is refused for a start in "+
+		"stored data",
 	func() {
 		const clock, own, other cesium.ChannelKey = 1, 2, 3
 		var db *cesium.DB
@@ -63,10 +63,14 @@ var _ = Describe(
 				config := cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{clock, own},
 					Clock:    clock,
-					Start:    10 * telem.SecondTS,
+					Start:    30 * telem.SecondTS,
 				}
+				last := MustOpenContext(db.OpenWriter(ctx, config))
+				write(ctx, last, 30, 31)
+				MustSucceed2(last.Commit(ctx, nil))
+				Expect(last.Close(ctx)).To(Succeed())
+				config.Start = 10 * telem.SecondTS
 				from := MustOpenContext(db.OpenWriter(ctx, config))
-				config.Start, config.Inheriting = 20*telem.SecondTS, true
 				live := from
 
 				// The other writer stores one sample for each visible stamp that it has
@@ -81,12 +85,14 @@ var _ = Describe(
 					}
 					if d == nil {
 						d = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{other},
-							Clock:    clock,
-							Start:    10 * telem.SecondTS,
-							SyncClock: func(ctx context.Context) error {
-								return live.Sync(ctx)
-							},
+							Groups: []cesium.Group{{
+								Index: clock,
+								Keys:  []cesium.ChannelKey{other},
+								SyncClock: func(ctx context.Context) error {
+									return live.Sync(ctx)
+								},
+							}},
+							Start: 10 * telem.SecondTS,
 						}))
 					}
 					MustSucceed2(d.Write(ctx, telem.UnaryFrame(
@@ -101,25 +107,28 @@ var _ = Describe(
 				MustSucceed2(from.Commit(ctx, skipping(own)))
 				follow("before the refused handoff", 2)
 
-				to := MustOpenContext(db.OpenWriter(ctx, config))
-				Expect(db.Handoff(ctx, from, to)).To(SatisfyAll(
-					beMarked(cesium.ErrHandoffRefused),
-					MatchError(ContainSubstring("does not move uncommitted samples")),
-				))
-				Expect(stored(ctx, own)).To(BeEmpty())
+				config.Start, config.Inheriting = 30*telem.SecondTS, true
+				refused := MustOpenContext(db.OpenWriter(ctx, config))
+				Expect(db.Handoff(ctx, clock, from, refused)).
+					To(MatchError(ContainSubstring("inside its stored data")))
+				Expect(refused.Close(ctx)).To(Succeed())
+				// The handoff first commits the samples that the last commit held back.
+				Expect(stored(ctx, own)).To(Equal([]int64{10, 11, 30, 31}))
 
 				write(ctx, from, 12)
 				MustSucceed2(from.Commit(ctx, nil))
-				Expect(stored(ctx, own)).To(Equal([]int64{10, 11, 12}))
+				Expect(stored(ctx, own)).To(Equal([]int64{10, 11, 12, 30, 31}))
 				follow("after the refused handoff", 3)
 
-				Expect(db.Handoff(ctx, from, to)).To(Succeed())
+				config.Start = 20 * telem.SecondTS
+				to := MustOpenContext(db.OpenWriter(ctx, config))
+				Expect(db.Handoff(ctx, clock, from, to)).To(Succeed())
 				live = to
 				write(ctx, to, 20, 21)
 				MustSucceed2(to.Commit(ctx, nil))
 				follow("after the handoff that passes", 5)
 
-				Expect(stored(ctx, own)).To(Equal(stamps))
+				Expect(stored(ctx, own)).To(Equal(append(stamps, 30, 31)))
 				Expect(stored(ctx, other)).To(Equal(stamps))
 			},
 			Entry(

@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -167,9 +168,45 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				cesium.WithLogFileSize(telem.Size(size)),
 			)
 		}
-		It("Should open twice from each crash image, and keep each synced sample",
-			SpecTimeout(10*time.Minute),
-			func(ctx SpecContext) {
+		// shorten cuts the one segment file of clock in fs, so that none of its blocks
+		// passes its check.
+		shorten := func(fs xfs.FS) {
+			GinkgoHelper()
+			dir := MustSucceed(fs.Sub(strconv.Itoa(int(clock))))
+			names := filesEnding(fs, clock, ".seg")
+			Expect(names).To(HaveLen(1))
+			f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+			Expect(f.Truncate(MustSucceed(f.Stat()).Size() / 2)).To(Succeed())
+			Expect(f.Sync()).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+		}
+		// fill writes linked plain marks in log 1 of fs up to its end.
+		fill := func(fs xfs.FS) {
+			GinkgoHelper()
+			b := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
+			id := MustBeOk(log.HeaderDB(b))
+			var last log.Frame
+			at := int64(log.FramesStart)
+			for off := log.NextMagic(b, 0, at); off >= 0; off = log.NextMagic(b, 0, at) {
+				last = MustSucceed(log.DecodeFrame(b[off:], id, 1, uint64(off)))
+				at = off + int64(last.Size())
+			}
+			mark := log.Frame{
+				Sequence: last.Sequence + uint64(last.Count), PrevCRC: last.CRC,
+			}
+			at = (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
+			for ; at < size; at += log.BlockSize {
+				copy(b[at:], mark.Append(nil, id, 1, uint64(at)))
+				mark.PrevCRC = mark.CRC
+			}
+			f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
+			MustSucceed(f.WriteAt(b, 0))
+			Expect(f.Sync()).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+		}
+		DescribeTable(
+			"Should open twice from each crash image, and read the same samples",
+			func(ctx SpecContext, short, full bool) {
 				disk := MustSucceed(fault.New(fault.Config{}))
 				end := &atomic.Int64{}
 				db := MustSucceed(open(ctx, noNextLogFS{FS: disk, end: end}))
@@ -185,7 +222,16 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				Expect(w.Close(ctx)).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
-				Expect(log.Prepare(image, 2, size)).To(Succeed())
+				want := synced
+				if short {
+					shorten(image)
+					want = 0
+				}
+				if full {
+					fill(image)
+				} else {
+					Expect(log.Prepare(image, 2, size)).To(Succeed())
+				}
 				m := &restartImager{disk: image}
 				m.armed.Store(true)
 				db = MustSucceed(open(ctx, restartImageFS{FS: image, m: m}))
@@ -203,10 +249,19 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 						got, err := open(ctx, img.disk)
 						Expect(err).ToNot(HaveOccurred(), img.step)
 						fr := MustSucceed(got.Read(ctx, telem.TimeRangeMax, clock))
-						Expect(fr.Len()).To(BeEquivalentTo(synced), img.step)
+						Expect(fr.Len()).To(BeEquivalentTo(want), img.step)
 						Expect(errors.Join(GoRun(ctx, got.Run)(), got.Close(ctx))).
 							To(Succeed(), img.step)
 					}
 				}
-			})
+			},
+			Entry("with whole segments and a whole next log",
+				SpecTimeout(10*time.Minute), false, false),
+			Entry("with a short segment and a whole next log",
+				SpecTimeout(10*time.Minute), true, false),
+			Entry("with whole segments, a full log, and no next log",
+				SpecTimeout(10*time.Minute), false, true),
+			Entry("with a short segment, a full log, and no next log",
+				SpecTimeout(10*time.Minute), true, true),
+		)
 	})
