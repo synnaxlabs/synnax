@@ -1133,6 +1133,26 @@ var _ = Describe("Formatter", func() {
 			"authority (\n    valve 100\n    // end\n)\n",
 		),
 		Entry(
+			"comment between entries stays with its entry when a default moves up",
+			"authority (\n    valve 100\n    // vent note\n    vent 150\n    200\n)",
+			"authority (\n    200\n    valve 100\n    // vent note\n    vent 150\n)\n",
+		),
+		Entry(
+			"comment above the first entry stays with it when a default moves up",
+			"authority (\n    // valve note\n    valve 100\n    200\n)",
+			"authority (\n    200\n    // valve note\n    valve 100\n)\n",
+		),
+		Entry(
+			"comment above a default entry moves up with it",
+			"authority (\n    valve 100\n    // default note\n    200\n)",
+			"authority (\n    // default note\n    200\n    valve 100\n)\n",
+		),
+		Entry(
+			"trailing comment on a default entry moves up with it",
+			"authority (\n    valve 100\n    200 // default note\n)",
+			"authority (\n    200 // default note\n    valve 100\n)\n",
+		),
+		Entry(
 			"default already at top stays",
 			"authority (200 valve 100)",
 			"authority (\n    200\n    valve 100\n)\n",
