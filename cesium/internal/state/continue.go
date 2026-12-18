@@ -26,6 +26,7 @@ type pickRequest struct {
 	groups [][]uint32
 	taken  []uint32
 	start  telem.TimeStamp
+	idle   bool
 	clocks []uint32
 	done   chan error
 }
@@ -34,15 +35,22 @@ func (r *pickRequest) fail(err error) { r.done <- err }
 
 // PickClocks selects a clock per group in one view, or zero for a group that needs a
 // lease. Include explicit clocks and skipped directories in taken. For an idle writer,
-// pass the open time as start. Use Continuing at open because a pick holds no claim.
+// pass the open time as start and set idle: its first stamp can come before the open
+// time, so it continues only a clock whose last stamp is a stamp of a key of the group.
+// Use Continuing at open because a pick holds no claim.
 func (s *State) PickClocks(
 	ctx context.Context,
 	groups [][]uint32,
 	taken []uint32,
 	start telem.TimeStamp,
+	idle bool,
 ) ([]uint32, error) {
 	r := &pickRequest{
-		groups: groups, taken: taken, start: start, done: make(chan error, 1),
+		groups: groups,
+		taken:  taken,
+		start:  start,
+		idle:   idle,
+		done:   make(chan error, 1),
 	}
 	if err := waitFor(ctx, s, r, r.done); err != nil {
 		return nil, err
@@ -64,13 +72,14 @@ func (r *pickRequest) run(s *State) {
 		keys := set.New(group...)
 		votes := make(map[uint32]int)
 		for key := range keys {
-			clock := s.core.candidate(key)
+			clock, _ := s.core.candidate(key)
 			if clock != 0 && !keys.Contains(clock) && !taken.Contains(clock) {
 				votes[clock]++
 			}
 		}
 		for clock, n := range votes {
-			if s.core.canContinue(clock, r.start) {
+			if s.core.canContinue(clock, r.start) &&
+				(!r.idle || s.core.endsWithKeys(clock, group)) {
 				choices = append(choices, candidate{
 					group: i,
 					clock: clock,
@@ -96,14 +105,16 @@ func (r *pickRequest) run(s *State) {
 	r.done <- nil
 }
 
-func (c *core) candidate(key uint32) uint32 {
+// candidate returns the clock that key offers to a pick, and the last stamp of key
+// under that clock.
+func (c *core) candidate(key uint32) (uint32, telem.TimeStamp) {
 	ch := c.channels[key]
 	if ch == nil {
-		return 0
+		return 0, 0
 	}
 	clock, ok := ch.pub.Load().NewestClock()
 	if !ok || !c.clockHeld(clock) {
-		return clock
+		return clock, ch.visSpan.last
 	}
 	var newest *segEntry
 	for _, seg := range ch.open {
@@ -113,9 +124,28 @@ func (c *core) candidate(key uint32) uint32 {
 		}
 	}
 	if newest == nil {
-		return 0
+		return 0, 0
 	}
-	return newest.vis.Clock
+	return newest.vis.Clock, newest.visSpan.last
+}
+
+// endsWithKeys reports whether the last stamp of clock is a stamp of one of keys, other
+// than clock, that offer clock. Clock then holds no stamp after the samples of keys.
+func (c *core) endsWithKeys(clock uint32, keys []uint32) bool {
+	ch := c.channels[clock]
+	if ch == nil {
+		return false
+	}
+	for _, key := range keys {
+		if key == clock {
+			continue
+		}
+		if offered, last := c.candidate(key); offered == clock &&
+			last >= ch.visSpan.last {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *core) clockHeld(clock uint32) bool {
