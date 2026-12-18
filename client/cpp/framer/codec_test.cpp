@@ -953,8 +953,7 @@ TEST(CodecTimes, RefusesDifferentTimesOfSharedClock) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
         err.data(),
-        "time group 0 and time group 1 have the same index channel, so their times "
-        "must be equal"
+        "time group 0 and time group 1 share a clock, so their times must be equal"
     );
 }
 
@@ -970,8 +969,8 @@ TEST(CodecTimes, RefusesTimeBesideDifferentSeries) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
         err.data(),
-        "the series of channel 4 and time group 0 have the same index channel, so "
-        "their times must be equal"
+        "the series of channel 4 and time group 0 share a clock, so their times "
+        "must be equal"
     );
 }
 

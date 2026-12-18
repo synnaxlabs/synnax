@@ -863,8 +863,7 @@ TEST(WriterTests, TimeGroupsThatShareAnIndex) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(
         err.data(),
-        "time group 0 and time group 1 have the same index channel, so their times "
-        "must be equal"
+        "time group 0 and time group 1 share a clock, so their times must be equal"
     );
     EXPECT_EQ(read_stamps(client, time.key, start), nanos_after(start, {1}));
 }

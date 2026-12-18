@@ -718,7 +718,7 @@ void expect_times(const Frame &f) {
     ASSERT_EQ(f.times->at(1).series.at<std::int64_t>(0), 30);
 }
 
-/// @brief emplace_time should add the time of a group without adding a channel.
+/// @brief it should add the time of a group without adding a channel.
 TEST(FrameTimes, EmplaceTime) {
     const auto f = frame_with_times();
     expect_times(f);
@@ -727,7 +727,7 @@ TEST(FrameTimes, EmplaceTime) {
     ASSERT_FALSE(f.contains(0));
 }
 
-/// @brief emplace_time should allocate the times of a default constructed frame.
+/// @brief it should allocate the times of a default constructed frame.
 TEST(FrameTimes, EmplaceTimeOnDefaultConstructed) {
     Frame f;
     ASSERT_EQ(f.times, nullptr);
@@ -737,7 +737,7 @@ TEST(FrameTimes, EmplaceTimeOnDefaultConstructed) {
     ASSERT_TRUE(f.empty());
 }
 
-/// @brief a frame with no time should keep times null.
+/// @brief it should keep the times of a frame with no time null.
 TEST(FrameTimes, NullUntilFirstTime) {
     auto f = Frame(1);
     f.emplace(1, Series(std::vector<float>{1}));
@@ -746,7 +746,7 @@ TEST(FrameTimes, NullUntilFirstTime) {
     ASSERT_EQ(f.shallow_copy().times, nullptr);
 }
 
-/// @brief deep_copy should copy each time into its own buffer.
+/// @brief it should deep copy each time into its own buffer.
 TEST(FrameTimes, DeepCopy) {
     const auto f = frame_with_times();
     const auto copy = f.deep_copy();
@@ -754,7 +754,7 @@ TEST(FrameTimes, DeepCopy) {
     ASSERT_NE(f.times->at(0).series.data(), copy.times->at(0).series.data());
 }
 
-/// @brief shallow_copy should share the buffer of each time.
+/// @brief it should share the buffer of each time in a shallow copy.
 TEST(FrameTimes, ShallowCopy) {
     const auto f = frame_with_times();
     const auto copy = f.shallow_copy();
@@ -764,7 +764,7 @@ TEST(FrameTimes, ShallowCopy) {
     ASSERT_EQ(f.times->size(), 2);
 }
 
-/// @brief the move constructor should carry the times.
+/// @brief it should carry the times through the move constructor.
 TEST(FrameTimes, MoveConstructor) {
     auto f = frame_with_times();
     const Frame moved(std::move(f));
@@ -773,7 +773,8 @@ TEST(FrameTimes, MoveConstructor) {
     ASSERT_EQ(f.times, nullptr);
 }
 
-/// @brief move assignment should carry the times and replace those it overwrites.
+/// @brief it should carry the times through move assignment and replace those it
+/// overwrites.
 TEST(FrameTimes, MoveAssignment) {
     auto f = frame_with_times();
     auto target = Frame(1);
@@ -784,7 +785,7 @@ TEST(FrameTimes, MoveAssignment) {
     ASSERT_EQ(f.times, nullptr);
 }
 
-/// @brief clear should drop the times, and the frame should take new ones after.
+/// @brief it should drop the times on clear, and take new ones after.
 TEST(FrameTimes, ClearAndReuse) {
     auto f = frame_with_times();
     f.clear();
@@ -795,7 +796,7 @@ TEST(FrameTimes, ClearAndReuse) {
     ASSERT_EQ(f.times->at(0).group, 1);
 }
 
-/// @brief the stream output should show each time with its group.
+/// @brief it should show each time with its group in the stream output.
 TEST(FrameTimes, Ostream) {
     auto f = Frame(1);
     f.emplace_time(2, stamps({5}));
@@ -807,7 +808,7 @@ TEST(FrameTimes, Ostream) {
     );
 }
 
-/// @brief to_proto should throw on a frame with time by group, which has no clock
+/// @brief it should throw in to_proto on a frame with time by group, which has no clock
 /// outside a writer, and keep working once clear drops the time.
 TEST(FrameTimes, ToProtoThrows) {
     auto f = Frame();

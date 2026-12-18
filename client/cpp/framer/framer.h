@@ -548,8 +548,9 @@ struct WriterConfig {
     /// @brief splits the channels of the writer into groups that each take one time.
     /// A frame holds the time of a group with x::telem::Frame::emplace_time, by the
     /// position of the group in this list. The time of a group is stored under the
-    /// index channel of its channels. Groups whose channels share an index must hold
-    /// equal times in a frame; the writer then sends that time once.
+    /// index channel of its channels. Groups linked through shared index channels,
+    /// directly or through a group that spans both, share a clock. They must hold equal
+    /// times in a frame, and the writer then sends that time once.
     std::vector<std::vector<channel::Key>> time_groups;
 
     /// @brief the channel whose stored stamps the channels of the writer take. Zero

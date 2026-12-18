@@ -389,8 +389,9 @@ x::errors::Error Codec::encode(
     std::ranges::sort(this->entries, [](const Entry &a, const Entry &b) {
         return a.key != b.key ? a.key < b.key : a.raw < b.raw;
     });
-    // Groups that share an index channel get the same clock, and the Core takes one
-    // series for each key, so a time goes once when it equals the series beside it.
+    // The Core gives one clock to groups linked through shared index channels, and
+    // takes one series for each key, so a time goes once when it equals the series
+    // beside it.
     if (frame.times != nullptr && !frame.times->empty()) {
         std::size_t kept = 0;
         for (const Entry e: this->entries) {
@@ -403,8 +404,7 @@ x::errors::Error Codec::encode(
                         return invalid_time(
                             source_name(prev.group, prev.key) + " and " +
                             source_name(e.group, e.key) +
-                            " have the same index channel, so their times must be "
-                            "equal"
+                            " share a clock, so their times must be equal"
                         );
                     continue;
                 }
