@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -252,14 +251,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 			resolver := &countingResolver{ChannelResolver: apiChannelSvc}
 			var (
 				t    api.Transport
-				pool *fgrpc.Pool
+				pool *Pool
 			)
-			addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
+			addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
 				grpcframer.New(&t, resolver, api.NewErrorCodec()).BindTo(reg)
 				pool = p
 			})
 			c := MustSucceed(pool.Acquire(addr))
-			DeferCleanup(c.Release)
 			requests, _ := serve(t.FrameWriter, 4)
 			setAuthority := &grpcframer.WriterRequest{
 				Command: int32(framer.WriterCommandSetAuthority),

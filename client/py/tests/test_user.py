@@ -12,7 +12,7 @@ from uuid import uuid4 as uuid
 import pytest
 
 import synnax as sy
-from tests.user import create_user
+from tests.user import create_user, log_in
 from x import filter
 from x.testutil import untyped
 
@@ -79,16 +79,12 @@ class TestUserClient:
         """Should let an owner change another user's username, and let a client log
         in with the new username.
         """
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        admin = log_in(username, password)
         user = create_user(admin, str(uuid()), "test", empty_role.key)
         new_username = str(uuid())
         admin.users.change_username(user.key, new_username)
-        client = sy.Synnax(
-            host=host, port=port, username=new_username, password="test", insecure=True
-        )
+        client = log_in(new_username, "test")
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
         admin.close()
@@ -97,10 +93,8 @@ class TestUserClient:
         """Should let a user change its own username, keep its session, and log in
         again with the new username.
         """
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        admin = log_in(username, password)
         old_username = str(uuid())
         role = admin.access.roles.create(sy.Role(name="Self Rename"))
         user = create_user(admin, old_username, "test", role.key)
@@ -113,9 +107,7 @@ class TestUserClient:
                 role=role.key,
             )
         )
-        client = sy.Synnax(
-            host=host, port=port, username=old_username, password="test", insecure=True
-        )
+        client = log_in(old_username, "test")
         new_username = str(uuid())
         client.users.change_username(user.key, new_username)
         [p] = client.auth.passwords.retrieve()

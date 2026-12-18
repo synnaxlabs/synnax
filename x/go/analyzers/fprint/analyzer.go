@@ -93,12 +93,9 @@ func check(pass *analysis.Pass, expr ast.Expr) {
 func cannotFail(t types.Type) bool {
 	obj, _, _ := types.LookupFieldOrMethod(t, false, nil, "Write")
 	fn, ok := obj.(*types.Func)
-	return ok && infallibleReceiver(fn)
-}
-
-// infallibleReceiver reports whether fn is a method of a strings.Builder or a
-// bytes.Buffer.
-func infallibleReceiver(fn *types.Func) bool {
+	if !ok {
+		return false
+	}
 	recv := fn.Signature().Recv().Type()
 	if ptr, isPtr := recv.(*types.Pointer); isPtr {
 		recv = ptr.Elem()
@@ -107,6 +104,6 @@ func infallibleReceiver(fn *types.Func) bool {
 	if !ok {
 		return false
 	}
-	obj := named.Obj()
-	return infallible.Contains(obj.Pkg().Path() + "." + obj.Name())
+	recvObj := named.Obj()
+	return infallible.Contains(recvObj.Pkg().Path() + "." + recvObj.Name())
 }

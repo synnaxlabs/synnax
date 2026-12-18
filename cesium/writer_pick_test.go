@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -275,7 +276,7 @@ var _ = Describe("Picked clocks", func() {
 			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
 		}
 		Expect(lease.count()).To(Equal(1))
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should write a group with no start before the last stamp of the clock that "+
 		"its keys last used", func(ctx SpecContext) {
@@ -287,7 +288,7 @@ var _ = Describe("Picked clocks", func() {
 		commit(ctx, w, seconds(20, 40), d1)
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10, 20, 40}))
-	})
+	}, SpecTimeout(time.Minute))
 
 	DescribeTable("Should continue the clock",
 		func(

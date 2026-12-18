@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -129,6 +131,7 @@ class GatedCore final : public ::driver::pipeline::WriterFactory {
     std::condition_variable cv;
     size_t credits = 0;
     bool lost = false;
+    bool opens_held = false;
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedCore &gate;
@@ -148,21 +151,32 @@ class GatedCore final : public ::driver::pipeline::WriterFactory {
                 if (this->gate.lost) return freighter::UNREACHABLE;
                 this->gate.credits--;
             }
-            return this->core->write(fr);
+            return this->gate.record(this->core->write(fr));
         }
 
         [[nodiscard]] x::errors::Error commit() override {
-            return this->core->commit();
+            return this->gate.record(this->core->commit());
         }
 
-        x::errors::Error close() override { return this->core->close(); }
+        x::errors::Error close() override {
+            return this->gate.record(this->core->close());
+        }
     };
+
+    /// @returns err, and counts it in refused when the Core refused a frame as not
+    /// valid.
+    x::errors::Error record(const x::errors::Error &err) {
+        if (err.matches(x::errors::VALIDATION)) ++this->refused;
+        return err;
+    }
 
 public:
     /// @brief the writes that began, including one that waits.
     std::atomic<size_t> started = 0;
     /// @brief the opens that failed once the Core was lost.
     std::atomic<size_t> failed_opens = 0;
+    /// @brief the writes, commits, and closes that the Core refused as not valid.
+    std::atomic<size_t> refused = 0;
 
     explicit GatedCore(std::shared_ptr<::driver::pipeline::WriterFactory> core):
         core(std::move(core)) {}
@@ -188,13 +202,28 @@ public:
         this->lost = false;
     }
 
+    /// @brief makes each open wait until release_opens().
+    void hold_opens() {
+        std::lock_guard lock(this->mu);
+        this->opens_held = true;
+    }
+
+    void release_opens() {
+        {
+            std::lock_guard lock(this->mu);
+            this->opens_held = false;
+        }
+        this->cv.notify_all();
+    }
+
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
         {
-            std::lock_guard lock(this->mu);
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [this] { return !this->opens_held; });
             if (this->lost) {
                 ++this->failed_opens;
                 return {nullptr, freighter::UNREACHABLE};
@@ -319,6 +348,8 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     gate->restore();
     gate->allow(1'000'000);
     ASSERT_TRUE(forwarder.retry());
+    // A close in the backoff would stop the forwarder, so it waits for the reopen.
+    ASSERT_EVENTUALLY_GE(gate->started.load(), 6);
     ASSERT_GE(written->load(), spilled);
     std::vector<float> want(static_cast<size_t>(written->load()));
     for (size_t i = 0; i < want.size(); i++)
@@ -327,10 +358,10 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
         base,
         base + x::telem::MILLISECOND * static_cast<int64_t>(want.size())
     };
-    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
-    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    // The close commits the frames that the live writer sent since its last commit.
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
 }
 
 /// @brief it should store every live frame that it sent after a frame that the Core
@@ -396,10 +427,260 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     for (size_t i = 0; i < want.size(); i++)
         want[i] = static_cast<float>(i);
     const x::telem::TimeRange bounds{base, base + x::telem::SECOND};
-    ASSERT_EVENTUALLY_EQ(stored_values(*client, data, bounds).size(), want.size());
-    ASSERT_EQ(stored_values(*client, data, bounds), want);
+    // The close commits the frames that the live writer sent since its last commit.
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_EQ(stored_values(*client, data, bounds), want);
+}
+
+/// @brief an index channel with two data channels, and frames of them that the specs
+/// below write through a Forwarder whose filter drops the second data channel.
+struct DroppedTrio {
+    std::shared_ptr<synnax::Synnax> client;
+    synnax::channel::Channel index;
+    synnax::channel::Channel data;
+    synnax::channel::Channel dropped;
+    x::telem::Timestamp base = x::telem::Timestamp::now() - x::telem::MINUTE;
+
+    DroppedTrio(): client(std::make_shared<synnax::Synnax>(new_test_client())) {
+        std::tie(this->index, this->data) = create_indexed_pair(*this->client);
+        this->dropped = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("dropped"),
+            x::telem::FLOAT32_T,
+            this->index.key,
+            false
+        ));
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Key> keys() const {
+        return {this->index.key, this->data.key, this->dropped.key};
+    }
+
+    [[nodiscard]] spool::Header header() const {
+        return {
+            .cluster = x::uuid::create(),
+            .channels = {this->index.key, this->data.key, this->dropped.key},
+            .indexes = {this->index.key, this->index.key, this->index.key},
+            .data_types =
+                {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        };
+    }
+
+    /// @returns a filter that drops the second data channel.
+    [[nodiscard]] Filter filter() const {
+        return [key = this->dropped.key](const x::telem::Frame &fr) {
+            x::telem::Frame out;
+            for (auto [k, series]: fr)
+                if (k != key) out.emplace(k, series.shallow_copy());
+            return out;
+        };
+    }
+
+    [[nodiscard]] x::telem::Frame at(const int i) const {
+        x::telem::Frame fr;
+        fr.emplace(
+            this->index.key,
+            x::telem::Series(this->base + x::telem::MILLISECOND * i)
+        );
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace(this->dropped.key, x::telem::Series(static_cast<float>(i)));
+        return fr;
+    }
+
+    [[nodiscard]] x::telem::TimeRange bounds() const {
+        return {this->base, this->base + x::telem::SECOND};
+    }
+
+    [[nodiscard]] static std::vector<float> upto(const int n) {
+        std::vector<float> want(static_cast<size_t>(n));
+        for (size_t i = 0; i < want.size(); i++)
+            want[i] = static_cast<float>(i);
+        return want;
+    }
+};
+
+constexpr size_t TRIO_FRAME_SIZE = FRAME_OVERHEAD + 3 * SERIES_OVERHEAD +
+                                   sizeof(std::int64_t) + 2 * sizeof(float);
+
+/// @brief it should store each frame when a spill frame that the spool refused and
+/// that lacks a channel the authority filter dropped goes to the Core between the live
+/// frames before and after it, through a writer of its own.
+TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) {
+    const DroppedTrio trio;
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        gate,
+        {.channels = trio.keys(),
+         .subject = {.key = "unstored_kept", .name = "unstored_kept"}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [calls, header = trio.header()] {
+                 // The first call is the claim at the open, before the spill.
+                 if ((*calls)++ == 0)
+                     return std::pair<spool::Header, x::errors::Error>{
+                         header,
+                         x::errors::NIL
+                     };
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             },
+         .filter = trio.filter()}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    // The filter applies only while the Core is unreachable.
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_EVENTUALLY_EQ(gate->started.load(), 1);
+    constexpr int before = 20;
+    // Once the spool refuses, the writes wait for the Core.
+    std::thread writes([&] {
+        for (int i = 1; i < before; i++)
+            ASSERT_NIL(forwarder.write(trio.at(i)));
+    });
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
+    gate->allow(1'000'000);
+    writes.join();
+    constexpr int frames = 30;
+    for (int i = before; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    const auto want = DroppedTrio::upto(frames);
+    ASSERT_EVENTUALLY_EQ(
+        stored_values(*trio.client, trio.data, trio.bounds()).size(),
+        want.size()
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    // The Core holds no sample of the dropped channel for the unstored frames.
+    const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
+    ASSERT_LT(dropped.size(), want.size());
+    ASSERT_TRUE(std::ranges::is_sorted(dropped));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should store each frame when a frame written before the first open lacks
+/// a channel that the authority filter dropped, as the live writer opens on all
+/// channels.
+TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
+    const DroppedTrio trio;
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+    );
+    gate->hold_opens();
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    Forwarder forwarder(
+        gate,
+        {.channels = trio.keys(),
+         .subject = {.key = "queued_kept", .name = "queued_kept"}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [header = trio.header()] {
+                 return std::pair<spool::Header, x::errors::Error>{
+                     header,
+                     x::errors::NIL
+                 };
+             },
+         .filter = trio.filter()}
+    );
+    x::defer::defer release([&gate] {
+        gate->release_opens();
+        gate->allow(1'000'000);
+    });
+    // The filter applies while the Core is unreachable, as before the first open.
+    ASSERT_NIL(forwarder.write(trio.at(0)));
+    gate->release_opens();
+    gate->allow(1'000'000);
+    constexpr int frames = 10;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    const auto want = DroppedTrio::upto(frames);
+    ASSERT_EVENTUALLY_EQ(
+        stored_values(*trio.client, trio.data, trio.bounds()).size(),
+        want.size()
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    // The forwarder survives one refusal by spooling its queue, but stops at a second
+    // one within a minute.
+    ASSERT_EQ(gate->refused.load(), 0);
+}
+
+/// @brief it should store each frame when a spill segment that lacks a channel the
+/// authority filter dropped goes to the backlog writer, between the frames of the live
+/// writer before it and those of the new live writer after it.
+TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
+    const DroppedTrio trio;
+    const auto gate = std::make_shared<GatedCore>(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+    );
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = dir})
+    );
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        gate,
+        {.channels = trio.keys(),
+         .subject = {.key = "backlog_kept", .name = "backlog_kept"}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = spool,
+         .segment_header =
+             [header = trio.header()] {
+                 return std::pair<spool::Header, x::errors::Error>{
+                     header,
+                     x::errors::NIL
+                 };
+             },
+         .filter = trio.filter()}
+    );
+    x::defer::defer release([&gate] { gate->allow(1'000'000); });
+    // The filter applies only while the Core is unreachable.
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_EVENTUALLY_EQ(gate->started.load(), 1);
+    constexpr int before = 20;
+    for (int i = 1; i < before; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    gate->allow(1'000'000);
+    constexpr int frames = 30;
+    for (int i = before; i < frames; i++)
+        ASSERT_NIL(forwarder.write(trio.at(i)));
+    const auto want = DroppedTrio::upto(frames);
+    ASSERT_EVENTUALLY_EQ(
+        stored_values(*trio.client, trio.data, trio.bounds()).size(),
+        want.size()
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    // The Core holds no sample of the dropped channel for the spilled frames.
+    const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
+    ASSERT_LT(dropped.size(), want.size());
+    ASSERT_TRUE(std::ranges::is_sorted(dropped));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(spool->segments().empty());
 }
 
 /// @brief it should read the range of the stored data that holds a time, from the time

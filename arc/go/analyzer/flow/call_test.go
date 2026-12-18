@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -74,7 +75,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	DescribeTable("Valid",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("arguments by position", `start => main(50.0, valve_a)`),
 		Entry("arguments by name", `start => main(valve=valve_a, limit=50.0)`),
@@ -164,6 +165,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		Entry("a call in a routing table entry", `
 			func split() {value f64} (high f64, low f64) {
 				high = value
+				low = value
 			}
 			pressure -> split() -> {
 				high: true => main(80.0, valve_a),
@@ -857,7 +859,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		))
 		ctx := context.NewRoot(bCtx, ast, symbol.NewRoot(nil, symbols))
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	})
 
 	It("Should say how to start a sequence named with no arguments", func(
@@ -918,7 +920,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	DescribeTable("Should start one with no parameters by a call",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a sequence", `
 			sequence plain() {
@@ -1054,7 +1056,7 @@ var _ = Describe("BodyNoun", func() {
 		`))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(flow.BodyNoun(MustSucceed(ctx.Scope.Resolve(bCtx, "main")))).
 			To(Equal("sequence"))
 		Expect(flow.BodyNoun(MustSucceed(ctx.Scope.Resolve(bCtx, "hold")))).
@@ -1114,7 +1116,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 					}
 				}
 			`)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			outer := MustSucceed(ctx.Scope.Resolve(bCtx, "outer"))
 			run := ctx.WithScope(MustSucceed(outer.Resolve(bCtx, "run")))
 			var found []string
@@ -1291,9 +1293,9 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 		DescribeTable("Should accept an external stage or sequence",
 			func(bCtx SpecContext, source string) {
 				ctx, ast := analyze(bCtx, source)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				flow.AnalyzeInline(ctx.Child(inline(ast)))
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("a call with no arguments", "stage holder() {\ninline hold()\n}"),
 			Entry("a call", "stage holder() {\ninline main(1.0)\n}"),
@@ -1377,7 +1379,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				ctx, ast := analyze(bCtx, source)
 				Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).
 					To(HaveField("Name", name))
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("a call with no arguments", "a := hold()", "hold"),
 			Entry("a call", "a := main(1.0)", "main"),
@@ -1388,7 +1390,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 		) {
 			ctx, ast := analyze(bCtx, "a := 1.0")
 			Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).To(BeNil())
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("Should report a wrong use of the parameters",

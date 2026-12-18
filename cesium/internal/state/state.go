@@ -50,6 +50,9 @@ type Segment struct {
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
 	Pointers Pointers
+	// Kept is true for a clock segment whose stamps a try did not encode as
+	// progressions in half of its live bytes. It is then no candidate of encoding.
+	Kept bool
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
