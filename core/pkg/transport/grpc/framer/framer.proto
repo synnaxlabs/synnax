@@ -58,6 +58,18 @@ message WriterConfig {
   int64 auto_index_persist_interval = 7;
   bool err_on_unauthorized = 8;
   bool auto_index = 9;
+  // arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
+  // fails.
+  bool arrival_timed = 10;
+  // time_of is the channel whose stored stamps the channels of the writer take.
+  uint32 time_of = 11;
+  // time_groups splits the channels of the writer into groups that each take one time.
+  repeated TimeGroup time_groups = 12;
+}
+
+// TimeGroup is a group of channels that take one time.
+message TimeGroup {
+  repeated uint32 keys = 1;
 }
 
 message WriterRequest {

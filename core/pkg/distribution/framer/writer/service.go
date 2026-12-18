@@ -123,6 +123,27 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
+	// TimeGroups splits the stored data channels of Keys into groups that each take one
+	// time, so a frame holds all channels of a group or none of them. Groups whose
+	// channels share an index form one set, which takes its time once, under its clock:
+	// the index of the first channel of its first group. The writer copies that time
+	// under each other index of the set. Each stored data channel of Keys is in exactly
+	// one group, and no group holds an index or a virtual channel. Each index of a set
+	// is a clock outside Keys, unless Keys names it, and ArrivalTimed stamps the sets.
+	//
+	// [OPTIONAL] - Defaults to no groups.
+	TimeGroups []channel.Keys
+	// TimeOf is the stored data channel whose stamps the channels of Keys take from
+	// Start. Writers cannot take it yet: an open with TimeOf fails.
+	//
+	// [OPTIONAL] - Defaults to no channel.
+	TimeOf channel.Key
+	// ArrivalTimed causes the writer to stamp the indexes of each frame on arrival, as
+	// AutoIndex does, one stamp series per set of TimeGroups, or per index without
+	// TimeGroups. Unlike AutoIndex, a frame that holds the series of an index fails.
+	//
+	// [OPTIONAL] - Defaults to false.
+	ArrivalTimed *bool
 	// Aligned marks a writer whose caller sets the alignment of each series of a free
 	// channel. The writer keeps those alignments, where it otherwise numbers each
 	// series in a domain of its own.
@@ -146,6 +167,7 @@ func DefaultConfig() Config {
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
 		AutoIndex:                new(false),
+		ArrivalTimed:             new(false),
 		Aligned:                  new(false),
 	}
 }
@@ -194,6 +216,7 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.NotNil("arrival_timed", c.ArrivalTimed)
 	v.NotNil("aligned", c.Aligned)
 	v.Ternaryf(
 		"mode",
@@ -206,6 +229,7 @@ func (c Config) Validate() error {
 		len(c.Authorities) != 1 && len(c.Authorities) != len(c.Keys),
 		"authorities must be a single authority or a slice of authorities with the same length as keys",
 	)
+	v.Exec(c.validateTime)
 	return v.Error()
 }
 
@@ -236,6 +260,9 @@ func (c Config) Override(other Config) Config {
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
+	c.TimeGroups = override.Slice(c.TimeGroups, other.TimeGroups)
+	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
+	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	return c
 }
@@ -417,6 +444,9 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		for _, ch := range virtual {
 			virtualKeys.Add(channel.Key(ch.Key))
 		}
+	}
+	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
+		return nil, err
 	}
 	var (
 		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
