@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -210,9 +209,7 @@ func GetCoreConfigFromViper(
 	}
 	factoryCfg.Hosts = lo.Map(
 		listeners,
-		func(l listener.Config, _ int) address.Address {
-			return l.Address
-		},
+		func(l listener.Config, _ int) string { return l.Address.Host },
 	)
 	licenseKey, err := readLicenseKey()
 	if err != nil {

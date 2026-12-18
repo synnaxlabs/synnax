@@ -14,13 +14,17 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -31,7 +35,7 @@ var _ = Describe("cert ca", func() {
 		dir string
 	)
 	BeforeEach(func() {
-		cmd = cert.NewCmd()
+		cmd = cmdcert.NewCmd()
 		cmd.SetOut(new(bytes.Buffer))
 		cmd.SetErr(new(bytes.Buffer))
 		dir = GinkgoT().TempDir()
@@ -69,7 +73,7 @@ var _ = Describe("Log file", func() {
 		func(args ...string) {
 			file := filepath.Join(GinkgoT().TempDir(), "logs")
 			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			cmd := cert.NewCmd()
+			cmd := cmdcert.NewCmd()
 			cmd.SetOut(new(bytes.Buffer))
 			cmd.SetErr(new(bytes.Buffer))
 			cmd.SetArgs(append(
@@ -81,5 +85,59 @@ var _ = Describe("Log file", func() {
 		},
 		Entry("ca", "ca"),
 		Entry("node", "node", "localhost"),
+	)
+})
+
+var _ = Describe("Node", func() {
+	var run func(args ...string) error
+	BeforeEach(func() {
+		viper.Reset()
+		dir := GinkgoT().TempDir()
+		run = func(args ...string) error {
+			cmd := cmdcert.NewCmd()
+			cmd.SetArgs(append(
+				args,
+				"--certs-dir", dir,
+				"--key-size", "1024",
+				"--log-file-path", filepath.Join(dir, "sy.log"),
+			))
+			return cmd.Execute()
+		}
+		Expect(run("ca")).To(Succeed())
+	})
+
+	It("Should sign for the host of each address", func() {
+		Expect(run("node", "[::1]:9090", "localhost:9090", "10.0.0.5")).To(Succeed())
+		l := MustSucceed(
+			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+		)
+		c, _ := MustSucceed2(l.LoadNodePair())
+		Expect(c.DNSNames).To(ConsistOf("localhost"))
+		Expect(c.IPAddresses).To(HaveLen(2))
+		Expect(c.IPAddresses[0].Equal(net.ParseIP("::1"))).To(BeTrue())
+		Expect(c.IPAddresses[1].Equal(net.ParseIP("10.0.0.5"))).To(BeTrue())
+	})
+
+	It("Should sign for a bare IPv6 host", func() {
+		Expect(run("node", "::1")).To(Succeed())
+		l := MustSucceed(
+			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+		)
+		c, _ := MustSucceed2(l.LoadNodePair())
+		Expect(c.DNSNames).To(BeEmpty())
+		Expect(c.VerifyHostname("::1")).To(Succeed())
+	})
+
+	DescribeTable("Should reject a bad address",
+		func(addr, msg string) {
+			Expect(run("node", addr)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry("bad port", "localhost:abc", `invalid port "abc"`),
+		Entry("empty host", ":9090", `invalid host ":9090"`),
+		Entry("bad host", "a b:9090", `invalid host "a b:9090"`),
+		Entry("port 0", "localhost:0", `invalid host "localhost:0"`),
 	)
 })

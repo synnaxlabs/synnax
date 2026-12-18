@@ -723,8 +723,7 @@ jobs:
     with:
       base: ${{ needs.changes.outputs.base }}
 
-  # Fails on a Go function that no main package or test of any module reaches, unless
-  # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
+  # Fails on a Go function that no main package or test of any module reaches.
   dead-code-go:
     name: Dead code (Go)
     needs: changes
@@ -2111,6 +2110,39 @@ jobs:
           name: ${{ needs.changes.outputs.green }}
           path: ${{ runner.temp }}/green
           retention-days: 30
+
+  # codecov.yaml holds the Codecov statuses until this job, so they count every upload.
+  # OK ends after every other job. A cancelled run sends none, because its next run will.
+  # The send needs a token, so a fork gets no Codecov status. A failed send, or a run
+  # with no upload, leaves a warning and does not fail the run.
+  coverage:
+    name: Coverage
+    needs: ok
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+    steps:
+      - name: Checkout the curl settings
+        if: env.CODECOV_TOKEN != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codecov
+
+      - name: Send the Codecov statuses
+        if: env.CODECOV_TOKEN != ''
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          CURL_HOME: ${{ github.workspace }}/.github/codecov
+        with:
+          fail_ci_if_error: false
+          run_command: send-notifications
 
   # GitHub sends no event to the default branch for a failed run of a pull request.
   # A held head waits for a person, so it is no work for the shepherd.
