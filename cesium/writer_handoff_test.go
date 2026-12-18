@@ -475,6 +475,35 @@ var _ = Describe("Handoff", func() {
 		),
 	)
 
+	It("Should keep the clock with its holder, and sync the holder first, when the "+
+		"keys leave out the clock that the next writer writes", func(ctx SpecContext) {
+		first := committedFirst(ctx, clock, data)
+		cfg := next(clock, data)
+		cfg.Holder = "next"
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(db.Handoff(ctx, clock, first, w, data)).To(Succeed())
+		Expect(syncs.Load()).To(BeNumerically(">", 0))
+		frame := func(stamp, value int64) cesium.Frame {
+			return telem.MultiFrame(
+				[]cesium.ChannelKey{clock, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(telem.TimeStamp(stamp)),
+					telem.NewSeriesV(value),
+				},
+			)
+		}
+		Expect(first.Write(ctx, frame(14, 5), nil)).Error().To(heldBy("next"))
+		MustSucceed2(first.Write(ctx, frame(14, 5), func(k cesium.ChannelKey) bool {
+			return k == data
+		}))
+		Expect(w.Write(ctx, frame(15, 6), nil)).Error().To(heldBy(BeNil()))
+		MustSucceed2(first.Commit(ctx, nil))
+		Expect(first.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(stored(ctx, clock)).To(Equal(int64(5)))
+		Expect(stored(ctx, data)).To(Equal(int64(4)))
+	})
+
 	It("Should move a channel that the next writer does not write with the clock, and "+
 		"give it back", func(ctx SpecContext) {
 		first := committedFirst(ctx, clock, data)
