@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/secret/Field";
+export * from "@/platform/secret/grant";
 export * from "@/platform/secret/useCreateModal";
 export * from "@/platform/secret/validity";

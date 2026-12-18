@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type certificate,
   type http,
   rack as clientRack,
   type secret,
@@ -19,6 +18,7 @@ import {
 
 import { TEST_CONNECTION_COMMAND_TYPE } from "@/feature/http/device/scan";
 import { retrieveScanTask } from "@/feature/http/server/sample";
+import { Secret } from "@/platform/secret";
 
 /** The fields of a server that a connection test sends. */
 export type TestedServer = Pick<
@@ -34,31 +34,28 @@ export type TestedServer = Pick<
   | "healthCheck"
 >;
 
-interface GrantItems {
-  secrets: secret.Key[];
-  certificates: certificate.Key[];
-}
+const authSecret = (auth: http.auth.Auth): secret.Key | undefined => {
+  switch (auth.type) {
+    case "bearer":
+      return auth.token;
+    case "basic":
+      return auth.password;
+    case "api_key_header":
+    case "api_key_query_param":
+      return auth.key;
+    default:
+      return undefined;
+  }
+};
 
 /**
- * @returns the secrets and file certificates that the Driver reads to connect to
- * server: the secret of its login, and the client certificate of its TLS transport.
+ * @returns the secrets and certificates that the Driver reads to connect to server:
+ * the secret of its login, and the client certificate of its TLS transport.
  */
-const retrieveGrantItems = async (
-  client: Synnax,
-  { auth, transport }: TestedServer,
-): Promise<GrantItems> => {
-  const items: GrantItems = { secrets: [], certificates: [] };
-  if (auth.type === "bearer") items.secrets.push(auth.token);
-  else if (auth.type === "basic" && auth.password != null)
-    items.secrets.push(auth.password);
-  else if (auth.type === "api_key_header" || auth.type === "api_key_query_param")
-    items.secrets.push(auth.key);
-  if (transport.type !== "tls" || transport.clientCertificate == null) return items;
-  const c = await client.certificates.retrieve(transport.clientCertificate);
-  if (c.source === "file") items.certificates.push(c.key);
-  else if (c.privateKey != null) items.secrets.push(c.privateKey);
-  return items;
-};
+const grantSources = ({ auth, transport }: TestedServer): Secret.GrantSources => ({
+  secrets: [authSecret(auth)],
+  certificates: [transport.type === "tls" ? transport.clientCertificate : undefined],
+});
 
 // The Driver waits at most this long for the health check, as its scan task runs one
 // command at a time.
@@ -82,7 +79,10 @@ export const testConnection = async (
     MARGIN,
   );
   const args = { server };
-  const { secrets, certificates } = await retrieveGrantItems(client, server);
+  const { secrets, certificates } = await Secret.retrieveGrantItems(
+    client,
+    grantSources(server),
+  );
   if (secrets.length === 0 && certificates.length === 0)
     return await scanTask.executeCommandSync({
       type: TEST_CONNECTION_COMMAND_TYPE,
