@@ -11,6 +11,7 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color, uuid } from "@synnaxlabs/x";
@@ -632,6 +633,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(await screen.findByText(percent(fit * 0.9))).toBeDefined();
       fireEvent.wheel(container, { deltaY: -1 });
       expect(await screen.findByText(percent(fit * 0.9 * 1.1))).toBeDefined();
+    });
+
+    it("does not zoom the preview with a horizontal scroll", async () => {
+      await fitViewport();
+      const { picker, handle } = await openCreateModal();
+      await loadSVG(picker);
+      const fit = await fitZoom(handle.baseElement);
+      const wrapper = getPreviewTransformWrapper(handle.baseElement);
+      const container = wrapper.parentElement;
+      if (container == null) throw new Error("preview container not found");
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 0 });
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 1 });
+      fireEvent.wheel(container, { deltaY: 1 });
+      expect(await screen.findByText(percent(fit * 0.9))).toBeDefined();
     });
 
     it("selects a handle from the preview overlay and re-orients it", async () => {
@@ -1900,6 +1915,58 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           { type: "fire", key: "w", command: "on" },
         ]);
       });
+    });
+
+    // fileDragOver starts a file drag over the drop zone of the editor and returns it.
+    const fileDragOver = async (): Promise<HTMLElement> => {
+      const zone = await waitFor(() => {
+        const z = document.querySelector<HTMLElement>(".console-schematic-file-drop");
+        assertDefined(z, "the editor has no drop zone");
+        return z;
+      });
+      startFileDrag();
+      fireEvent.dragEnter(zone, { dataTransfer: new DataTransfer() });
+      return zone;
+    };
+
+    // The opaque canvas and card paint at level 0 of the zone, under the overlay.
+    const overlayLevel = (zone: Element): number =>
+      Number(getComputedStyle(zone, "::before").zIndex);
+
+    it("draws the file drop highlight over the empty card", async () => {
+      const grp = await createParentGroup();
+      await renderModalOpener(Schematic.Symbol.Edit.useModal, [{ group: grp.key }], {
+        client,
+        additionalRegistry: theming.REGISTRY,
+        bindings: BINDINGS,
+        createWrapper: withFileDrag,
+      });
+      await screen.findByText(SYMBOL_FILE_DROP_PROMPT);
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
+    });
+
+    it("draws the file drop highlight over the drawing", async () => {
+      const grp = await createParentGroup();
+      const symbol = await client.schematics.symbols.create({
+        ...createSymbolPayload(uniqueName("highlight")),
+        group: grp.key,
+      });
+      await renderModalOpener(
+        Schematic.Symbol.Edit.useModal,
+        [{ symbolKey: symbol.key, group: grp.key }],
+        {
+          client,
+          additionalRegistry: theming.REGISTRY,
+          bindings: BINDINGS,
+          createWrapper: withFileDrag,
+        },
+      );
+      await screen.findByText("Parts");
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
     });
 
     const GO: schematic.symbol.Command = {

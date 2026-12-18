@@ -73,7 +73,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const path = root.config.tags[itemKey];
   const tag = PForm.useFieldValue(path);
-  const { commandChannel, commandChannelName } = tag;
+  const { command } = tag;
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
 
@@ -116,14 +116,18 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
         justify="end"
         className={CSS.BE("mqtt-tag", "command")}
       >
-        {commandChannel === 0 && commandChannelName == null ? (
+        {command.type === "none" ? (
           <Text.Text level="small" color={9}>
             No command channel
           </Text.Text>
         ) : (
           <Task.ChannelName
-            channel={commandChannel}
-            namePath={path.commandChannelName}
+            channel={command.type === "channel" ? command.channel : 0}
+            namePath={
+              command.type === "create"
+                ? deep.variant(path.command, "type", "create").name
+                : undefined
+            }
             defaultName={deriveCommandChannelName(tag)}
             skipped={tag.disabled}
             id={Task.getChannelNameID(itemKey, "cmd")}
@@ -139,8 +143,9 @@ const NAME_INPUT_PROPS = { "aria-label": "Tag name" } as const;
 
 const listItem = Component.renderProp(TagListItem);
 
-const isWritable = ({ commandChannel, commandChannelName }: EdgeTag): boolean =>
-  commandChannel !== 0 || commandChannelName != null;
+const isWritable = ({ command }: EdgeTag): boolean => command.type !== "none";
+
+const NO_COMMAND: mqtt.EdgeCommand = { type: "none" };
 
 const deriveCommandChannelName = ({ name }: EdgeTag): string =>
   channel.escapeInvalidName(`${name}_cmd`);
@@ -162,19 +167,15 @@ const ContextMenuItem = ({
       if (withoutCommands.some(({ name }) => name === ""))
         throw new Error("Name the tag before adding a command channel");
       withoutCommands.forEach((tag) =>
-        set(
-          root.config.tags[tag.key].commandChannelName,
-          deriveCommandChannelName(tag),
-        ),
+        set(root.config.tags[tag.key].command, {
+          type: "create",
+          name: deriveCommandChannelName(tag),
+        }),
       );
     }, "Failed to add command channel");
 
   const handleRemove = () =>
-    withCommands.forEach(({ key }) => {
-      const tag = root.config.tags[key];
-      set(tag.commandChannel, 0);
-      set(tag.commandChannelName, undefined);
-    });
+    withCommands.forEach(({ key }) => set(root.config.tags[key].command, NO_COMMAND));
 
   const handleRename = () => Text.edit(Task.getChannelNameID(keys[0], "cmd"), target);
 
@@ -233,22 +234,20 @@ const onConfigure: Task.OnConfigure<EdgeSchemas["config"]> = async (client, conf
   const { group, edgeNode } = config;
   try {
     for (const tag of config.tags) {
-      if (tag.disabled || !isWritable(tag)) continue;
-      tag.commandChannel = await Task.configureCommandChannel(
-        client,
-        dev.properties.edge,
-        {
-          propertiesKey: sparkplugPropertiesKey({
-            group,
-            edgeNode,
-            device: "",
-            tag: tag.name,
-          }),
-          channel: tag.commandChannel,
-          name: tag.commandChannelName ?? deriveCommandChannelName(tag),
-          dataType: fromSparkplugDataType(tag.tagType),
-        },
-      );
+      const { command } = tag;
+      if (tag.disabled || command.type === "none") continue;
+      const key = await Task.configureCommandChannel(client, dev.properties.edge, {
+        propertiesKey: sparkplugPropertiesKey({
+          group,
+          edgeNode,
+          device: "",
+          tag: tag.name,
+        }),
+        channel: command.type === "channel" ? command.channel : 0,
+        name: command.type === "create" ? command.name : deriveCommandChannelName(tag),
+        dataType: fromSparkplugDataType(tag.tagType),
+      });
+      tag.command = { type: "channel", channel: key };
     }
   } finally {
     await saveStored(client, dev, before);

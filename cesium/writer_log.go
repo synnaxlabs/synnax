@@ -15,6 +15,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -48,6 +49,8 @@ type logWriter struct {
 	unclaimed int
 	// skip is the predicate of the running Write, which skipHeldKeys calls.
 	skip func(ChannelKey) bool
+	// in is the part of the frame of the running Write that w checked.
+	in logFrame
 	// skipHeldKeys is heldOrSkipped, bound at open so that a Write allocates nothing
 	// for it.
 	skipHeldKeys func(ChannelKey) bool
@@ -66,7 +69,7 @@ type logWriter struct {
 	// pinned is true from the switch to the clock until the first sync that succeeds,
 	// which releases the pin of the clock.
 	pinned bool
-	// syncClock is the SyncClock of the writer's config.
+	// syncClock is the SyncClock of the writer's group.
 	syncClock func(context.Context) error
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
 	// each has written, or -1 for a series that it skips.
@@ -102,6 +105,9 @@ type logWriter struct {
 	samples    uint32
 	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
+	// start is the start of the writer, or its first stamp for a writer with no start.
+	// The commits of w lie from start to lastCommit.
+	start telem.TimeStamp
 	// since is the end of the last commit of the stretch, or zero before its first.
 	since    telem.TimeStamp
 	frames   int
@@ -123,6 +129,22 @@ type logWriter struct {
 	// pendingSeals holds each Seal of entry, so a failed segment sync that empties the
 	// entry can add them again.
 	pendingSeals []log.Seal
+}
+
+// logFrame is what a logWriter read from its part of a frame before it writes it.
+type logFrame struct {
+	// skip is the predicate of the write, which also skips each key of the writer that
+	// another writer claims.
+	skip func(ChannelKey) bool
+	// n is the number of samples of each series, or zero with no series to write.
+	n int64
+	// first and last are the stamps at the ends of the clock series, and step is the
+	// smallest time between two of its stamps, or zero for one stamp.
+	first, last telem.TimeStamp
+	step        telem.TimeSpan
+	// taking is true when the writer takes its clock, and held is true when skip holds
+	// the clock.
+	taking, held bool
 }
 
 // logRecord is a commit record in progress.
@@ -181,10 +203,54 @@ type keyRange struct {
 	from telem.TimeStamp
 }
 
-// openLogWriter opens a writer of cfg on the pointer log layout. The writer writes its
-// clock and the channels that the clock times. It holds db.mu only while it reads the
+// openLogWriters opens a log writer for each group of cfg on the pointer log layout, or
+// for its clock and channels when it has no group. It reads the channels of every group
+// before it opens the first, and closes each writer that it opened when a later one
+// fails.
+func (db *DB) openLogWriters(
+	ctx context.Context,
+	cfg WriterConfig,
+) ([]*logWriter, error) {
+	groups := cfg.Groups
+	if len(groups) == 0 {
+		groups = []Group{{Index: cfg.Clock, Keys: cfg.Channels}}
+	}
+	writers := make([]*logWriter, len(groups))
+	states := make([]state.WriterConfig, len(groups))
+	for i, g := range groups {
+		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
+		err := db.checkStart(cfg)
+		if err != nil {
+			return nil, err
+		}
+		if writers[i], states[i], err = db.newLogWriter(cfg); err != nil {
+			return nil, err
+		}
+		writers[i].syncClock = g.SyncClock
+	}
+	if cfg.Unstored {
+		return writers, nil
+	}
+	if err := db.restartError(); err != nil {
+		return nil, err
+	}
+	for i, w := range writers {
+		err := w.openState(ctx, db, cfg, states[i])
+		if err == nil {
+			continue
+		}
+		for _, opened := range writers[:i] {
+			err = errors.Join(err, opened.close(context.WithoutCancel(ctx), true))
+		}
+		return nil, err
+	}
+	return writers, nil
+}
+
+// newLogWriter returns a writer of the clock and the channels of cfg that is not open
+// yet, and the config of its state writer. It holds db.mu only while it reads the
 // channels of cfg, since the open of the state writer can wait.
-func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
+func (db *DB) newLogWriter(cfg WriterConfig) (*logWriter, state.WriterConfig, error) {
 	w := &logWriter{
 		e:          db.engine,
 		clock:      cfg.Clock,
@@ -192,24 +258,12 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
 		lastCommit: cfg.Start,
+		start:      cfg.Start,
 		fresh:      true,
-		syncClock:  cfg.SyncClock,
 	}
 	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := db.readLogChannels(w, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if w.unstored {
-		return w, nil
-	}
-	if err = db.restartError(); err != nil {
-		return nil, err
-	}
-	if err = w.openState(ctx, db, cfg, stateCfg); err != nil {
-		return nil, err
-	}
-	return w, nil
+	return w, stateCfg, err
 }
 
 // readLogChannels reads the channel of each key of cfg into w under db.mu, and returns
@@ -339,7 +393,11 @@ func (w *logWriter) takeOver(keys []*logKey, start telem.TimeStamp) error {
 		seals = append(seals, pending)
 	}
 	if len(checks.damaged) > 0 {
-		if err := w.e.repairHeld(&checks); err != nil {
+		if err := w.e.repairHeld(
+			w.st,
+			telem.TimeRange{Start: w.start, End: w.lastCommit},
+			&checks,
+		); err != nil {
 			return err
 		}
 	}
@@ -445,24 +503,68 @@ func boolOrder(b bool) int {
 	return 0
 }
 
-// write writes the series of fr for the keys of w, except the keys for which skip
-// returns true. A skipped clock skips every key.
-func (w *logWriter) write(
-	ctx context.Context,
-	fr Frame,
-	skip func(ChannelKey) bool,
-) (Frame, bool, error) {
+// check checks the series of fr for the keys of w before a write changes anything, and
+// keeps what it read for settle, claim, and write. A skipped clock skips every key.
+func (w *logWriter) check(fr Frame) error {
 	w.excluded = w.excluded[:0]
 	w.frames++
+	in := logFrame{skip: w.in.skip}
 	clock, n, err := w.validate(fr)
-	if err != nil || n == 0 {
-		return fr, false, err
+	if err != nil {
+		return err
 	}
-	taking := w.clockKey != nil && w.clockKey.frame == w.frames
-	if w.stamps != nil && !taking {
-		return w.writeData(ctx, fr, uint32(n), skip)
+	in.n = n
+	in.taking = n > 0 && w.clockKey != nil && w.clockKey.frame == w.frames
+	if n > 0 && (w.stamps == nil || in.taking) {
+		if in.skip != nil && in.skip(w.clock) {
+			in.held, in.taking = true, false
+		} else if in.first, in.last, in.step, err = w.checkOrder(clock); err != nil {
+			return err
+		}
 	}
-	if skip != nil && skip(w.clock) {
+	w.in = in
+	return nil
+}
+
+// settle commits the samples that w wrote against the stored stamps of its clock, with
+// no skip, when the checked frame takes the clock. A write settles every writer of its
+// frame before one of them claims, because the commit can wait for stamps.
+func (w *logWriter) settle(ctx context.Context) error {
+	if !w.in.taking {
+		return nil
+	}
+	_, _, err := w.commit(ctx, nil)
+	return err
+}
+
+// claim takes the clock that the checked frame takes, and starts the claims of a writer
+// with no start.
+func (w *logWriter) claim(ctx context.Context) error {
+	if w.in.n == 0 || w.in.held {
+		return nil
+	}
+	if w.in.taking {
+		if err := w.takeClock(ctx, w.in.first); err != nil {
+			return err
+		}
+	}
+	if w.idle {
+		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
+			return err
+		}
+		w.idle, w.start = false, w.in.first
+	}
+	return nil
+}
+
+// write writes the series of fr, the checked frame, for the keys of w, except the keys
+// that its predicate skips.
+func (w *logWriter) write(ctx context.Context, fr Frame) (Frame, bool, error) {
+	skip, n, first, last := w.in.skip, w.in.n, w.in.first, w.in.last
+	if n == 0 {
+		return fr, false, nil
+	}
+	if w.in.held {
 		for _, k := range fr.RawKeys() {
 			if _, ok := w.byKey[k]; ok || k == w.clock {
 				w.excluded = append(w.excluded, k)
@@ -470,20 +572,8 @@ func (w *logWriter) write(
 		}
 		return fr.ExcludeKeys(w.excluded), true, nil
 	}
-	first, last, step, err := w.checkOrder(clock)
-	if err != nil {
-		return fr, false, err
-	}
-	if taking {
-		if err = w.takeClock(ctx, first); err != nil {
-			return fr, false, err
-		}
-	}
-	if w.idle {
-		if err = w.st.ClaimFrom(ctx, first); err != nil {
-			return fr, false, err
-		}
-		w.idle = false
+	if w.stamps != nil {
+		return w.writeData(ctx, fr, uint32(n), skip)
 	}
 	if refused, err := w.stretch(ctx, n, first, skip); err != nil || refused {
 		return fr, refused, err
@@ -503,7 +593,7 @@ func (w *logWriter) write(
 		w.track(lk, alignment, uint32(n), first, last, 0)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
-			if err = w.append(ctx, lk, s.Data); err != nil {
+			if err := w.append(ctx, lk, s.Data); err != nil {
 				w.putBack()
 				return fr, false, err
 			}
@@ -515,7 +605,7 @@ func (w *logWriter) write(
 		w.from, w.first = w.next, first
 	}
 	w.end = last
-	w.advance(first, last, step)
+	w.advance(first, last, w.in.step)
 	w.samples += uint32(n)
 	w.next += uint32(n)
 	if !w.unstored {
@@ -526,15 +616,11 @@ func (w *logWriter) write(
 
 // takeClock makes w, a writer of data against the stored stamps of its clock, a writer
 // of its clock from first, the first stamp of the current write. The take ends the
-// writes of w against the stored stamps, so it first commits the samples of each
-// channel that w wrote, with no skip, and returns the error of that commit. It then
-// claims the clock as an open at first does, and returns the error of that open. The
-// pin of the clock stays until a sync makes the commits before first durable, and that
-// sync waits for their stamps. With no such commit pending, the pin goes at once.
+// writes of w against the stored stamps, so settle runs first. It claims the clock as
+// an open at first does, and returns the error of that open. The pin of the clock stays
+// until a sync makes the commits before first durable, and that sync waits for their
+// stamps. With no such commit pending, the pin goes at once.
 func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error {
-	if _, _, err := w.commit(ctx, nil); err != nil {
-		return err
-	}
 	w.dropHeld()
 	lk := w.clockKey
 	if !w.unstored {
@@ -1367,15 +1453,13 @@ func (w *logWriter) readUnclaimed() {
 }
 
 // skipHeld asks skip once for each key of fr that another writer claims, and returns
-// the refusal of the first one that skip does not skip. Otherwise it returns a skip
-// that skips each key of w that another writer claims, and asks skip for the others,
-// until the next call.
-func (w *logWriter) skipHeld(
-	fr Frame,
-	skip func(ChannelKey) bool,
-) (func(ChannelKey) bool, error) {
+// the refusal of the first one that skip does not skip. Otherwise it keeps, for the
+// rest of the write, a skip that skips each key of w that another writer claims, and
+// asks skip for the others.
+func (w *logWriter) skipHeld(fr Frame, skip func(ChannelKey) bool) error {
+	w.in.skip = skip
 	if w.unclaimed == 0 {
-		return skip, nil
+		return nil
 	}
 	for i, k := range fr.RawKeys() {
 		lk, ok := w.byKey[k]
@@ -1383,11 +1467,11 @@ func (w *logWriter) skipHeld(
 			continue
 		}
 		if skip == nil || !skip(k) {
-			return nil, lk.unclaimed
+			return lk.unclaimed
 		}
 	}
-	w.skip = skip
-	return w.skipHeldKeys, nil
+	w.skip, w.in.skip = skip, w.skipHeldKeys
+	return nil
 }
 
 // heldOrSkipped reports whether another writer claims k, or the skip of the running

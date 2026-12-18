@@ -108,6 +108,17 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	return k, nil
 }
 
+// WriteFile replaces the file at path with a file that holds data and that only its
+// owner can read. The new file appears with all of data, and it is on disk when
+// WriteFile returns.
+func WriteFile(path, data string) error {
+	path = filepath.Clean(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return createExclusive(path, data)
+}
+
 // createExclusive creates a file at path that holds data and that only its owner can
 // read. It returns an error that wraps os.ErrExist when the file exists. The file
 // appears with all of data, so a reader never sees it partly written, and it is on disk
@@ -121,10 +132,10 @@ func createExclusive(path, data string) (err error) {
 	defer func() { err = errors.Combine(err, os.Remove(tmp.Name())) }()
 	_, err = tmp.WriteString(data)
 	err = errors.Combine(err, tmp.Sync())
-	if err = errors.Combine(err, tmp.Close()); err != nil {
+	if err := errors.Combine(err, tmp.Close()); err != nil {
 		return err
 	}
-	if err = os.Link(tmp.Name(), path); err != nil {
+	if err := os.Link(tmp.Name(), path); err != nil {
 		return err
 	}
 	return syncDir(dir)
@@ -142,14 +153,14 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return openCipher(ctx, db, k, "sy_secret_data_key")
+	return OpenCipher(ctx, db, k, "sy_secret_data_key")
 }
 
-// openCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
+// OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key, so callers must not
 // make first calls for the same dataKeyKey at once. It returns an error when k cannot
 // decrypt the stored data key.
-func openCipher(
+func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,
@@ -184,7 +195,7 @@ func loadDataKey(
 	if errors.Is(err, query.ErrNotFound) {
 		dataKey := NewEncryptionKey()
 		sealed = outer.Seal(nil, nil, dataKey[:], dataKeyKey)
-		if err = db.Set(ctx, dataKeyKey, sealed); err != nil {
+		if err := db.Set(ctx, dataKeyKey, sealed); err != nil {
 			return EncryptionKey{}, err
 		}
 		return dataKey, nil
@@ -193,7 +204,7 @@ func loadDataKey(
 		return EncryptionKey{}, err
 	}
 	plain, openErr := outer.Open(nil, nil, sealed, dataKeyKey)
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return EncryptionKey{}, err
 	}
 	if openErr != nil {

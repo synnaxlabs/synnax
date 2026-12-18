@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Repair of damaged segment tails", func() {
@@ -716,6 +718,126 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			Expect(open(ctx, 20000, data).Close(ctx)).To(Succeed())
 			expectSamples(ctx, db, idx, 0, 12000)
 			expectSamples(ctx, db, data, 0, 8192)
+		},
+	)
+	It("Should keep the samples of each commit that succeeds when the repair of a "+
+		"takeover cuts the stamps that the writer wrote data on", func(ctx SpecContext) {
+		session(ctx, 0, 12000, data)
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: other, Index: idx, DataType: telem.Int64T,
+		})).To(Succeed())
+		tear(fs, idx, 96004, true)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{other},
+			Start:    stamp(9000),
+		}))
+		MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
+			nil,
+		))
+		_, _, writeErr := w.Write(
+			ctx,
+			telem.MultiFrame(
+				[]cesium.ChannelKey{idx, other},
+				[]telem.Series{
+					telem.NewSeriesV(stamp(20000), stamp(20001)),
+					telem.NewSeriesV[int64](4, 5),
+				},
+			),
+			nil,
+		)
+		_, _, commitErr := w.Commit(ctx, nil)
+		if refused := cmp.Or(writeErr, commitErr); refused != nil {
+			Expect(w.Close(ctx)).To(MatchError(refused))
+			return
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		fr := MustSucceed(db.Read(
+			ctx,
+			telem.TimeRange{Start: stamp(20000), End: stamp(20002)},
+			idx,
+			other,
+		))
+		Expect(fr.Get(idx).Len()).To(Equal(int64(2)))
+		Expect(fr.Get(other).Len()).To(Equal(int64(2)))
+	})
+
+	It("Should refuse the clock to a writer whose commits lie on the stamps that the "+
+		"repair of the takeover cuts", func(ctx SpecContext) {
+		session(ctx, 0, 12000, data)
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: other, Index: idx, DataType: telem.Int64T,
+		})).To(Succeed())
+		tear(fs, idx, 96004, true)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{other},
+			Start:    stamp(9000),
+		}))
+		MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
+			nil,
+		))
+		refused := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"which holds the stamps of samples that the writer committed",
+			)),
+		)
+		Expect(w.Write(
+			ctx,
+			telem.MultiFrame(
+				[]cesium.ChannelKey{idx, other},
+				[]telem.Series{
+					telem.NewSeriesV(stamp(20000), stamp(20001)),
+					telem.NewSeriesV[int64](4, 5),
+				},
+			),
+			nil,
+		)).Error().To(refused)
+		Expect(w.Close(ctx)).To(refused)
+		expectSamples(ctx, db, other, 0, 3)
+	})
+
+	It("Should cut the clock when a writer of data against its stamps takes it",
+		func(ctx SpecContext) {
+			session(ctx, 0, 12000, data)
+			other := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: other, Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			tear(fs, idx, 96004, true)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{other},
+				Start:    stamp(0),
+			}))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
+				nil,
+			))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.MultiFrame(
+					[]cesium.ChannelKey{idx, other},
+					[]telem.Series{
+						telem.NewSeriesV(stamp(20000), stamp(20001)),
+						telem.NewSeriesV[int64](4, 5),
+					},
+				),
+				nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			expectSamples(ctx, db, idx, 0, 8194)
+			expectSamples(ctx, db, data, 0, 8192)
+			expectSamples(ctx, db, other, 0, 5)
 		},
 	)
 	It(

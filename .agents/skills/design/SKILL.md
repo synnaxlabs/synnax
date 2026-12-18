@@ -132,8 +132,8 @@ Before designing, assemble the principles that govern the area from five sources
 
 1. **Written law**: root and package `AGENTS.md` files, `docs/agents/*`
    (`architecture.md`, `client.md`, `stored-data.md`, and `ux/principles.md`), and the
-   Principles and Resolved decisions of related RFCs. Resolved decisions show the
-   alternatives past designs already rejected.
+   Principles and decisions of related RFCs. Those decisions show the alternatives past
+   designs already rejected.
 2. **Placement**: the grid in section 5, and the invariants each axis imposes there.
 3. **Negative space**: what the code around it never does (no `init()`, no reflection,
    no singletons). Find it by reading the neighbors, not only the changed files.
@@ -182,12 +182,12 @@ engineer (review and analysis after a test), automation engineer (writes Arc, bu
 schematics), admin and IT.
 
 Sources, in order of trust: the user's rulings on record (`docs/agents/ux/`, memory, RFC
-resolved decisions); the docs site; the integration tests (real workflows); demo
-schematics; then tools users already know (Ignition, TIA Portal, LabVIEW, Grafana, VS
-Code), for what users expect and how those tools serve them, never as the bar for the
-look. You MUST NOT name customers. Customer evidence: weight paying users higher, name
-the segment of each finding, flag a finding from one segment, and mark ideas users could
-not yet see as "no ask yet", never as weak.
+decisions, never an `Open:` sentence); the docs site; the integration tests (real
+workflows); demo schematics; then tools users already know (Ignition, TIA Portal,
+LabVIEW, Grafana, VS Code), for what users expect and how those tools serve them, never
+as the bar for the look. You MUST NOT name customers. Customer evidence: weight paying
+users higher, name the segment of each finding, flag a finding from one segment, and
+mark ideas users could not yet see as "no ask yet", never as weak.
 
 <!-- R-e2ff35 ruled Q2149 Q2158 -->
 
@@ -310,9 +310,11 @@ when the user asks for those in place of an RFC.
 - RFCs live in `docs/tech/rfc/`. Read `docs/tech/rfc/AGENTS.md` first: file names, front
   matter, headings, definition lists, the phase table, and prose.
 - The spine: `0 Summary`, `Motivation` or `Vocabulary`, `Principles`, `Design`,
-  `Implementation phases`, `Resolved decisions`, `Open questions`.
-- Resolved decisions record each rejected alternative with its downsides, and say
-  plainly that the trade is real. Inline rejection suits small calls.
+  `Implementation phases`. No `Resolved decisions` or `Open questions` section.
+- State each decision in the Design subsection it governs, in one sentence. Name a
+  rejected alternative in one clause only when a reader would ask about it. An open item
+  goes there too, as one sentence that starts with `Open:` and gives its default. An
+  `Open:` sentence is not a decision.
 - State only what gets built. No future-work section. The scope exclusion goes in its
   own section and names where that work belongs.
 - Claims cite code (file:line) and sibling RFCs by number. Code comments never cite

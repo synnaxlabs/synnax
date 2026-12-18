@@ -36,7 +36,7 @@ func (h *handle) settle(c *clock) error {
 	)
 	for k, p := range c.ptrs {
 		x := stretch{pointer: p, first: c.first[k], last: c.last[k]}
-		if p.start > 0 && p.start == x.first && p.end == x.last+1 {
+		if c.count(k) > 0 && p.start > 0 && p.start == x.first && p.end == x.last+1 {
 			// The stamps at its place prove its time range.
 			x.tear = 0
 		}
@@ -211,11 +211,14 @@ func (h *handle) fromFirst(key uint32, x stretch) (stretch, error) {
 	}
 	c := &clock{key: key, ptrs: []pointer{x.pointer}}
 	_, s, ok, err := h.firstGood(c, 0, 1, c.count(0), 1, x.end-1)
+	if err != nil {
+		return stretch{}, err
+	}
 	if !ok {
 		s = x.end
 	}
 	x.start, x.loose = s, true
-	return x, err
+	return x, nil
 }
 
 // unclash returns whole, pointers of index key in rising order of start, with the ones

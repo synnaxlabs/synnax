@@ -23,7 +23,7 @@ set -euo pipefail
 
 # The newest patch of each TypeScript minor less than two years old, oldest first. When
 # the oldest changes, measure the budget in client/ts/smoke/size.mjs again with it.
-versions=(5.8.3 5.9.3 6.0.3 7.0.2)
+versions=(5.8.3 5.9.3 6.0.3 7.0.2 7.1.2)
 
 if [ "${1:-}" = --window ]; then
     # The window of a minor starts at its first stable release.

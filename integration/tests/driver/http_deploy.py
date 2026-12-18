@@ -155,7 +155,7 @@ class HTTPDeployOnStart(SimulatorCase):
         running."""
         self.log("Testing: Rack move leaves the live instance running")
         task = self._make_task("HTTP Deploy Move Test", "http_deploy_move_ch", 10)
-        ghost = self.client.racks.create(name=f"deploy_ghost_{random_name()}")
+        ghost = self.create_test_rack(f"deploy_ghost_{random_name()}")
         try:
             self.client.tasks.configure(task)
             self._start(task)

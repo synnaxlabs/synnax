@@ -66,8 +66,8 @@ export const Live = ({
   const stale = bind.stale(states, readings);
   const vacuum = line.variant === "vacuum";
   const empty = contents === 0;
-  const fraction =
-    missing || empty || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
+  const hidden = missing || empty;
+  const fraction = hidden || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
   const muted =
     missing || (empty && line.variant === "capillary") || (!line.tubular && rate === 0);
   const color = muted ? WALL : ink;
@@ -88,7 +88,7 @@ export const Live = ({
   useLayoutEffect(() => () => ctx?.loop.delete(motion), [ctx, motion]);
   useLayoutEffect(() => {
     if (ctx == null) return;
-    if (marks.current == null || halo.current == null || missing || empty) {
+    if (marks.current == null || halo.current == null || hidden) {
       ctx.loop.delete(motion);
       motion.reset();
       return;
@@ -105,20 +105,7 @@ export const Live = ({
     if (motion.update(track, { fraction, stale, glow }, ctx.reduced))
       ctx.loop.add(motion);
     else ctx.loop.delete(motion);
-  }, [
-    ctx,
-    motion,
-    width,
-    pattern,
-    points,
-    offset,
-    d,
-    fraction,
-    stale,
-    glow,
-    missing,
-    empty,
-  ]);
+  }, [ctx, motion, width, pattern, points, offset, d, fraction, stale, glow, hidden]);
   const count = pattern === Flow.BORE ? 6 : 8;
   const front = pattern.front * (contents === 1 ? 0.7 : 1);
   return (
@@ -144,7 +131,7 @@ export const Live = ({
           fill="none"
           strokeWidth={line.width + 8}
           opacity={0}
-          visibility={missing || empty ? "hidden" : undefined}
+          visibility={hidden ? "hidden" : undefined}
         />
       </defs>
       <g
@@ -154,7 +141,7 @@ export const Live = ({
         fill="none"
         strokeWidth={vacuum ? 1.4 : width}
         opacity={0}
-        visibility={missing || empty ? "hidden" : undefined}
+        visibility={hidden ? "hidden" : undefined}
       >
         {vacuum ? (
           <path />

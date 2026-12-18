@@ -100,6 +100,20 @@ class TestError:
         assert type(err) is sy.InProgressError
         assert str(err) == "in progress"
 
+    @pytest.mark.parametrize(
+        ("type_", "exc"),
+        [
+            ("sy.validation.provider_linked", sy.ProviderLinked),
+            ("sy.validation.account_linked", sy.AccountLinked),
+        ],
+    )
+    def test_decode_link_refused(self, type_: str, exc: type[sy.Error]) -> None:
+        """Should decode a refused provider link as its own ValidationError."""
+        err = create_registry().decode(ExceptionPayload(type=type_, data="refused"))
+        assert type(err) is exc
+        assert isinstance(err, sy.ValidationError)
+        assert str(err) == "refused"
+
     def test_decode_path(self) -> None:
         """Should decode a path error and its cause into Errors."""
         cause = {"type": "sy.validation", "data": "required"}
