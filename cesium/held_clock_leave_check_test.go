@@ -41,6 +41,7 @@ var _ = Describe("Check: CommitHeld of a clock writer after the commits of other
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
 				)
+				StartRun(db.Run)
 				idx, data = GenerateChannelKey(), GenerateChannelKey()
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			})

@@ -27,6 +27,7 @@ var _ = Describe(
 			Context("FS: "+fsName, func() {
 				var (
 					db        *cesium.DB
+					stopRun   func()
 					fs        xfs.FS
 					idx, data cesium.ChannelKey
 				)
@@ -36,6 +37,7 @@ var _ = Describe(
 					DeferCleanup(
 						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
 					)
+					stopRun = StartRun(db.Run)
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
 					createWithIndex(ctx, db, idx, data, telem.Int64T)
 				})
@@ -83,8 +85,10 @@ var _ = Describe(
 						MustSucceed2(w.Commit(ctx, nil))
 						Expect(w.Close(ctx)).To(Succeed())
 						expectStored(ctx)
+						stopRun()
 						Expect(db.Close(ctx)).To(Succeed())
 						db = openDBOnFS(ctx, fs)
+						stopRun = StartRun(db.Run)
 						expectStored(ctx)
 					},
 					Entry("when it commits after the later write", false),

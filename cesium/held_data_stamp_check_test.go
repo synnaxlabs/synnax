@@ -29,6 +29,7 @@ var _ = Describe(
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(opened.Close(ctx)).To(Succeed()) },
 			)
+			StartRun(opened.Run)
 			db = opened
 			createWithIndex(ctx, db, index, data, telem.Int64T)
 		}
