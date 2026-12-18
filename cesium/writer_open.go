@@ -35,6 +35,12 @@ import (
 // picks no clock that has a channel, that another open writer writes, or that holds a
 // stamp at or after the start of the writer. Writer.Clocks returns the clock, and each
 // frame that holds a series of the group holds its stamps under that key.
+//
+// A group with TimeOf writes sample k of each key at the stamp of sample k of the
+// source from Start, on the clock of the source at that sample. When the source moves
+// to another clock, or its alignment does not go on, the commit splits there, and each
+// key starts a new segment on the new clock. Writer.Clocks returns the clock of the
+// source at Start, and each series that a write returns names the clock of its samples.
 type Group struct {
 	// Index identifies the channel that supplies the timestamps. No group without an
 	// Index can write an index channel.
@@ -43,6 +49,12 @@ type Group struct {
 	Index channel.Key
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key
+	// TimeOf identifies a channel of data whose stamps time Keys, from a sample at the
+	// start of the writer. The writer claims no channel of the source. A group sets at
+	// most one of Index and TimeOf, and its Keys hold neither TimeOf nor an index.
+	//
+	// [OPTIONAL]
+	TimeOf channel.Key
 	// SyncClock makes the stamps of Index durable, for a group whose Keys leave Index
 	// out. The writer calls it once when the stamps of its commits against the stored
 	// stamps of Index are not durable, with no lock of the database held: in Sync and
@@ -56,6 +68,29 @@ type Group struct {
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
 }
+
+// ErrNoSampleAtStart is the error of an open, a Commit, a Sync, or a Close of a writer
+// whose group has TimeOf, when its start is not a sample of the source and no open
+// writer of the source can still write one there, or when the source writes its sample
+// at start on another clock than the one that the writer waits on.
+var ErrNoSampleAtStart = errors.Wrap(
+	validate.ErrValidation,
+	"start is not a sample of the source",
+)
+
+// ErrSourceDeleted is the error of each Commit and Close of a writer whose group has
+// TimeOf, after a delete of the source. Earlier commits keep their samples.
+var ErrSourceDeleted = errors.Wrap(
+	channel.ErrNotFound,
+	"the source of the group was deleted",
+)
+
+// ErrTimeOfHandoff is the error of a Handoff that would move a key into or out of a
+// group that has TimeOf. The Handoff moves nothing.
+var ErrTimeOfHandoff = errors.Wrap(
+	errors.ErrUnsupported,
+	"a handoff moves no key into or out of a group with a source",
+)
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
@@ -154,6 +189,16 @@ func (c WriterConfig) Validate() error {
 			}
 			v.NotEmptySlice(path+"keys", g.Keys)
 			v.Ternary(path+"keys", slices.Contains(g.Keys, 0), "keys must be nonzero")
+			if g.TimeOf != 0 {
+				v.Ternary(path+"time_of", g.Index != 0, "cannot be set with an index")
+				v.Ternaryf(
+					path+"keys",
+					slices.Contains(g.Keys, g.TimeOf),
+					"channel %d is the source of the group",
+					g.TimeOf,
+				)
+				v.Ternary(path+"time_of", c.Start.IsZero(), "needs a start")
+			}
 			for _, key := range g.Keys {
 				j, ok := grouped[key]
 				v.Ternaryf(
