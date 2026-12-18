@@ -26,28 +26,53 @@
 #include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
-/// @brief keeps the channels of a frame that a subject may write. Once frozen, it keeps
-/// the channels that the subject held at the freeze. Safe for concurrent use.
+/// @returns fn of fr, or of a shallow copy of fr that holds the time group of each
+/// channel of origin when fr holds times but no groups. A filter of that copy drops the
+/// time of a group with no channel left.
+template<typename Fn>
+auto with_groups(const Origin &origin, const x::telem::Frame &fr, const Fn &fn) {
+    if (fr.groups != nullptr || fr.times == nullptr || fr.times->empty() ||
+        origin.time_groups.empty())
+        return fn(fr);
+    auto grouped = fr.shallow_copy();
+    origin.group(grouped);
+    return fn(grouped);
+}
+
+/// @brief keeps the channels of a frame that a subject may write, and the time of each
+/// time group that keeps a channel. Once frozen, it keeps the channels that the subject
+/// held at the freeze. Safe for concurrent use.
 class SubjectFilter {
     std::shared_ptr<control::States> states;
     x::control::Subject subject;
+    std::shared_ptr<const Origin> origin;
     mutable std::mutex mu;
     std::shared_ptr<const std::unordered_set<synnax::channel::Key>> frozen;
 
 public:
-    SubjectFilter(std::shared_ptr<control::States> states, x::control::Subject subject):
-        states(std::move(states)), subject(std::move(subject)) {}
+    /// @param time_groups the time groups of the writer of the frames.
+    SubjectFilter(
+        std::shared_ptr<control::States> states,
+        x::control::Subject subject,
+        std::vector<std::vector<synnax::channel::Key>> time_groups = {}
+    ):
+        states(std::move(states)),
+        subject(std::move(subject)),
+        origin(std::make_shared<const Origin>(0, std::move(time_groups))) {}
 
     [[nodiscard]] x::telem::Frame operator()(const x::telem::Frame &fr) const {
-        std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
-        {
-            // Held through the read of states, so a freeze and the gate close after
-            // it cannot come between the check and the read.
-            std::lock_guard lock(this->mu);
-            if (this->frozen == nullptr) return this->states->filter(fr, this->subject);
-            held = this->frozen;
-        }
-        return keep(*held, fr);
+        return with_groups(*this->origin, fr, [this](const x::telem::Frame &f) {
+            std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
+            {
+                // Held through the read of states, so a freeze and the gate close
+                // after it cannot come between the check and the read.
+                std::lock_guard lock(this->mu);
+                if (this->frozen == nullptr)
+                    return this->states->filter(f, this->subject);
+                held = this->frozen;
+            }
+            return keep(*held, f);
+        });
     }
 
     /// @returns a filter that keeps the channels of keys that the subject holds now,
@@ -58,7 +83,11 @@ public:
             std::lock_guard lock(this->mu);
             held = this->frozen != nullptr ? this->frozen : this->held(keys);
         }
-        return [held](const x::telem::Frame &fr) { return keep(*held, fr); };
+        return [held, origin = this->origin](const x::telem::Frame &fr) {
+            return with_groups(*origin, fr, [&held](const x::telem::Frame &f) {
+                return keep(*held, f);
+            });
+        };
     }
 
     /// @brief keeps the channels of keys that the subject holds now for every later
@@ -112,11 +141,9 @@ class Writer final : public ::driver::pipeline::Writer {
     /// that holds the time group of each channel, so each filter drops the time of a
     /// group with no channel left.
     control::Routed route(const x::telem::Frame &fr) {
-        if (fr.times == nullptr || fr.times->empty() || this->cfg.time_groups.empty())
-            return this->states->route(fr, this->cfg.subject, this->publish);
-        auto grouped = fr.shallow_copy();
-        this->origin->group(grouped);
-        return this->states->route(grouped, this->cfg.subject, this->publish);
+        return with_groups(*this->origin, fr, [this](const x::telem::Frame &f) {
+            return this->states->route(f, this->cfg.subject, this->publish);
+        });
     }
 
 public:
@@ -351,7 +378,11 @@ public:
         };
         std::shared_ptr<SubjectFilter> filter;
         if (this->spool.spool != nullptr) {
-            filter = std::make_shared<SubjectFilter>(this->states, cfg.subject);
+            filter = std::make_shared<SubjectFilter>(
+                this->states,
+                cfg.subject,
+                cfg.time_groups
+            );
             forwarder_cfg.filter = [filter](const x::telem::Frame &fr) {
                 return (*filter)(fr);
             };

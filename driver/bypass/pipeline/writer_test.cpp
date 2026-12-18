@@ -1708,6 +1708,48 @@ TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHolds) {
     ASSERT_NIL(high->close());
 }
 
+/// @brief it should spool the time of a group only while the writer holds a channel
+/// of the group, when the bus holds its frames and the spool filter decides.
+TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHoldsDuringAHold) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>(4, freighter::UNREACHABLE)
+    );
+    const auto states = std::make_shared<control::States>();
+    auto factory = spooling_core(
+        server,
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T},
+         {.key = 2, .data_type = x::telem::FLOAT32_T}},
+        states
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto grouped = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {100},
+         .subject = {.key = "grouped", .name = "grouped"},
+         .time_groups = {{1}, {2}}},
+        nullptr
+    ));
+    states->hold();
+    ASSERT_NIL(grouped->write(timed({1, 2}, {0, 1})));
+    ASSERT_NIL(grouped->close());
+    const auto spooled = spooled_frames(*spool, "grouped");
+    ASSERT_EQ(spooled.size(), 1);
+    EXPECT_EQ(*spooled[0].channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(spooled[0]), (std::vector<std::uint32_t>{0}));
+    ASSERT_NIL(high->close());
+}
+
 /// @brief it should show the time of a group over two indexes under both index keys
 /// on the bus, and send it once, under no index key, in the frame to the Core.
 TEST(WriterTest, ShowsAGroupOverTwoIndexesUnderBothOnTheBusOnly) {
@@ -1813,6 +1855,26 @@ TEST(SubjectFilterTest, KeepsTheTimeOfAFrameThatKeepsAChannel) {
     }
     filter.freeze({1, 2});
     states->set({{.subject = other, .resource = 1, .authority = 200}});
+    const auto frozen = filter(fr);
+    EXPECT_EQ(*frozen.channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(frozen), (std::vector<std::uint32_t>{0}));
+}
+
+/// @brief it should drop the time of a group whose every channel another subject
+/// holds, from a frame that holds no groups, as the writer hands it to the forwarder.
+TEST(SubjectFilterTest, DropsTheTimeOfAGroupWithNoChannelLeft) {
+    auto states = std::make_shared<control::States>();
+    const x::control::Subject owner{.key = "owner", .name = "owner"};
+    const x::control::Subject other{.key = "other", .name = "other"};
+    states->set({{.subject = other, .resource = 2, .authority = 200}});
+    SubjectFilter filter(states, owner, {{1}, {2}});
+    const auto fr = timed({1, 2}, {0, 1});
+    const auto pinned = filter.pin({1, 2});
+    for (const auto &kept: {filter(fr), pinned(fr)}) {
+        EXPECT_EQ(*kept.channels, (std::vector<std::uint32_t>{1}));
+        EXPECT_EQ(time_groups(kept), (std::vector<std::uint32_t>{0}));
+    }
+    filter.freeze({1, 2});
     const auto frozen = filter(fr);
     EXPECT_EQ(*frozen.channels, (std::vector<std::uint32_t>{1}));
     EXPECT_EQ(time_groups(frozen), (std::vector<std::uint32_t>{0}));

@@ -560,7 +560,9 @@ private:
         thread_local std::vector<std::uint64_t> steps;
         thread_local std::vector<std::uint8_t> present;
         auto out = frame.shallow_copy();
-        origin.group(out);
+        // The writer groups a frame with times before it routes it, and each filter
+        // keeps the groups in step with the channels.
+        if (out.groups == nullptr || out.writer != origin.writer) origin.group(out);
         const auto n = out.size();
         std::unique_lock lock(this->stamps_mu);
         Counters *counters = nullptr;
