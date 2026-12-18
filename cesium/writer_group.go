@@ -234,11 +234,14 @@ func (w *idxWriter) writeDataSeries(
 			ctx, uWriter, series, a, position, idx.stamps, skip,
 		)
 	}
+	if err != nil {
+		return telem.Series{}, false, err
+	}
 	series.Alignment = written
 	if idx.written {
 		series.TimeRange = idx.timeRange
 	}
-	return series, skipped, err
+	return series, skipped, nil
 }
 
 // holdSkipped holds back the write when it landed in no channel, and else holds each
