@@ -209,7 +209,12 @@ func beOnce() OmegaMatcher {
 	)
 }
 
-type fallOpener func(SpecContext, fall, channel.Channel, unary.IteratorConfig) *unary.Iterator
+type fallOpener func(
+	SpecContext,
+	fall,
+	channel.Channel,
+	unary.IteratorConfig,
+) *unary.Iterator
 
 var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 	var (
