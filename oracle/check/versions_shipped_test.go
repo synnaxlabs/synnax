@@ -575,7 +575,10 @@ Other struct {
 			fs := findings()
 			Expect(fs).To(HaveLen(1))
 			Expect(fs[0].Path).To(Equal(renamedV0))
-			Expect(fs[0].FixHint).To(ContainSubstring(renamedV0))
+			Expect(fs[0].FixHint).To(Equal(
+				"restore schemas/synnax/versions/channel/v0.oracle from core/v0.60.1 as " +
+					renamedV0 + " and change the shape in a new version",
+			))
 		})
 
 		It("Should fail a renamed chain that drops a shipped version", func() {

@@ -82,12 +82,14 @@ func checkShipped(
 		}
 		for _, n := range chain.Numbers {
 			current, ok := chains[target]
-			// A renamed chain's old file is gone, so name the file at the new path.
-			filePath := chain.FilePath(n) + ".oracle"
+			// The release holds shippedPath. A renamed chain's live file is at the new
+			// path.
+			shippedPath := chain.FilePath(n) + ".oracle"
+			filePath := shippedPath
 			if isRenamed && ok {
 				filePath = current.FilePath(n) + ".oracle"
 			}
-			fail := r.shippedFail(release, filePath, livePath, n)
+			fail := r.shippedFail(release, filePath, shippedPath, livePath, n)
 			if !ok || !slices.Contains(current.Numbers, n) {
 				fail("is gone")
 				continue
@@ -98,7 +100,12 @@ func checkShipped(
 				r.fail(Finding{
 					Path:     filePath,
 					Severity: SeverityError,
-					Message:  fmt.Sprintf("%s at %s: %s", filePath, release.Tag, err),
+					Message: fmt.Sprintf(
+						"%s at %s: %s",
+						shippedPath,
+						release.Tag,
+						err,
+					),
 				})
 				continue
 			}
@@ -115,9 +122,19 @@ func checkShipped(
 
 func (r *GateReport) shippedFail(
 	release Release,
-	filePath, livePath string,
+	filePath, shippedPath, livePath string,
 	n int,
 ) func(format string, args ...any) {
+	hint := fmt.Sprintf(
+		"restore %s from %s and change the shape in a new version",
+		filePath, release.Tag,
+	)
+	if shippedPath != filePath {
+		hint = fmt.Sprintf(
+			"restore %s from %s as %s and change the shape in a new version",
+			shippedPath, release.Tag, filePath,
+		)
+	}
 	return func(format string, args ...any) {
 		r.fail(Finding{
 			Path:     filePath,
@@ -126,10 +143,7 @@ func (r *GateReport) shippedFail(
 				"%s v%d %s, which %s shipped",
 				livePath, n, fmt.Sprintf(format, args...), release.Tag,
 			),
-			FixHint: fmt.Sprintf(
-				"restore %s from %s and change the shape in a new version",
-				filePath, release.Tag,
-			),
+			FixHint: hint,
 		})
 	}
 }
