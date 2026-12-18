@@ -365,6 +365,15 @@ var _ = Describe("Open", func() {
 			Expect(d.Close()).To(Succeed())
 		})
 
+		It("Should report a bundled binary when assets holds one", func() {
+			name := "driver"
+			if runtime.GOOS == "windows" {
+				name = "driver.exe"
+			}
+			_, err := os.Stat(filepath.Join("assets", name))
+			Expect(driver.Bundled()).To(Equal(err == nil))
+		})
+
 		It("Should need no rack key when the binary is unavailable", func(
 			ctx SpecContext,
 		) {
