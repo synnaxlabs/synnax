@@ -1579,12 +1579,12 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 }
 
 // clock returns the key of the clock of the current range: the clock that its segment
-// names, or the clock of the channel on a layout that names none.
+// names, or the home clock of the iterator on a layout that names none.
 func (i *Iterator) clock() uint32 {
 	if clock := i.internal.Clock(); clock != 0 {
 		return clock
 	}
-	return i.Channel.Clock()
+	return i.idx.Channel.Key
 }
 
 // index returns the index of the clock of the current range.
