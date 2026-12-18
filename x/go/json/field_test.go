@@ -818,7 +818,8 @@ var _ = Describe("Field", func() {
 		DescribeTable("Should return the number of a sample",
 			func(dt telem.DataType, s []byte, expected float64) {
 				e := MustSucceed(xjson.NewEncoder(xjson.Field{DataType: dt}))
-				n := MustBeOK(MustSucceed2(e.Number(s)))
+				n, ok := MustSucceed2(e.Number(s))
+				Expect(ok).To(BeTrue())
 				Expect(math.Float64bits(n.Float64())).
 					To(Equal(math.Float64bits(expected)))
 			},
@@ -833,7 +834,8 @@ var _ = Describe("Field", func() {
 
 		It("Should return an integer sample exactly", func() {
 			e := MustSucceed(xjson.NewEncoder(xjson.Field{DataType: telem.Uint64T}))
-			n := MustBeOK(MustSucceed2(e.Number(sample[uint64](math.MaxUint64))))
+			n, ok := MustSucceed2(e.Number(sample[uint64](math.MaxUint64)))
+			Expect(ok).To(BeTrue())
 			Expect(MustBeOK(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
 		})
 
