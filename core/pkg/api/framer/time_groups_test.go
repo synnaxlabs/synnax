@@ -176,6 +176,24 @@ var _ = Describe("Writer time groups", func() {
 			HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
 		))
 	}
+	// writeSource writes c, the source of time_of writers, at the seconds s under i2.
+	writeSource := func(ctx SpecContext, s ...telem.TimeStamp) {
+		GinkgoHelper()
+		client, done := open(ctx, apiframer.WriterConfig{
+			Keys:  channel.Keys{i2.Key(), c.Key()},
+			Start: s[0] * telem.SecondTS,
+		}, []channel.Channel{c, i2})
+		opened(client)
+		v := make([]int64, len(s))
+		write(
+			client,
+			channel.Keys{i2.Key(), c.Key()},
+			telem.NewSeriesSecondsTSV(s...),
+			telem.NewSeries(v),
+		)
+		commit(client)
+		closeWriter(client, done)
+	}
 	stored := func(ctx SpecContext, ch channel.Channel) []byte {
 		GinkgoHelper()
 		key := cesium.ChannelKey(ch.Key())
@@ -342,18 +360,28 @@ var _ = Describe("Writer time groups", func() {
 				Should(Receive(MatchError(access.ErrDenied)))
 		})
 
-		It("Should pass a time_of open that the subject may retrieve to the writer, "+
-			"which cannot take it yet", func(ctx SpecContext) {
-			_, done := open(ctx, apiframer.WriterConfig{
-				Keys:   channel.Keys{b.Key()},
-				TimeOf: c.Key(),
-			}, []channel.Channel{b}, c, i2)
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("time_of: the Core cannot write channels "+
-					"that take the time of another channel yet")),
-			)))
-		})
+		It("Should open a time_of writer when the subject may retrieve the source "+
+			"and its index, and store its samples at the stamps of the source",
+			func(ctx SpecContext) {
+				writeSource(ctx, 10, 11, 12)
+				client, done := open(ctx, apiframer.WriterConfig{
+					Keys:   channel.Keys{b.Key()},
+					TimeOf: c.Key(),
+					Start:  11 * telem.SecondTS,
+				}, []channel.Channel{b}, c, i2)
+				opened(client)
+				write(client, channel.Keys{b.Key()}, telem.NewSeriesV[int64](1, 2))
+				commit(client)
+				closeWriter(client, done)
+				key := cesium.ChannelKey(b.Key())
+				series := MustSucceed(st.TS.Read(ctx, telem.TimeRangeMax, key)).
+					Get(key).Series
+				Expect(series).To(HaveLen(1))
+				Expect(series[0].Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(series[0].TimeRange).To(Equal(
+					(11 * telem.SecondTS).Range(12*telem.SecondTS + 1),
+				))
+			})
 	})
 
 	Describe("Kinds of time", func() {
@@ -398,6 +426,27 @@ var _ = Describe("Writer time groups", func() {
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).
 				Should(Receive(MatchError(validate.ErrValidation)))
+		})
+
+		It("Should fail a time_of open whose start is not a sample of the source "+
+			"with an error of time_of that names the source", func(ctx SpecContext) {
+			writeSource(ctx, 10, 11)
+			_, done := open(ctx, apiframer.WriterConfig{
+				Keys:   channel.Keys{b.Key()},
+				TimeOf: c.Key(),
+				Start:  20 * telem.SecondTS,
+			}, []channel.Channel{b}, c, i2)
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(cesium.ErrNoSampleAtStart),
+				WithTransform(func(err error) []string {
+					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"time_of"})),
+				MatchError(ContainSubstring(
+					"time_of: channel %q: start is not a sample of the source",
+					c.Name,
+				)),
+			)))
 		})
 
 		It("Should stamp an arrival_timed write on arrival", func(ctx SpecContext) {
