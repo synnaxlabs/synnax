@@ -308,7 +308,16 @@ var _ = Describe("MustGenerateRequest", func() {
 		failures := InterceptGomegaFailures(func() {
 			MustGenerateRequest("User struct {", "bad", loader)
 		})
-		Expect(failures).To(ConsistOf(ContainSubstring("failed to analyze source")))
+		Expect(failures).To(ConsistOf(ContainSubstring("Expected no diagnostics")))
+	})
+
+	It("should fail the spec when the source analyzes with a warning", func() {
+		failures := InterceptGomegaFailures(func() {
+			MustGenerateRequest(
+				"Entry struct {\n  key filter.Key\n}\n", "warn", loader,
+			)
+		})
+		Expect(failures).To(ConsistOf(ContainSubstring("unresolved type: filter.Key")))
 	})
 
 	It("should return a request with resolved types", func() {
