@@ -9,7 +9,7 @@
 
 """EtherCAT read tasks at high sample rates on the Dewesoft bus of the HITL station."""
 
-from datetime import timezone
+from datetime import UTC
 
 import numpy as np
 
@@ -102,7 +102,7 @@ class Gaps:
         """The number of gaps over 2 periods, which miss 2 or more samples."""
 
     def _at(self, i: int) -> str:
-        utc = sy.Timestamp(int(self.times[i])).datetime(timezone.utc)
+        utc = sy.Timestamp(int(self.times[i])).datetime(UTC)
         return utc.strftime("%H:%M:%S.%f")[:-3]
 
     def __str__(self) -> str:
