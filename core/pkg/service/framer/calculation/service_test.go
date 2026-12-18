@@ -78,6 +78,32 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expression: fmt.Sprintf("return %s * 2", base.Name),
 		}))
 	}
+	// flushChanges returns after the Service handles each channel change made before
+	// the call: the channel graph notifies one batch at a time.
+	flushChanges := func(ctx context.Context) {
+		GinkgoHelper()
+		name := UniqueChannelName()
+		seen := make(chan struct{})
+		disconnect := channelGraph.Observe().OnChange(func(
+			_ context.Context,
+			r calcgraph.Changes,
+		) {
+			for ch := range r {
+				if ch.Value.Name == name {
+					close(seen)
+				}
+			}
+		})
+		defer disconnect()
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     name,
+				DataType: telem.Int64T,
+				Virtual:  true,
+			})
+		})).To(Succeed())
+		Eventually(seen).Should(BeClosed())
+	}
 	open := func(
 		ctx context.Context,
 		indexChannels,
@@ -2001,33 +2027,6 @@ var _ = Describe("Calculation", Ordered, func() {
 	})
 
 	Describe("Calculation Status", func() {
-		// flushChanges returns after the Service handles each channel change made
-		// before the call: the channel graph notifies one batch at a time.
-		flushChanges := func(ctx context.Context) {
-			GinkgoHelper()
-			name := UniqueChannelName()
-			seen := make(chan struct{})
-			disconnect := channelGraph.Observe().OnChange(func(
-				_ context.Context,
-				r calcgraph.Changes,
-			) {
-				for ch := range r {
-					if ch.Value.Name == name {
-						close(seen)
-					}
-				}
-			})
-			defer disconnect()
-			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-					Name:     name,
-					DataType: telem.Int64T,
-					Virtual:  true,
-				})
-			})).To(Succeed())
-			Eventually(seen).Should(BeClosed())
-		}
-
 		Specify(
 			"Should persist error status on invalid expression request",
 			func(ctx SpecContext) {
@@ -2595,6 +2594,53 @@ var _ = Describe("Calculation", Ordered, func() {
 			DeferCleanup(func() { c = previous })
 			return svc
 		}
+
+		Specify("Window Kept Through A Rename", func(ctx SpecContext) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, out, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + bases[0].Name,
+					Operations: []calcsvc.Operation{{
+						Variant: calcsvc.MaxOperation{
+							Window: calcsvc.Window{Duration: new(telem.Hour)},
+						},
+					}},
+				}},
+				channel.KeysFromChannels,
+			)
+			DeferCleanup(cancel)
+			calc := calcs[0]
+			expectMax := func(values []int64, want int64) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewUnary(
+					bases[0].Key(),
+					telem.NewSeriesV(values...),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(out.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calc.Key()).Series[0]).
+					To(MatchSeriesDataV(want))
+			}
+			expectMax([]int64{10, 30, 20}, 30)
+			// A rename compiles the calculation again with an equal window in a new
+			// record. A restart of the group would clear the maximum.
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Rename(
+					ctx, calc.Key(), UniqueChannelName(), false,
+				)
+			})).To(Succeed())
+			flushChanges(ctx)
+			expectMax([]int64{5, 7}, 30)
+		})
 
 		Specify("Lookups Changed During A Request", func(ctx SpecContext) {
 			const retryDelay = 200 * telem.Millisecond

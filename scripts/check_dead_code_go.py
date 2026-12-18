@@ -11,14 +11,11 @@
 
 Runs `deadcode` in each Go module for each build in `BUILDS`. A function is dead only
 when no run that compiles its file reaches it, so a function that another module or
-platform calls is live. Fails on a dead function that the baseline does not list, and on
-a listed function that is no longer dead. `--write` sets the baseline to the current
-findings.
+platform calls is live. Fails on any dead function.
 
-    uv run --project scripts scripts/check_dead_code_go.py [--write]
+    uv run --project scripts scripts/check_dead_code_go.py
 """
 
-import argparse
 import json
 import os
 import subprocess
@@ -42,7 +39,6 @@ MODULES = (
 )
 DEADCODE = "golang.org/x/tools/cmd/deadcode@v0.53.0"
 FILTER = r"^github\.com/synnaxlabs/"
-BASELINE = ".github/dead-code-go.json"
 FILES = '{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}'
 """The `go list` template that prints the path of each Go file a package compiles. With
 `-test`, only the test variants that the run builds list the test files."""
@@ -139,38 +135,13 @@ def combine(runs: Iterable[Run]) -> list[Function]:
     return sorted(f for f, n in reports.items() if n == compiles[f.path])
 
 
-def compare(
-    found: list[Function], baseline: dict[str, list[str]]
-) -> tuple[list[Function], list[str]]:
-    """Returns the found functions that the baseline does not list, and the baseline
-    entries that are no longer dead."""
-    listed = {(p, n) for p, names in baseline.items() for n in names}
-    keys = {(f.package, f.name) for f in found}
-    new = [f for f in found if (f.package, f.name) not in listed]
-    stale = [f"{p}.{n}" for p, n in sorted(listed - keys)]
-    return new, stale
-
-
-def to_baseline(found: list[Function]) -> dict[str, list[str]]:
-    baseline: dict[str, list[str]] = {}
-    for f in found:
-        baseline.setdefault(f.package, []).append(f.name)
-    return {p: sorted(set(names)) for p, names in sorted(baseline.items())}
-
-
 def main(
-    argv: list[str] | None = None,
     *,
     root: Path = ROOT,
     modules: Iterable[str] = MODULES,
     builds: Iterable[Build] = BUILDS,
 ) -> None:
     """Runs the check in the repository at root. Exits with 1 when it fails."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--write", action="store_true", help="set the baseline to the findings"
-    )
-    args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory() as bin_dir:
         subprocess.run(
             ["go", "install", DEADCODE],
@@ -179,22 +150,10 @@ def main(
         )
         deadcode = Path(bin_dir) / ("deadcode.exe" if os.name == "nt" else "deadcode")
         found = combine(analyze(root, m, b, deadcode) for m in modules for b in builds)
-    path = root / BASELINE
-    if args.write:
-        path.write_text(json.dumps(to_baseline(found), indent=2) + "\n")
-        print(f"Wrote {len(found)} functions to {BASELINE}")
-        return
-    new, stale = compare(found, json.loads(path.read_text()))
-    for f in new:
+    for f in found:
         print(f)
-    for s in stale:
-        print(f"{BASELINE}: {s} is no longer dead; remove it")
-    if new or stale:
-        print(
-            f"{len(new)} new dead functions, {len(stale)} stale baseline entries. "
-            "Remove the new dead code. After you remove listed code, run with --write.",
-            file=sys.stderr,
-        )
+    if found:
+        print(f"{len(found)} dead functions. Remove them.", file=sys.stderr)
         sys.exit(1)
 
 
