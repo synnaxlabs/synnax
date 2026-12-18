@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Domain", func() {
@@ -158,7 +159,10 @@ var _ = Describe("WriteUnary", func() {
 				db,
 				10*telem.SecondTS,
 				telem.NewSeriesV[float64](1, 2),
-			)).ToNot(Succeed())
+			)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("expected timestamp, got float64")),
+			))
 		},
 	)
 
