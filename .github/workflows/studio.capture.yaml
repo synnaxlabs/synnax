@@ -107,8 +107,9 @@ jobs:
 
       - name: Install Chromium
         timeout-minutes: 20
-        run:
-          pnpm --filter @synnaxlabs/studio exec playwright install --with-deps chromium
+        run: >-
+          .github/scripts/apt_lock_retry.sh pnpm --filter @synnaxlabs/studio exec
+          playwright install --with-deps chromium
 
       - name: Start the Console
         run: |

@@ -11,7 +11,9 @@
 
 # Makes each later apt-get on this host wait up to 10 minutes for the dpkg lock, not
 # fail at once. unattended-upgrades on a runner can hold the lock when a job starts. The
-# setting is in the apt config, so the apt-get that Playwright runs also waits.
+# setting is in the apt config, so the apt-get install that Playwright runs also waits.
+# apt-get update and the package cache do not use this setting: run them through
+# apt_lock_retry.sh.
 #
 # Environment: APT_CONF_FILE (optional) names the config file to write.
 
