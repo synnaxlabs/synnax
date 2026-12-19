@@ -2683,7 +2683,6 @@ var _ = Describe("Reads that a commit races", func() {
 					first = true
 				)
 				Expect(i.NextChunks(ctx, 20*telem.Second, func(fr cesium.Frame) error {
-					defer GinkgoRecover()
 					for _, se := range fr.Get(data).Series {
 						out = append(out, se.Unmarshal[int64]()...)
 					}
