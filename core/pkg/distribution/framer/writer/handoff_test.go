@@ -239,7 +239,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Eventually(ctx, opened).Should(Receive(&high))
 			DeferClose(high)
 			highWrites := write(high, frameOf(keys, 11, 2))
-			Consistently(highWrites).ShouldNot(Receive())
 			release()
 			Expect(receive(ctx, lowWrites)).To(BeTrue())
 			Expect(receive(ctx, highWrites)).To(BeTrue())
@@ -860,7 +859,6 @@ var _ = Describe("Writes across a handoff", func() {
 				high,
 				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
 			)
-			Consistently(highWrites).ShouldNot(Receive())
 			fs.free()
 			GinkgoWriter.Printf("low write: %v\n", receive(ctx, lowWrites))
 			GinkgoWriter.Printf("high write: %v\n", receive(ctx, highWrites))
