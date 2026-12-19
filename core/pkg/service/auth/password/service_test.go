@@ -538,20 +538,22 @@ var _ = Describe("Service", func() {
 
 var _ = Describe("Hash slots", func() {
 	var (
-		svc   *password.Service
-		slow  string
-		known string
+		svc      *password.Service
+		changing *changingAEAD
+		slow     string
+		known    string
 	)
 	BeforeEach(func(ctx SpecContext) {
+		changing = &changingAEAD{AEAD: aead}
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:              aead,
+			Cipher:              changing,
 			DB:                  db,
 			WeakHashes:          new(true),
 			MaxConcurrentHashes: 1,
 			HashWait:            50 * time.Millisecond,
 		}))
 		slow = uuid.New().String()
-		createHash(ctx, db, subject(), slow, argon2idHash(64*1024, 8))
+		createHash(ctx, db, subject(), slow, argon2idHash(8, 1))
 		known = uuid.New().String()
 		bob := subject()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -565,17 +567,12 @@ var _ = Describe("Hash slots", func() {
 			attempt func(context.Context) error,
 			expected error,
 		) {
-			done := make(chan struct{})
-			go func() {
-				defer GinkgoRecover()
-				defer close(done)
-				Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
-					To(MatchError(auth.ErrInvalidCredentials))
-			}()
-			Eventually(func() error { return attempt(ctx) }).
-				WithPolling(time.Millisecond).
-				Should(MatchError(expected))
-			Eventually(done).WithTimeout(time.Minute).Should(BeClosed())
+			changing.change = func() {
+				Expect(attempt(ctx)).To(MatchError(expected))
+			}
+			Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(changing.change).To(BeNil())
 			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		},
@@ -908,7 +905,8 @@ var _ = Describe("Hash encryption", func() {
 })
 
 // changingAEAD runs change before the first Open, the step of a login that comes after
-// it reads the stored password and before it stores the password again.
+// it reads the stored password and before it stores the password again. The login
+// holds its hash slot while change runs.
 type changingAEAD struct {
 	cipher.AEAD
 	change func()
