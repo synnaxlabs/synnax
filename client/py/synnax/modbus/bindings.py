@@ -12,6 +12,7 @@ from collections.abc import Sequence
 
 from freighter import UnaryClient
 from synnax import channel, telem
+from synnax.channel.types_gen import RetrieveRequest
 from synnax.exceptions import NotFoundError
 from synnax.modbus import server
 from synnax.modbus.types_gen import (
@@ -29,6 +30,7 @@ from synnax.modbus.types_gen import (
     ReadChannel,
     WriteChannel,
 )
+from x import filter
 
 
 def _whole(
@@ -149,24 +151,37 @@ def write(
 ) -> None:
     """Binds the channels of a task to their values on the server. A binding replaces
     the binding of the same channel, a read binding of the same value whose channel has
-    the same index or is gone, and a write binding that sets one of its addresses.
+    the same index, and a write binding that sets one of its addresses. A read binding
+    whose channel the caller cannot retrieve stays.
 
     :raises NotFoundError: If the server or a read channel does not exist.
-    :raises ValidationError: If another deploy bound the channel, or the value, of a
-        binding at the same time.
+    :raises ValidationError: If another deploy bound the channel of a binding, or an
+        address of a write binding, at the same time.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
-    values = {_read_key(_read_location(r)) for r in reads}
-    found = channel.Retriever(client=client).retrieve(
-        [*keys, *(b.channel for b in srv.reads if _read_key(b.location) in values)]
-    )
-    indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in found}
+    retriever = channel.Retriever(client=client)
+    indexes = {
+        ch.key: ch.key if ch.is_index else ch.index for ch in retriever.retrieve(keys)
+    }
     missing = [k for k in keys if k not in indexes]
     if missing:
         raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
+    values = {_read_key(_read_location(r)) for r in reads}
+    others = [
+        b.channel
+        for b in srv.reads
+        if _read_key(b.location) in values and b.channel not in indexes
+    ]
+    if others:
+        # Keys under "and" filter, so the Core leaves out the channels of other tasks
+        # that the caller cannot retrieve instead of denying the request.
+        by_key = channel.Where(key=filter.Set[channel.Key](in_=others))
+        req = RetrieveRequest(where=channel.Where(and_=[by_key]))
+        for ch in retriever.filter(req):
+            indexes[ch.key] = ch.key if ch.is_index else ch.index
     actions: list[server.Action] = []
     stored_reads = list(srv.reads)
     for r in reads:
@@ -180,10 +195,7 @@ def write(
             b
             for b in stored_reads
             if b.channel == r.channel
-            or (
-                _read_key(b.location) == target
-                and indexes.get(b.channel, index) == index
-            )
+            or (_read_key(b.location) == target and indexes.get(b.channel) == index)
         ]
         actions += _bind("reads", read, same_reads)
         stored_reads = [b for b in stored_reads if b not in same_reads] + [read]

@@ -129,7 +129,10 @@ const NEW_HOLDER = 0;
  * sources claim.
  */
 export interface Planner {
-  /** @returns the channel with key, or null when it does not exist or is 0. */
+  /**
+   * @returns the channel with key, or null when it does not exist, the caller cannot
+   * retrieve it, or key is 0.
+   */
   retrieve: (key: channel.Key) => channel.Channel | null;
   /** Reads the channels that hold each name, or a numbered form of it. */
   readNames: (names: string[]) => void;
@@ -209,6 +212,20 @@ const escapeRegex = (text: string): string =>
   text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
 
 /**
+ * @returns the channels at keys that the caller can retrieve. A key that no channel
+ * holds, or whose channel the caller cannot retrieve, returns no channel.
+ */
+export const retrieveVisible = async (
+  client: Client,
+  keys: channel.Key[],
+): Promise<channel.Channel[]> =>
+  keys.length === 0
+    ? []
+    : // The Core denies a request that names a key the caller cannot retrieve, but
+      // keys under "and" filter, so it leaves those channels out instead.
+      await client.channels.retrieve({ where: { and: [{ key: { in: keys } }] } });
+
+/**
  * Loads what misses holds into loaded, with one read of keys and one of names, and then
  * one read of the indexes of the channels that it loads.
  */
@@ -218,7 +235,7 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
   // Also matches each numbered form, such as `_2`, that claim and move can give.
   const regex = `^(?:${names.map(escapeRegex).join("|")})(?:_[0-9]+)?$`;
   const [channels, holders] = await Promise.all([
-    keys.length === 0 ? [] : client.channels.retrieve(keys),
+    retrieveVisible(client, keys),
     names.length === 0 ? [] : client.channels.retrieve({ where: { name: { regex } } }),
   ]);
   for (const key of keys) loaded.channels.set(key, null);
@@ -228,7 +245,7 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
   ].filter((key) => !loaded.channels.has(key));
   if (indexes.length > 0) {
     for (const key of indexes) loaded.channels.set(key, null);
-    for (const ch of await client.channels.retrieve(indexes))
+    for (const ch of await retrieveVisible(client, indexes))
       loaded.channels.set(ch.key, ch);
   }
   for (const name of names) loaded.names.add(name);

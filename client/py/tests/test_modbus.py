@@ -19,6 +19,7 @@ from freighter import Middleware, UnaryClient
 from freighter.transport import RQ, RS
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
+from tests.user import create_user_client
 from x import net
 from x.strings import random_name
 from x.testutil import untyped
@@ -1043,6 +1044,47 @@ class TestModbusBindings:
         )
         srv = client.modbus.servers.retrieve(modbus_server)
         assert [r.channel for r in srv.reads] == [ch.key for ch in chs]
+
+    def test_read_keeps_a_read_the_caller_cannot_retrieve(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep a read of the same value and index whose channel the caller
+        cannot retrieve."""
+        _, (hidden, own) = self._channels(client, 2)
+        hidden_task, own_task = (
+            sy.modbus.ReadTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterReadChannel(channel=ch.key, address=3)
+                ],
+            )
+            for ch in (hidden, own)
+        )
+        hidden_task.write_bindings(client._transport.unary)
+        role = client.access.roles.create(sy.Role(name=random_name()))
+        client.access.policies.create(
+            [
+                sy.Policy(
+                    name="own",
+                    objects=[own.resource_id],
+                    actions=["retrieve"],
+                    role=role.key,
+                ),
+                sy.Policy(
+                    name="server",
+                    objects=[sy.modbus.server.resource_id(modbus_server)],
+                    actions=["retrieve", "update"],
+                    role=role.key,
+                ),
+            ]
+        )
+        _, user_client = create_user_client(client, role.key)
+        try:
+            own_task.write_bindings(user_client._transport.unary)
+        finally:
+            user_client.close()
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.channel for r in srv.reads] == [hidden.key, own.key]
 
     def test_concurrent_reads_of_one_channel(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key

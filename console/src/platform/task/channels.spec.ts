@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { channel } from "@synnaxlabs/client";
 import {
   createTestClient,
+  createTestClientWithPolicy,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -517,6 +519,27 @@ describe("channels", () => {
         planner.retrieve(planner.retrieve(data.key)?.index ?? 0),
       );
       expect(planned?.key).toBe(index.key);
+    });
+
+    it("should plan a channel that the caller cannot retrieve as missing", async () => {
+      const [allowed, blocked] = await client.channels.create([
+        { name: uniqueName("allowed"), dataType: "float64", virtual: true },
+        { name: uniqueName("blocked"), dataType: "float64", virtual: true },
+      ]);
+      const restricted = await createTestClientWithPolicy(client, {
+        name: "plan",
+        objects: [channel.resourceID(allowed.key)],
+        actions: ["retrieve"],
+      });
+      try {
+        const planned = await Task.planChannels(restricted, (planner) => [
+          planner.retrieve(allowed.key)?.key,
+          planner.retrieve(blocked.key),
+        ]);
+        expect(planned).toEqual([allowed.key, null]);
+      } finally {
+        await restricted.close();
+      }
     });
 
     it("should throw when a plan reads a key only after the load", async () => {
