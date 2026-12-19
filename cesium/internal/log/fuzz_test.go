@@ -115,7 +115,7 @@ func FuzzDecodeEntry(f *testing.F) {
 		&replace,
 		&log.Drop{Key: 8},
 		&log.Restart{},
-		&log.Check{Segment: 3},
+		&log.Check{Segment: 3, Key: 4, At: 5},
 		&log.Kept{Segment: 4},
 		&log.Intent{Key: 8, Cleared: true},
 	))

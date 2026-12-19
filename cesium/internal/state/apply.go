@@ -144,10 +144,20 @@ func (c *core) apply(sequence uint64, records []log.Record) error {
 	if sequence != c.sequence+1 {
 		return refuse("entry %d follows entry %d", sequence, c.sequence)
 	}
-	for _, r := range records {
-		if err := c.record(r); err != nil {
+	for len(records) > 0 {
+		var (
+			n   = 1
+			err error
+		)
+		if ts := tombstonesOf(records); len(ts) > 0 {
+			n, err = len(ts), c.tombstones(ts)
+		} else {
+			err = c.record(records[0])
+		}
+		if err != nil {
 			return errors.Wrapf(err, "entry %d", sequence)
 		}
+		records = records[n:]
 	}
 	c.sequence = sequence
 	return nil
@@ -170,8 +180,8 @@ func (c *core) record(r log.Record) error {
 		return nil
 	case *log.Intent:
 		return c.intent(r)
-	case *log.Tombstone:
-		return c.tombstone(r)
+	case *log.Check:
+		return c.check(r)
 	case *log.Replace:
 		return c.replace(r)
 	case *log.Kept:
@@ -179,6 +189,41 @@ func (c *core) record(r log.Record) error {
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}
+}
+
+// check turns on the checks of a sealed version 0 segment that now has its check file.
+func (c *core) check(r *log.Check) error {
+	if err := c.checkCheck(r); err != nil {
+		return err
+	}
+	s := c.segments[r.Segment]
+	ch := c.channels[s.key]
+	// A part, or a switch in flight that writes one, may hold the record before the
+	// check.
+	ch.kill(Kill{Key: s.key, Segment: s.vis.ID, Generation: c.generation})
+	ch.tag(s, 0)
+	s.vis.Checked = true
+	ch.reseal(s)
+	ch.publish()
+	return nil
+}
+
+// checkCheck returns an error that wraps ErrRefused when r breaks a rule of a Check.
+func (c *core) checkCheck(r *log.Check) error {
+	s := c.segments[r.Segment]
+	switch {
+	case s == nil || !s.dur.created:
+		return refuse("check of segment %d, which no create made", r.Segment)
+	case s.key != r.Key:
+		return refuse("check of segment %d of key %d, which holds key %d", r.Segment,
+			r.Key, s.key)
+	case s.vis.Version != 0:
+		return refuse("check of segment %d, which is not a sealed version 0 segment",
+			r.Segment)
+	case s.vis.Checked:
+		return refuse("check of segment %d, which has its checks", r.Segment)
+	}
+	return nil
 }
 
 func (c *core) reserve(r *log.Reserve) error {
@@ -342,6 +387,7 @@ func (c *core) bury(s *segEntry) {
 		Segment:  s.vis.ID,
 		Key:      s.key,
 		File:     s.vis.File,
+		Checked:  s.vis.Checked,
 		Sequence: c.sequence + 1,
 	})
 	ch.publish()
@@ -383,6 +429,7 @@ func (c *core) drop(key uint32) error {
 				Segment:  s.vis.ID,
 				Key:      key,
 				File:     s.vis.File,
+				Checked:  s.vis.Checked,
 				Sequence: c.sequence + 1,
 			})
 		}

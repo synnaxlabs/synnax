@@ -33,11 +33,17 @@ import (
 
 var _ = Describe("Repair of damaged segment tails", func() {
 	var stop func()
+	BeforeEach(func() {
+		DeferCleanup(func() { stop = nil })
+	})
 	var (
 		fs              *xfs.MemFS
 		db              *cesium.DB
 		idx, data, text cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		db = DeferCloseContext(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
