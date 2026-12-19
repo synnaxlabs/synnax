@@ -247,8 +247,10 @@ interface ReadPlan {
 // node, as a v0.62 task did. It keeps that channel with no binding, and never gives its
 // index to a new channel, which would then take the time of the node. Every other
 // entry keeps the channel that the server binds to its node. New channels take the
-// index of the first data channel that the server binds, so two tasks with one name do
-// not share an index by its name.
+// index of the first data channel of the task, else of the first data channel that the
+// server binds and the caller can retrieve, so two tasks with one name do not share an
+// index by its name. A channel that the caller cannot retrieve is one of another task,
+// so it counts as gone.
 const planReads = (
   planner: Task.Planner,
   { bindings }: Device.Target,
@@ -257,18 +259,31 @@ const planReads = (
   const enabled = channels.filter(({ disabled }) => !disabled);
   const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
   const bound = new Map(
-    enabled.map((c) => [c.key, planner.retrieve(Device.readChannel(bindings, c))]),
+    enabled.map((c) => {
+      const key = Device.readChannel(bindings, c);
+      const isOwn = primitive.isNonZero(key) && key === c.channel;
+      return [c.key, isOwn ? planner.retrieve(key) : planner.retrieveVisible(key)];
+    }),
   );
-  const mapped = bindings.reads.map(({ channel }) => planner.retrieve(channel));
+  const mapped = bindings.reads.map(({ channel }) => planner.retrieveVisible(channel));
   planner.readNames(
     enabled.filter(({ name }) => !primitive.isNonZero(name)).map(channelName),
   );
   const timesItself = (c: ReadChannel): boolean => own.get(c.key)?.isIndex === true;
   const data = enabled.filter((c) => !timesItself(c));
-  const found = [...data.map((c) => bound.get(c.key)), ...mapped].find(
-    (ch) => ch != null && !ch.isIndex && primitive.isNonZero(ch.index),
-  );
-  const index = planner.retrieve(found?.index ?? 0)?.key ?? 0;
+  const indexed = (ch: channel.Channel | null | undefined): ch is channel.Channel =>
+    ch != null && !ch.isIndex && primitive.isNonZero(ch.index);
+  const mine = data
+    .map((c) => {
+      const ch = bound.get(c.key);
+      return ch?.key === c.channel ? ch : null;
+    })
+    .find(indexed);
+  const other = [...data.map((c) => bound.get(c.key)), ...mapped].find(indexed);
+  const index =
+    mine != null
+      ? (planner.retrieve(mine.index)?.key ?? 0)
+      : (planner.retrieveVisible(other?.index ?? 0)?.key ?? 0);
   const plan: ReadPlan = { index, keeps: new Map(), creates: new Map() };
   for (const c of enabled) {
     if (timesItself(c)) {
