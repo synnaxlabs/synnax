@@ -88,11 +88,27 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 	ch := s.core.channels[clock]
 	for _, n := range r.needs {
 		if ch != nil &&
-			ch.holds(s.core.segments, n.alignment, n.samples, n.first, n.last, true) {
+			ch.holds(
+				s.core.segments,
+				n.alignment,
+				n.samples,
+				n.first,
+				n.last,
+				true,
+				nil,
+			) {
 			continue
 		}
 		if ch != nil &&
-			ch.holds(s.core.segments, n.alignment, n.samples, n.first, n.last, false) {
+			ch.holds(
+				s.core.segments,
+				n.alignment,
+				n.samples,
+				n.first,
+				n.last,
+				false,
+				nil,
+			) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
@@ -265,13 +281,15 @@ func (s *State) cutToDurable(seg *segEntry) {
 // holds reports whether the pointers of c, a clock, in the durable view or the visible
 // one, hold a stamp for each of the n samples from alignment a, with first and last as
 // the stamps of the first and last. It reads, in time order, only the pointers from the
-// one that can hold first up to last. segs holds the segments of c.
+// one that can hold first up to last. segs holds the segments of c. With pre, the
+// records of pre stand for the segments that a part holds.
 func (c *keyEntry) holds(
 	segs map[uint64]*segEntry,
 	a telem.Alignment,
 	n uint32,
 	first, last telem.TimeStamp,
 	durableView bool,
+	pre *Preload,
 ) bool {
 	// need is the sample index of the first sample that no pointer holds yet.
 	need, hi := a.SampleIndex(), a.SampleIndex()+n-1
@@ -279,12 +297,39 @@ func (c *keyEntry) holds(
 	if !found && i > 0 {
 		i--
 	}
-	for ; i < len(c.order) && c.order[i].first <= last; i++ {
-		p, ok := pointerOf(segs, c.order[i], durableView)
-		if !ok || p.Alignment.DomainIndex() != a.DomainIndex() || p.end() < need {
-			continue
+	var parts Channel
+	j := 0
+	if pre != nil {
+		parts = pre.ordered()
+		j = parts.SearchGE(first)
+	}
+	for {
+		// The pointers of a domain rise in time and in sample index, so the first one
+		// in time order that ends at or after need holds need, or none does.
+		var p Pointer
+		ok := false
+		for ; i < len(c.order) && c.order[i].first <= last; i++ {
+			s := segs[c.order[i].seg]
+			if pre != nil && s.vis.Part != 0 {
+				continue
+			}
+			q, has := pointerOf(s, c.order[i].ptr, durableView)
+			if has && q.Alignment.DomainIndex() == a.DomainIndex() && q.end() >= need {
+				p, ok = q, true
+				break
+			}
 		}
-		if p.Alignment.SampleIndex() > need ||
+		for ; j < len(parts.order) && parts.order[j].first <= last; j++ {
+			_, q := parts.pointer(j)
+			if q.Alignment.DomainIndex() != a.DomainIndex() || q.end() < need {
+				continue
+			}
+			if !ok || q.Alignment < p.Alignment {
+				p, ok = q, true
+			}
+			break
+		}
+		if !ok || p.Alignment.SampleIndex() > need ||
 			(need == a.SampleIndex() && !stampAt(p, need, first)) {
 			return false
 		}
@@ -293,22 +338,20 @@ func (c *keyEntry) holds(
 		}
 		need = p.end() + 1
 	}
-	return false
 }
 
-// pointerOf returns the pointer that r names in the durable view or the visible one,
-// and false when the durable view lacks it. The durable pointers of a segment are its
-// first visible pointers, each with the index and the First of its visible pointer.
-func pointerOf(segs map[uint64]*segEntry, r ref, durableView bool) (Pointer, bool) {
-	s := segs[r.seg]
+// pointerOf returns pointer i of s in the durable view or the visible one, and false
+// when the durable view lacks it. The durable pointers of a segment are its first
+// visible pointers, each with the index and the First of its visible pointer.
+func pointerOf(s *segEntry, i uint32, durableView bool) (Pointer, bool) {
 	ptrs := s.vis.Pointers
 	if durableView {
 		ptrs = s.dur.pointers
 	}
-	if int(r.ptr) >= ptrs.Len() {
+	if int(i) >= ptrs.Len() {
 		return Pointer{}, false
 	}
-	return ptrs.At(int(r.ptr)), true
+	return ptrs.At(int(i)), true
 }
 
 // end returns the sample index of the last sample of p.

@@ -205,6 +205,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		Executor:   e.exec,
 		OnHead:     e.onHead,
 		OnDead:     e.pushDead,
+		Preload:    e.preload,
 		Bounds:     bounds,
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 		After:      e.drained,

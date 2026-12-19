@@ -261,7 +261,7 @@ func (c *Cache) liveRecords(
 	kills map[killTarget]state.Kill,
 ) (*state.Channel, error) {
 	p, dead := o.refs[i], o.parts[i].Dead
-	e, err := c.records(p.ID, key)
+	e, _, err := c.records(p.ID, key, false)
 	if err != nil {
 		return nil, err
 	}

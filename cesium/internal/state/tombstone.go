@@ -351,24 +351,41 @@ type Ends struct {
 }
 
 // ends returns the ends of the range from start to end in c, and false when no durable
-// pointer of c lies in the range.
-func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
+// pointer of c lies in the range. With pre, the records of pre stand for the segments
+// that a part holds.
+func (c *keyEntry) ends(start, end telem.TimeStamp, pre *Preload) (Ends, bool) {
 	e, found := Ends{Key: c.key}, false
 	for _, seg := range c.segs {
-		for _, p := range seg.dur.pointers.All() {
-			if p.First >= end || p.Last < start {
-				continue
-			}
-			found = true
-			if p.First < start {
-				e.Left = &Edge{Segment: seg.vis, Pointer: p}
-			}
-			if p.Last >= end {
-				e.Right = &Edge{Segment: seg.vis, Pointer: p}
-			}
+		if pre == nil || seg.vis.Part == 0 {
+			found = e.add(seg.vis, seg.dur.pointers, start, end) || found
+		}
+	}
+	if pre != nil {
+		for _, seg := range pre.Segments {
+			found = e.add(seg, seg.Pointers, start, end) || found
 		}
 	}
 	return e, found
+}
+
+// add sets the ends of e to the pointers of ptrs, the durable pointers of seg, that
+// hold start or end, and reports whether one of ptrs lies in the range from start to
+// end.
+func (e *Ends) add(seg Segment, ptrs Pointers, start, end telem.TimeStamp) bool {
+	found := false
+	for _, p := range ptrs.All() {
+		if p.First >= end || p.Last < start {
+			continue
+		}
+		found = true
+		if p.First < start {
+			e.Left = &Edge{Segment: seg, Pointer: p}
+		}
+		if p.Last >= end {
+			e.Right = &Edge{Segment: seg, Pointer: p}
+		}
+	}
+	return found
 }
 
 // pending returns the writer of the first visible pointer of c that reaches the range
@@ -428,6 +445,8 @@ type Delete struct {
 	s    *State
 	done chan error
 	c    *claim
+	// pre holds the preloads of the begin in progress.
+	pre preloads
 	// claimed holds the entry of each key that c claims.
 	claimed []*keyEntry
 	// logged is the first Tombstone of the entry of the delete, which the owner matches
@@ -459,6 +478,7 @@ func (r *beginDeleteRequest) run(s *State) {
 	}
 	last := r.end - 1
 	entries := make([]*keyEntry, 0, len(r.keys))
+	pres := make([]*Preload, 0, len(r.keys))
 	for _, key := range r.keys {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -499,7 +519,8 @@ func (r *beginDeleteRequest) run(s *State) {
 			)
 			return
 		}
-		entries = append(entries, ch)
+		pl, _ := r.d.pre.of(ch, r.start, last)
+		entries, pres = append(entries, ch), append(pres, pl)
 	}
 	if r.released = inFlight(entries); r.released != nil {
 		r.d.done <- nil
@@ -510,9 +531,13 @@ func (r *beginDeleteRequest) run(s *State) {
 		r.d.done <- nil
 		return
 	}
-	for _, ch := range entries {
+	if r.d.pre.missing {
+		r.d.done <- errMissing
+		return
+	}
+	for i, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
-		if e, ok := ch.ends(r.start, r.end); ok {
+		if e, ok := ch.ends(r.start, r.end, pres[i]); ok {
 			s.addStamps(e.Left)
 			s.addStamps(e.Right)
 			r.d.Ends = append(r.d.Ends, e)
@@ -576,10 +601,12 @@ func (s *State) beginDelete(
 		r := &beginDeleteRequest{
 			d: d, own: own, keys: keys, drops: drops, start: start, end: end,
 		}
-		if err := s.enqueue(r); err != nil {
-			return nil, err
-		}
-		if err := wait(s, d.done); err != nil {
+		if err := s.preloaded(&d.pre, func() error {
+			if err := s.enqueue(r); err != nil {
+				return err
+			}
+			return wait(s, d.done)
+		}); err != nil {
 			return nil, err
 		}
 		if r.released == nil {

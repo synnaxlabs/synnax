@@ -288,7 +288,22 @@ func runPartsDB(
 	}
 }
 
-// writePartsStretch writes the same stretch to an index and a data channel.
+// partsFrame returns a frame of stamps for the first of keys and values for each other.
+func partsFrame(
+	keys []cesium.ChannelKey,
+	stamps []telem.TimeStamp,
+	values []int64,
+) cesium.Frame {
+	series := make([]telem.Series, len(keys))
+	series[0] = telem.NewSeries(stamps)
+	for i := range series[1:] {
+		series[i+1] = telem.NewSeries(values)
+	}
+	return telem.MultiFrame(keys, series)
+}
+
+// writePartsStretch writes samples samples from sample first to keys, an index and its
+// data channels, with one writer.
 func writePartsStretch(
 	b *testing.B,
 	ctx context.Context,
@@ -310,11 +325,7 @@ func writePartsStretch(
 	if err != nil {
 		b.Fatal(err)
 	}
-	fr := telem.MultiFrame(keys, []telem.Series{
-		telem.NewSeries(stamps),
-		telem.NewSeries(values),
-	})
-	if _, _, err = w.Write(ctx, fr, nil); err == nil {
+	if _, _, err = w.Write(ctx, partsFrame(keys, stamps, values), nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
 	if err = errors.Join(err, w.Close(ctx)); err != nil {

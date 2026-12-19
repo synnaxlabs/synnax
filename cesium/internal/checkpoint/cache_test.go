@@ -492,6 +492,96 @@ var _ = Describe("Part cache", func() {
 			})
 	})
 
+	// A budget under 512 KiB packs no part, so its records have a time index.
+	for _, budget := range []struct {
+		name string
+		size int
+	}{{"packed", 0}, {"not packed", 256 << 10}} {
+		Describe("Reaching in a part that is "+budget.name, func() {
+			BeforeEach(func() { open(budget.size, noFailure) })
+
+			// reaching returns what Reaching returns for key 5 in part 1 of head 2.
+			reaching := func(
+				first, last telem.TimeStamp,
+				kills []state.Kill,
+				cachedOnly bool,
+			) ([]state.Segment, bool, error) {
+				mu.Lock()
+				parts := heads[2]
+				mu.Unlock()
+				return c.Cache().
+					Reaching(5, parts, 1, 1, kills, first, last, nil, cachedOnly)
+			}
+			It("Should find, in order of identity, each live record whose pointers "+
+				"reach a range", func() {
+				// Backfills leave stamps out of the order of identity, and segment 2
+				// has two pointers far apart.
+				stamps := []telem.TimeStamp{50, 10, 90, 30, 70, 20, 60}
+				segs := make([]state.Segment, len(stamps))
+				for i, stamp := range stamps {
+					segs[i] = sealed(uint64(i+1), stamp)
+				}
+				segs[1].Pointers = state.NewPointers(
+					segs[1].Pointers.At(0),
+					state.Pointer{
+						First: 200, Last: 210, Alignment: telem.NewAlignment(2, 1),
+						Offset: 8, Length: 8, Samples: 1,
+					},
+				)
+				segs[1].Length = 16
+				switchTo(2, withSealed(segs...))
+				all := MustSucceed(read(2, 1, 5))
+				for first := telem.TimeStamp(0); first <= 220; first += 5 {
+					for _, last := range []telem.TimeStamp{first, first + 15, first + 100} {
+						var want []state.Segment
+						for _, seg := range all {
+							for _, p := range seg.Pointers.All() {
+								if p.First <= last && first <= p.Last {
+									want = append(want, seg)
+									break
+								}
+							}
+						}
+						got, ok := MustSucceed2(reaching(first, last, nil, false))
+						Expect(ok).To(BeTrue())
+						Expect(got).To(Equal(want), "range %d to %d", first, last)
+					}
+				}
+				killed := []state.Kill{{Key: 5, Segment: 2, Generation: 2}}
+				got, _ := MustSucceed2(reaching(0, 220, killed, false))
+				Expect(ids(got)).To(Equal([]uint64{1, 3, 4, 5, 6, 7}))
+			})
+
+			It(
+				"Should read no part with cachedOnly, and serve the records that a read "+
+					"cached once the part is gone",
+				func() {
+					switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+					got, ok := MustSucceed2(reaching(15, 25, nil, true))
+					Expect(ok).To(BeFalse())
+					Expect(got).To(BeEmpty())
+					Expect(ids(MustSucceed(read(2, 1, 5)))).To(Equal([]uint64{1, 2, 3}))
+					Expect(fs.Remove(partFile)).To(Succeed())
+					got, ok = MustSucceed2(reaching(15, 25, nil, true))
+					Expect(ok).To(BeTrue())
+					Expect(ids(got)).To(Equal([]uint64{2}))
+				},
+			)
+
+			It("Should read no records of a part whose stamps miss the range", func() {
+				switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				for _, cachedOnly := range []bool{false, true} {
+					got, ok := MustSucceed2(reaching(31, 100, nil, cachedOnly))
+					Expect(ok).To(BeTrue())
+					Expect(got).To(BeEmpty())
+				}
+				Expect(reaching(30, 100, nil, false)).Error().
+					To(MatchError(os.ErrNotExist))
+			})
+		})
+	}
+
 	Context("With a clean that fails", func() {
 		var failed chan uint64
 		BeforeEach(func() {

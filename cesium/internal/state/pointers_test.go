@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -54,6 +55,31 @@ var _ = Describe("Pointers", func() {
 		Expect(func() { ps.At(2) }).To(Panic())
 		Expect(func() { state.NewPointers().At(0) }).To(Panic())
 	})
+
+	DescribeTable(
+		"Should find the first pointer that shares a stamp with a range",
+		func(first, last telem.TimeStamp, want state.Pointer) {
+			ps := state.NewPointers(a, b, c)
+			Expect(MustBeOk(ps.Reaching(first, last))).To(Equal(want))
+		},
+		Entry("a range that ends on a first stamp", a.First-5, a.First, a),
+		Entry("a range that starts on a last stamp", a.Last, a.Last+1, a),
+		Entry("a range over every pointer", a.First, c.Last, a),
+		Entry("a range inside a pointer", b.First, b.First, b),
+		Entry("the last pointer", c.First, c.Last, c),
+	)
+
+	DescribeTable(
+		"Should find no pointer for a range that shares no stamp with one",
+		func(first, last telem.TimeStamp) {
+			p, ok := state.NewPointers(a, b, c).Reaching(first, last)
+			Expect(ok).To(BeFalse())
+			Expect(p).To(BeZero())
+		},
+		Entry("before the first pointer", a.First-5, a.First-1),
+		Entry("between two pointers", a.Last+1, b.First-1),
+		Entry("after the last pointer", c.Last+1, c.Last+5),
+	)
 
 	It("Should keep its pointers when the slice it was made of changes", func() {
 		in := []state.Pointer{a, b, c}

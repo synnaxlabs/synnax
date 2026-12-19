@@ -166,6 +166,8 @@ type Writer struct {
 	// next is the alignment that Publish set last. It is atomic because the owner reads
 	// it for the Cursor of another writer while the writer writes.
 	next atomic.Uint64
+	// pre holds the preloads of the call in progress.
+	pre preloads
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
@@ -248,6 +250,7 @@ func (s *State) requestOpen(
 	checkOnly bool,
 ) (*Writer, error) {
 	w := &Writer{
+		pre:       preloads{ordered: true},
 		s:         s,
 		cfg:       cfg,
 		done:      make(chan error, 1),
@@ -264,7 +267,9 @@ func (s *State) requestOpen(
 	}
 	for {
 		r := &openRequest{w: w, checkOnly: checkOnly}
-		if err := waitFor(ctx, s, r, w.done); err != nil {
+		if err := s.preloaded(&w.pre, func() error {
+			return waitFor(ctx, s, r, w.done)
+		}); err != nil {
 			return nil, err
 		}
 		if r.released == nil {
@@ -374,17 +379,30 @@ func (s *State) deleting(key uint32, start, end telem.TimeStamp) <-chan struct{}
 func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 	for _, k := range w.cfg.Keys {
 		held, err := s.checkKeyReach(w, k.Key, start, end)
-		if err != nil {
-			return err
+		if err == nil && held != nil && !w.cfg.Inheriting {
+			err = held
 		}
-		if held != nil && !w.cfg.Inheriting {
-			return held
+		if err != nil {
+			return s.missingFirst(w, err)
 		}
 		if held != nil {
 			w.unclaimed[k.Key] = held
 		}
 	}
+	if w.pre.missing {
+		return errMissing
+	}
 	return nil
+}
+
+// missingFirst returns errMissing in place of err, the refusal of a step of w, when the
+// preload of w lacks records that the step needs, since those records can change the
+// refusal.
+func (s *State) missingFirst(w *Writer, err error) error {
+	if w.pre.missing {
+		return errMissing
+	}
+	return err
 }
 
 // checkKeyReach returns an error when w, which claims key from start to end, starts
@@ -404,7 +422,7 @@ func (s *State) checkKeyReach(
 	}
 	// The move that gives an inheriting w the key checks its stored data.
 	if !w.cfg.Idle && (held == nil || !w.cfg.Inheriting) {
-		if err = s.checkStored(key, start); err != nil {
+		if err = s.checkStored(w, key, start); err != nil {
 			return nil, err
 		}
 	}
@@ -450,20 +468,20 @@ func (w *Writer) lastEnd(key uint32) telem.TimeStamp {
 }
 
 // checkStored returns an error that wraps validate.ErrValidation when start lies inside
-// the stored data of key.
-func (s *State) checkStored(key uint32, start telem.TimeStamp) error {
+// the stored data of key. It leaves out the part records that w.pre lacks.
+func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error {
 	ch := s.core.channels[key]
 	if ch == nil {
 		return nil
 	}
-	if r, ok := ch.occupied(start, start); ok {
+	if p, ok := w.pre.overlaps(ch, start, start); ok {
 		return errors.Wrapf(
 			errConflict,
 			"writer of key %d starts at %d, inside its stored data from %d to %d",
 			key,
 			start,
-			r.Start,
-			r.Pointer.Last,
+			p.First,
+			p.Last,
 		)
 	}
 	return nil
@@ -855,7 +873,7 @@ func (w *Writer) Commit(
 		commits:   commits,
 		backfills: w.commit.backfills,
 	}
-	err := w.call(&w.commit)
+	err := w.s.preloaded(&w.pre, func() error { return w.call(&w.commit) })
 	w.commit.withheld, w.commit.commits = nil, nil
 	if err != nil {
 		return nil, err
@@ -917,7 +935,7 @@ func (s *State) grownView(seg *segEntry) *grown {
 }
 
 // checkVisible checks c against the views that the records before it leave, and grows
-// those views by c.
+// those views by c. It leaves out the stored data whose part records w.pre lacks.
 func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if err := s.core.checkCommit(c); err != nil {
 		return err
@@ -958,10 +976,10 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 				)
 			}
 		}
-		if r, ok := ch.occupied(first, last); ok {
+		if p, ok := w.pre.overlaps(ch, first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, r.Start,
-				r.Pointer.Last)
+				"its stored data from %d to %d", seg.key, first, last, p.First,
+				p.Last)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
@@ -992,18 +1010,23 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			)
 		}
 	}
-	return s.checkStamps(clock, c)
+	return s.checkStamps(w, c)
 }
 
-// checkStamps refuses c, a commit of data against the stored stamps of clock, unless
-// the visible pointers of clock hold a stamp for each of its samples, with its first
-// and last stamps at its ends.
-func (s *State) checkStamps(clock uint32, c *log.Commit) error {
+// checkStamps refuses c, a commit of w against the stored stamps of its clock, unless
+// the visible pointers of the clock hold a stamp for each of its samples, with its
+// first and last stamps at its ends. It passes c when w.pre lacks the part records of
+// the clock.
+func (s *State) checkStamps(w *Writer, c *log.Commit) error {
+	clock := w.cfg.Clock
 	a, first, last := telem.Alignment(c.Alignment), telem.TimeStamp(c.First),
 		telem.TimeStamp(c.Last)
-	if ch := s.core.channels[clock]; ch != nil &&
-		ch.holds(s.core.segments, a, c.Samples, first, last, false) {
-		return nil
+	if ch := s.core.channels[clock]; ch != nil {
+		pl, loaded := w.pre.of(ch, first, last)
+		if !loaded ||
+			ch.holds(s.core.segments, a, c.Samples, first, last, false, pl) {
+			return nil
+		}
 	}
 	return errors.Wrapf(
 		index.ErrDiscontinuous,
@@ -1025,9 +1048,12 @@ func (s *State) commitVisible(r *commitRequest) error {
 	last := telem.TimeStampMin
 	for _, c := range commits {
 		if err := s.checkVisible(w, c); err != nil {
-			return err
+			return s.missingFirst(w, err)
 		}
 		last = max(last, telem.TimeStamp(c.Last))
+	}
+	if w.pre.missing {
+		return errMissing
 	}
 	// entered is the start of the earliest stretch that the commits go into.
 	entered := telem.TimeStampMax
@@ -1503,7 +1529,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 		if ch == nil {
 			continue
 		}
-		if _, ok := ch.overlaps(first, last, false); ok {
+		if _, ok := ch.overlaps(first, last, false, nil); ok {
 			return false
 		}
 		for _, o := range ch.claims {
@@ -1705,9 +1731,12 @@ func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		if released := s.deleting(key, start, end); released != nil {
 			return released, false, nil
 		}
-		if err := s.checkStored(key, start); err != nil {
+		if err := s.checkStored(w, key, start); err != nil {
 			return nil, false, err
 		}
+	}
+	if w.pre.missing {
+		return nil, false, errMissing
 	}
 	for _, key := range keys {
 		moveClaim(w, to, key)
@@ -1783,7 +1812,9 @@ func (w *Writer) HandTo(
 ) (bool, error) {
 	for {
 		r := &handToRequest{w: w, to: to, keys: keys}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
+		if err := w.s.preloaded(&w.pre, func() error {
+			return waitFor(ctx, w.s, r, w.done)
+		}); err != nil {
 			return false, err
 		}
 		if r.released == nil {
@@ -1834,11 +1865,14 @@ func (s *State) claimFree(
 			if released = s.deleting(key, start, end); released != nil {
 				return nil, released, nil
 			}
-			if err = s.checkStored(key, start); err != nil {
+			if err = s.checkStored(w, key, start); err != nil {
 				return nil, nil, err
 			}
 		}
 		claimed = append(claimed, key)
+	}
+	if w.pre.missing {
+		return nil, nil, errMissing
 	}
 	for _, key := range claimed {
 		ch := s.core.channel(key)
@@ -1861,7 +1895,9 @@ func (s *State) claimFree(
 func (w *Writer) ClaimFree(ctx context.Context, keys []uint32) ([]uint32, error) {
 	for {
 		r := &claimFreeRequest{w: w, keys: keys}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
+		if err := w.s.preloaded(&w.pre, func() error {
+			return waitFor(ctx, w.s, r, w.done)
+		}); err != nil {
 			return nil, err
 		}
 		if r.released == nil {
@@ -2002,7 +2038,10 @@ func (s *State) takeClock(
 		err = held
 	}
 	if err != nil {
-		return nil, err
+		return nil, s.missingFirst(w, err)
+	}
+	if w.pre.missing {
+		return nil, errMissing
 	}
 	w.pin = w.claims[w.cfg.Clock]
 	c := &claim{w: w, start: start, end: end, bounded: w.cfg.Bounded}
@@ -2028,7 +2067,9 @@ func (w *Writer) TakeClock(
 ) error {
 	for {
 		r := &takeClockRequest{w: w, first: first, dataType: dataType}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
+		if err := w.s.preloaded(&w.pre, func() error {
+			return waitFor(ctx, w.s, r, w.done)
+		}); err != nil {
 			return err
 		}
 		if r.released == nil {

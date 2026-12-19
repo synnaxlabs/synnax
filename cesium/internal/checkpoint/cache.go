@@ -12,6 +12,7 @@ package checkpoint
 import (
 	"cmp"
 	"encoding/binary"
+	"iter"
 	"os"
 	"slices"
 	"sort"
@@ -102,7 +103,8 @@ func (p *packedPart) records(key uint32) batch {
 	if i == len(p.channels) || p.channels[i].key != key {
 		return batch{}
 	}
-	return batch{p.channels[i].segs, int(p.channels[i].first), p.generation}
+	ch := p.channels[i]
+	return batch{segs: ch.segs, first: int(ch.first), generation: p.generation}
 }
 
 type cacheEntry struct {
@@ -111,6 +113,39 @@ type cacheEntry struct {
 	packed  *packedPart
 	layout  *partLayout
 	records []state.Segment
+	index   []reachEntry
+}
+
+// reachEntry is a place in the time index of the records of a key, which orders the
+// records with pointers by their lowest stamp. low is the lowest First of the record at
+// the place, and reach the highest Last of the records up to the place.
+type reachEntry struct {
+	low, reach telem.TimeStamp
+	record     int
+}
+
+// indexOf returns the time index of records.
+func indexOf(records []state.Segment) []reachEntry {
+	index := make([]reachEntry, 0, len(records))
+	for i, seg := range records {
+		if seg.Pointers.Len() == 0 {
+			continue
+		}
+		e := reachEntry{low: telem.TimeStampMax, reach: telem.TimeStampMin, record: i}
+		for j := range seg.Pointers.Len() {
+			p := seg.Pointers.At(j)
+			e.low, e.reach = min(e.low, p.First), max(e.reach, p.Last)
+		}
+		index = append(index, e)
+	}
+	slices.SortFunc(
+		index,
+		func(a, b reachEntry) int { return cmp.Compare(a.low, b.low) },
+	)
+	for i := 1; i < len(index); i++ {
+		index[i].reach = max(index[i].reach, index[i-1].reach)
+	}
+	return index
 }
 
 // partLayout is what a load of the records of a part needs: its header, its sections,
@@ -251,7 +286,7 @@ func (c *Cache) Range(
 	marked := latestKills(kills)
 	var out []state.Segment
 	for _, hp := range parts[lo:hi] {
-		e, err := c.records(hp.ID, key)
+		e, _, err := c.records(hp.ID, key, false)
 		if err != nil {
 			return nil, err
 		}
@@ -262,6 +297,51 @@ func (c *Cache) Range(
 		}
 	}
 	return out, nil
+}
+
+// Reaching appends to out the live records of key that Range returns whose pointers
+// reach the stamps from first to last, in rising order of identity, and returns out. It
+// reads no records of a part whose stamps miss the range. With cachedOnly, it reads no
+// part, and returns out unchanged and false when the cache lacks a part or records that
+// it needs. It returns the errors of Range.
+func (c *Cache) Reaching(
+	key uint32,
+	parts []state.Part,
+	oldest, newest uint64,
+	kills []state.Kill,
+	first, last telem.TimeStamp,
+	out []state.Segment,
+	cachedOnly bool,
+) ([]state.Segment, bool, error) {
+	lo, hi, err := rangeOf(key, parts, oldest, newest)
+	if err != nil {
+		return nil, false, err
+	}
+	n, marked := len(out), latestKills(kills)
+	for _, hp := range parts[lo:hi] {
+		p, ok := c.named(hp.ID)
+		if ok && (p.Last < first || last < p.First) {
+			continue
+		}
+		e, ok, err := c.records(hp.ID, key, cachedOnly)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return out[:n], false, nil
+		}
+		for i := range e.reaching(first, last) {
+			seg := e.segs[i]
+			if live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
+				out = append(out, seg)
+			}
+		}
+	}
+	slices.SortFunc(
+		out[n:],
+		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
+	)
+	return out, true, nil
 }
 
 // rangeOf returns the positions in parts from that of part oldest to the one after part
@@ -288,17 +368,49 @@ func rangeOf(
 func byID(p state.Part, id uint64) int { return cmp.Compare(p.ID, id) }
 
 // batch is the records of one key in one part. first is the position of segs[0] in the
-// part, before dead marks and kills.
+// part, before dead marks and kills. index is the time index of segs, or nil for a
+// packed part, which holds too few records to need one.
 type batch struct {
 	segs       []state.Segment
 	first      int
 	generation uint64
+	index      []reachEntry
 }
 
-func (c *Cache) records(id uint64, key uint32) (batch, error) {
+// reaching returns the positions in b of the records whose pointers reach the stamps
+// from first to last, in no order.
+func (b batch) reaching(first, last telem.TimeStamp) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		reaches := func(i int) bool {
+			_, ok := b.segs[i].Pointers.Reaching(first, last)
+			return ok
+		}
+		if b.index == nil {
+			for i := range b.segs {
+				if reaches(i) && !yield(i) {
+					return
+				}
+			}
+			return
+		}
+		k := sort.Search(
+			len(b.index),
+			func(k int) bool { return b.index[k].low > last },
+		)
+		for k--; k >= 0 && b.index[k].reach >= first; k-- {
+			if i := b.index[k].record; reaches(i) && !yield(i) {
+				return
+			}
+		}
+	}
+}
+
+// records returns the records of key in the part id and true. With cachedOnly, it reads
+// no part, and returns false when the cache lacks the part or its records.
+func (c *Cache) records(id uint64, key uint32, cachedOnly bool) (batch, bool, error) {
 	if len(c.slots) > 0 {
 		if p := c.slot(id).Load(); p != nil && p.id == id {
-			return p.records(key), nil
+			return p.records(key), true, nil
 		}
 	}
 	s := c.shardOf(id)
@@ -306,7 +418,13 @@ func (c *Cache) records(id uint64, key uint32) (batch, error) {
 	p := s.mu.parts[id]
 	if p == nil {
 		s.mu.Unlock()
-		return batch{}, errors.Newf("part %d is not one that the cache names", id)
+		if cachedOnly {
+			return batch{}, false, nil
+		}
+		return batch{}, false, errors.Newf(
+			"part %d is not one that the cache names",
+			id,
+		)
 	}
 	k := cacheKey{part: id, key: key}
 	if p.packed {
@@ -317,30 +435,41 @@ func (c *Cache) records(id uint64, key uint32) (batch, error) {
 		c.slot(id).Store(e.packed)
 	}
 	s.mu.Unlock()
+	if !hit && cachedOnly {
+		return batch{}, false, nil
+	}
 	if p.packed {
 		if !hit {
 			channels, err := c.loadPacked(p)
 			if err != nil {
-				return batch{}, err
+				return batch{}, false, err
 			}
 			e.packed = &packedPart{id: id, generation: p.Generation, channels: channels}
 			c.put(k, e, e.packed.size())
 		}
-		return e.packed.records(key), nil
+		return e.packed.records(key), true, nil
 	}
-	if hit {
-		return batch{e.records, e.first, p.Generation}, nil
+	if !hit {
+		var err error
+		if e, err = c.loadKey(p, key); err != nil {
+			return batch{}, false, err
+		}
+		c.put(k, e, 64+recordsSize(e.records)+24*cap(e.index))
 	}
+	return batch{e.records, e.first, p.Generation, e.index}, true, nil
+}
+
+// loadKey reads the entry of the records of key in p, a part that is not packed.
+func (c *Cache) loadKey(p *namedPart, key uint32) (cacheEntry, error) {
 	l, err := c.layout(p)
 	if err != nil {
-		return batch{}, err
+		return cacheEntry{}, err
 	}
 	segs, first, err := c.loadRecords(l, key)
 	if err != nil {
-		return batch{}, err
+		return cacheEntry{}, err
 	}
-	c.put(k, cacheEntry{records: segs, first: first}, 64+recordsSize(segs))
-	return batch{segs, first, p.Generation}, nil
+	return cacheEntry{records: segs, first: first, index: indexOf(segs)}, nil
 }
 
 // channelSize counts the segments, their pointers, the time order and the clocks.
