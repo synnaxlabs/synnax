@@ -134,6 +134,24 @@ func entries(dir string) []string {
 	return found
 }
 
+// skipped adds to the v0.62 root of dir a channel directory 77 that holds a data file
+// and no meta.json, which the open skips and reports.
+func skipped(dir string) {
+	GinkgoHelper()
+	skip := filepath.Join(dir, "cesium", "77")
+	Expect(os.Mkdir(skip, 0o700)).To(Succeed())
+	Expect(os.WriteFile(filepath.Join(skip, "1.domain"), []byte{1}, 0o600)).
+		To(Succeed())
+}
+
+// skipReport is what each open prints for the directory that skipped adds.
+const skipReport = "Storage reported: channel <77>: skipped a channel directory of " +
+	"the old layout that holds no channel: invalid channel metadata\n"
+
+// convertReport is what the convert of the v0.62 root prints for that directory.
+const convertReport = "Storage reported: the conversion left these files unread: " +
+	"the directory 77 (channel 77, skipped: no meta.json)\n"
+
 var _ = Describe("Purge", func() {
 	var dir string
 	BeforeEach(func(ctx SpecContext) { dir = createKept(ctx) })
@@ -179,33 +197,38 @@ var _ = Describe("Purge", func() {
 	})
 
 	It("Should print a channel directory that the open skips with the list", func() {
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		Expect(MustSucceed(run())).To(SatisfyAll(
 			MatchRegexp(`(?m)^12 +\d+$`),
-			ContainSubstring("Storage reported: channel <77>"),
+			MatchRegexp(`(?m)^77 +1$`),
+			HaveSuffix("\n\n"+skipReport+"\n"+convertReport),
 		))
+		Expect(
+			MustSucceed(run("77")),
+		).To(Equal("Removed the data of channel 77.\n\n" + skipReport))
+		Expect(filepath.Join(dir, "cesium", "77")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should remove the data beside a channel directory that the open skips, and "+
 		"print the directory", func() {
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
-		Expect(MustSucceed(run("12"))).To(SatisfyAll(
-			HavePrefix("Removed the data of channel 12.\n"),
-			ContainSubstring("Storage reported: channel <77>"),
+		skipped(dir)
+		Expect(MustSucceed(run("12"))).To(Equal(
+			"Removed the data of channel 12.\n\n" + skipReport + "\n" + convertReport,
 		))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should print the reports of the open when it refuses a purge", func(
 		ctx SpecContext,
 	) {
 		holdInDrop(ctx, dir, 12)
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		out, err := run("12")
 		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel 12 has a delete in progress")),
 		))
-		Expect(out).To(ContainSubstring("Storage reported: channel <77>"))
+		Expect(out).To(Equal("\n" + skipReport))
 	})
 
 	It("Should remove the files of an index purged with its data channel", func() {
@@ -220,8 +243,7 @@ var _ = Describe("Purge", func() {
 		}
 	})
 
-	It("Should remove a channel whose torn domains the open drops, and print the "+
-		"drop", func() {
+	It("Should remove a channel whose index ends in a torn pointer", func() {
 		f := MustSucceed(os.OpenFile(
 			filepath.Clean(filepath.Join(dir, "cesium", "12", "index.domain")),
 			os.O_WRONLY,
@@ -230,10 +252,7 @@ var _ = Describe("Purge", func() {
 		// The zero pointer that a torn truncate leaves after the written one.
 		MustSucceed(f.WriteAt(make([]byte, 26), 26))
 		Expect(f.Close()).To(Succeed())
-		Expect(MustSucceed(run("12"))).To(SatisfyAll(
-			HavePrefix("Removed the data of channel 12.\n"),
-			ContainSubstring("Storage reported: channel <12>: dropped 1 of 2 domain"),
-		))
+		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
 		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
 
