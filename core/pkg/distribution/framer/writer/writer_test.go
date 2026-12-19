@@ -731,7 +731,7 @@ var _ = Describe("Writer", func() {
 
 	Describe("Several Clocks", func() {
 		DescribeTable(
-			"Should commit the earlier clocks and break the writer when auto-commit "+
+			"Should commit no clock of a frame and break the writer when auto-commit "+
 				"meets a failure in a later clock",
 			func(ctx SpecContext, pointerLog bool) {
 				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
@@ -788,9 +788,7 @@ var _ = Describe("Writer", func() {
 					uint32(data1.Key()),
 					uint32(data2.Key()),
 				))
-				Expect(fr.Get(uint32(data1.Key())).Series).To(HaveLen(1))
-				Expect(fr.Get(uint32(data1.Key())).Series[0]).
-					To(MatchSeriesDataV[int64](1, 2, 3))
+				Expect(fr.Get(uint32(data1.Key())).Series).To(BeEmpty())
 				Expect(fr.Get(uint32(data2.Key())).Series).To(BeEmpty())
 				Expect(w.Commit()).Error().To(failed)
 				Expect(w.Close()).To(failed)

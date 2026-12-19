@@ -203,7 +203,7 @@ var _ = Describe("Session", func() {
 		)
 
 		It(
-			"Should commit the earlier index groups when an auto commit meets a "+
+			"Should commit no index group of a frame when an auto commit meets a "+
 				"failure in a later group",
 			func(ctx SpecContext) {
 				all := channel.Keys{idxA, dataA, idxB, dataB}
@@ -220,7 +220,7 @@ var _ = Describe("Session", func() {
 					telem.NewSeriesSecondsTSV(10),
 					telem.NewSeriesV[int64](3, 4),
 				}))).Error().To(MatchError(validate.ErrValidation))
-				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
+				Expect(visible(ctx, dataA)).To(BeZero())
 				Expect(visible(ctx, dataB)).To(BeZero())
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},

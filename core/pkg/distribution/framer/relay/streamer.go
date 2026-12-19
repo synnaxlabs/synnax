@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -294,7 +295,8 @@ func (s *streamer) forward(
 			// A frame buffered before a key update can hold channels the streamer no
 			// longer wants.
 			keys := s.keys.Load()
-			filtered := r.Frame.KeepTimed(keys.keys, keys.untimed)
+			filtered := dropRepeats(r.Frame, r.Repeats, keys.keys, keys.untimed).
+				KeepTimed(keys.keys, keys.untimed)
 			if filtered.Empty() {
 				continue
 			}
@@ -303,4 +305,31 @@ func (s *streamer) forward(
 			}
 		}
 	}
+}
+
+// dropRepeats returns fr without the series of each clock of repeats that no series of
+// keys outside untimed, of another channel, names as its clock.
+func dropRepeats(
+	fr frame.Frame,
+	repeats channel.Keys,
+	keys, untimed set.Set[channel.Key],
+) frame.Frame {
+	var drop channel.Keys
+	for _, clock := range repeats {
+		named := false
+		for i, k := range fr.RawKeys() {
+			if k != clock && !fr.ShouldExcludeRaw(i) && keys.Contains(k) &&
+				!untimed.Contains(k) && channel.Key(fr.RawSeriesAt(i).Clock) == clock {
+				named = true
+				break
+			}
+		}
+		if !named {
+			drop = append(drop, clock)
+		}
+	}
+	if len(drop) == 0 {
+		return fr
+	}
+	return fr.ExcludeKeys(drop)
 }

@@ -580,6 +580,20 @@ func (c *clockWriter) Commit(
 	return c.commitLocked(ctx, skip)
 }
 
+// commitWrite commits the own writer of the clock with the control that the last write
+// read, or with skip when the handle follows no entry.
+func (c *clockWriter) commitWrite(
+	ctx context.Context,
+	skip func(cesium.ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	if c.skipLacked != nil {
+		skip = c.skipLacked
+	}
+	c.lock()
+	defer c.unlock()
+	return c.commitLocked(ctx, skip)
+}
+
 // commitLocked is Commit for a caller that holds the entry's lock of an own writer in
 // the entry's own.
 func (c *clockWriter) commitLocked(

@@ -42,7 +42,7 @@ func (s *session) writeShared(
 		c.entry.mu.RLock()
 		written, skipped, err := s.w.Write(ctx, st, s.skipLacked)
 		if err == nil {
-			s.wrote(written)
+			s.wrote(st, written)
 		}
 		c.entry.mu.RUnlock()
 		if err == nil {
@@ -66,14 +66,15 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 	return ok && c.lackedAtRead(key)
 }
 
-// wrote records written, the frame of a write of the shared writer. The caller holds
-// the entries' locks to read.
-func (s *session) wrote(written cesium.Frame) {
+// wrote records written, the frame that a write of st through the shared writer
+// returned. The caller holds the entries' locks to read.
+func (s *session) wrote(st, written cesium.Frame) {
 	for _, c := range s.ws {
 		if holds(written, c.member.keys) {
 			c.member.dirty.Store(true)
 		}
-		if holdsSamples(written, c.clock) {
+		// A write of data without its clock also returns the stamps of the data.
+		if holdsSamples(st, c.clock) && holdsSamples(written, c.clock) {
 			c.entry.stamped(c.member)
 			if c.deferred != nil {
 				c.deferred, c.took = nil, true

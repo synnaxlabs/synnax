@@ -235,7 +235,9 @@ func (s *session) exec(
 
 // write writes fr except the channels the session does not control, and relays the
 // frame that the Cesium writers return with the series of the leased virtual channels.
-// A refusal for no control is not an error: write returns authorized false.
+// A session that auto commits commits after the relay, so the stamps of a commit reach
+// the relay before another session can write data on them and relay them again. A
+// refusal for no control is not an error: write returns authorized false.
 func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
@@ -247,14 +249,10 @@ func (s *session) write(
 	if s.autoIndex != nil {
 		st = s.autoIndex.stamp(st)
 	}
+	in := st.RawKeys()
 	st, refused, err := s.writeClocks(ctx, st)
 	if err != nil {
 		return false, s.fail(err)
-	}
-	if s.autoCommit {
-		if err = s.maybeSync(ctx); err != nil {
-			return false, err
-		}
 	}
 	// The writes that lost control to this one send first. The leased virtual channels
 	// wait here, and each clock waited before its call.
@@ -262,8 +260,18 @@ func (s *session) write(
 		return false, err
 	}
 	refused = refused || leasedRefused || len(s.gates.dropped) > 0
+	if err = s.relay(ctx, in, st, leased); err != nil {
+		return false, err
+	}
+	if s.autoCommit {
+		commitRefused, err := s.commitWrite(ctx)
+		if err != nil {
+			return false, s.fail(err)
+		}
+		refused = refused || commitRefused
+	}
 	s.writeRefused = s.writeRefused || refused
-	return !refused, s.relay(ctx, st, leased)
+	return !refused, nil
 }
 
 // writeClocks writes st through each handle of the session in turn, and returns st
@@ -425,6 +433,32 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	return end, false, nil
 }
 
+// commitWrite commits what the last write stored, with the control that the write read,
+// so a handoff after the write does not refuse samples that the write was let to store.
+// It syncs the Cesium writers when the persist rule asks, and returns true when the
+// commit skipped a channel.
+func (s *session) commitWrite(ctx context.Context) (bool, error) {
+	var refused bool
+	if s.w != nil {
+		s.readLockEntries()
+		_, kept, err := s.w.Commit(ctx, s.skipLacked)
+		s.readUnlockEntries()
+		if err != nil {
+			return false, err
+		}
+		s.kept, refused = kept, kept
+	} else {
+		for _, w := range s.ws {
+			_, clockRefused, err := w.commitWrite(ctx, s.gates.skipWrite)
+			if err != nil {
+				return false, err
+			}
+			refused = refused || clockRefused
+		}
+	}
+	return refused, s.maybeSync(ctx)
+}
+
 // endDomain commits and ends the domains of the clocks the session may end, and commits
 // the channels it controls on the clocks it refuses. It returns false when it refuses a
 // clock, or when a clock keeps its domain because the session lacks control of one of
@@ -475,9 +509,11 @@ func (s *session) maybeSync(ctx context.Context) error {
 	return nil
 }
 
-// relay sends written and leased to the relay as one frame when the writer streams.
+// relay sends written, the frame that the Cesium writers returned for a write of the
+// keys in, and leased to the relay as one frame when the writer streams.
 func (s *session) relay(
 	ctx context.Context,
+	in []cesium.ChannelKey,
 	written cesium.Frame,
 	leased frame.Frame,
 ) error {
@@ -492,7 +528,22 @@ func (s *session) relay(
 	}
 	fr = s.gates.discard(fr)
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
-		Frame: fr,
-		Group: s.group,
+		Frame:   fr,
+		Group:   s.group,
+		Repeats: repeats(in, written),
 	})
+}
+
+// repeats returns the keys of the series of written, the frame that the Cesium writers
+// returned for a write of the keys in, that in does not hold: the stamps of data that
+// the session wrote without its clock.
+func repeats(in []cesium.ChannelKey, written cesium.Frame) channel.Keys {
+	var keys channel.Keys
+	for i, k := range written.RawKeys() {
+		if !written.ShouldExcludeRaw(i) && !slices.Contains(in, k) &&
+			!slices.Contains(keys, channel.Key(k)) {
+			keys = append(keys, channel.Key(k))
+		}
+	}
+	return keys
 }
