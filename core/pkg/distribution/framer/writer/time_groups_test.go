@@ -812,7 +812,7 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](2)))).
 				To(BeTrue())
 			deleted := SatisfyAll(
-				MatchError(cesium.ErrSourceDeleted),
+				MatchError(ContainSubstring("the source of the group was deleted")),
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring(text("channel <%d>", src))),
 			)

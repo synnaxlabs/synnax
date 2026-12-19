@@ -73,14 +73,14 @@ func (db *DB) timeOfClock(
 	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
 }
 
-// sourceDeleted returns ErrSourceDeleted for source when it has no channel.
+// sourceDeleted returns errSourceDeleted for source when it has no channel.
 func (db *DB) sourceDeleted(source ChannelKey) error {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	if _, ok := db.channelOf(source); ok {
 		return nil
 	}
-	return channel.Wrap(source, ErrSourceDeleted)
+	return channel.Wrap(source, errSourceDeleted)
 }
 
 // timeOfPlan is the placement of the checked frame of a writer with a source, which the
@@ -280,12 +280,12 @@ func sharedClock(groups []Group, writers []*logWriter) error {
 	return nil
 }
 
-// timeOfHandoff returns ErrTimeOfHandoff for key when old or next has a source.
+// timeOfHandoff returns errTimeOfHandoff for key when old or next has a source.
 func timeOfHandoff(old, next *logWriter, key ChannelKey) error {
 	for _, g := range []*logWriter{old, next} {
 		if g.stamps != nil && g.stamps.source != 0 {
 			return channel.Wrap(key, errors.Wrapf(
-				ErrTimeOfHandoff,
+				errTimeOfHandoff,
 				"source <%d>",
 				g.stamps.source,
 			))
