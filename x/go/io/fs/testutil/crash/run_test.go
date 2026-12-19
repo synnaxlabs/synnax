@@ -284,20 +284,24 @@ var _ = Describe("Run", func() {
 				calls := 0
 				err := violation(ctx, crash.Config{
 					Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-						// The second open is the first recovery, whose audit breaks a
-						// rule, and the third panics.
+						// The first open is the workload, whose commits fail once its
+						// ctx ends. The audits break a rule from the third on, after
+						// the first image, and the sixth open panics.
 						n := opens.Add(1)
-						if n == 3 {
+						if n == 6 {
 							panic("taco")
 						}
 						e, err := openPlainLog(plainOpts{})(ctx, fs)
-						if err != nil || n == 1 {
-							return e, err
+						if err != nil {
+							return nil, err
+						}
+						if n == 1 {
+							return ctxCommits{e}, nil
 						}
 						return audited{
 							Engine: e,
 							err:    errors.New("taco"),
-							fails:  always,
+							fails:  func(call int) bool { return call >= 3 },
 							calls:  &calls,
 						}, nil
 					},
@@ -306,8 +310,7 @@ var _ = Describe("Run", func() {
 					Profile:    crash.Strict,
 					Exhaustive: true,
 				})
-				Expect(broke(err)).ToNot(BeZero())
-				Expect(err).ToNot(MatchError(ContainSubstring("panicked")))
+				Expect(broke(err)).To(Equal(crash.R5))
 			})
 	})
 
@@ -523,6 +526,20 @@ func busy(context.Context) error {
 	for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); {
 	}
 	return nil
+}
+
+// ctxCommits is an engine whose Commit fails once its ctx ends.
+type ctxCommits struct{ crash.Engine }
+
+func (c ctxCommits) Commit(
+	ctx context.Context,
+	r crash.Record,
+	want crash.Ack,
+) (crash.Ack, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.Engine.Commit(ctx, r, want)
 }
 
 // watched is an engine that records the cause of its ctx when it closes.
