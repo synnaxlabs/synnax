@@ -109,7 +109,7 @@ def scripts_checkouts() -> list[tuple[str, str, int]]:
                 sparse = str((step.get("with") or {}).get("sparse-checkout", ""))
                 if (
                     is_checkout(step)
-                    and sparse.strip() == SCRIPTS
+                    and SCRIPTS in sparse.split()
                     and retries(step) is None
                 ):
                     found.append((path.name, job, i))
