@@ -79,7 +79,7 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 			// The next writer takes over the open segments of the first, which a delete
 			// then empties.
 			next := open(20)
-			Expect(db.DeleteTimeRange(ctx, keys, telem.NewRangeSeconds(0, 15))).
+			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(0, 15))).
 				To(Succeed())
 			Expect(values()).To(BeEmpty())
 			if !failSync {

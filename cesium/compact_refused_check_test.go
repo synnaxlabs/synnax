@@ -134,6 +134,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				stamp(0).Range(stamp(1<<17)),
 			)).To(Succeed())
 			Eventually(fake.Pending).Should(Equal(2))

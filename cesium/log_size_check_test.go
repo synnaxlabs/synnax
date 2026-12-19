@@ -328,7 +328,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				Eventually(reported.Load).Should(BeTrue())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock))
 				Expect(fr.Get(clock).Len()).To(BeEquivalentTo(len(stamps)))
-				Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+				Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).
 					To(MatchError(ContainSubstring("repair pending")))
 				Expect(image.Exists(checkpoint.Name(2))).To(BeFalse())
 				if attempt == 0 {

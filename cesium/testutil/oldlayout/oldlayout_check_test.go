@@ -150,6 +150,7 @@ var _ = Describe("Check: the old layout against v0.62.0 and the old open path", 
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{2},
+				nil,
 				(3 * telem.SecondTS).Range(21*telem.SecondTS),
 			)).To(Succeed())
 		}),

@@ -129,7 +129,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 				if c.ofClock {
 					of = keys
 				}
-				Expect(db.DeleteTimeRange(ctx, of, c.deleted)).To(Succeed())
+				Expect(db.DeleteTimeRange(ctx, of, nil, c.deleted)).To(Succeed())
 				kept = kept[1:]
 			}
 			if c.backfill > 0 {
@@ -204,13 +204,15 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			db, errs := openReporting(ctx, disk, opt)
 			tr := (telem.TimeStamp(from) * sec).Range(telem.TimeStamp(to) * sec)
 			if !whole {
-				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, tr)).
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, nil, tr)).
 					To(MatchError(fs.ErrNotExist))
 				Expect(db.Close(ctx)).To(Succeed())
 				Expect(xfs.ReadFile(disk, index)).To(Equal(b))
 				return
 			}
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, tr)).To(Succeed())
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{text}, nil, tr),
+			).To(Succeed())
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(errs).ToNot(Receive())
 			db, errs = openReporting(ctx, disk, opt)

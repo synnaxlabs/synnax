@@ -244,6 +244,7 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 				deleted <- db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{breakData},
+					nil,
 					(0 * telem.SecondTS).Range(15*telem.SecondTS),
 				)
 			}()

@@ -332,7 +332,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				cut := telem.NewRangeSeconds(205, 505)
 				rest := partDelValues(cut)
 				im.set(true, false)
-				Expect(db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+				Expect(db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 				im.set(true, true)
 				Expect(partDelRead(ctx, db)).To(Equal(rest), "a read after the delete")
 				partDelSwitch(disk, clock, nudge)

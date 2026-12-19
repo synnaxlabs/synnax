@@ -179,6 +179,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(500*telem.Millisecond, 21, 1000)
@@ -392,6 +393,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						telem.NewRangeSeconds(old, old+10),
 					)).To(Succeed())
 					write(10, 29, 100)
@@ -520,6 +522,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					for _, r := range writes {
@@ -620,6 +623,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(1, 0)

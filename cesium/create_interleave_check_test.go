@@ -198,6 +198,7 @@ var _ = Describe("Create interleavings", func() {
 				deleted <- db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{index},
+					nil,
 					(2 * telem.SecondTS).Range(5*telem.SecondTS),
 				)
 			}()

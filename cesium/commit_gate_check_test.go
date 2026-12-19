@@ -163,6 +163,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 				if err := db.DeleteTimeRange(
 					ctx,
 					all,
+					nil,
 					start.SpanRange(telem.Second),
 				); err != nil {
 					ends <- err

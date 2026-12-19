@@ -276,6 +276,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{wide},
+					nil,
 					second(30).SpanRange(telem.Second),
 				)).To(Succeed())
 			} else {

@@ -144,11 +144,25 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				if held.IsZero() {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
+					Expect(
+						db.DeleteTimeRange(
+							ctx,
+							[]cesium.ChannelKey{data, str},
+							nil,
+							tr,
+						),
+					).
 						To(Succeed())
 					Expect(values(ctx)).To(Equal(want))
 				} else {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
+					Expect(
+						db.DeleteTimeRange(
+							ctx,
+							[]cesium.ChannelKey{data, str},
+							nil,
+							tr,
+						),
+					).
 						To(SatisfyAll(
 							MatchError(func(err error) bool {
 								_, ok := errors.AsType[cesium.HeldError](err)
@@ -166,7 +180,14 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				}
 				Expect(w.Sync(ctx)).To(Succeed())
 				if !held.IsZero() {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
+					Expect(
+						db.DeleteTimeRange(
+							ctx,
+							[]cesium.ChannelKey{data, str},
+							nil,
+							tr,
+						),
+					).
 						To(Succeed())
 				}
 				Expect(values(ctx)).To(Equal(want))

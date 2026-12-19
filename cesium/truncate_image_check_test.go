@@ -74,6 +74,7 @@ func crashBeforeIndexSave(
 	Expect(db.DeleteTimeRange(
 		ctx,
 		keys,
+		nil,
 		(1 * telem.SecondTS).Range(2*telem.SecondTS),
 	)).To(Succeed())
 	mustWrite(ctx, w, frame(13, 14, 15))
@@ -81,6 +82,7 @@ func crashBeforeIndexSave(
 	Expect(db.DeleteTimeRange(
 		ctx,
 		data,
+		nil,
 		(2 * telem.SecondTS).Range(3*telem.SecondTS),
 	)).To(Succeed())
 	disk.Writeback()

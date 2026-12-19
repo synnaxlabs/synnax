@@ -100,7 +100,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 	) {
 		GinkgoHelper()
 		reopen(ctx, func(db *cesium.DB) {
-			Expect(db.DeleteTimeRange(ctx, keys, start.Range(end))).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys, nil, start.Range(end))).To(Succeed())
 		})
 	}
 	// samples returns the samples of key at each second from 1 to 49.
@@ -197,6 +197,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{clock, value},
+				nil,
 				(14*sec + 1).Range(30*sec),
 			)).To(Succeed())
 			disk.SetOptions()
@@ -230,6 +231,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{value, clock},
+				nil,
 				start.Range(end),
 			)).To(MatchError(ContainSubstring("cannot delete a part of the domain")))
 			disk.SetOptions()
@@ -289,7 +291,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 			disk.SetOptions()
 			removeClock := func() error {
 				return db.DeleteTimeRange(
-					ctx, []cesium.ChannelKey{clock}, start.Range(end),
+					ctx, []cesium.ChannelKey{clock}, nil, start.Range(end),
 				)
 			}
 			Expect(removeClock()).To(MatchError(ContainSubstring(
@@ -299,7 +301,7 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 			Expect(readIndex(value)).To(Equal(b))
 			if dataFirst {
 				Expect(db.DeleteTimeRange(
-					ctx, []cesium.ChannelKey{value}, (14*sec + 1).Range(30*sec),
+					ctx, []cesium.ChannelKey{value}, nil, (14*sec + 1).Range(30*sec),
 				)).To(Succeed())
 				Expect(removeClock()).To(Succeed())
 			}
@@ -392,22 +394,22 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 			if clockAlone {
 				keys, tr = []cesium.ChannelKey{clock}, (15 * sec).Range(30*sec)
 			}
-			err := db.DeleteTimeRange(ctx, keys, tr)
+			err := db.DeleteTimeRange(ctx, keys, nil, tr)
 			Expect(err).To(MatchError(ContainSubstring("delete all of ")))
 			if clockAlone {
 				Expect(db.DeleteTimeRange(
-					ctx, []cesium.ChannelKey{value}, namedRange(err.Error()),
+					ctx, []cesium.ChannelKey{value}, nil, namedRange(err.Error()),
 				)).To(Succeed())
-				Expect(db.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
+				Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 			} else {
 				named := namedRange(err.Error())
-				err = db.DeleteTimeRange(ctx, keys, named)
+				err = db.DeleteTimeRange(ctx, keys, nil, named)
 				// A refusal names the place of one channel. When both channels have a
 				// domain out of reads, the second one can need more.
 				if lostClock && err != nil {
 					next := namedRange(err.Error())
 					Expect(next.ContainsRange(named)).To(BeTrue())
-					err = db.DeleteTimeRange(ctx, keys, next)
+					err = db.DeleteTimeRange(ctx, keys, nil, next)
 				}
 				Expect(err).ToNot(HaveOccurred())
 			}
