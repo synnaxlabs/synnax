@@ -642,6 +642,16 @@
 - A code folder of drawings is not a group. Pluto lists the members of each group in one
   table, and a symbol is in one group of its set at most.
 
+## Symbols tab
+
+- The groups are one list down the left side of the tab, and the list scrolls by itself.
+  The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
+- The symbol search and the Full and ISO switch sit in the toolbar header, after the
+  schematic's name.
+- New group is pinned at the end of the group list. Its dialog also offers Import group.
+- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
+  in its footer.
+
 ## ISO set
 
 - The library holds two sets of symbols: the full design, which is the default, and the
