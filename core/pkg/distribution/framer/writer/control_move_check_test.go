@@ -257,8 +257,8 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		Expect(length(ctx, dataB)).To(Equal(int64(2)))
 	})
 
-	It("Should refuse to end a domain whose index another writer takes control of "+
-		"after the end of domain starts", func(ctx SpecContext) {
+	It("Should end each domain of a call when another writer takes control of an "+
+		"index while the call syncs the ends", func(ctx SpecContext) {
 		keys := channel.Keys{idxA, idxB}
 		ender := open(ctx, controlConfig("ender", 200, keys...))
 		taker := open(ctx, controlConfig("taker", 100, idxB))
@@ -273,7 +273,8 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			defer GinkgoRecover()
 			ended <- MustSucceed(ender.EndDomain(keys))
 		}()
-		// The ender waits in the file system as it persists the domain of idxA.
+		// The ender waits in the file system as it syncs idxA, after it ended both
+		// domains.
 		Eventually(ctx, p.entered).Should(Receive())
 		Expect(taker.SetAuthority(writer.Config{
 			Authorities: []control.Authority{255},
@@ -295,7 +296,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		}
 		p.release()
 		Expect(receive(ctx, wrote)).To(BeTrue())
-		Expect(receive(ctx, ended)).To(BeFalse())
+		Expect(receive(ctx, ended)).To(BeTrue())
 		_, authorized := MustSucceed2(taker.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())
