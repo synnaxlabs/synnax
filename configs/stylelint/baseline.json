@@ -40,7 +40,6 @@
       "lyra-list__virtualizer"
     ],
     "console/src/feature/schematic/toolbar/Toolbar.css": [
-      "lyra-input",
       "lyra-list__item",
       "lyra-list__virtualizer"
     ],

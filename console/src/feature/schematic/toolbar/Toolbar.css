@@ -155,7 +155,7 @@
 }
 
 /* The field gives up width first, so a narrow header keeps the tabs in view. */
-.lyra-input.console-schematic__symbol-search-field {
+.console-schematic__symbol-search-field {
     flex: 0 1 27rem;
     width: auto;
     min-width: 9rem;
