@@ -33,7 +33,7 @@ ONE_LINE = '''def f() -> None:
 '''
 
 ESCAPED = r'''def f(a: str) -> None:
-    """Writes a, as in write_files("a\n").
+    """Writes a, as in write("a\n").
 
     Args:
         a: The text.
