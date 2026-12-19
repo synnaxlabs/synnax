@@ -205,13 +205,19 @@ common::Warning WriteTaskSink::held_warning() {
         names.reserve(channels.size());
         for (const auto channel: channels)
             names.push_back(this->command_name(channel).value());
-        const std::string commands = names.size() == 1 ? "command" : "commands";
+        const bool one = names.size() == 1;
+        const std::string commands = one ? "command" : "commands";
         message = "Dropped " + commands;
         description.push_back(
             x::strings::join(dropped, " ") + " The task stopped sending the last " +
             commands + " on " + x::strings::join(names, ", ") +
             ". Check the device and whether it ran the " + commands +
-            ", then send the " + commands + " again if it did not."
+            ", then send the " + commands + " again if it did not. Until you send " +
+            (one ? "it" : "them") + " again, the next request of " +
+            (one ? "the endpoint" : "each endpoint") + " sends the earlier " +
+            commands + " on " + (one ? "this channel." : "these channels.") +
+            " A field with no earlier command sends its default. With no default, the "
+            "request waits for a new command of the field."
         );
     }
     if (!waiting.empty())
