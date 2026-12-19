@@ -106,7 +106,7 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		return purge(ctx, w, layer, &faults, keys)
+		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer))
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -116,6 +116,27 @@ func run(
 		return err
 	}
 	return report(w, faults.all())
+}
+
+// runLayer runs layer, as a delete waits for the run and the run removes the deleted
+// files. The returned stop waits until the files of keys are gone or a removal fails,
+// then stops the run and waits for it. stop returns no failed removal, which faults
+// holds for each key.
+func runLayer(
+	ctx context.Context,
+	layer *storage.Layer,
+) (stop func(keys []channel.Key) error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- layer.Run(runCtx) }()
+	return func(keys []channel.Key) error {
+		err := layer.TS.WaitRemoved(ctx, channel.Keys(keys).Uint32())
+		cancel()
+		return errors.Join(
+			errors.Skip(err, cesium.ErrRemoveFailed),
+			errors.Skip(<-ran, context.Canceled),
+		)
+	}
 }
 
 // report writes each fault that storage survived, such as a channel directory that the
@@ -183,11 +204,12 @@ func purge(
 	layer *storage.Layer,
 	faults *faultLog,
 	keys []channel.Key,
+	stop func(keys []channel.Key) error,
 ) error {
 	purged := set.New(keys...)
 	empty, err := purgeKeys(ctx, layer, keys, purged)
-	// Close waits for the removals, so a removal that fails reaches faults first.
-	if err = errors.Join(err, layer.Close(ctx)); err != nil {
+	// stop waits for the removals, so a removal that fails reaches faults first.
+	if err = errors.Join(err, stop(purged.Slice()), layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
 	}
 	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {

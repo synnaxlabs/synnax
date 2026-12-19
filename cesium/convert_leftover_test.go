@@ -287,9 +287,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 			for _, name := range files {
 				Expect(after).To(HaveKeyWithValue(name, before[name]), name)
 			}
-			old := openDBOnFS(ctx, disk)
-			Expect(bytesOf(ctx, old, keys)).To(Equal(want))
-			Expect(old.Close(ctx)).To(Succeed())
+			convert(ctx)
 		},
 		Entry("a _gc or a _temp file beside its data file", func() {},
 			"2/1.domain", "2/2.domain_gc", "3/1.domain", "3/1.domain_temp"),
@@ -348,7 +346,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 	})
 
 	It("Should delete a time range inside old data files that only the files of their "+
-		"compactions hold, as the old layout does", func(ctx SpecContext) {
+		"compactions hold, as it does in a root with no leftovers", func(ctx SpecContext) {
 		// One delete inside a pointer reads the stamps of key 1 and walks the strings
 		// of key 3.
 		stamps := telem.Series{DataType: telem.TimestampT, Data: want[1]}
@@ -358,10 +356,10 @@ var _ = Describe("Leftovers of the old layout", func() {
 		}
 		mem := xfs.NewMem()
 		Expect(oldlayout.Write(mem, oldRootOf("one-writer")...)).To(Succeed())
-		old := openDBOnFS(ctx, mem)
-		Expect(old.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
-		want = bytesOf(ctx, old, keys)
-		Expect(old.Close(ctx)).To(Succeed())
+		plain, closePlain := openConverted(ctx, mem)
+		Expect(plain.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
+		want = bytesOf(ctx, plain, keys)
+		closePlain()
 		for _, key := range []string{"1", "3"} {
 			Expect(disk.Rename(key+"/1.domain", key+"/1.domain_temp")).To(Succeed())
 		}
@@ -380,8 +378,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{2, 3},
-			nil,
-			telem.TimeRangeMax,
+			nil, telem.TimeRangeMax,
 		)).To(Succeed())
 		Eventually(func() []string {
 			var left []string
@@ -452,6 +449,9 @@ var _ = Describe("Leftovers of the old layout", func() {
 		// so it returns errors and asserts nothing. A second open of the image ends
 		// with the files of a whole removal.
 		check := func(image *fault.FS) error {
+			// The spec can end while a check runs, and GoRun panics off the Ginkgo
+			// goroutine once its context ends, so a check ignores that end.
+			ctx := context.WithoutCancel(ctx)
 			for range 2 {
 				db, err := cesium.Open(
 					ctx,

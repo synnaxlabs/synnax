@@ -108,11 +108,14 @@ func numberOf(name, suffix string) (uint64, bool) {
 	return g, err == nil
 }
 
-// pickHead takes the newest valid head without reading its parts and removes newer
-// incomplete heads. It returns nil for an unused root. If no head passes in any other
-// root, the error wraps place.ErrCorrupt. When the head names a database other than the
-// one that r holds, it returns ErrIdentity before it changes any file, since an undo
-// that a crash cut short can have renamed the parts.
+// pickHead takes the newest head that passes without reading its parts, and removes
+// each newer head that is not complete. It returns nil when the root holds no head that
+// passes and may start as a new database: at most an incomplete head 1, a log 1 that is
+// missing or holds only zeros, and no part, segment, or check file. For any other root
+// whose heads are all incomplete or corrupt, it returns an error that wraps
+// place.ErrCorrupt. When the head names a database other than the one that r holds, it
+// returns ErrIdentity before it changes any file, since an undo that a crash cut short
+// can have renamed the parts.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -176,6 +179,8 @@ func identityError(db, held uint64) error {
 // unused reports whether a root whose heads are all incomplete holds no database: at
 // most head 1, and log 1 with only zeros. A create writes log 1 as zeros, then head 1,
 // then the header of log 1, so a crash that cuts it short leaves no more than that.
+// Such a root that holds a part or a segment file lost its heads and logs, and unused
+// returns an error that wraps place.ErrCorrupt.
 func (r *recovery) unused(incomplete []uint64) (bool, error) {
 	later := func(g uint64) bool { return g > 1 }
 	if len(incomplete) < len(r.heads) || slices.ContainsFunc(r.heads, later) ||
@@ -186,7 +191,53 @@ func (r *recovery) unused(incomplete []uint64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return r.zeros(b, 1, 0)
+	unused, err := r.zeros(b, 1, 0)
+	if err != nil || !unused {
+		return false, err
+	}
+	name, err := r.dataFile()
+	if err != nil {
+		return false, err
+	}
+	if name != "" {
+		return false, errors.Wrapf(
+			place.ErrCorrupt,
+			"the root holds %s, and the heads and logs of its database are lost",
+			name,
+		)
+	}
+	return true, nil
+}
+
+// dataFile returns the name of a file that only a running database makes, or no name
+// when the root holds none: a part, or a segment or check file of a channel directory.
+func (r *recovery) dataFile() (string, error) {
+	infos, err := r.fs.List("")
+	if err != nil {
+		return "", err
+	}
+	for _, info := range infos {
+		name := info.Name()
+		if !info.IsDir() {
+			if _, ok := numberOf(name, ".part"); ok {
+				return name, nil
+			}
+			continue
+		}
+		if _, err = dirNameToKey(name); err != nil {
+			continue
+		}
+		files, err := r.fs.List(name)
+		if err != nil {
+			return "", err
+		}
+		for _, file := range files {
+			if segmentFile(file.Name()) {
+				return name + "/" + file.Name(), nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // zeros reports whether b, the bytes of the log of generation, holds only zeros from

@@ -730,6 +730,47 @@ var _ = Describe("Part cache", func() {
 				}
 			})
 
+			It("Should find with Newest the live pointer that ends last over every "+
+				"part, with its record and its part", func() {
+				// The later part holds a backfill, so the last stamp is in the earlier
+				// part.
+				old := []state.Segment{sealed(1, 50), span(sealed(2, 90), 90, 94)}
+				switchTo(2, withSealed(old...))
+				late := []state.Segment{span(sealed(3, 30), 30, 34)}
+				switchTo(3, withSealed(append(slices.Clone(old), late...)...))
+				newest := func(kills ...state.Kill) (state.Ref, bool, error) {
+					mu.Lock()
+					parts := heads[3]
+					mu.Unlock()
+					return c.Cache().Newest(&state.Channel{
+						Key: 5, Parts: parts, Oldest: 1, Newest: 2, Kills: kills,
+					})
+				}
+				got, ok := MustSucceed2(newest())
+				Expect(ok).To(BeTrue())
+				want := old[1]
+				want.Part = 1
+				Expect(got).To(Equal(state.Ref{
+					Segment: want, Pointer: want.Pointers.At(0),
+				}))
+				got, ok = MustSucceed2(newest(
+					state.Kill{Key: 5, Segment: 2, Generation: 3},
+				))
+				Expect(ok).To(BeTrue())
+				Expect(got.Segment.ID).To(Equal(uint64(1)))
+			})
+
+			It("Should return the error of a part that Newest cannot read", func() {
+				switchTo(2, withSealed(sealed(1, 10)))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				mu.Lock()
+				parts := heads[2]
+				mu.Unlock()
+				Expect(c.Cache().Newest(&state.Channel{
+					Key: 5, Parts: parts, Oldest: 1, Newest: 1,
+				})).Error().To(MatchError(checkpoint.ErrPartReadFailed))
+			})
+
 			It("Should leave out a record that a dead mark of the head marks", func() {
 				switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
 				switchTo(3, withKills(withSealed(sealed(2, 20), sealed(3, 30)), 2, 1))

@@ -72,11 +72,10 @@ var (
 	// and each later switch tries the read again. It also marks the error of a call
 	// that needs those records.
 	ErrPartReadFailed = checkpoint.ErrPartReadFailed
-	// ErrHandoffRefused marks an error of Handoff that refused the move of its keys: on
-	// the old layout, when a writer failed or closed, when the first writer held
-	// uncommitted samples, or when the move cannot keep a key or a segment. Handoff
-	// moved nothing, so the caller can close both writers and open the next writer
-	// itself.
+	// ErrHandoffRefused marks an error of Handoff because the first writer cannot give
+	// its keys: on the old layout, or when it failed, closed, or is bounded, or when
+	// the commit or the sync of the handoff breaks it. Handoff moved nothing. Once that
+	// writer closes, a write of the next writer claims its keys.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
 	// ErrPlaceFailed marks an error of the error handler: Open failed to read a domain
 	// that a delete of v0.62.0 stored with a wrong start or end, or to save the right
@@ -142,7 +141,9 @@ type DB struct {
 	// nil on the pointer log layout, whose log keeps the intents.
 	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
-	closed         *atomic.Bool
+	// writers counts the writers that opened on the pointer log layout.
+	writers atomic.Uint64
+	closed  *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
 	// engine is the pointer log layout of the DB, and nil on the old layout.
@@ -180,6 +181,14 @@ type DB struct {
 		// deleting holds the keys of the pointer log layout whose delete Run has not
 		// finished.
 		deleting set.Set[ChannelKey]
+		// removeFailed holds the failed removal of each deleted key until a later
+		// delete of the key asks for its removal again.
+		removeFailed map[ChannelKey]error
+		// removed closes, and a new one replaces it, when a removal ends or fails and
+		// when Run returns, so that WaitRemoved looks again.
+		removed chan struct{}
+		// runEnded is true once the engine stopped, after which no removal runs.
+		runEnded bool
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -309,10 +318,21 @@ func (db *DB) Run(ctx context.Context) error {
 	)
 	defer cancel()
 	if db.engine != nil {
-		return db.engine.run(ctx, db.removeDeleted)
+		return db.runEngine(ctx)
 	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// runEngine runs the engine of the pointer log layout until ctx ends, and then wakes
+// each WaitRemoved, as no removal follows.
+func (db *DB) runEngine(ctx context.Context) error {
+	err := db.engine.run(ctx, db.removeDeleted)
+	db.mu.Lock()
+	db.mu.runEnded = true
+	db.signalRemoved()
+	db.mu.Unlock()
+	return err
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
@@ -359,7 +379,7 @@ func (db *DB) Close(ctx context.Context) error {
 		// done context, which stops them in order.
 		done, cancel := context.WithCancel(ctx)
 		cancel()
-		return db.engine.run(done, db.removeDeleted)
+		return db.runEngine(done)
 	}
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. closeChannels then finds no removal running, so each release

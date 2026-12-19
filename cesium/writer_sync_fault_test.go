@@ -254,8 +254,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
 	})
 
-	It("Should refuse a handoff to a writer of fewer channels, and let the next "+
-		"writer open after the close of the writer fails", func(ctx SpecContext) {
+	It("Should refuse the handoff of a channel when the sync of the writer fails, and "+
+		"let the next writer claim it after the close", func(ctx SpecContext) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
@@ -266,23 +266,25 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			telem.NewSeriesV[int64](10, 11),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		next := cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{idx},
-			Clock:    idx,
-			Start:    12 * telem.SecondTS,
-		}
-		inheriting := next
-		inheriting.Inheriting = true
-		gainer := MustSucceed(db.OpenWriter(ctx, inheriting))
-		Expect(db.Handoff(ctx, w, gainer)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("does not write channel")),
+		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels:   keys[1:],
+			Clock:      idx,
+			Start:      11 * telem.SecondTS,
+			Inheriting: true,
+		}))
+		faults.segmentSyncs.Store(true)
+		Expect(db.Handoff(ctx, idx, w, next)).Error().To(SatisfyAll(
+			MatchError(errSyncFault),
 			beMarked(cesium.ErrHandoffRefused),
 		))
-		Expect(gainer.Close(ctx)).To(Succeed())
-		faults.segmentSyncs.Store(true)
-		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 		faults.segmentSyncs.Store(false)
-		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+		MustSucceed2(next.Write(
+			ctx,
+			telem.UnaryFrame(keys[1], telem.NewSeriesV[int64](11)),
+			nil,
+		))
+		Expect(next.Close(ctx)).To(Succeed())
 	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+

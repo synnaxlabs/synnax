@@ -31,9 +31,6 @@ def report(statuses: list[STATUS]) -> tuple[ReportClient, list[str]]:
     client = ReportClient(
         tests=tests,
         tests_lock=threading.Lock(),
-        test_definitions=[],
-        active_tests=[],
-        active_tests_lock=threading.Lock(),
         log=log,
     )
     return client, lines

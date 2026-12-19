@@ -329,8 +329,9 @@ var _ = Describe("Timed read", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
-	It("Should give the stamps of a timed read whose clock domain a commit extends "+
-		"during the read", func(ctx SpecContext) {
+	It("Should give the samples of the state at the start of the call when a commit "+
+		"extends the clock domain during a Next of a timed read, and the new samples "+
+		"at the next seek", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
 		createTimed(ctx, db, 0)
@@ -371,14 +372,61 @@ var _ = Describe("Timed read", func() {
 		fr := iter.Value()
 		Expect(iter.Error()).To(Succeed())
 		Expect(ok).To(BeTrue())
-		Expect(fr.Get(timedData).Series).To(HaveLen(2))
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
 		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		Expect(fr.Get(timedData).Series[1]).To(MatchSeriesDataV[int64](12, 13))
-		Expect(fr.Get(timedIdx).Series).To(HaveLen(2))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
 		Expect(fr.Get(timedIdx).Series[0]).
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
-		Expect(fr.Get(timedIdx).Series[1]).
-			To(MatchSeriesData(telem.NewSeriesSecondsTSV(12, 13)))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
+		fr = iter.Value()
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
+		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should give the samples that a commit stored between the seek and the first "+
+		"Next of a timed read", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		createTimed(ctx, db, 0)
+		keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
+		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
+			ints := make([]int64, len(seconds))
+			for j, s := range seconds {
+				ints[j] = int64(s)
+			}
+			return telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(ints),
+				telem.NewSeries(make([]float64, len(seconds))),
+			})
+		}
+		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    timedIdx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{timedData},
+			Timed:    []cesium.ChannelKey{timedData},
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		fr := iter.Value()
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 		Expect(iter.Close()).To(Succeed())
 	})
 

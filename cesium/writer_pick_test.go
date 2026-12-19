@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -117,6 +118,9 @@ var _ = Describe("Picked clocks", func() {
 		idx, other          cesium.ChannelKey
 		d1, d2, d3, onOther cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, lease, stop = nil, nil, nil, nil })
+	})
 	// start opens db on fs and starts its Run.
 	start := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -607,6 +611,86 @@ var _ = Describe("Picked clocks", func() {
 			Expect(wrote(ctx, seconds(20), d1, d2)).To(Equal(clock))
 			Expect(errs).ToNot(Receive())
 		})
+
+		It("Should load at the next open with no report once parts hold its records",
+			func(ctx SpecContext) {
+				shut(ctx)
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				start(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+				Expect(wrote(ctx, seconds(20, 21), d1, d2)).To(Equal(clock))
+				switchTwice(now, fs)
+				Expect(fs.Exists(partFile)).To(BeTrue())
+				shut(ctx)
+				errs := make(chan error, 4)
+				start(
+					ctx,
+					cesium.WithClock(now),
+					cesium.WithPartSize(1),
+					cesium.WithErrorHandler(func(err error) { errs <- err }),
+				)
+				Expect(values(ctx, telem.NewRangeSeconds(11, 22), d1)).
+					To(Equal([]int64{11, 12, 20, 21}))
+				Expect(db.Keys()).To(ContainElement(SatisfyAll(
+					HaveField("Key", clock),
+					HaveField("Clock", true),
+				)))
+				Expect(errs).ToNot(Receive())
+			})
+
+		DescribeTable("Should keep its clock for a writer of its keys once parts hold "+
+			"its records",
+			func(ctx SpecContext, reopened, noStart bool) {
+				shut(ctx)
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				opts := []cesium.Option{cesium.WithClock(now), cesium.WithPartSize(1)}
+				start(ctx, opts...)
+				Expect(wrote(ctx, seconds(20, 21), d1, d2)).To(Equal(clock))
+				switchTwice(now, fs)
+				Expect(fs.Exists(partFile)).To(BeTrue())
+				if reopened {
+					shut(ctx)
+					start(ctx, opts...)
+				}
+				cfg := cesium.WriterConfig{Groups: []cesium.Group{group(d1, d2)}}
+				if !noStart {
+					cfg.Start = 30 * telem.SecondTS
+				}
+				w := MustSucceed(db.OpenWriter(ctx, cfg))
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+				commit(ctx, w, seconds(30), d1, d2)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(lease.count()).To(Equal(1))
+				Expect(values(ctx, telem.NewRangeSeconds(11, 31), d1)).
+					To(Equal([]int64{11, 12, 20, 21, 30}))
+			},
+			Entry("with a start", false, false),
+			Entry("with no start", false, true),
+			Entry("after the DB opens again", true, false),
+		)
+
+		It("Should not offer an index channel that parts hold as the clock of a key",
+			func(ctx SpecContext) {
+				shut(ctx)
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				start(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(20, 21), d1)
+				switchTwice(now, fs)
+				Expect(fs.Exists(partFile)).To(BeTrue())
+				opening, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				w := MustSucceed(db.OpenWriter(opening, cesium.WriterConfig{
+					Groups: []cesium.Group{group(d1, d2)},
+					Start:  30 * telem.SecondTS,
+				}))
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
 
 		It("Should appear as a clock in the stored keys", func(ctx SpecContext) {
 			beClock := SatisfyAll(

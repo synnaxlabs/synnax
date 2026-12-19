@@ -564,8 +564,8 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
         .unwrap();
 
     // Registers the series operations valid on a bool series: allocation,
-    // element access, and indexing. Bool series arise from element-wise
-    // comparisons and support no arithmetic.
+    // element access, indexing, logic, and equality. Bool series arise from
+    // element-wise comparisons and support no arithmetic.
     BIND_CREATE_EMPTY(bool, x::telem::BOOLEAN_T)
     linker
         .func_wrap(
@@ -649,6 +649,58 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                 auto *s = ss->get(handle);
                 if (s == nullptr) return 0;
                 auto result = s->logical_or(scalar != 0);
+                return ss->store(std::move(result));
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "compare_eq_bool",
+            [ss](uint32_t a, uint32_t b) -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                auto *sa = ss->get(a);
+                auto *sb = ss->get(b);
+                if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                if (sa->size() != sb->size()) return length_mismatch("comparison");
+                auto result = *sa == *sb;
+                return ss->store(std::move(result));
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "compare_ne_bool",
+            [ss](uint32_t a, uint32_t b) -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                auto *sa = ss->get(a);
+                auto *sb = ss->get(b);
+                if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                if (sa->size() != sb->size()) return length_mismatch("comparison");
+                auto result = *sa != *sb;
+                return ss->store(std::move(result));
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "compare_eq_scalar_bool",
+            [ss](uint32_t handle, uint32_t scalar) -> uint32_t {
+                auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                auto result = *s == static_cast<uint8_t>(scalar != 0 ? 1 : 0);
+                return ss->store(std::move(result));
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "compare_ne_scalar_bool",
+            [ss](uint32_t handle, uint32_t scalar) -> uint32_t {
+                auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                auto result = *s != static_cast<uint8_t>(scalar != 0 ? 1 : 0);
                 return ss->store(std::move(result));
             }
         )

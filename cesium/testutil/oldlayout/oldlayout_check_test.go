@@ -10,11 +10,8 @@
 package oldlayout_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -35,49 +32,7 @@ var virtualChannel = oldlayout.Channel{
 	Version:  3,
 }
 
-var _ = Describe("Check: the old layout against v0.62.0 and the old open path", func() {
-	// roundTrip requires that the writer writes again, byte for byte, the root that
-	// the old open path left in fs, other than its delete-intents.
-	roundTrip := func(fs xfs.FS) {
-		GinkgoHelper()
-		want := files(fs)
-		delete(want, "delete-intents")
-		mem := xfs.NewMem()
-		Expect(oldlayout.Write(mem, MustSucceed(oldlayout.Read(fs))...)).To(Succeed())
-		Expect(files(mem)).To(Equal(want))
-	}
-	// createPair creates an index 1 and an int64 channel 2 that it times.
-	createPair := func(ctx context.Context, db *cesium.DB) {
-		GinkgoHelper()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
-	}
-	// writeSeconds writes the samples at each of seconds to 1 and 2 in one commit of
-	// one writer, with the second as the int64 value.
-	writeSeconds := func(ctx context.Context, db *cesium.DB, seconds ...int) {
-		GinkgoHelper()
-		stamps := make([]telem.TimeStamp, len(seconds))
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			stamps[i], values[i] = telem.TimeStamp(s)*telem.SecondTS, int64(s)
-		}
-		keys := []cesium.ChannelKey{1, 2}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    1,
-			Start:    stamps[0],
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-	}
-
+var _ = Describe("Check: the old layout against v0.62.0", func() {
 	It("Should read a root of v0.62.0 that holds a virtual channel, whose directory "+
 		"holds only meta.json", func() {
 		mem := xfs.NewMem()
@@ -122,42 +77,4 @@ var _ = Describe("Check: the old layout against v0.62.0 and the old open path", 
 			"8/meta.json": []byte(virtualMeta),
 		}))
 	})
-
-	DescribeTable("Should write again each root that the old open path writes",
-		func(ctx SpecContext, write func(context.Context, *cesium.DB)) {
-			old := xfs.NewMem()
-			db := open(ctx, old, cesium.WithFileSizeCap(48*telem.Byte))
-			write(ctx, db)
-			Expect(db.Close(ctx)).To(Succeed())
-			roundTrip(old)
-			again := open(ctx, old, cesium.WithFileSizeCap(48*telem.Byte))
-			Expect(again.Close(ctx)).To(Succeed())
-			roundTrip(old)
-		},
-		Entry("channels with no samples", func(ctx context.Context, db *cesium.DB) {
-			createPair(ctx, db)
-		}),
-		Entry("writers that switch files", func(ctx context.Context, db *cesium.DB) {
-			createPair(ctx, db)
-			writeSeconds(ctx, db, 1, 2, 3, 4, 5, 6, 7, 8)
-			writeSeconds(ctx, db, 20, 21, 22)
-			writeSeconds(ctx, db, 30)
-		}),
-		Entry("a deleted time range", func(ctx context.Context, db *cesium.DB) {
-			createPair(ctx, db)
-			writeSeconds(ctx, db, 1, 2, 3, 4, 5, 6, 7, 8)
-			writeSeconds(ctx, db, 20, 21, 22)
-			Expect(db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{2},
-				nil,
-				(3 * telem.SecondTS).Range(21*telem.SecondTS),
-			)).To(Succeed())
-		}),
-		Entry("a deleted channel", func(ctx context.Context, db *cesium.DB) {
-			createPair(ctx, db)
-			writeSeconds(ctx, db, 1, 2, 3)
-			Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
-		}),
-	)
 })

@@ -724,6 +724,27 @@ var _ = Describe("Delete on the pointer log", func() {
 			Eventually(deleted).Should(Receive(BeNil()))
 			Eventually(created).Should(Receive(BeNil()))
 		})
+
+		It(
+			"Should stop a create of a channel on a deleted index from waiting when its "+
+				"ctx ends",
+			func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				created := make(chan error, 1)
+				go func() {
+					created <- db.CreateChannel(ctx, cesium.Channel{
+						Key:      GenerateChannelKey(),
+						Index:    idx,
+						DataType: telem.Int64T,
+					})
+				}()
+				Consistently(created, 50*time.Millisecond).ShouldNot(Receive())
+				cancel()
+				Eventually(created).Should(Receive(MatchError(context.Canceled)))
+				fs.unhold()
+				Eventually(deleted).Should(Receive(BeNil()))
+			},
+		)
 	})
 
 	DescribeTable("Should refuse a delete", func(ctx SpecContext, closed bool) {

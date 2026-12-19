@@ -535,6 +535,46 @@ func (c *Cache) Next(
 	return next, found, nil
 }
 
+// Newest returns the pointer that ends last among the live records in the parts of ch,
+// with its record. It skips parts that cannot improve the pointer that it found. It
+// returns the errors of Reaching.
+func (c *Cache) Newest(ch *state.Channel) (state.Ref, bool, error) {
+	lo, hi, err := rangeOf(ch.Key, ch.Parts, ch.Oldest, ch.Newest)
+	if err != nil {
+		return state.Ref{}, false, err
+	}
+	var (
+		newest state.Ref
+		found  bool
+	)
+	marked := latestKills(ch.Kills)
+	for _, hp := range slices.Backward(ch.Parts[lo:hi]) {
+		p, ok := c.named(hp.ID)
+		if !ok {
+			return state.Ref{}, false, errUnnamed(hp.ID)
+		}
+		if found && p.Last <= newest.Pointer.Last {
+			continue
+		}
+		b, _, err := c.records(hp.ID, ch.Key, false)
+		if err != nil {
+			return state.Ref{}, false, err
+		}
+		for i, seg := range b.segs {
+			if !live(hp.Dead, b.first+i, b.generation, ch.Key, seg.ID, marked) {
+				continue
+			}
+			for _, ptr := range seg.Pointers.All() {
+				if !found || newest.Pointer.Last < ptr.Last {
+					seg.Part = hp.ID
+					newest, found = state.Ref{Segment: seg, Pointer: ptr}, true
+				}
+			}
+		}
+	}
+	return newest, found, nil
+}
+
 // Scan calls yield with the key and each live record of the part hp, in rising order of
 // key and of identity. kills returns the kills of a key, and false for a key of which
 // hp holds no live record. Scan reads the whole part once, and keeps nothing of it in

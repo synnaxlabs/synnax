@@ -97,7 +97,7 @@ type Service struct{ cfg ServiceConfig }
 // configuration overrides the one in the previous configuration. If the configuration
 // is invalid, NewService returns a nil service and a non-nil error.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{PointerLogEnabled: new(false)}, cfgs...)
+	cfg, err := config.New(ServiceConfig{PointerLogEnabled: new(true)}, cfgs...)
 	if err != nil {
 		return nil, err
 	}

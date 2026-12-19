@@ -54,6 +54,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 		// partSize is the part size of the DB, or 0 for the default.
 		partSize telem.Size
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop, fake = nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
@@ -423,6 +426,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 	Context("With a file that fails a read", func() {
 		var faulty *FaultyFS
 		BeforeEach(func() {
+			DeferCleanup(func() { faulty = nil })
+		})
+		BeforeEach(func() {
 			faulty = WrapFaultyFS(xfs.NewMem())
 			fs = faulty
 		})
@@ -460,6 +466,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 	Context("With a file that fails to open", func() {
 		var faulty *FaultyFS
+		BeforeEach(func() {
+			DeferCleanup(func() { faulty = nil })
+		})
 		BeforeEach(func() {
 			faulty = WrapFaultyFS(xfs.NewMem())
 			fs = faulty
@@ -730,6 +739,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 
 		Context("Storage faults", func() {
 			var faults *syncFaults
+			BeforeEach(func() {
+				DeferCleanup(func() { faults = nil })
+			})
 			BeforeEach(func() {
 				faults = &syncFaults{}
 				fs = syncFaultFS{FS: fs, faults: faults}

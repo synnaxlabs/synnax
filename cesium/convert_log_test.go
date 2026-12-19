@@ -72,15 +72,57 @@ func bytesOf(
 	return data
 }
 
-// heldBy returns the bytes of each key of root that the old layout reads, from a copy
-// of root, so the root of a spec stays as v0.62.0 wrote it.
-func heldBy(ctx context.Context, root []oldlayout.Key) map[cesium.ChannelKey][]byte {
+// bytesOutside returns the bytes of each of keys that reads of db before tr and from
+// its end on return.
+func bytesOutside(
+	ctx context.Context,
+	db *cesium.DB,
+	keys []cesium.ChannelKey,
+	tr telem.TimeRange,
+) map[cesium.ChannelKey][]byte {
 	GinkgoHelper()
-	mem := xfs.NewMem()
-	Expect(oldlayout.Write(mem, root...)).To(Succeed())
-	db := openDBOnFS(ctx, mem)
-	data := bytesOf(ctx, db, keysOf(root))
-	Expect(db.Close(ctx)).To(Succeed())
+	data := make(map[cesium.ChannelKey][]byte, len(keys))
+	for _, key := range keys {
+		data[key] = []byte{}
+	}
+	for _, r := range []telem.TimeRange{
+		{Start: telem.TimeStampMin, End: tr.Start},
+		{Start: tr.End, End: telem.TimeStampMax},
+	} {
+		fr := MustSucceed(db.Read(ctx, r, keys...))
+		for _, key := range keys {
+			for _, s := range fr.Get(key).Series {
+				data[key] = append(data[key], s.Data...)
+			}
+		}
+	}
+	return data
+}
+
+// heldBy returns the bytes of each stored key of root that v0.62 reads: the bytes that
+// each pointer of the key names, in time order. It reads no DB, so a spec that compares
+// a converted read with it checks the conversion against the root as v0.62 wrote it.
+func heldBy(_ context.Context, root []oldlayout.Key) map[cesium.ChannelKey][]byte {
+	GinkgoHelper()
+	data := make(map[cesium.ChannelKey][]byte, len(root))
+	for _, k := range root {
+		if k.Channel.Virtual {
+			continue
+		}
+		key := cesium.ChannelKey(k.Channel.Key)
+		data[key] = []byte{}
+		ptrs := slices.SortedFunc(
+			slices.Values(k.Pointers),
+			func(a, b oldlayout.Pointer) int {
+				return cmp.Compare(a.Start, b.Start)
+			},
+		)
+		for _, p := range ptrs {
+			file := k.Files[p.File]
+			Expect(int(p.Offset + p.Size)).To(BeNumerically("<=", len(file)))
+			data[key] = append(data[key], file[p.Offset:p.Offset+p.Size]...)
+		}
+	}
 	return data
 }
 
@@ -216,20 +258,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(withNames).To(Equal(withoutNames))
 	})
 
-	It("Should convert a root that the old layout of 0.63 opened, which holds "+
-		"delete-intents", func(ctx SpecContext) {
-		root := oldRootOf("two-writers")
-		held := heldBy(ctx, root)
-		disk := xfs.NewMem()
-		Expect(oldlayout.Write(disk, root...)).To(Succeed())
-		old := openDBOnFS(ctx, disk)
-		Expect(old.Close(ctx)).To(Succeed())
-		Expect(disk.Exists("delete-intents")).To(BeTrue())
-		db, closeDB := openConverted(ctx, disk)
-		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
-		closeDB()
-	})
-
 	It("Should read the samples of an old data file that only an old compaction's "+
 		"N.domain_temp holds, at the first open and after a reopen",
 		func(ctx SpecContext) {
@@ -271,13 +299,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 				Start: stamps.ValueAt[telem.TimeStamp](3),
 				End:   stamps.ValueAt[telem.TimeStamp](-3),
 			}
-			mem := xfs.NewMem()
-			Expect(oldlayout.Write(mem, root...)).To(Succeed())
-			old := openDBOnFS(ctx, mem)
-			Expect(old.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
-			want := bytesOf(ctx, old, keys)
-			Expect(old.Close(ctx)).To(Succeed())
-
 			disk := xfs.NewMem()
 			Expect(oldlayout.Write(disk, root...)).To(Succeed())
 			var (
@@ -308,6 +329,8 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(len(data)).To(BeNumerically(">", 1))
 
 			db, closeDB := openConverted(ctx, disk)
+			want := bytesOf(ctx, db, keys[:1])
+			maps.Copy(want, bytesOutside(ctx, db, keys[1:], tr))
 			Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 			closeDB()
@@ -393,8 +416,8 @@ var _ = Describe("Conversion on the pointer log", func() {
 		closeDB()
 	})
 
-	It("Should delete a time range inside the converted samples of each data type "+
-		"as the old layout does", func(ctx SpecContext) {
+	It("Should delete a time range inside the converted samples of each data type, "+
+		"and keep the samples outside it", func(ctx SpecContext) {
 		root := oldRootOf("two-writers")
 		keys := keysOf(root)
 		stamps := telem.Series{
@@ -405,15 +428,12 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Start: stamps.ValueAt[telem.TimeStamp](3),
 			End:   stamps.ValueAt[telem.TimeStamp](-3),
 		}
-		mem := xfs.NewMem()
-		Expect(oldlayout.Write(mem, root...)).To(Succeed())
-		old := openDBOnFS(ctx, mem)
-		Expect(old.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
-		want := bytesOf(ctx, old, keys)
-		Expect(old.Close(ctx)).To(Succeed())
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
+		want := bytesOf(ctx, db, keys[:1])
+		maps.Copy(want, bytesOutside(ctx, db, keys[1:], tr))
+		Expect(want[keys[1]]).ToNot(Equal(bytesOf(ctx, db, keys[1:2])[keys[1]]))
 		Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
@@ -423,18 +443,41 @@ var _ = Describe("Conversion on the pointer log", func() {
 		ctx SpecContext,
 	) {
 		const idx, data, text, late cesium.ChannelKey = 1, 2, 3, 4
-		disk := xfs.NewMem()
-		old := openDBOnFS(ctx, disk)
-		createWithIndex(ctx, old, idx, data, telem.Int64T)
-		Expect(old.CreateChannel(ctx, cesium.Channel{
-			Key: text, Index: idx, DataType: telem.StringT,
-		})).To(Succeed())
 		stamps, values := make([]telem.TimeStamp, 20), make([]int64, 20)
 		words := make([]string, 20)
 		for i := range stamps {
 			stamps[i], values[i] = telem.TimeStamp(i+1)*telem.SecondTS, int64(i+1)
 			words[i] = strings.Repeat("w", i+1)
 		}
+		// oldKey returns the directory of ch in a v0.62 root that holds one commit of
+		// s in data file 1.
+		oldKey := func(ch oldlayout.Channel, s telem.Series) oldlayout.Key {
+			ch.Index, ch.Version = idx, 3
+			return oldlayout.Key{
+				Channel: ch,
+				Counter: 1,
+				Pointers: []oldlayout.Pointer{{
+					Start: stamps[0],
+					End:   stamps[len(stamps)-1] + 1,
+					File:  1,
+					Size:  uint32(len(s.Data)),
+				}},
+				Files: map[uint16][]byte{1: s.Data},
+			}
+		}
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(
+			disk,
+			oldKey(oldlayout.Channel{
+				Name: "time", Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			}, telem.NewSeries(stamps)),
+			oldKey(oldlayout.Channel{
+				Name: "data", Key: data, DataType: telem.Int64T,
+			}, telem.NewSeries(values)),
+			oldKey(oldlayout.Channel{
+				Name: "text", Key: text, DataType: telem.StringT,
+			}, telem.NewSeries(words)),
+		)).To(Succeed())
 		write := func(db *cesium.DB, start telem.TimeStamp, fr cesium.Frame) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -447,17 +490,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 		}
-		write(old, telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data, text},
-			[]telem.Series{
-				telem.NewSeries(
-					stamps,
-				),
-				telem.NewSeries(values),
-				telem.NewSeries(words),
-			},
-		))
-		Expect(old.Close(ctx)).To(Succeed())
 
 		db, _ := openConverted(ctx, disk)
 		Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -684,8 +716,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				keys,
-				nil,
-				stamps[deleted-bound].Range(stamps[deleted]),
+				nil, stamps[deleted-bound].Range(stamps[deleted]),
 			)).To(Succeed())
 			closeDB()
 			Expect(disk.Exists("1/1.domain")).To(BeTrue())

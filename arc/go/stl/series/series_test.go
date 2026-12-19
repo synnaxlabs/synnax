@@ -1088,6 +1088,38 @@ var _ = Describe("Series", func() {
 			Entry("or", "or"),
 			Entry("and_scalar", "and_scalar"),
 			Entry("or_scalar", "or_scalar"),
+			Entry("compare_eq_bool", "compare_eq_bool"),
+			Entry("compare_ne_bool", "compare_ne_bool"),
+			Entry("compare_eq_scalar_bool", "compare_eq_scalar_bool"),
+			Entry("compare_ne_scalar_bool", "compare_ne_scalar_bool"),
+		)
+
+		DescribeTable("equality",
+			func(ctx SpecContext, fn string, lhs, rhs, expected []uint32) {
+				rhsArg := testutil.U32(rhs[0])
+				if len(rhs) > 1 {
+					rhsArg = testutil.U32(mkBool(ctx, rhs...))
+				}
+				out := callU32(ctx, fn, testutil.U32(mkBool(ctx, lhs...)), rhsArg)
+				ser := MustBeOk(ss.Get(out))
+				Expect(ser.DataType).To(Equal(telem.BooleanT))
+				Expect(ser.Len()).To(Equal(int64(len(expected))))
+				for i, e := range expected {
+					Expect(ser.ValueAt[bool](i)).To(Equal(e != 0), "index %d", i)
+				}
+			},
+			Entry("series eq series", "compare_eq_bool",
+				[]uint32{0, 0, 1, 1}, []uint32{0, 1, 0, 1}, []uint32{1, 0, 0, 1}),
+			Entry("series ne series", "compare_ne_bool",
+				[]uint32{0, 0, 1, 1}, []uint32{0, 1, 0, 1}, []uint32{0, 1, 1, 0}),
+			Entry("series eq true", "compare_eq_scalar_bool",
+				[]uint32{0, 1}, []uint32{1}, []uint32{0, 1}),
+			Entry("series eq false", "compare_eq_scalar_bool",
+				[]uint32{0, 1}, []uint32{0}, []uint32{1, 0}),
+			Entry("series ne true", "compare_ne_scalar_bool",
+				[]uint32{0, 1}, []uint32{1}, []uint32{1, 0}),
+			Entry("series ne false", "compare_ne_scalar_bool",
+				[]uint32{0, 1}, []uint32{0}, []uint32{0, 1}),
 		)
 	})
 

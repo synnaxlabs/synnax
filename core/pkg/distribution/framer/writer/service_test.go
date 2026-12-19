@@ -12,12 +12,12 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -38,7 +38,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, xfs.NewMem(), pointerLog, alamos.Instrumentation{})
+		db = openTestDB(ctx, xfs.NewMem(), pointerLog)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
@@ -94,24 +94,25 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	}
 
 	Describe("Open", func() {
-		It(
-			"Should name the live writer that holds the nanosecond at the start of a "+
-				"refused persist only open",
-			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				start := 15 * telem.SecondTS
-				Expect(db.OpenWriter(ctx, storageConfig{
-					ControlSubject: backfill,
-					Channels:       keys,
-					Start:          start,
-					Mode:           writer.ModePersistOnly,
-				})).Error().To(SatisfyAll(
-					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
-					ofChannel(idx),
-				))
-				Expect(l.Close()).To(Succeed())
-			},
-		)
+		It("Should refuse a persist only writer open that a live writer holds in the "+
+			"words of a control region, with no time range", func(ctx SpecContext) {
+			DeferClose(open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream))
+			Expect(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: backfill,
+				Channels:       keys,
+				Start:          15 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+			})).Error().To(SatisfyAll(
+				MatchError(control.ErrUnauthorized),
+				MatchError(control.ErrHeld),
+				MatchError(fmt.Sprintf(
+					"channel <%d>: [Backfill]<backfill> has no control authority - "+
+						"it is currently held by [Live]<live>: held: unauthorized: control",
+					idx,
+				)),
+				ofChannel(idx),
+			))
+		})
 
 		It(
 			"Should name the live writer that refuses a persist only writer with no "+
@@ -278,8 +279,47 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			Expect(db.svc.NameHolder(nil)).To(Succeed())
 		})
 	})
+
+	It("Should close a session while a delete of one of its channels races it", func(
+		ctx SpecContext,
+	) {
+		for i := range 20 {
+			d := GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			start := telem.TimeStamp(10*(i+1)) * telem.SecondTS
+			w := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: live,
+				Channels:       []cesium.ChannelKey{idx, d},
+				Start:          start,
+				Mode:           writer.ModePersistStream,
+			}))
+			MustSucceed(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, d},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(
+						start/telem.SecondTS,
+						start/telem.SecondTS+1,
+					),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			)))
+			closed := make(chan error, 1)
+			go func() { closed <- w.Close() }()
+			Eventually(ctx, func() error {
+				release, err := db.svc.ClaimDelete(channel.Keys{channel.Key(d)})
+				if err != nil {
+					return err
+				}
+				defer release()
+				return db.Delete([]cesium.ChannelKey{d})
+			}).Should(Succeed())
+			Eventually(ctx, closed).Should(Receive(BeNil()))
+		}
+	})
 },
-	Entry("on the old layout", false),
 	Entry("on the pointer log layout", true),
 )
 
@@ -291,7 +331,10 @@ var _ = Describe("Service on a skipped directory", func() {
 	BeforeEach(func(ctx SpecContext) {
 		key = GenerateChannelKey()
 		fsys := xfs.NewMem()
-		MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		dir := MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		meta := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_WRONLY))
+		MustSucceed(meta.Write([]byte("{")))
+		Expect(meta.Close()).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fsys)
 	})
 	open := func(ctx SpecContext) (*writer.Writer, error) {

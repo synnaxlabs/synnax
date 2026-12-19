@@ -24,11 +24,14 @@ from framework.models import STATUS
 from framework.test_case import TestCase
 
 _RECORDS = [
+    "can.buses",
     "ethercat.masters",
     "ethercat.slaves",
     "http.servers",
+    "kafka.clusters",
     "labjack.devices",
     "modbus.servers",
+    "mqtt.brokers",
     "ni.chassis",
     "ni.devices",
     "opcua.servers",
@@ -36,6 +39,7 @@ _RECORDS = [
     "sift.environments",
     "tcp.servers",
     "udp.sockets",
+    "websocket.servers",
 ]
 """The paths of the clients of each type of record that links to a rack."""
 

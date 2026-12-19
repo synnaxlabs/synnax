@@ -57,8 +57,8 @@ var _ = Describe("Delete hook", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		// A storage delete fails only when its intent fails to append.
-		fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+		// A storage delete fails only when its intent fails to append to the log.
+		fsys.SetOptions(xfstestutil.WithFailWriteAt())
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {
