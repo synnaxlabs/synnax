@@ -12,10 +12,12 @@ import "@/feature/ethercat/slave/Select.css";
 import { ethercat } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status as LyraStatus } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -23,7 +25,7 @@ import { HARDWARE } from "@/feature/ethercat/device/hardware";
 import { formatLocation } from "@/feature/ethercat/device/location";
 import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
 import { slotOf } from "@/feature/ethercat/slave/hardware";
-import { useRetrieve } from "@/feature/ethercat/slave/queries";
+import { useRetrieve, useRetrieveByKeys } from "@/feature/ethercat/slave/queries";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 
@@ -72,18 +74,46 @@ const renderStatus = (entry: unknown): ReactElement | undefined => {
 
 const BASE_QUERY = { includeStatus: true } as const;
 
+const TYPE = "ethercat_slave";
+
 // A task runs on one bus, so the list keeps the slaves of the master of the first
 // channel's slave.
 const SelectList = ({
   value,
   onChange,
   resourceName = "EtherCAT slave",
+  triggerProps,
   ...rest
 }: Device.SelectListProps): ReactElement => {
   const channels = Form.useFieldValue(root.config.channels, { optional: true }) ?? [];
   const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
   const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
   const master = firstSlave?.master;
+  const client = Synnax.use();
+  const handleError = LyraStatus.useErrorHandler();
+  const { items: hauled } = Haul.useDraggingState();
+  const draggedKeys = Haul.filterByType(TYPE, hauled).map(({ key }) => String(key));
+  const { data: dragged } = useRetrieveByKeys(master == null ? [] : draggedKeys);
+  const onBus = (slave: ethercat.slave.Slave) => slave.master === master;
+  // A slave still loading may drop, and the drop then reads its master.
+  const canDropItem = ({ key }: Haul.Item) =>
+    dragged?.some((s) => s.key === key && onBus(s)) ?? true;
+  const handleDrop: Haul.OnDrop = ({ items }) => {
+    const dropped = Haul.filterByType(TYPE, items).filter(canDropItem);
+    handleError(async () => {
+      if (client == null) return;
+      const slaves = await Promise.all(
+        dropped.map(
+          async ({ key }) =>
+            await client.ethercat.slaves.retrieve({ key: String(key) }),
+        ),
+      );
+      const next = slaves.find((s) => onBus(s) && s.key !== value);
+      if (next != null) onChange(next.key, { clicked: next.key });
+    }, "Failed to read the dropped EtherCAT slave");
+    return dropped;
+  };
+  const busProps = master == null ? {} : { canDropItem, onDrop: handleDrop };
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ethercat.slave.RetrieveRequest,
     ethercat.slave.Slave,
@@ -110,7 +140,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
+      triggerProps={{ renderEndContent: renderStatus, ...busProps, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -119,6 +149,8 @@ const SelectList = ({
 
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
+  type: TYPE,
+  typeName: "EtherCAT slave",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });

@@ -230,6 +230,7 @@ const TreeItem = Tree.createItem({
   useRename: useRenameDevice,
   icon: <Icon.Logo.NI />,
   typeName: "NI device",
+  haulItems: PlatformDevice.haulItems,
   Content,
   ContextMenu: TreeContextMenu,
 });

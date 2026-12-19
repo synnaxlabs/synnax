@@ -9,13 +9,17 @@
 
 import { ethercat, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Haul } from "@synnaxlabs/lyra/haul";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
-import { renderSelectInForm } from "@/platform/device/testutil";
+import { renderSelectInForm, startDrag } from "@/platform/device/testutil";
+import { Tree } from "@/platform/tree";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -23,6 +27,7 @@ const client = createTestClient();
 const renderSelect = async (
   onConfigure: (key: string) => void,
   channels: unknown[] = [],
+  dragged: Haul.Item[] = [],
 ) =>
   await renderSelectInForm(
     {
@@ -30,8 +35,16 @@ const renderSelect = async (
       onConfigure,
       source: EtherCAT.Slave.SELECT_SOURCE,
     },
-    { client, channels },
+    { client, channels, dragged },
   );
+
+const haulItems = (slave: ethercat.slave.Slave): Haul.Item[] =>
+  EtherCAT.Slave.TREE_ITEMS.ethercat_slave.haulItems(
+    Tree.toResource("ethercat_slave")(slave),
+    client,
+  );
+
+const CURSOR = { x: 1, y: 1 };
 
 describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
   const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
@@ -99,6 +112,39 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
       const text = (await findDialogTrigger()).textContent;
       expect(text).toContain("Connected");
       expect(text).not.toContain("Disconnected");
+    });
+  });
+
+  describe("drop", () => {
+    it("should select a slave on the bus of the first channel's slave", async () => {
+      const first = await createSlave(client, master);
+      const sibling = await createSlave(client, master);
+      await renderSelect(vi.fn(), [{ device: first.key }], haulItems(sibling));
+      await startDrag();
+      const trigger = await findDialogTrigger();
+      await waitFor(() => expect(dropHighlight(trigger)).toBe("light"));
+      await act(async () => fireDragEvent(trigger, "drop", CURSOR));
+      await waitFor(async () =>
+        expect((await findDialogTrigger()).textContent).toContain(sibling.name),
+      );
+    });
+
+    it("should refuse a slave of another master", async () => {
+      const first = await createSlave(client, master);
+      const sibling = await createSlave(client, master);
+      const otherMaster = await createMaster(client, rack.key);
+      const other = await createSlave(client, otherMaster);
+      // The other slave leads, so only its refusal lets the sibling through.
+      const dragged = [...haulItems(other), ...haulItems(sibling)];
+      await renderSelect(vi.fn(), [{ device: first.key }], dragged);
+      await startDrag();
+      const trigger = await findDialogTrigger();
+      await waitFor(() => expect(dropHighlight(trigger)).toBe("light"));
+      await act(async () => fireDragEvent(trigger, "drop", CURSOR));
+      await waitFor(async () =>
+        expect((await findDialogTrigger()).textContent).toContain(sibling.name),
+      );
+      expect((await findDialogTrigger()).textContent).not.toContain(other.name);
     });
   });
 });

@@ -33,6 +33,8 @@ const SelectList = Device.createTypedList<
 
 // A port holds its path and line, so it is always configured.
 const SOURCE: Device.SelectSource = {
+  type: "serial_port",
+  typeName: "Serial port",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack } = await client.serial.ports.retrieve({ key });

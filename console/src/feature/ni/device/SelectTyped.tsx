@@ -109,6 +109,8 @@ export const SelectSingle = ({
 
 /** Lists and reads NI devices from the typed device table. */
 export const TYPED_SOURCE: Device.SelectSource = {
+  type: "ni_device",
+  typeName: "NI device",
   List: SelectSingle,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ni.devices.retrieve({ key });

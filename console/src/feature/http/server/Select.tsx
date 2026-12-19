@@ -59,6 +59,8 @@ const SelectList = Device.createTypedList<
 
 // A server holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
+  type: "http_server",
+  typeName: "HTTP server",
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack } = await client.http.servers.retrieve({ key });
