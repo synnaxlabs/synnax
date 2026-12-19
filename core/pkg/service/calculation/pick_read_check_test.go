@@ -280,6 +280,36 @@ var _ = Describe("Pick read failure checks", func() {
 			Expect(logs.All()).ToNot(ContainElement(failedReadWarning("fast")))
 		})
 
+		It("Should pick the first stored input on a save whose reads fail", func(
+			ctx SpecContext,
+		) {
+			slow := stored(ctx, "slow", telem.Second)
+			fast := stored(ctx, "fast", 100*telem.Millisecond)
+			c := calculation.Calculation{
+				Output:     output(ctx, "out").Key(),
+				Expression: "return slow + fast",
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(fast.Key())))
+			Expect(withFailedReads(func() error {
+				return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(
+						ctx,
+						c.Key,
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: "return slow + fast",
+							},
+						),
+					)
+					return err
+				})
+			})).To(Succeed())
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			Expect(handledErrors()).
+				To(ConsistOf(failedRead("slow"), failedRead("fast")))
+		})
+
 		It("Should upgrade with the pick for no stored data and hand each failed read "+
 			"to the handler", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", telem.Second)

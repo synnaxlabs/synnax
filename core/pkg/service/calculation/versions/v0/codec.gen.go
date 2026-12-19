@@ -38,6 +38,7 @@ func (c Calculation) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(c.PrimaryNamed)
 	w.Bool(c.Reads != nil)
 	if c.Reads != nil {
 		w.Uint32(uint32(len(c.Reads)))
@@ -98,6 +99,9 @@ func (c *Calculation) DecodeOrc(r *orc.Reader) error {
 			}
 			c.Primary = &hv
 		}
+	}
+	if c.PrimaryNamed, err = r.Bool(); err != nil {
+		return err
 	}
 	{
 		present, err := r.Bool()

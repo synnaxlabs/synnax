@@ -266,6 +266,9 @@ type Calculation struct {
 	Operations []Operation `json:"operations" msgpack:"operations"`
 	// Primary is the channel that the expression reads whose samples time the output.
 	Primary *channel.Key `json:"primary,omitzero" msgpack:"primary,omitempty"`
+	// PrimaryNamed is true when a person named the primary. When false, each save picks
+	// the primary again.
+	PrimaryNamed bool `json:"primary_named" msgpack:"primary_named"`
 	// Reads are the channels that the expression reads, as its last compile that
 	// succeeded found them, or as the upgrade from v0.62 set them. A compile refuses a
 	// bare name that reads a channel in a folder of reads.

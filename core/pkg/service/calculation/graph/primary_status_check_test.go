@@ -22,25 +22,25 @@ import (
 )
 
 var _ = Describe("Primary input status checks", func() {
-	// createIndexed creates a channel named name with an index of its own.
-	createIndexed := func(ctx context.Context, name string) {
+	// createIndexed creates a channel named name with an index of its own, and returns
+	// it.
+	createIndexed := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
 		index := channel.Channel{
 			Name:     name + "_time",
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
+		ch := channel.Channel{Name: name, DataType: telem.Int64T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
 			if err := w.Create(ctx, &index); err != nil {
 				return err
 			}
-			return w.Create(ctx, &channel.Channel{
-				Name:       name,
-				DataType:   telem.Int64T,
-				LocalIndex: index.LocalKey,
-			})
+			ch.LocalIndex = index.LocalKey
+			return w.Create(ctx, &ch)
 		})).To(Succeed())
+		return ch
 	}
 
 	It("Should clear the primary input status when a later save changes the "+
@@ -67,5 +67,27 @@ var _ = Describe("Primary input status checks", func() {
 		)
 		_, ok := fetchStatus(ctx, out.Key())
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should make a named primary automatic and announce it when the expression "+
+		"stops reading it", func(ctx SpecContext) {
+		openGraph(ctx)
+		a := createIndexed(ctx, "chk_pc_named_a")
+		createIndexed(ctx, "chk_pc_named_b")
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "chk_pc_named_out",
+			Expression: "return chk_pc_named_a + chk_pc_named_b",
+			Primary:    new(a.Key()),
+		}))
+		Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).PrimaryNamed).
+			To(BeTrue())
+		setExpression(ctx, out.Key(), "return chk_pc_named_b * 2")
+		Eventually(func(g Gomega) {
+			s, ok := fetchStatus(ctx, out.Key())
+			g.Expect(ok).To(BeTrue())
+			g.Expect(s.Message).To(Equal("Primary input changed"))
+		}).Should(Succeed())
+		Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).PrimaryNamed).
+			To(BeFalse())
 	})
 })

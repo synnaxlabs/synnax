@@ -146,6 +146,8 @@ class Calculation(BaseModel):
         expression: Is the Arc expression that computes each output sample.
         operations: Are the operations applied to the computed samples, in order.
         primary: Is the channel that the expression reads whose samples time the output.
+        primary_named: Is true when a person named the primary. When false, each save
+            picks the primary again.
         reads: Are the channels that the expression reads, as its last compile that
             succeeded found them, or as the upgrade from v0.62 set them. A compile
             refuses a bare name that reads a channel in a folder of reads.
@@ -157,6 +159,7 @@ class Calculation(BaseModel):
     expression: str = Field(min_length=1)
     operations: list[Operation] = Field(default_factory=list)
     primary: channel.Key | None = Field(default=None, ge=0, le=4294967295)
+    primary_named: bool = False
     reads: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )

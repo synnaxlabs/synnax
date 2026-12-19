@@ -16,18 +16,21 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// benchServices opens a calculation service over a fresh node, with an input channel
-// named bench_input.
+// benchServices opens a calculation service over a fresh node, with a virtual input
+// channel named bench_input and a stored one named bench_stored that holds 17 samples.
 func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
@@ -73,10 +76,48 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
+	index := channel.Channel{
+		Name:     "bench_stored_time",
+		DataType: telem.TimestampT,
+		IsIndex:  true,
+	}
+	stored := channel.Channel{Name: "bench_stored", DataType: telem.Float32T}
 	if err := node.DB.WithTx(b.Context(), func(tx gorp.Tx) error {
-		return channels.NewWriter(tx).Create(b.Context(), &input)
+		w := channels.NewWriter(tx)
+		if err := w.Create(b.Context(), &input); err != nil {
+			return err
+		}
+		if err := w.Create(b.Context(), &index); err != nil {
+			return err
+		}
+		stored.LocalIndex = index.LocalKey
+		return w.Create(b.Context(), &stored)
 	}); err != nil {
-		b.Fatalf("failed to create input: %v", err)
+		b.Fatalf("failed to create inputs: %v", err)
+	}
+	stamps := make([]telem.TimeStamp, 17)
+	for i := range stamps {
+		stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+	}
+	w, err := node.Framer.OpenWriter(b.Context(), writer.Config{
+		Keys:           channel.Keys{index.Key()},
+		Start:          stamps[0],
+		Sync:           new(true),
+		ControlSubject: control.Subject{Name: "bench_stored"},
+	})
+	if err != nil {
+		b.Fatalf("failed to open writer: %v", err)
+	}
+	if _, err = w.Write(
+		frame.NewUnary(index.Key(), telem.NewSeriesV(stamps...)),
+	); err != nil {
+		b.Fatalf("failed to write samples: %v", err)
+	}
+	if _, _, err = w.Commit(); err != nil {
+		b.Fatalf("failed to commit samples: %v", err)
+	}
+	if err = w.Close(); err != nil {
+		b.Fatalf("failed to close writer: %v", err)
 	}
 	return svc, node.DB
 }
@@ -163,8 +204,9 @@ func setOperations(ops []calculation.Operation) calculation.Action {
 }
 
 // BenchmarkApply measures an edit of the expression or the operations of count
-// calculations in one transaction, and an edit that changes neither. Each iteration
-// alternates between two values.
+// calculations in one transaction, and an edit that changes neither. The stored edit
+// reads a channel that stores its samples, so each save of an automatic primary reads
+// them. Each iteration alternates between two values.
 func BenchmarkApply(b *testing.B) {
 	avg := calculation.AvgOperation{Duration: new(telem.Second)}
 	edits := map[string][2]calculation.Action{
@@ -180,8 +222,12 @@ func BenchmarkApply(b *testing.B) {
 			setExpression("return bench_input * 2"),
 			setExpression("return bench_input * 2"),
 		},
+		"stored": {
+			setExpression("return bench_stored * 3"),
+			setExpression("return bench_stored * 2"),
+		},
 	}
-	for _, name := range []string{"expression", "operations", "unchanged"} {
+	for _, name := range []string{"expression", "operations", "unchanged", "stored"} {
 		for _, count := range []int{1, 100} {
 			b.Run(fmt.Sprintf("%s/count=%d", name, count), func(b *testing.B) {
 				svc, db := benchServices(b)

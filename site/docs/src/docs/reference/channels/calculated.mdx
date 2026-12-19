@@ -389,7 +389,8 @@ output timestamps. An expression that reads no channels has no primary input.
 
 ### How Synnax picks the primary input
 
-When you save a calculated channel and do not name a primary input, Synnax picks one:
+When you do not name a primary input, the primary input is automatic. Synnax picks it
+again each time you save the calculated channel:
 
 1. The input with the highest sample rate, from the newest stored samples of its index.
    When two inputs have the same rate, the first one in the expression.
@@ -401,18 +402,24 @@ A live signal from a virtual channel has no stored timestamps. A calculated chan
 get timestamps from a stored input, directly or through other calculations. Its virtual
 index does not store timestamps.
 
-Synnax keeps the primary input when you change the expression, if the expression still
-reads it. If the new expression does not read it, or the primary input has no stored
-timestamps and the new expression reads an input with them, Synnax picks again. It
-records the status "Primary input changed".
+An automatic primary input can change at a save, for example when you add an input to
+the expression with a higher sample rate. The calculation field `primary_named`
+(`primaryNamed` in TypeScript) is `false`. To keep one primary input, name it.
 
-When you upgrade from an earlier version, Synnax picks a primary input for each
-calculated channel whose expression compiles. Others get one at their next save.
+When a save replaces a primary input that the new expression does not read, or one with
+no stored timestamps when the new expression reads an input with them, Synnax records
+the status "Primary input changed".
+
+When you update from an earlier version, every primary input is automatic. Synnax picks
+one for each calculated channel whose expression compiles. Others get one at their next
+save.
 
 ### Name the primary input
 
 Pass the channel key as `primary` when you create the calculation. To change the primary
-input later, dispatch a `set` action to the calculation.
+input later, dispatch a `set` action to the calculation. A primary input that you name
+stays across saves, and `primary_named` is `true`. To make the primary input automatic
+again, set it to `None` (`null` in TypeScript).
 
 <Client.Tabs
   unavailable={{ console: "The Console has no field for the primary input." }}
@@ -464,6 +471,10 @@ await client.calculations.dispatch(
 
 The primary input must be a channel that the expression reads. An input with no stored
 timestamps cannot be the primary input when another input has them.
+
+If you change the expression so that it no longer reads the named primary input, Synnax
+picks a new one, makes the primary input automatic, and records the status "Primary
+input changed".
 
 <Divider.Divider x />
 

@@ -64,11 +64,11 @@ Status = status.Status<nil> {
 }
 
 Calculation struct {
-    key        Key = create {
+    key           Key = create {
         @doc value "is the key of the calculation."
         @key
     }
-    output     channel.Key   {
+    output        channel.Key   {
         @doc value     """
             is the channel that the calculation writes. A channel holds at most one
             calculation, and a delete of the channel deletes it.
@@ -78,15 +78,15 @@ Calculation struct {
         @ref on_delete cascade
         @ref unique
     }
-    expression string        {
+    expression    string        {
         @doc value           "is the Arc expression that computes each output sample."
         @validate min_length 1
     }
-    operations Operation[] = [] {
+    operations    Operation[] = [] {
         @doc value "are the operations applied to the computed samples, in order."
         @patch
     }
-    primary    channel.Key?  {
+    primary       channel.Key?  {
         @doc value     """
             is the channel that the expression reads whose samples time the output.
         """
@@ -95,7 +95,13 @@ Calculation struct {
         @ref kind      use
         @ref on_delete weak
     }
-    reads      channel.Key[] = [] {
+    primary_named bool = false {
+        @doc value """
+            is true when a person named the primary. When false, each save picks the
+            primary again.
+        """
+    }
+    reads         channel.Key[] = [] {
         @doc value     """
             are the channels that the expression reads, as its last compile that
             succeeded found them, or as the upgrade from v0.62 set them. A compile
@@ -105,7 +111,7 @@ Calculation struct {
         @ref kind      use
         @ref on_delete weak
     }
-    status     Status?       {
+    status        Status?       {
         @doc value  "is the status of the calculation, joined on retrieve."
         @go marshal omit
         @include

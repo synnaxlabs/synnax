@@ -156,7 +156,8 @@ class Client:
         :param expression: The Arc expression that computes each output sample.
         :param operations: The operations applied to the computed samples, in order.
         :param primary: The channel that the expression reads whose samples time the
-            output.
+            output. When given, the Core keeps it across saves and sets
+            ``primary_named``. When omitted, each save picks the primary again.
         :returns: The created calculation, or a list in input order for a sequence.
         :raises ValidationError: If an input gives both or neither of ``output`` and
             ``name``, if ``group`` or ``description`` is given with ``output``, if a

@@ -150,6 +150,11 @@ const calculationZSchema = z.object({
   /** primary is the channel that the expression reads whose samples time the output. */
   primary: zod.nullToUndefined(channel.keyZ),
   /**
+   * primaryNamed is true when a person named the primary. When false, each save picks
+   * the primary again.
+   */
+  primaryNamed: z.boolean().default(false),
+  /**
    * reads are the channels that the expression reads, as its last compile that
    * succeeded found them, or as the upgrade from v0.62 set them. A compile refuses a
    * bare name that reads a channel in a folder of reads.

@@ -1006,6 +1006,149 @@ var _ = Describe("Calculation", Ordered, func() {
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[float32](8, 16))
 			})
+
+			Specify("Primary switches to an input whose clock is behind", func(
+				ctx SpecContext,
+			) {
+				indexes := []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
+				bases := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					&indexes,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s + %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					func(calcs []channel.Channel) channel.Keys {
+						return channel.Keys{calcs[0].Key(), calcs[0].Index()}
+					},
+				)
+				defer cancel()
+				calc := calcs[0]
+				Expect(MustSucceed(creator.CalculationOf(ctx, calc.Key())).Primary).
+					To(Equal(new(bases[0].Key())))
+				// The clock of the second input is 1.5s behind the first.
+				write := func(second telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{
+							indexes[0].Key(),
+							bases[0].Key(),
+							indexes[1].Key(),
+							bases[1].Key(),
+						},
+						[]telem.Series{
+							telem.NewSeriesV(second * telem.SecondTS),
+							telem.NewSeriesV[float32](1),
+							telem.NewSeriesV(
+								second*telem.SecondTS - 1500*telem.MillisecondTS,
+							),
+							telem.NewSeriesV[float32](2),
+						},
+					))).To(BeTrue())
+				}
+				// writeBehind writes one sample of the second input at stamp.
+				writeBehind := func(stamp telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{indexes[1].Key(), bases[1].Key()},
+						[]telem.Series{
+							telem.NewSeriesV(stamp),
+							telem.NewSeriesV[float32](2),
+						},
+					))).To(BeTrue())
+				}
+				// stampsOf returns the output stamps of res, whose samples are all 3.
+				stampsOf := func(res framer.StreamerResponse) telem.Series {
+					GinkgoHelper()
+					values := res.Frame.Get(calc.Key()).Series[0]
+					for i := range int(values.Len()) {
+						Expect(values.ValueAt[float32](i)).To(Equal(float32(3)))
+					}
+					return res.Frame.Get(calc.Index()).Series[0]
+				}
+				// await receives outputs until one ends at stamp.
+				await := func(stamp telem.TimeStamp) {
+					GinkgoHelper()
+					for {
+						var res framer.StreamerResponse
+						Eventually(sOutlet.Outlet()).Should(Receive(&res))
+						stamps := stampsOf(res)
+						newest := stamps.ValueAt[telem.TimeStamp](int(stamps.Len()) - 1)
+						Expect(newest).To(BeNumerically("<=", stamp))
+						if newest == stamp {
+							return
+						}
+					}
+				}
+				second := telem.TimeStamp(10)
+				Eventually(func(g Gomega) {
+					write(second)
+					second++
+					g.Expect(sOutlet.Outlet()).To(Receive())
+				}).Should(Succeed())
+				write(second)
+				last := second * telem.SecondTS
+				await(last)
+				Expect(creator.Apply(
+					ctx,
+					calc.Key(),
+					calcsvc.NewSetAction(calcsvc.SetPayload{
+						Path:  []string{"primary"},
+						Value: bases[1].Key(),
+					}),
+				)).To(Succeed())
+				// Only the second input writes until the restarted calculation,
+				// now timed by it, outputs a sample. The old calculation outputs
+				// nothing for these writes, so the first output comes from the
+				// new one. The probes stay before the last output, which bounds
+				// the poll.
+				probe := last - 1500*telem.MillisecondTS
+				var behind, newest telem.TimeStamp
+				Eventually(func(g Gomega) {
+					probe += telem.MillisecondTS
+					if probe >= last-500*telem.MillisecondTS {
+						StopTrying("no output for a probe").Now()
+					}
+					writeBehind(probe)
+					var res framer.StreamerResponse
+					g.Expect(sOutlet.Outlet()).To(Receive(&res))
+					stamps := stampsOf(res)
+					behind = stamps.ValueAt[telem.TimeStamp](0)
+					newest = stamps.ValueAt[telem.TimeStamp](int(stamps.Len()) - 1)
+				}).WithTimeout(time.Minute).Should(Succeed())
+				Expect(behind).To(BeNumerically("<", last))
+				if newest < probe {
+					await(probe)
+				}
+				Expect(MustSucceed(channelGraph.Failed(ctx, calc.Key()))).To(BeFalse())
+				// The output keeps running on the new primary.
+				for range 3 {
+					second++
+					write(second)
+					await(second*telem.SecondTS - 1500*telem.MillisecondTS)
+				}
+			})
 		})
 
 		Describe("Nested Calculations", func() {

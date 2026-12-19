@@ -24,6 +24,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -274,7 +275,7 @@ var _ = Describe("Access", func() {
 					Where(calculation.MatchOutputs(c.Output)).
 					Entry(&stored).
 					Exec(ctx, node.DB)).To(Succeed())
-				Expect(calculation.Reduce(c, batches[0].Actions...)).To(Equal(stored))
+				Expect(reduceBatch(c, batches[0].Actions)).To(Equal(stored))
 			},
 			Entry("several sets of the expression", "net_several",
 				func(
@@ -365,10 +366,16 @@ var _ = Describe("Access", func() {
 			remove := calculation.NewRemoveAction(calculation.RemovePayload{
 				Key: "primary",
 			})
+			named := func(named bool) calculation.Action {
+				return calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary_named"},
+					Value: named,
+				})
+			}
 			Expect(apply(set(second.Key()))).
-				To(Equal([]calculation.Action{set(second.Key())}))
+				To(Equal([]calculation.Action{set(second.Key()), named(true)}))
 			Expect(apply(remove)).
-				To(Equal([]calculation.Action{remove, set(first.Key())}))
+				To(Equal([]calculation.Action{remove, set(first.Key()), named(false)}))
 			constant := calculation.NewSetExpressionAction(
 				calculation.SetExpressionPayload{Expression: "return 1.0"},
 			)
@@ -515,3 +522,26 @@ var _ = Describe("Access", func() {
 		})
 	})
 })
+
+// reduceBatch applies the actions of a broadcast batch to c, as a client does. A set of
+// primary_named, which only the Core writes, sets the flag.
+func reduceBatch(
+	c calculation.Calculation,
+	acts []calculation.Action,
+) (calculation.Calculation, error) {
+	for _, a := range acts {
+		if a.Set != nil && slices.Equal(a.Set.Path, []string{"primary_named"}) {
+			named, ok := a.Set.Value.(bool)
+			if !ok {
+				return c, errors.Newf("primary_named holds %T, not a bool", a.Set.Value)
+			}
+			c.PrimaryNamed = named
+			continue
+		}
+		var err error
+		if c, err = calculation.Reduce(c, a); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
+}

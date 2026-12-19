@@ -73,9 +73,10 @@ func (w Writer) channelWriter() channel.Writer {
 // record writes. It returns an error wrapping validate.ErrValidation when the
 // calculation is not valid or its output breaks that rule, and an error wrapping
 // query.ErrNotFound when the output does not exist. It fails as compile does, and sets
-// the data type of the output to the type of the expression. The commit broadcasts a
-// create action that holds the stored calculation, and to every reader of the output a
-// set of its calculated flag to true.
+// the data type of the output to the type of the expression. A primary that c holds is
+// named, and the Core picks one when c holds none. The commit broadcasts a create
+// action that holds the stored calculation, and to every reader of the output a set of
+// its calculated flag to true.
 func (w Writer) Create(ctx context.Context, c *Calculation) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -92,7 +93,8 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	if err != nil {
 		return err
 	}
-	if err = w.compile(ctx, output, c, c.Primary != nil); err != nil {
+	c.PrimaryNamed = c.Primary != nil
+	if err = w.compile(ctx, output, c, c.PrimaryNamed); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
@@ -237,12 +239,14 @@ func outputError(format string, ch channel.Channel) error {
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts: a set of the reads that the new expression changed, and a set of the
+// adds to acts: a set of the reads that the new expression changed, a set of the
 // primary that it picks when that is not the primary that acts leave, or a remove when
-// it picks none. A primary that an action sets is named, and the save fails on it as
-// compile does, even when it is the stored primary. Otherwise it picks when acts leave
-// no primary, one that the new expression no longer reads, or one with no clock beside
-// a read with one, and it attaches a Repick when the pick replaces a primary.
+// it picks none, and a set of primary_named when it changes. A primary that an action
+// sets is named, and the save fails on it as compile does, even when it is the stored
+// primary. An action that clears the primary makes it automatic. The save keeps a named
+// primary unless the new expression no longer reads it, or it has no clock beside a
+// read with one: then it picks, and the primary is automatic. It picks an automatic
+// primary on each save, and attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -265,9 +269,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	reduced := next.Primary
-	named := next.Primary != nil && slices.ContainsFunc(acts, func(a Action) bool {
-		return a.Set != nil && slices.Equal(a.Set.Path, []string{"primary"})
-	})
+	named := false
+	if setsPrimary(acts) {
+		next.PrimaryNamed = next.Primary != nil
+		named = next.PrimaryNamed
+	}
 	if err = w.compile(ctx, output, &next, named); err != nil {
 		return nil, err
 	}
@@ -297,6 +303,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			})
 		}
 	}
+	if next.PrimaryNamed != c.PrimaryNamed {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"primary_named"},
+			Value: next.PrimaryNamed,
+		}))
+	}
 	// The broadcast holds the fields that acts changed, then computed, as the sender
 	// applies them. The primary that the save picks is in computed, not in changes.
 	sent := next
@@ -306,6 +318,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
+}
+
+// setsPrimary returns true when an action of acts sets or removes the primary.
+func setsPrimary(acts []Action) bool {
+	return slices.ContainsFunc(acts, func(a Action) bool {
+		return (a.Set != nil && slices.Equal(a.Set.Path, []string{"primary"})) ||
+			(a.Remove != nil && len(a.Remove.Path) == 0 && a.Remove.Key == "primary")
+	})
 }
 
 // changes returns an action for each editable field that differs between c and next,
@@ -342,9 +362,10 @@ func primaryAction(primary *channel.Key) Action {
 // compile analyzes c as the calculation that writes output. It returns the analysis
 // error when the expression does not compile, and an error wrapping
 // validate.ErrValidation when the calculations the expression reads lead back to
-// output, or when setPrimary refuses the primary of c, which named marks as the user's.
-// It sets the data type of output to the type of the expression, the reads of c to the
-// channels the expression reads, and the primary of c as setPrimary does.
+// output, or when setPrimary refuses the primary of c, which named marks as one that
+// the request names. It sets the data type of output to the type of the expression, the
+// reads of c to the channels the expression reads, and the primary of c as setPrimary
+// does.
 func (w Writer) compile(
 	ctx context.Context,
 	output channel.Channel,
