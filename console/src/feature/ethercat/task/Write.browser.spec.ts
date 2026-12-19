@@ -560,6 +560,38 @@ describe("Write", () => {
     );
   });
 
+  it("should deploy after a failed deploy that created command indexes", async () => {
+    const second = { ...CONTROL_ENTRY, name: "Second", index: 0x7010 };
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: { inputs: [], outputs: [CONTROL_ENTRY, second] },
+    });
+    const cmdChannelName = uniqueName("ecat_cmd");
+    const render = async (secondName: string) =>
+      await renderWrite(
+        writeConfig([
+          {
+            ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+            cmdChannelName,
+          },
+          {
+            ...EtherCAT.Task.createEntryWriteChannel(slave.key, second),
+            cmdChannelName: secondName,
+          },
+        ]),
+      );
+    // The second command takes the name of the index of the first, which the deploy
+    // creates just before the commands.
+    const failed = await render(`${cmdChannelName}_cmd_time`);
+    await clickDeploy(failed.container);
+    await awaitStatus(failed.statuses, /already exists/);
+    failed.unmount();
+    const { container, draft } = await render(uniqueName("ecat_cmd"));
+    const deployed = await deployDraft(container, draft);
+    const cmd = await client.channels.retrieve(deployed.config.channels[0].cmdChannel);
+    expect(cmd.name).toBe(cmdChannelName);
+  });
+
   it("should show that the slaves of the task are on different networks", async () => {
     const slaveA = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),

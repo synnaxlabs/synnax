@@ -10,7 +10,7 @@
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
@@ -221,13 +221,21 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
         })),
       );
 
-      const cmdChannels = await client.channels.create(
-        cmdToCreate.map((ch, i) => ({
-          name: writeChannelNames(slave, ch).cmd,
-          dataType: entryDataType(ch),
-          index: cmdIndexes[i].key,
-        })),
-      );
+      // Left in place, the new indexes would take their names from a retry.
+      const cmdChannels = await client.channels
+        .create(
+          cmdToCreate.map((ch, i) => ({
+            name: writeChannelNames(slave, ch).cmd,
+            dataType: entryDataType(ch),
+            index: cmdIndexes[i].key,
+          })),
+        )
+        .catch(async (e: unknown) => {
+          await client.channels
+            .delete(cmdIndexes.map(({ key }) => key))
+            .catch(console.error);
+          throw errors.fromUnknown(e);
+        });
 
       cmdToCreate.forEach((ch, i) =>
         bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
