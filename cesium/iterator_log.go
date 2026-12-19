@@ -13,10 +13,12 @@ import (
 	"context"
 	"io"
 	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -333,6 +335,11 @@ type logCursor struct {
 	// or to a range more than one position away, sets it. Another seek keeps it as it
 	// was, since the iterator moves each step of a fixed span with a seek.
 	seeked bool
+	// err stops moves after a failed part read until SetBounds clears it.
+	err error
+	// records are the records of the key in part, the part that the cursor read last.
+	part    uint64
+	records []state.Segment
 }
 
 var _ domain.Ranges = (*logCursor)(nil)
@@ -347,6 +354,12 @@ func (c *logCursor) live() {
 // load loads the visible Channel of the key from the view. A data cursor moves its use
 // to the load that the Channel came from.
 func (c *logCursor) load() {
+	// An empty read returns no samples, so it must not fail on a damaged part. An index
+	// lookup of an empty range still needs its domain.
+	if !c.src.clock && c.bounds.Start == c.bounds.End {
+		c.ch = nil
+		return
+	}
 	v, nth := c.src.view, c.src.nth
 	ch, from, counted := v.channel(nth)
 	if !c.src.clock && (counted != c.counted || from != c.from) {
@@ -362,18 +375,53 @@ func (c *logCursor) load() {
 }
 
 // at moves the cursor to position pos, which is valid when it holds a range that
-// overlaps the bounds.
+// overlaps the bounds. A failed part read invalidates the cursor.
 func (c *logCursor) at(pos int) bool {
 	var r state.Range
 	c.valid = false
-	if c.ch != nil {
+	if c.ch != nil && c.err == nil {
 		r, c.valid = c.ch.At(pos)
 	}
 	c.valid = c.valid && r.TimeRange().OverlapsWith(c.bounds)
+	if c.valid && r.Segment.Part != 0 {
+		if r.Pointer, c.err = c.partPointer(&r); c.err != nil {
+			c.valid = false
+		}
+	}
 	if c.valid {
 		c.pos, c.cur = pos, r
 	}
 	return c.valid
+}
+
+// partPointer returns the pointer of r from the part that the tag of its segment names,
+// through the part cache.
+func (c *logCursor) partPointer(r *state.Range) (state.Pointer, error) {
+	key := c.src.view.keys[c.src.nth]
+	if c.part != r.Segment.Part {
+		segs, err := c.src.view.e.ckpt.Cache().Records(r.Segment.Part, key)
+		if err != nil {
+			return state.Pointer{}, err
+		}
+		c.part, c.records = r.Segment.Part, segs
+	}
+	segs := c.records
+	i := sort.Search(
+		len(segs),
+		func(i int) bool { return segs[i].ID >= r.Segment.ID },
+	)
+	if i == len(segs) || segs[i].ID != r.Segment.ID ||
+		r.Index >= segs[i].Pointers.Len() {
+		return state.Pointer{}, errors.Wrapf(
+			place.ErrCorrupt,
+			"part %d holds no pointer %d of segment %d of key %d",
+			r.Segment.Part,
+			r.Index,
+			r.Segment.ID,
+			key,
+		)
+	}
+	return segs[i].Pointers.At(r.Index), nil
 }
 
 // seek moves the cursor to position pos of the load that a seek just made. A seek that
@@ -392,7 +440,7 @@ func (c *logCursor) seek(pos int) bool {
 // SetBounds implements domain.Ranges.
 func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	c.live()
-	c.bounds, c.valid = bounds, false
+	c.bounds, c.valid, c.err = bounds, false, nil
 }
 
 // SeekLE implements domain.Ranges.
@@ -515,6 +563,12 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	return lr, nil
 }
 
+// Error implements domain.Ranges.
+func (c *logCursor) Error() error {
+	c.live()
+	return c.err
+}
+
 // Close implements domain.Ranges. Each range reader of c must close before it. The
 // Close of a data cursor releases its use of the view, and every use of the view after
 // the last data cursor of the view. It gives c back to the engine, so c must not be
@@ -533,9 +587,10 @@ func (c *logCursor) Close() error {
 		}
 		s.view.close()
 	}
+	err := c.err
 	*c = logCursor{}
 	e.cursors.Put(c)
-	return nil
+	return err
 }
 
 // logReader reads the bytes of one pointer from its segment file, through a handle that

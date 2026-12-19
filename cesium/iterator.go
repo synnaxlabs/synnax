@@ -521,6 +521,10 @@ func (i *Iterator) startChunks(
 		}
 		tr = tr.BoundBy(u.Bounds())
 		u.MoveTo(ctx, tr.Start)
+		if u.Error() != nil {
+			i.report(u)
+			continue
+		}
 		ends[j] = tr.End
 		last = max(last, tr.End)
 	}

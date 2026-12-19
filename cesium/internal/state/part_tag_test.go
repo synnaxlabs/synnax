@@ -56,6 +56,7 @@ var _ = Describe("Part tags", func() {
 		Expect(published).To(BeNumerically(">", initial))
 		Expect(MustBeOk(before.At(0)).Segment.Part).To(BeZero())
 		Expect(rangeOf().Segment.Part).To(Equal(uint64(7)))
+		Expect(rangeOf().Index).To(BeZero())
 	})
 
 	It("Should clear the tag of a segment whose record differs from its part's",
@@ -97,5 +98,15 @@ var _ = Describe("Part tags", func() {
 			pointer(1, 0, 10, 10, 0, 4, 1),
 			pointer(1, 2, 30, 30, 8, 4, 1),
 		}))
+	})
+
+	It("Should give the position of each pointer in its segment", func() {
+		Expect(s.Durable(11, []log.Record{&log.Tombstone{
+			Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
+		}})).To(Succeed())
+		MustSucceed(s.Snapshot())
+		ch := s.Channel(6)
+		Expect(MustBeOk(ch.At(0)).Index).To(Equal(0))
+		Expect(MustBeOk(ch.At(1)).Index).To(Equal(1))
 	})
 })

@@ -326,22 +326,27 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 		c.mu.spare = buf
 		c.mu.Unlock()
 	}()
-	if uint64(cap(buf.data)) < p.Length {
-		buf.data = make([]byte, p.Length)
+	// One extra byte distinguishes an exact file from a longer one without a Stat.
+	size := int(p.Length) + 1
+	if cap(buf.data) < size {
+		buf.data = make([]byte, size)
 	}
-	b := buf.data[:p.Length]
-	h, err := c.header(f, p, b[:sectorSize])
+	got, err := f.ReadAt(buf.data[:size], 0)
+	if err != nil && !bareEOF(err) {
+		return nil, err
+	}
+	if err == nil || got != size-1 {
+		return nil, p.mismatch()
+	}
+	b := buf.data[:got]
+	h, err := partFormat.checkFile(f, b, p.ID)
+	if errors.Is(err, ErrIncomplete) {
+		return nil, partFormat.corrupt("%s", err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err = twice(f, b[h.chunks:], h.chunks, func() error {
-		return partFormat.checkChunkTable(b, h)
-	}); err != nil {
-		return nil, err
-	}
-	if err = twice(f, b[bodyStart:h.chunks], bodyStart, func() error {
-		return partFormat.checkChunk(b, h, 0)
-	}); err != nil {
+	if err = p.check(h, c.db); err != nil {
 		return nil, err
 	}
 	secs, err := partFormat.sectionsOf(b[h.table:h.chunks], h)

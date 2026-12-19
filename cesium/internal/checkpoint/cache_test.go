@@ -130,6 +130,33 @@ var _ = Describe("Part cache", func() {
 				switchTo(2, wide(2, 1))
 			})
 
+			It("Should retry only the regions that fail their check", func() {
+				end := int64(len(fileBytes(fs, partFile)) - 1)
+				for _, off := range []int64{0, bodyStart, end} {
+					fs.Flip(off, 1)
+				}
+				fs.Flip(bodyStart-1, 0)
+				Expect(c.Cache().Records(1, 2)).To(HaveLen(1))
+				Expect(fs.Reads(bodyStart - 1)).To(Equal(1))
+				for _, off := range []int64{0, bodyStart, end} {
+					Expect(fs.Reads(off)).To(Equal(2))
+				}
+			})
+
+			DescribeTable("Should reject a length different from the head",
+				func(delta int64) {
+					b := fileBytes(fs, partFile)
+					f := MustSucceed(fs.Open(partFile, os.O_RDWR))
+					Expect(f.Truncate(int64(len(b)) + delta)).To(Succeed())
+					Expect(f.Close()).To(Succeed())
+					Expect(c.Cache().Records(1, 1)).Error().To(
+						MatchError(place.ErrCorrupt),
+					)
+				},
+				Entry("one byte short", int64(-1)),
+				Entry("one byte too long", int64(1)),
+			)
+
 			It("Should preserve a read failure joined to EOF on the head", func() {
 				fs.mu.Lock()
 				fs.onRead = func(name string, _ int64, _ int, err error) error {
@@ -145,8 +172,8 @@ var _ = Describe("Part cache", func() {
 			It("Should return a read failure joined to EOF without caching it", func() {
 				fs.mu.Lock()
 				fs.onRead = func(name string, _ int64, _ int, err error) error {
-					if name == partFile {
-						return errors.Join(io.EOF, errRead)
+					if name == partFile && errors.Is(err, io.EOF) {
+						return errors.Join(err, errRead)
 					}
 					return err
 				}

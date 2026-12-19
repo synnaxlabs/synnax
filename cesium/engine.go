@@ -508,6 +508,9 @@ type segmentHandles struct {
 	mu   sync.Mutex
 	idle []*segment.Handle
 	all  []*segment.Handle
+	// The arrays back idle and all for one handle, so a file with one reader at a time
+	// allocates no slice. A segmentHandles must not be copied.
+	idleArr, allArr [1]*segment.Handle
 }
 
 // take returns a handle of s that no read holds, and opens a new one through b when
@@ -562,6 +565,7 @@ func (e *engine) readHandles(key ChannelKey, id uint64) *segmentHandles {
 	}
 	if hs = segs[id]; hs == nil {
 		hs = &segmentHandles{name: segmentName(key, id)}
+		hs.idle, hs.all = hs.idleArr[:0], hs.allArr[:0]
 		segs[id] = hs
 	}
 	return hs
