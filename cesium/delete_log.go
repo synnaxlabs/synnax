@@ -594,8 +594,8 @@ func (db *DB) clocksLog(
 	return db.engine.unused(snap, clocks, gone), nil
 }
 
-// hiddenClocks returns each clock with no channel and no delete intent that is not one
-// of keys. The caller holds db.mu.
+// hiddenClocks returns each hidden clock (see hiddenClock) that is not one of keys. The
+// caller holds db.mu.
 func (db *DB) hiddenClocks(keys []ChannelKey) set.Set[ChannelKey] {
 	asked := set.New(keys...)
 	hidden := set.New[ChannelKey]()
