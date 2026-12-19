@@ -504,7 +504,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			if releaseLeased != nil {
 				releaseLeased()
 			}
-			return nil, storedCfg.timeOfError(err)
+			return nil, timeOfError(storedCfg.TimeOf, err)
 		}
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)

@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -34,8 +33,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // The control specs ran against Cesium writers before control moved to the framer.
@@ -111,14 +108,6 @@ func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *tes
 func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
 	return openTestDB(ctx, fsys, true, alamos.Instrumentation{})
-}
-
-// mustOpenLogDBWithLogs opens a test DB on the pointer log layout in memory, as
-// mustOpenLogDBOnFS does, and returns the warnings that its writers log.
-func mustOpenLogDBWithLogs(ctx context.Context) (*testDB, *observer.ObservedLogs) {
-	GinkgoHelper()
-	ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
-	return openTestDB(ctx, fs.NewMem(), true, ins), logs
 }
 
 func openTestDB(

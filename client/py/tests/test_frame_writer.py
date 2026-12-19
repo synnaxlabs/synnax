@@ -292,11 +292,14 @@ class TestTimeGroups:
             await w.write(derived.key, [3.0, 4.0])
             await w.commit()
         assert _times(client, derived) == [int(t) for t in stamps]
+        refused = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
+        )
         with pytest.raises(sy.ValidationError, match="takes its time from"):
             async with await client.open_async_writer(
-                stamps[0], derived.key, time_of=source.key
+                stamps[0], refused.key, time_of=source.key
             ) as w:
-                await w.write({"time": stamps, derived.key: [5.0, 6.0]})
+                await w.write({"time": stamps, refused.key: [5.0, 6.0]})
                 await w.commit()
 
     def test_one_channel_with_time(
