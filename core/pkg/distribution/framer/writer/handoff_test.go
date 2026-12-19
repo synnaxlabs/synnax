@@ -869,9 +869,13 @@ var _ = Describe("Writes across a handoff", func() {
 			GinkgoWriter.Printf("high close: %v\n", high.Close())
 			GinkgoWriter.Printf("low close: %v\n", low.Close())
 			GinkgoWriter.Printf("stored: %v\n", storedValues(ctx, db, keys[1]))
+			GinkgoWriter.Printf("reports: %d\n", len(reports))
 			Eventually(ctx, reports).Should(Receive(MatchError(
 				ContainSubstring("discontinuous"),
 			)))
+			for len(reports) > 0 {
+				GinkgoWriter.Printf("report: %v\n", <-reports)
+			}
 		},
 		Entry("that commits each write", true),
 		Entry("that commits once", false),
