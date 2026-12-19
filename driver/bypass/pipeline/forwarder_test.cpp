@@ -8676,7 +8676,7 @@ TEST(ForwarderTest, CopiesTheTimeOfAFrameIntoASpentFrame) {
         fr.writer = 7;
         const auto &copied = fr;
         ASSERT_NIL(forwarder.write(copied));
-        if (i == 2) ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+        if (i == 2) { ASSERT_EVENTUALLY_EQ(server->writes->size(), 3); }
     }
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->size(), 6);
