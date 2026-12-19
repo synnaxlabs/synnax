@@ -2157,17 +2157,30 @@ var _ = Describe("Repair", func() {
 				}))
 			})
 
-		It("Should refuse a part that fails its checks, and write nothing", func(
-			ctx SpecContext,
-		) {
-			parted(ctx, later(ctx))
-			breakCommits(1)
-			part[len(part)-1] ^= 0xFF
-			Expect(xfs.WriteFile(fs, partFile, part)).To(Succeed())
-			before := snapshotFS(fs)
-			Expect(repair(ctx, yes)).Error().To(MatchError(place.ErrCorrupt))
-			Expect(snapshotFS(fs)).To(Equal(before))
-		})
+		It(
+			"Should list a part that fails its checks, write nothing when declined, and "+
+				"once confirmed set aside the segments of the part",
+			func(ctx SpecContext) {
+				parted(ctx, later(ctx))
+				breakCommits(1)
+				part[len(part)-1] ^= 0xFF
+				Expect(xfs.WriteFile(fs, partFile, part)).To(Succeed())
+				before := snapshotFS(fs)
+				rep := MustSucceed(
+					repair(ctx, func(cesium.Report) bool { return false }),
+				)
+				Expect(rep.Repaired).To(BeFalse())
+				Expect(rep.BadParts).To(HaveLen(1))
+				Expect(rep.BadParts[0].Reason).ToNot(BeEmpty())
+				Expect(snapshotFS(fs)).To(Equal(before))
+				rep = MustSucceed(repair(ctx, yes))
+				Expect(rep.Repaired).To(BeTrue())
+				Expect(rep.Unrecovered).To(ContainElement(HaveField("Segment", seg)))
+				stamps, values := read(ctx)
+				Expect(stamps).To(Equal(seconds(20, 21, 22, 23, 24)))
+				Expect(values).To(Equal([]int64{20, 21, 22, 23, 24}))
+			},
+		)
 	})
 
 	It("Should give a writer after a repair alignments above each rebuilt range", func(
