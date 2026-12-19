@@ -730,6 +730,31 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							Consistently(updates).ShouldNot(Receive())
 						},
 					)
+
+					It(
+						"Should refuse the open of a channel that another writer holds as "+
+							"held",
+						func(ctx SpecContext) {
+							Expect(db.OpenWriter(ctx, storageConfig{
+								ControlSubject: control.Subject{
+									Key:  "other",
+									Name: "other",
+								},
+								Channels: []cesium.ChannelKey{key},
+								Start:    1 * telem.SecondTS,
+								Authorities: []control.Authority{
+									control.AuthorityAbsolute - 1,
+								},
+								ErrOnUnauthorized: new(true),
+							})).Error().To(SatisfyAll(
+								MatchError(control.ErrHeld),
+								MatchError(control.ErrUnauthorized),
+								MatchError(ContainSubstring(
+									"[other]<other> has no control authority - it is currently held by",
+								)),
+							))
+						},
+					)
 				})
 			})
 
