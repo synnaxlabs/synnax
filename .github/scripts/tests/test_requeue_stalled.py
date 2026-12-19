@@ -476,3 +476,38 @@ def test_main_prints_a_link_to_a_lost_pull_request(
         "Could not requeue #9065: it may be out of the merge queue. Check it and add "
         f"it again by hand. https://github.com/{REPO}/pull/9065\n"
     )
+
+
+def test_rerun_gates_skips_a_cancelled_relay() -> None:
+    rerun = Api()
+    cancelled = run(conclusion="cancelled")
+    assert rerun_gates(Api(cancelled), rerun, REPO, [UNGATED], NOW, last_sweep) == []
+    assert rerun.calls == []
+
+
+def test_main_reruns_with_the_rerun_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[tuple[list[str], str | None]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        env = kwargs["env"]
+        sent.append((cmd, None if env is None else env["GH_TOKEN"]))
+        return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+    def calls_each(read: Any, write: Any, rerun: Any, *_: Any) -> list[Any]:
+        read("r")
+        write("w")
+        rerun("x")
+        return []
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("RERUN_TOKEN", "rerun-token")
+    monkeypatch.setenv("GITHUB_RUN_ID", RUN_ID)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(requeue_stalled, "sweep", calls_each)
+    requeue_stalled.main()
+    assert sent[0][0][0].endswith("gh_api.sh")
+    assert [(cmd[-1], token) for cmd, token in sent] == [
+        ("r", None),
+        ("w", None),
+        ("x", "rerun-token"),
+    ]
