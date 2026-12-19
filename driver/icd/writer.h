@@ -148,8 +148,8 @@ public:
 
     /// @brief drops each command that waits for the first command of another field, so
     /// that its field goes back to the command before it, as a write whose payload
-    /// fails does. Call it when a write of fr goes through but fr fails elsewhere, such
-    /// as in the payload of another writer.
+    /// fails does. Call it when fr fails elsewhere, such as in the payload of another
+    /// writer, after a write of fr or in place of one.
     /// @param taken when not null, gets each dropped command of a channel with no
     /// command in fr. It keeps a command that it holds for a channel.
     void drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken = nullptr);

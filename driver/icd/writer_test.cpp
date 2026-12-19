@@ -447,6 +447,26 @@ TEST(Writer, DropEachCommandOfFirstPayload) {
     );
 }
 
+/// @brief it should give back no command of a channel in the frame of a failed payload,
+/// since a write of the frame again holds it.
+TEST(Writer, GiveBackNoCommandOfFrame) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    const auto fr = frame(
+        2,
+        x::telem::Series(1.0),
+        3,
+        x::telem::Series(std::vector{std::nan(""), 6.0})
+    );
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS(w.write(fr, fail, &taken).error, x::errors::VALIDATION);
+    EXPECT_TRUE(taken.empty());
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(7.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0))),
+        (std::vector<std::string>{"2,7"})
+    );
+}
+
 /// @brief it should drop each command that waits for the first command of another
 /// field, give back the ones of channels with no command in the frame, and keep the
 /// commands that a payload held.

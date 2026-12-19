@@ -215,7 +215,9 @@ common::Warning WriteTaskSink::held_warning() {
             ", then send the " + commands + " again if it did not. Until you send " +
             (one ? "it" : "them") + " again, the next request of " +
             (one ? "the endpoint" : "each endpoint") + " sends the earlier " +
-            commands + " on " + (one ? "this channel." : "these channels.")
+            commands + " on " +
+            (one ? "this channel, or the default of its field."
+                 : "these channels, or the defaults of their fields.")
         );
     }
     if (!waiting.empty())

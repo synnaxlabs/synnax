@@ -1924,7 +1924,8 @@ TEST(HTTPWriteTask, DropsEachCommandOfFirstMessage) {
         " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
         "the device and whether it ran the commands, then send the commands again if "
         "it did not. Until you send them again, the next request of each endpoint "
-        "sends the earlier commands on these channels."
+        "sends the earlier commands on these channels, or the defaults of their "
+        "fields."
     ));
     *t.answer = 200;
     const auto sent = t.bodies().size();
@@ -1970,7 +1971,8 @@ TEST(HTTPWriteTask, DropsEachCommandThatDeviceMayHaveRun) {
         " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
         "the device and whether it ran the commands, then send the commands again if "
         "it did not. Until you send them again, the next request of each endpoint "
-        "sends the earlier commands on these channels."
+        "sends the earlier commands on these channels, or the defaults of their "
+        "fields."
     )) << held.description;
     *t.answer = 200;
     const auto sent = t.bodies().size();
@@ -1998,7 +2000,8 @@ TEST(HTTPWriteTask, DropsLaterCommandsOfMessageThatDeviceMayHaveRun) {
         " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
         "the device and whether it ran the commands, then send the commands again if "
         "it did not. Until you send them again, the next request of each endpoint "
-        "sends the earlier commands on these channels."
+        "sends the earlier commands on these channels, or the defaults of their "
+        "fields."
     )) << t.sink->held_warning().description;
     *t.answer = 200;
     t.pump(6);
@@ -2335,7 +2338,7 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
         " The task stopped sending the last command on setpoint_1. Check the device "
         "and whether it ran the command, then send the command again if it did not. "
         "Until you send it again, the next request of the endpoint sends the earlier "
-        "command on this channel."
+        "command on this channel, or the default of its field."
     )) << dropped.description;
     ASSERT_TRUE(write_task.stop("stop", true));
 }
