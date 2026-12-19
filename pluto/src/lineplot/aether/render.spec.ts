@@ -47,8 +47,8 @@ const LIVE_TICK = TimeSpan.milliseconds(16);
 // The lines that join a live plot after its first line opened its index's stream.
 const JOINED_LINES = 10;
 // The tick labels of both axes, over a static day and over a live 10 minute window.
-const STATIC_LABELS = 14;
-const LIVE_LABELS = 18;
+const STATIC_LABELS = 16;
+const LIVE_LABELS = 20;
 
 // passes returns the pass records of a plot frame that draws the axes and the lines,
 // where the axes draw the given number of labels.

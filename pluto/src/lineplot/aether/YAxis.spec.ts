@@ -256,6 +256,85 @@ describe("YAxis", () => {
       expect(layout.children).toHaveLength(1);
       expect(m.xAxis.layout({ ...props, canvases: ["gl"] }).children).toHaveLength(3);
     });
+    describe("tick rounding", () => {
+      const ramp = (y: number[]): MountProps["lines"] => ({
+        ramp: { x: sourceSpec([0, 50]), y: sourceSpec(y) },
+      });
+
+      // ends returns the bounds of the axis in a frame of layout.
+      const ends = (layout: lineplot.YAxisLayout): bounds.Bounds => {
+        const toData = layout.scale.reverse();
+        return { lower: toData.pos(0), upper: toData.pos(1) };
+      };
+
+      it("should round the padded bounds out to the ticks it draws", () => {
+        const m = mount({ lines: ramp([3, 97]), axis: { autoBoundPadding: 0.1 } });
+        const layout = m.axis.layout(ctx(["lower2d"]));
+        expect(ends(layout).lower).toBeCloseTo(-20);
+        expect(ends(layout).upper).toBeCloseTo(120);
+        const ticks = layout.axis?.ticks ?? [];
+        expect(ticks.map((t) => t.label)).toEqual(
+          expect.arrayContaining(["-20", "120"]),
+        );
+        const positions = ticks.map((t) => t.position).sort((a, b) => a - b);
+        expect(positions[0]).toBeCloseTo(0);
+        expect(positions.at(-1)).toBeCloseTo(box.height(REGION));
+      });
+
+      it("should keep the bounds of a flat line on ticks", () => {
+        const m = mount({ lines: ramp([5, 5]) });
+        const layout = m.axis.layout(ctx(["lower2d"]));
+        expect(ends(layout).lower).toBeCloseTo(4);
+        expect(ends(layout).upper).toBeCloseTo(6);
+      });
+
+      it("should round the bounds of a flat line at a value between ticks", () => {
+        const m = mount({ lines: ramp([0.5, 0.5]) });
+        const layout = m.axis.layout(ctx(["lower2d"]));
+        expect(ends(layout).lower).toBeCloseTo(-0.6);
+        expect(ends(layout).upper).toBeCloseTo(1.6);
+      });
+
+      it("should keep the rounded bounds of a hold when the plot resizes", () => {
+        const m = mount({ lines: ramp([3, 97]), axis: { autoBoundPadding: 0.1 } });
+        const held = m.axis.layout(ctx(["lower2d"]));
+        m.axis.afterDraw(held);
+        const short = box.construct(0, 0, 800, 300);
+        const layout = m.axis.layout({ ...ctx(["lower2d"]), hold: true, plot: short });
+        expect(ends(layout).lower).toBeCloseTo(-20);
+        expect(ends(layout).upper).toBeCloseTo(120);
+      });
+
+      it("should keep a manual bound and round only the automatic one", () => {
+        const m = mount({
+          lines: ramp([3, 97]),
+          axis: { bounds: { lower: -3, upper: 500 }, manualBounds: { lower: true } },
+        });
+        const layout = m.axis.layout(ctx(["lower2d"]));
+        expect(ends(layout).lower).toBeCloseTo(-3);
+        expect(ends(layout).upper).toBeCloseTo(100);
+      });
+
+      it("should not round an axis with both bounds manual", () => {
+        const m = mount({
+          lines: ramp([3, 97]),
+          axis: {
+            bounds: { lower: -3.3, upper: 97.7 },
+            manualBounds: { lower: true, upper: true },
+          },
+        });
+        const layout = m.axis.layout(ctx(["lower2d"]));
+        expect(ends(layout).lower).toBeCloseTo(-3.3);
+        expect(ends(layout).upper).toBeCloseTo(97.7);
+      });
+
+      it("should not change the bounds it reports", () => {
+        const m = mount({ lines: ramp([3, 97]), axis: { autoBoundPadding: 0.1 } });
+        const b = m.axis.bounds(false, across(bounds.INFINITE));
+        expect(b.lower).toBeCloseTo(-6.4);
+        expect(b.upper).toBeCloseTo(106.4);
+      });
+    });
   });
 
   describe("frame", () => {
@@ -468,7 +547,7 @@ describe("YAxis", () => {
       frame(m, ["lower2d"]);
       m.setVisible("railed", false);
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
-        lower: 1,
+        lower: 0,
         upper: 100,
       });
     });
@@ -479,7 +558,7 @@ describe("YAxis", () => {
       m.setVisible("railed", false);
       m.axis.bounds(false, across(bounds.INFINITE));
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
-        lower: 1,
+        lower: 0,
         upper: 100,
       });
     });
@@ -490,7 +569,7 @@ describe("YAxis", () => {
       m.setVisible("railed", false);
       m.xAxis.layout(xCtx(["lower2d"]));
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
-        lower: 1,
+        lower: 0,
         upper: 100,
       });
     });
@@ -501,7 +580,7 @@ describe("YAxis", () => {
       m.setVisible("railed", false);
       frame(m, ["upper2d"]);
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
-        lower: 1,
+        lower: 0,
         upper: 100,
       });
     });
@@ -541,12 +620,12 @@ describe("YAxis", () => {
       y.setValue(seriesValue([1, 200]));
       frame(m, ["lower2d"], { hold: true });
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
-        lower: 1,
+        lower: 0,
         upper: 200,
       });
       y.setValue(seriesValue([1, 2]));
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
-        lower: 1,
+        lower: 0,
         upper: 200,
       });
     });

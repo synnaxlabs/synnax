@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
-import { scale, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { bounds, scale, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { axis } from "@/vis/axis";
@@ -560,5 +560,70 @@ describe("TimeTickFactory segments", () => {
     expect(create(1.5)).toEqual(
       factory.create({ decimalToDataScale: a.decimalToDataScale, size: 800 }),
     );
+  });
+});
+
+describe("niceBounds", () => {
+  const SIZE = 600;
+  const SPACING = 75;
+
+  it("should move each end out to a tick", () => {
+    expect(axis.niceBounds({ lower: -6.4, upper: 106.4 }, SIZE, SPACING)).toEqual({
+      lower: -20,
+      upper: 120,
+    });
+  });
+
+  it("should round a negative range with no float noise", () => {
+    const b = { lower: Math.fround(-0.0031), upper: Math.fround(-0.0012) };
+    expect(axis.niceBounds(b, SIZE, SPACING)).toEqual({
+      lower: -0.0032,
+      upper: -0.0012,
+    });
+  });
+
+  it("should round a range across zero with no float noise", () => {
+    const b = { lower: Math.fround(-0.3), upper: Math.fround(0.3) };
+    expect(axis.niceBounds(b, SIZE, SPACING)).toEqual({ lower: -0.4, upper: 0.4 });
+  });
+
+  it("should round a range of large values", () => {
+    expect(axis.niceBounds({ lower: 1e9, upper: 3.7e9 }, SIZE, SPACING)).toEqual({
+      lower: 1e9,
+      upper: 4e9,
+    });
+  });
+
+  it("should round to a coarser tick on a shorter axis", () => {
+    expect(axis.niceBounds({ lower: -6.4, upper: 106.4 }, 300, SPACING)).toEqual({
+      lower: -50,
+      upper: 150,
+    });
+  });
+
+  it("should keep the bounds of an axis with room for fewer than three ticks", () => {
+    expect(axis.niceBounds({ lower: -1, upper: 11 }, 100, SPACING)).toEqual({
+      lower: -1,
+      upper: 11,
+    });
+    expect(axis.niceBounds({ lower: 9, upper: 21 }, 200, SPACING)).toEqual({
+      lower: 9,
+      upper: 21,
+    });
+  });
+
+  it("should round on an axis with room for three ticks", () => {
+    expect(axis.niceBounds({ lower: -1, upper: 11 }, 225, SPACING)).toEqual({
+      lower: -5,
+      upper: 15,
+    });
+  });
+
+  it("should leave empty and infinite bounds as they are", () => {
+    expect(axis.niceBounds({ lower: 5, upper: 5 }, SIZE, SPACING)).toEqual({
+      lower: 5,
+      upper: 5,
+    });
+    expect(axis.niceBounds(bounds.INFINITE, SIZE, SPACING)).toEqual(bounds.INFINITE);
   });
 });
