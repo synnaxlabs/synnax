@@ -25,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -1091,6 +1092,128 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(wData.Close(ctx)).To(Succeed())
 								mustCommit(ctx, wIdx)
 								Expect(wIdx.Close(ctx)).To(Succeed())
+							},
+						)
+
+						It(
+							"Should store none of the samples that join an advanced region "+
+								"where the index does not stamp them, and report it once",
+							func(ctx SpecContext) {
+								var (
+									idx     = GenerateChannelKey()
+									data    = GenerateChannelKey()
+									reports = make(chan error, 4)
+								)
+								opts := []cesium.Option{cesium.WithErrorHandler(
+									func(err error) { reports <- err },
+								)}
+								dir := "advanced-pointer-log"
+								opts = append(opts, cesium.WithPointerLog())
+								adb := mustOpenDBOnFS(
+									ctx,
+									MustSucceed(fs.Sub(dir)),
+									opts...,
+								)
+								createWithIndex(ctx, adb, idx, data, telem.Int64T)
+
+								By(
+									"Filling the index and the data channel from a co-writer",
+								)
+								wBoth := MustSucceed(
+									adb.OpenWriter(ctx, cesium.WriterConfig{
+										Channels: []cesium.ChannelKey{idx, data},
+										Clock:    idx,
+										Start:    10 * telem.SecondTS,
+									}),
+								)
+								mustWrite(ctx, wBoth, telem.MultiFrame(
+									[]cesium.ChannelKey{idx, data},
+									[]telem.Series{
+										telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
+										telem.NewSeriesV[int64](1, 2, 3, 4, 5),
+									},
+								))
+								mustCommit(ctx, wBoth)
+
+								By(
+									"Joining the data channel's advanced region from a later start",
+								)
+								join := cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{data},
+									Clock:    idx,
+									Start:    13 * telem.SecondTS,
+								}
+								Expect(
+									adb.OpenWriter(ctx, join),
+								).Error().
+									To(SatisfyAll(
+										MatchError(validate.ErrValidation),
+										MatchError(
+											ContainSubstring(
+												"inside its stored data",
+											),
+										),
+									), "the framer, not Cesium, joins a second writer "+
+										"to the region")
+								Expect(wBoth.Close(ctx)).To(Succeed())
+							},
+						)
+						It(
+							"Should resolve a commit end from its own samples when joining a "+
+								"region at the stamps of its start",
+							func(ctx SpecContext) {
+								var (
+									idx  = GenerateChannelKey()
+									data = GenerateChannelKey()
+								)
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
+								open := func(
+									key cesium.ChannelKey,
+									start telem.TimeStamp,
+								) *cesium.Writer {
+									return MustSucceed(
+										db.OpenWriter(ctx, cesium.WriterConfig{
+											Channels: []cesium.ChannelKey{key},
+											Clock:    idx,
+											Start:    start * telem.SecondTS,
+										}),
+									)
+								}
+								dataFrame := func(values ...int64) cesium.Frame {
+									return telem.UnaryFrame(
+										data,
+										telem.NewSeriesV(values...),
+									)
+								}
+								wIdx := open(idx, 10)
+								mustWrite(ctx, wIdx, telem.UnaryFrame(
+									idx,
+									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+								))
+								Expect(
+									mustCommit(ctx, wIdx),
+								).To(Equal(15*telem.SecondTS + 1))
+								wFirst := open(data, 10)
+								mustWrite(ctx, wFirst, dataFrame(1, 2, 3))
+								Expect(
+									mustCommit(ctx, wFirst),
+								).To(Equal(12*telem.SecondTS + 1))
+								Expect(
+									db.OpenWriter(ctx, cesium.WriterConfig{
+										Channels: []cesium.ChannelKey{data},
+										Clock:    idx,
+										Start:    13 * telem.SecondTS,
+									}),
+								).Error().
+									To(SatisfyAll(
+										MatchError(claim.ErrHeld),
+										MatchError(ContainSubstring(
+											"reaches the claim of another writer",
+										)),
+									), "the framer, not Cesium, joins a second writer "+
+										"to the region")
+								Expect(wIdx.Close(ctx)).To(Succeed())
+								Expect(wFirst.Close(ctx)).To(Succeed())
 							},
 						)
 					})
@@ -2607,6 +2730,208 @@ var _ = Describe("Writer Behavior", func() {
 						})
 					})
 
+					Specify("With a commit after each write", func(ctx SpecContext) {
+						db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
+							cesium.WithFS(fs),
+							cesium.WithFileSizeCap(40*telem.Byte),
+							cesium.WithInstrumentation(PanicLogger()),
+						))
+						StartRun(db2.Run)
+
+						Expect(db2.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      index,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      basic,
+								Index:    index,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+
+						w := MustSucceed(db2.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{index, basic},
+							Clock:    index,
+							Start:    10 * telem.SecondTS,
+						}))
+
+						By("Writing data to the channel")
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{index, basic},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+								telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105),
+							},
+						))
+						mustCommit(ctx, w)
+
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{index, basic},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(20, 21, 22, 23, 24, 25, 26),
+								telem.NewSeriesV[int64](
+									200,
+									201,
+									202,
+									203,
+									204,
+									205,
+									206,
+								),
+							},
+						))
+						mustCommit(ctx, w)
+
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{index, basic},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(30, 31, 33),
+								telem.NewSeriesV[int64](300, 301, 303),
+							},
+						))
+						mustCommit(ctx, w)
+						Expect(w.Close(ctx)).To(Succeed())
+
+						By("Asserting that the data is correct", func() {
+							f := MustSucceed(
+								db2.Read(ctx, telem.TimeRangeMax, index, basic),
+							)
+							indexF := f.Get(index).Series
+							Expect(indexF).To(HaveLen(3))
+							Expect(
+								indexF[0].TimeRange,
+							).To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
+							Expect(
+								indexF[1].TimeRange,
+							).To(Equal((15*telem.SecondTS + 1).Range(26*telem.SecondTS + 1)))
+							Expect(
+								indexF[2].TimeRange,
+							).To(Equal((26*telem.SecondTS + 1).Range(33*telem.SecondTS + 1)))
+
+							basicF := f.Get(basic).Series
+							Expect(basicF).To(HaveLen(3))
+							Expect(
+								basicF[0].TimeRange,
+							).To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
+							Expect(
+								basicF[1].TimeRange,
+							).To(Equal((15*telem.SecondTS + 1).Range(26*telem.SecondTS + 1)))
+							Expect(
+								basicF[2].TimeRange,
+							).To(Equal((26*telem.SecondTS + 1).Range(33*telem.SecondTS + 1)))
+						})
+					})
+
+					Specify(
+						"With a commit after several writes",
+						func(ctx SpecContext) {
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
+								cesium.WithFS(fs),
+								cesium.WithFileSizeCap(40*telem.Byte),
+								cesium.WithInstrumentation(PanicLogger()),
+							))
+							StartRun(db2.Run)
+
+							Expect(db2.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      index,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      basic,
+									Index:    index,
+									DataType: telem.Int64T,
+								},
+							)).To(Succeed())
+
+							w := MustSucceed(db2.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{index, basic},
+								Clock:    index,
+								Start:    10 * telem.SecondTS,
+							}))
+
+							By("Writing data to the channel")
+							mustWrite(ctx, w, telem.MultiFrame(
+								[]cesium.ChannelKey{index, basic},
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+									telem.NewSeriesV[int64](
+										100,
+										101,
+										102,
+										103,
+										104,
+										105,
+									),
+								},
+							))
+
+							mustWrite(ctx, w, telem.MultiFrame(
+								[]cesium.ChannelKey{index, basic},
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(
+										20,
+										21,
+										22,
+										23,
+										24,
+										25,
+										26,
+									),
+									telem.NewSeriesV[int64](
+										200,
+										201,
+										202,
+										203,
+										204,
+										205,
+										206,
+									),
+								},
+							))
+
+							mustCommit(ctx, w)
+
+							mustWrite(ctx, w, telem.MultiFrame(
+								[]cesium.ChannelKey{index, basic},
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(30, 31, 33),
+									telem.NewSeriesV[int64](300, 301, 303),
+								},
+							))
+							mustCommit(ctx, w)
+							Expect(w.Close(ctx)).To(Succeed())
+
+							By("Asserting that the data is correct", func() {
+								f := MustSucceed(
+									db2.Read(ctx, telem.TimeRangeMax, index, basic),
+								)
+								indexF := f.Get(index).Series
+								Expect(indexF).To(HaveLen(2))
+								Expect(
+									indexF[0].TimeRange,
+								).To(Equal((10 * telem.SecondTS).Range(26*telem.SecondTS + 1)))
+								Expect(
+									indexF[1].TimeRange,
+								).To(Equal((26*telem.SecondTS + 1).Range(33*telem.SecondTS + 1)))
+
+								basicF := f.Get(basic).Series
+								Expect(basicF).To(HaveLen(2))
+								Expect(
+									basicF[0].TimeRange,
+								).To(Equal((10 * telem.SecondTS).Range(26*telem.SecondTS + 1)))
+								Expect(
+									basicF[1].TimeRange,
+								).To(Equal((26*telem.SecondTS + 1).Range(33*telem.SecondTS + 1)))
+							})
+						},
+					)
+
 					It(
 						"Should not break when committing after writes to some of the channels",
 						func(ctx SpecContext) {
@@ -2679,6 +3004,62 @@ var _ = Describe("Writer Behavior", func() {
 							))).To(Succeed())
 							MustSucceed(ws.Commit(ctx))
 							Expect(ws.Close(ctx)).To(Succeed())
+						},
+					)
+
+					It(
+						"Should stream one alignment per frame that never goes back "+
+							"when a writer rolls past the file cap",
+						func(ctx SpecContext) {
+							db2 = MustOpenContext(cesium.Open(ctx, "size-capped-db",
+								cesium.WithFS(fs),
+								cesium.WithFileSizeCap(40*telem.Byte),
+								cesium.WithInstrumentation(PanicLogger()),
+							))
+							StartRun(db2.Run)
+							Expect(db2.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      index,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      basic,
+									Index:    index,
+									DataType: telem.Int64T,
+								},
+							)).To(Succeed())
+							w := MustSucceed(db2.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{index, basic},
+								Clock:    index,
+								Start:    10 * telem.SecondTS,
+							}))
+							o := newAlignmentObserver()
+							ts := 10 * telem.SecondTS
+							for range 4 {
+								stamps := make([]telem.TimeStamp, 3)
+								ints := make([]int64, 3)
+								for j := range 3 {
+									stamps[j], ints[j] = ts, int64(ts/telem.SecondTS)
+									ts += telem.SecondTS
+								}
+								o.observe(mustWrite(ctx, w, telem.MultiFrame(
+									[]cesium.ChannelKey{index, basic},
+									[]telem.Series{
+										telem.NewSeriesV(stamps...),
+										telem.NewSeriesV(ints...),
+									},
+								)))
+								mustCommit(ctx, w)
+							}
+							Expect(o.paired).To(Equal(4))
+							Expect(w.Close(ctx)).To(Succeed())
+							Expect(
+								MustSucceed(db2.Read(ctx, telem.TimeRangeMax, basic)).
+									Count(),
+							).To(BeNumerically(">", 1),
+								"the file cap never sealed a segment")
 						},
 					)
 				})
@@ -4834,6 +5215,83 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 				Expect(stored.Series[i].TimeRange).To(Equal(series.TimeRange))
 				Expect(stored.Series[i].Len()).To(Equal(series.Len()))
 			}
+		},
+	)
+})
+
+var _ = Describe("Writer Commit on a shared claim", func() {
+	var (
+		db          *cesium.DB
+		index, data cesium.ChannelKey
+		// reports receives the errors that the writers of db report.
+		reports chan error
+	)
+	BeforeEach(func(ctx SpecContext) {
+		reports = make(chan error, 64)
+		db = mustOpenDBOnFS(
+			ctx,
+			fs.NewMem(),
+			cesium.WithErrorHandler(func(err error) { reports <- err }),
+		)
+		index, data = GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, index, data, telem.Int64T)
+	})
+	values := func(
+		ctx context.Context,
+		tr telem.TimeRange,
+		key cesium.ChannelKey,
+	) []int64 {
+		GinkgoHelper()
+		series := MustSucceed(db.Read(ctx, tr, key)).Get(key)
+		out := make([]int64, 0, series.Len())
+		for _, s := range series.Series {
+			out = append(out, s.Unmarshal[int64]()...)
+		}
+		return out
+	}
+	// dataAt opens a writer of the data channel alone from start.
+	dataAt := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{data},
+			Clock:    index,
+			Start:    start,
+		}))
+	}
+	dataFrame := func(values ...int64) cesium.Frame {
+		return telem.UnaryFrame(data, telem.NewSeriesV(values...))
+	}
+
+	It(
+		"Should store the samples that a commit of a writer of the data alone held, at a "+
+			"later commit after the index stamps them",
+		func(ctx SpecContext) {
+			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			w := dataAt(ctx, 10*telem.SecondTS)
+			mustWrite(ctx, w, dataFrame(1, 2, 3))
+			Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(12)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
+			Expect(clock.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(clock.Close(ctx)).To(Succeed())
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2, 3}))
 		},
 	)
 })
