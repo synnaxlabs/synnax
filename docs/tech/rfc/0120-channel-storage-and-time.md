@@ -1080,12 +1080,17 @@ field of its typed device in a new schema version:
    lacks in the same transaction. An injected proposer per integration gives names (the
    port) and a folder (named after the device).
 4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
-   unique across device types through the shared unique space of RFC 0119 §4.1. A device
-   path (`dev1.ai_0`) is computed, never stored, and accepted by search, pickers, and
-   client lookups, through a resolver that each integration injects at the API layer. A
-   string that matches a channel path and a device path of two channels fails an exact
-   lookup and names both, so a new device named like a channel folder can break a lookup
-   that worked.
+   unique across device types within a project's path space: the project's own devices
+   and the Core-wide ones. Two projects may each hold a device named `mod1`, and a
+   Core-wide device's name is taken in every project. Today every device is Core-wide.
+   Rejected: names unique across the Core, which refuse a fleet of identical stands on
+   one Core that each want `mod1`. A device path (`dev1.ai_0`) is computed, never
+   stored, resolves inside its project's path space, and is accepted by search, pickers,
+   and client lookups, through a resolver that each integration injects at the API
+   layer. A search across the Core shows the project beside each result. A string that
+   matches a channel path and a device path of two channels fails an exact lookup and
+   names both, so a new device named like a channel folder can break a lookup that
+   worked.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):
@@ -1269,7 +1274,7 @@ Each rule closes a way to pair data with the wrong stamps and give no error.
 | Name proposers                                                | each integration, injected into the task service                     | channel and group services                         | load-time registration                                      |
 | Port to channel link                                          | the typed device (RFC 0081)                                          | the channel key type                               | the task config                                             |
 | Device path resolver                                          | each integration, injected at the API layer                          | its device package, channel paths                  | the channel service                                         |
-| Device name uniqueness                                        | the shared unique space of RFC 0119 §4.1                             | Gorp                                               | a check across tables in a service                          |
+| Device name uniqueness                                        | one unique index over each project's path space                      | Gorp                                               | a check across tables in a service                          |
 | The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last step of its chain    | Gorp, Cesium's `Keys`                              | outlive the data of its key; show in an API or search       |
 
 One shallow package changes. `core/pkg/storage/ts`, which held only Cesium aliases, is
