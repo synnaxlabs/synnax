@@ -2275,6 +2275,9 @@ var _ = Describe("Iterator read failures", func() {
 		logs           *observer.ObservedLogs
 		idx, good, bad cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, mem, logs = nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
 		ins, observed := ObservedInstrumentation(zapcore.ErrorLevel)
@@ -2598,6 +2601,152 @@ var _ = Describe("Reads from the view", func() {
 				Expect(i.Valid()).To(BeFalse())
 				Expect(read(ctx, i, data, span, prev)).To(Equal(expected))
 			}, entries)
+		})
+	}
+})
+
+var _ = Describe("Reads that a commit races", func() {
+	const s = telem.SecondTS
+	layouts := []struct {
+		name string
+		opts []cesium.Option
+	}{
+		{name: "the old layout"},
+		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
+	}
+	for _, layout := range layouts {
+		Context("On "+layout.name, func() {
+			var (
+				db          *cesium.DB
+				index, data cesium.ChannelKey
+			)
+			BeforeEach(func(ctx SpecContext) {
+				// A chunk of a read in one call holds three samples.
+				db = mustOpenDBOnFS(
+					ctx,
+					fs.NewMem(),
+					append(slices.Clone(layout.opts), cesium.WithChunkSize(3))...,
+				)
+				index, data = GenerateChannelKey(), GenerateChannelKey()
+				createWithIndex(ctx, db, index, data, telem.Int64T)
+			})
+			// seconds returns the seconds from first up to end.
+			seconds := func(first, end int64) []int64 {
+				out := make([]int64, 0, end-first)
+				for sec := first; sec < end; sec++ {
+					out = append(out, sec)
+				}
+				return out
+			}
+			open := func(ctx context.Context, start int64) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{index, data},
+					Clock:    index,
+					Start:    telem.TimeStamp(start) * s,
+				}))
+			}
+			// commit writes the stamps of the seconds from first up to end to w, with
+			// each second as the value of data, and commits them.
+			commit := func(ctx context.Context, w *cesium.Writer, first, end int64) {
+				GinkgoHelper()
+				values := seconds(first, end)
+				stamps := make([]telem.TimeStamp, len(values))
+				for n, sec := range values {
+					stamps[n] = telem.TimeStamp(sec)
+				}
+				mustWrite(ctx, w, telem.MultiFrame(
+					[]cesium.ChannelKey{index, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(stamps...),
+						telem.NewSeries(values),
+					},
+				))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			// write writes and commits the seconds from first up to end with a writer
+			// of its own.
+			write := func(ctx context.Context, first, end int64) {
+				GinkgoHelper()
+				w := open(ctx, first)
+				commit(ctx, w, first, end)
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			// read reads the 40 s from the first sample in one call, or back from the
+			// last one when back is true. It runs at after its first chunk, and returns
+			// the values of data that it read in time order.
+			read := func(ctx context.Context, back bool, at func()) []int64 {
+				GinkgoHelper()
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: []cesium.ChannelKey{data},
+				}))
+				var (
+					out   []int64
+					first = true
+				)
+				emit := func(fr cesium.Frame) error {
+					for _, se := range fr.Get(data).Series {
+						out = append(out, se.Unmarshal[int64]()...)
+					}
+					if first {
+						first = false
+						at()
+					}
+					return nil
+				}
+				if back {
+					Expect(i.SeekLast(ctx)).To(BeTrue())
+					Expect(i.PrevChunks(ctx, 40*telem.Second, emit)).To(BeTrue())
+					slices.Sort(out)
+					return out
+				}
+				Expect(i.SeekFirst(ctx)).To(BeTrue())
+				Expect(i.NextChunks(ctx, 40*telem.Second, emit)).To(BeTrue())
+				return out
+			}
+
+			It("Should read the samples that another writer commits after the read "+
+				"during a call", func(ctx SpecContext) {
+				write(ctx, 10, 20)
+				Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
+					To(Equal(seconds(10, 30)))
+			})
+
+			It("Should read the samples that the writer of the last range commits "+
+				"during a call", func(ctx SpecContext) {
+				w := open(ctx, 10)
+				commit(ctx, w, 10, 20)
+				Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
+					To(Equal(seconds(10, 30)))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
+			It("Should read the samples that another writer commits into a gap before "+
+				"a later range during a call", func(ctx SpecContext) {
+				write(ctx, 10, 20)
+				write(ctx, 40, 50)
+				Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
+					To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
+			})
+
+			It("Should read the samples that the writer of a range before a gap "+
+				"commits during a call", func(ctx SpecContext) {
+				write(ctx, 40, 50)
+				w := open(ctx, 10)
+				commit(ctx, w, 10, 20)
+				Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
+					To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
+			It("Should read the samples that another writer commits into a gap after "+
+				"an earlier range during a backward call", func(ctx SpecContext) {
+				write(ctx, 10, 20)
+				write(ctx, 40, 50)
+				Expect(read(ctx, true, func() { write(ctx, 20, 30) })).
+					To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
+			})
 		})
 	}
 })

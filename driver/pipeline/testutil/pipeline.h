@@ -19,12 +19,17 @@
 #include <mutex>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline::testutil {
 /// @brief the steady clock plus an offset that a spec moves ahead, so that a command

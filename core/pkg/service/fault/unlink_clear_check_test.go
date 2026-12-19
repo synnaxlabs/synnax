@@ -109,6 +109,8 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 			}
 			return n
 		}
+		// id is the identity of the database, from the open that made it.
+		var id uint64
 		// open starts a fault reporter and a DB on fs, binds the reporter once the DB
 		// runs, as the Core does, and returns the DB and a stop of both.
 		open := func(fs xfs.FS) (*cesium.DB, func()) {
@@ -122,7 +124,9 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(8<<20),
 				cesium.WithErrorHandler(reporter.Handle),
+				cesium.WithIdentity(id),
 			))
+			id = db.Identity().DB
 			stopDB := StartRun(db.Run)
 			reporter.Bind(store.db, store.statuses)
 			return db, func() {

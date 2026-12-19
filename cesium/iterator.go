@@ -262,7 +262,7 @@ func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	}
 	i.err = nil
 	i.frame = Frame{}
-	i.reset()
+	i.reset(true)
 	for _, u := range i.internal {
 		u.SetBounds(bounds)
 	}
@@ -292,12 +292,13 @@ func (i *Iterator) Close() error {
 }
 
 // reset starts a step of the read: it resets the cache and makes each view load again
-// at its next seek, since writes can change the state between steps.
-func (i *Iterator) reset() {
+// at its next seek, since writes can change the state between steps. With seek, each
+// view also retries the part reads that failed.
+func (i *Iterator) reset(seek bool) {
 	i.cache.Reset()
 	for _, c := range i.clocks {
 		c.live()
-		c.view.stale()
+		c.view.reset(seek)
 	}
 }
 
@@ -314,7 +315,7 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 		defer g.exit()
 	}
 	i.frame = Frame{}
-	i.reset()
+	i.reset(true)
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -352,7 +353,7 @@ func (i *Iterator) read(
 	emit func(Frame, bool) error,
 ) (bool, error) {
 	i.frame = Frame{}
-	i.reset()
+	i.reset(false)
 	i.stamps.Reset()
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
@@ -406,7 +407,7 @@ func (i *Iterator) readInChunks(
 		probed = make(set.Set[channel.Key], len(i.internal))
 	)
 	for {
-		i.reset()
+		i.reset(false)
 		i.stamps.Reset()
 		n := i.share()
 		end := last
@@ -521,6 +522,10 @@ func (i *Iterator) startChunks(
 		}
 		tr = tr.BoundBy(u.Bounds())
 		u.MoveTo(ctx, tr.Start)
+		if u.Error() != nil {
+			i.report(u)
+			continue
+		}
 		ends[j] = tr.End
 		last = max(last, tr.End)
 	}

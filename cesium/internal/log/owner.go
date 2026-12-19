@@ -222,7 +222,6 @@ type Log struct {
 	size int64
 	gen  uint64
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		queue   []pending
@@ -315,7 +314,6 @@ func newLog(cfg Config) (*Log, error) {
 		cfg:     cfg,
 		gen:     cfg.Generation,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		seq:     cfg.Sequence,
 		prevCRC: cfg.PrevCRC,
@@ -478,7 +476,6 @@ func (l *Log) signal() {
 // close of the file. A failed sync fails the log, whose queued and later entries fail
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
-	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
 	var after <-chan struct{}
 	done := ctx.Done()
@@ -499,9 +496,6 @@ func (l *Log) Run(ctx context.Context) error {
 		}
 	}
 }
-
-// Done returns a channel that closes once Run returns.
-func (l *Log) Done() <-chan struct{} { return l.exit }
 
 // run is one step of the owner: it writes the queued entries, then a switch that a
 // Switch asked for and a mark when the log is idle, or the last mark.
@@ -683,10 +677,14 @@ func (l *Log) writeFrame(start int64) error {
 }
 
 // mark writes and syncs a frame with no entry at the next block boundary, which
-// confirms every frame before it.
+// confirms every frame before it. It writes nothing when a recovery entry took the last
+// block of the log.
 func (l *Log) mark(clean bool) {
 	l.frame = Frame{Sequence: l.seq, PrevCRC: l.prevCRC, Clean: clean}
 	start := (l.lastEnd + BlockSize - 1) &^ (BlockSize - 1)
+	if start+int64(l.frame.Size()) > l.size {
+		return
+	}
 	if err := l.writeFrame(start); err == nil {
 		l.markDue = false
 	}

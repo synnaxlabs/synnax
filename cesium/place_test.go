@@ -43,6 +43,9 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		clock, ints, texts cesium.ChannelKey
 	)
 	BeforeEach(func() {
+		DeferCleanup(func() { disk = nil })
+	})
+	BeforeEach(func() {
 		disk = WrapFaultyFS(fs.NewMem())
 		clock, ints, texts = GenerateChannelKey(),
 			GenerateChannelKey(),

@@ -170,6 +170,53 @@ class TestAutoMerge:
         assert decision == "::notice::unchanged: the pull request is in a stack"
         assert calls == []
 
+    def test_leaves_a_pull_request_stacked_after_the_stack_read(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should succeed with a notice when the pull request joins a stack between the
+        stack read and the call that turns auto-merge on."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.fail(
+            "pr merge",
+            "GraphQL: Auto-merge is not supported for stacked pull requests. "
+            "(enablePullRequestAutoMerge)",
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode == 0
+        assert out.stdout.strip() == (
+            "::notice::unchanged: the pull request is in a stack"
+        )
+
+    @pytest.mark.parametrize(
+        ("now", "code", "decision"),
+        [
+            ("feature", 0, "::notice::unchanged: the base changed to feature"),
+            ("main", 1, ""),
+        ],
+    )
+    def test_reads_the_base_again_when_github_finds_no_branch_rules(
+        self, gh: FakeGH, env: dict[str, str], now: str, code: int, decision: str
+    ) -> None:
+        """Should succeed with a notice only when the base changed from main between
+        the read and the call that turns auto-merge on."""
+        gh.serve("api graphql", queue(None))
+        gh.serve_each(
+            "api */pulls/7", pull(["review/bot"]), pull(["review/bot"], base=now)
+        )
+        gh.fail(
+            "pr merge",
+            "GraphQL: Pull request Protected branch rules not configured for this "
+            "branch (enablePullRequestAutoMerge)",
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode == code
+        assert out.stdout.strip() == decision
+
     def test_fails_when_the_stack_cannot_be_read(
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:

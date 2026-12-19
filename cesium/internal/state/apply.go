@@ -65,7 +65,20 @@ type core struct {
 	// stretches holds the stretch that the clean close of the last writer session of
 	// each clock kept, in memory only. A Drop of the clock clears it.
 	stretches map[uint32]Stretch
+	// generation is the generation of the log that holds the records that the core
+	// applies, or of the head that Open loaded for replayed records. It stamps each
+	// kill.
+	generation uint64
+	// dropKills holds the kills of the keys that a Drop took out of the state.
+	dropKills []Kill
+	// parted is the generation of the head of the last Parted, or 0 before the first.
+	parted uint64
+	// parts holds the parts of the last head that Open or Parted gave.
+	parts atomic.Pointer[[]Part]
 }
+
+// headParts returns the parts of the last head that Open or Parted gave.
+func (c *core) headParts() []Part { return *c.parts.Load() }
 
 func newCore(cfg Config) *core {
 	return &core{
@@ -90,10 +103,11 @@ func (c *core) channel(key uint32) *keyEntry {
 	ch, ok := c.channels[key]
 	if !ok {
 		ch = &keyEntry{
-			key:     key,
-			count:   c.count,
-			visSpan: noSpan(),
-			durSpan: noSpan(),
+			key:        key,
+			count:      c.count,
+			visSpan:    noSpan(),
+			durSpan:    noSpan(),
+			partedLast: telem.TimeStampMin,
 		}
 		c.channels[key] = ch
 		c.keysChanged = true
@@ -192,6 +206,9 @@ func (c *core) create(r *log.Create) error {
 	case !c.versions.Contains(r.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
 			r.Segment, r.Version)
+	case r.Version == 0:
+		return refuse("create of segment %d of version 0, which only a conversion "+
+			"makes", r.Segment)
 	case s != nil && (s.key != r.Key || s.vis.Clock != r.Clock ||
 		s.vis.Version != r.Version || s.vis.DataType != r.DataType):
 		return refuse("create of segment %d differs from the segment it names",
@@ -256,7 +273,7 @@ func (c *core) commit(r *log.Commit) error {
 		if err != nil {
 			return err
 		}
-		if p, ok := c.channels[s.key].overlaps(first, last, true); ok {
+		if p, ok := c.channels[s.key].overlaps(first, last, true, nil); ok {
 			return refuse(
 				"commit of key %d from %d to %d overlaps its pointer from %d "+
 					"to %d",
@@ -321,16 +338,27 @@ func (c *core) bury(s *segEntry) {
 	ch := c.channels[s.key]
 	ch.remove(s)
 	c.removeSegment(s)
-	c.addDead(Dead{Segment: s.vis.ID, Key: s.key, Sequence: c.sequence + 1})
+	c.addDead(Dead{
+		Segment:  s.vis.ID,
+		Key:      s.key,
+		File:     s.vis.File,
+		Sequence: c.sequence + 1,
+	})
 	ch.publish()
 }
 
 // addDead gives d to OnDead with the publish count at the end of this request, in which
 // the caller takes the segment out of what readers see.
 func (c *core) addDead(d Dead) {
-	c.count.begin()
-	d.Count = c.count.n.Load() + 1
+	d.Count = c.endCount()
 	c.dead = append(c.dead, d)
+}
+
+// endCount opens the publish count of this request, and returns the count at its end,
+// from which no Load sees what the request takes out of the published state.
+func (c *core) endCount() uint64 {
+	c.count.begin()
+	return c.count.n.Load() + 1
 }
 
 func (c *core) drop(key uint32) error {
@@ -343,11 +371,20 @@ func (c *core) drop(key uint32) error {
 	c.dropped[key] = c.drops.Add(1)
 	delete(c.stretches, key)
 	if ch, ok := c.channels[key]; ok {
+		c.dropKills = append(
+			c.dropKills,
+			Kill{Key: key, All: true, Generation: c.generation},
+		)
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.
 		for _, s := range ch.segs {
 			c.removeSegment(s)
-			c.addDead(Dead{Segment: s.vis.ID, Key: key, Sequence: c.sequence + 1})
+			c.addDead(Dead{
+				Segment:  s.vis.ID,
+				Key:      key,
+				File:     s.vis.File,
+				Sequence: c.sequence + 1,
+			})
 		}
 		delete(c.channels, key)
 		c.count.begin()

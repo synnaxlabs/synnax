@@ -10,7 +10,6 @@
 package server_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -145,70 +144,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
-			b := createServer(ctx, func(s *server.Server) { s.Name = "b" })
-			a := createServer(ctx, func(s *server.Server) { s.Name = "a" })
-			grantRetrieve(ctx)
-			byName := func(descending bool, after *apiserver.Cursor) []server.Key {
-				GinkgoHelper()
-				res := MustSucceed(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apiserver.RetrieveRequest{
-						Where: &server.Where{
-							Key: &filter.Set[server.Key]{
-								In: []server.Key{a.Key, b.Key},
-							},
-						},
-						After: after,
-						Order: &apiserver.Order{
-							Field:      apiserver.OrderFieldName,
-							Descending: descending,
-						},
-					},
-				))
-				return lo.Map(
-					res.Servers,
-					func(e server.Server, _ int) server.Key { return e.Key },
-				)
-			}
-			Expect(byName(false, nil)).To(Equal([]server.Key{a.Key, b.Key}))
-			Expect(byName(true, nil)).To(Equal([]server.Key{b.Key, a.Key}))
-			pastA := &apiserver.Cursor{Key: a.Key, Name: &a.Name}
-			Expect(byName(false, pastA)).To(Equal([]server.Key{b.Key}))
-			pastB := &apiserver.Cursor{Key: b.Key, Name: &b.Name}
-			Expect(byName(true, pastB)).To(Equal([]server.Key{a.Key}))
-		})
-
-		DescribeTable("Should reject an ordered request",
-			func(ctx SpecContext, req apiserver.RetrieveRequest, message string) {
-				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
-					BeAssignableToTypeOf(validate.PathError{}),
-					MatchError(message),
-				))
-			},
-			Entry(
-				"that resumes an order by name without a name",
-				apiserver.RetrieveRequest{
-					Order: &apiserver.Order{Field: apiserver.OrderFieldName},
-					After: &apiserver.Cursor{Key: uuid.New()},
-				},
-				"after.name: is required to resume an order by name: validation error",
-			),
-			Entry(
-				"that sorts a search",
-				apiserver.RetrieveRequest{
-					SearchTerm: "a",
-					Order:      &apiserver.Order{Field: apiserver.OrderFieldName},
-				},
-				"order: a search sorts by relevance: validation error",
-			),
-			Entry(
-				"that sorts by an unknown field",
-				apiserver.RetrieveRequest{Order: &apiserver.Order{Field: "color"}},
-				`order.field: "color" is not a field to sort by: validation error`,
-			),
-		)
-
 		It("Should reject a named server when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -358,64 +293,46 @@ var _ = Describe("Service", func() {
 			Expect(res.Servers).To(BeEmpty())
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []server.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(prefix, func(name string) server.Key {
+		testutil.DescribeNameOrder(func() testutil.NameOrder[server.Key] {
+			return testutil.NameOrder[server.Key]{
+				Create: func(ctx SpecContext, name string) server.Key {
 					return createServer(
 						ctx,
 						func(s *server.Server) { s.Name = name },
 					).Key
-				})
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apiserver.Order) []server.Key {
-				GinkgoHelper()
-				var (
-					keys  []server.Key
-					after *apiserver.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apiserver.RetrieveRequest{
-							Where: &server.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Servers) == 0 {
-						return keys
-					}
-					last := res.Servers[len(res.Servers)-1]
-					keys = append(keys, last.Key)
-					after = &apiserver.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			DescribeTable(
-				"Should page by name, ignoring case",
-				func(ctx SpecContext, descending bool) {
-					order := apiserver.Order{
-						Field:      apiserver.OrderFieldName,
-						Descending: descending,
-					}
-					expected := slices.Clone(byName)
-					if descending {
-						slices.Reverse(expected)
-					}
-					Expect(page(ctx, order)).To(Equal(expected))
 				},
-				Entry("ascending", false),
-				Entry("descending", true),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[server.Key],
+				) ([]testutil.Named[server.Key], error) {
+					req := apiserver.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &server.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apiserver.Order{
+							Field:      apiserver.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apiserver.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[server.Key], len(res.Servers))
+					for i, e := range res.Servers {
+						named[i] = testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 

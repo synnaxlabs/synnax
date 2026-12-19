@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// partName returns the filename of the part id.
-func partName(id uint64) string { return fmt.Sprintf("%016x.part", id) }
+// PartName returns the filename of the part id.
+func PartName(id uint64) string { return fmt.Sprintf("%016x.part", id) }
 
 // encodePart returns the bytes of the part id that the switch of generation writes in
 // database db, which holds channels, and the record of it that a head holds.
@@ -53,6 +53,6 @@ func writePart(
 	channels []channel,
 ) (part, error) {
 	b, p := encodePart(db, id, generation, channels)
-	_, err := writeFile(fs, partName(id), b)
+	_, err := writeFile(fs, PartName(id), b)
 	return p, err
 }

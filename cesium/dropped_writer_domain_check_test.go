@@ -33,6 +33,9 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				mu      sync.Mutex
 				handled []error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db = nil })
+			})
 			reports := func() []error {
 				mu.Lock()
 				defer mu.Unlock()
@@ -64,6 +67,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(opened.Close(ctx)).To(Succeed()) },
 				)
+				StartRun(opened.Run)
 				db = opened
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			}

@@ -5879,6 +5879,9 @@ var _ = Describe("Writer commit order", func() {
 			// persistErr, when set, fails each pointer persist it returns an error for.
 			persistErr func() error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, onPersist, persistErr = nil, nil, nil })
+		})
 
 		BeforeEach(func(ctx SpecContext) {
 			indexKey, dataKey = GenerateChannelKey(), GenerateChannelKey()
@@ -6203,6 +6206,9 @@ var _ = Describe("Writer commit at the stamp of its last commit", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
@@ -6279,6 +6285,9 @@ var _ = Describe("Writer commit over another writer's commit", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	create := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
@@ -6377,6 +6386,9 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		// reports receives the errors that the writers of db report.
 		reports chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, reports = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		reports = make(chan error, 64)
 		db = mustOpenDBOnFS(
@@ -7230,6 +7242,9 @@ var _ = Describe("Writer commit of the samples that a closed holder handed", fun
 				clock, data cesium.ChannelKey
 				reports     chan error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, reports = nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				reports = make(chan error, 64)
 				db = mustOpenDBOnFS(
@@ -7393,6 +7408,9 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		// write order.
 		streamed []telem.AlignmentBounds
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	setup := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
@@ -7746,6 +7764,9 @@ var _ = Describe("Writer Close without its clock", func() {
 		// reports receives the errors that the writers of db report.
 		reports chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, reports = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		reports = make(chan error, 16)
 		db = mustOpenDBOnFS(
