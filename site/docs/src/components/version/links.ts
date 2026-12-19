@@ -23,12 +23,26 @@ export const track = (selector: string): void => {
   });
   // The tab sync changes the query with no page load, so a link updates on use too,
   // including the context menu that opens or copies it.
-  const use = ({ target }: Event): void => {
-    const link =
-      target instanceof Element ? target.closest<HTMLAnchorElement>(selector) : null;
+  const find = ({ target }: Event): HTMLAnchorElement | null =>
+    target instanceof Element ? target.closest<HTMLAnchorElement>(selector) : null;
+  const use = (event: Event): void => {
+    const link = find(event);
     if (link != null) follow(link);
   };
   document.addEventListener("click", use, true);
   document.addEventListener("auxclick", use, true);
   document.addEventListener("contextmenu", use, true);
+  // A browser fills the drag data from the old URL before `dragstart`, so the handler
+  // writes the new URL into it.
+  document.addEventListener(
+    "dragstart",
+    (event) => {
+      const link = find(event);
+      if (link == null) return;
+      follow(link);
+      event.dataTransfer?.setData("text/uri-list", link.href);
+      event.dataTransfer?.setData("text/plain", link.href);
+    },
+    true,
+  );
 };
