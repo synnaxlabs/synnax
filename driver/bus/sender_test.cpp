@@ -311,19 +311,42 @@ TEST(Sender, KeepsCommandOfPeriodicTargetWhileClosed) {
 }
 
 /// @brief it should return the error of a closed transport when a target with no period
-/// has a message to send, and keep its command.
+/// has a message to send, and not send its command later with another one.
 TEST(Sender, ReturnsClosedErrorForTargetWithNoPeriod) {
     Config cfg;
     cfg.bind_text(0, 2);
     cfg.bind_text(1, 3, 0);
     auto s = ASSERT_NIL_P(cfg.create());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(5.0))));
     ASSERT_OCCURRED_AS_P(
         s.write({nullptr, CLOSED}, frame(2, x::telem::Series(1.0))),
         transport::UNREACHABLE_ERROR
     );
-    Wire t;
     ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(2.0))));
-    ASSERT_EQ(t.writes, (Writes{"1,2\n"}));
+    ASSERT_EQ(t.writes, (Writes{"5,0\n", "5,2\n"}));
+}
+
+/// @brief it should drop each command of a first message that fails, and give back the
+/// ones that waited for it.
+TEST(Sender, GivesBackWaitingCommandsOfFailedMessage) {
+    Config cfg;
+    cfg.bind_text(0, 2);
+    cfg.bind_text(1, 3);
+    auto s = ASSERT_NIL_P(cfg.create());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(
+        s.write({nullptr, CLOSED}, frame(3, x::telem::Series(5.0)), &taken),
+        transport::UNREACHABLE_ERROR
+    );
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(6.0))));
+    EXPECT_TRUE(t.writes.empty());
+    ASSERT_NIL_P(s.write(open(t), taken));
+    EXPECT_EQ(t.writes, (Writes{"1,6\n"}));
 }
 
 /// @brief it should send the default of a field and make a target due at once after a
@@ -511,7 +534,7 @@ TEST(Sender, SendsDatagramWithNoFraming) {
 }
 
 /// @brief it should return the error of the transport and send nothing more in the
-/// write, but keep the commands of each target.
+/// write, and each target should go back to the last command that it sent.
 TEST(Sender, ReturnsTransportErrorOfCommand) {
     const auto a = setpoints();
     const auto b = setpoints();
@@ -519,15 +542,16 @@ TEST(Sender, ReturnsTransportErrorOfCommand) {
         Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, {}, false)
     );
     Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(5.0))));
     t.err = CLOSED;
     ASSERT_OCCURRED_AS_P(
         s.write(open(t), frame(2, x::telem::Series(1.0))),
         transport::UNREACHABLE_ERROR
     );
-    ASSERT_EQ(t.attempts, 1U);
+    ASSERT_EQ(t.attempts, 3U);
     t.err = x::errors::NIL;
     ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(2.0))));
-    ASSERT_EQ(t.writes, (Writes{"1,2\n", "1,2\n"}));
+    ASSERT_EQ(t.writes, (Writes{"5,5\n", "5,5\n", "5,2\n", "5,2\n"}));
 }
 
 /// @brief it should stop a send at the first error of the transport, so that it waits
