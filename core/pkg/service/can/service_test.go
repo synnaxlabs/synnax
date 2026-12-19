@@ -212,10 +212,11 @@ var _ = Describe("Service", func() {
 		})).To(Succeed())
 	}
 
-	It("Should store the configs of CAN read and write tasks", func() {
+	It("Should store the configs of CAN read, write, and scan tasks", func() {
 		Expect(svc.Read.Type()).To(Equal("can_read"))
 		Expect(svc.Write.Type()).To(Equal("can_write"))
-		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
+		Expect(svc.Scan.Type()).To(Equal("can_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
 	})
 
 	It("Should reference the bus and the ICDs of each config", func() {
