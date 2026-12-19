@@ -498,6 +498,26 @@ func (f holdSyncFile) Sync() error {
 	return f.File.Sync()
 }
 
+// holdChannelSyncFS holds the syncs of the channel files of the file system that it
+// wraps with h, so a call that syncs the pointer log does not wait for the hold.
+type holdChannelSyncFS struct {
+	fs.FS
+	h *syncHold
+}
+
+func (f holdChannelSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return holdChannelSyncFS{FS: sub, h: f.h}, err
+}
+
+func (f holdChannelSyncFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || path.Base(name) != "channel" {
+		return file, err
+	}
+	return holdSyncFile{File: file, h: f.h}, nil
+}
+
 var _ = Describe("Channel create", func() {
 	It("Should open a created channel with no read of the metadata that it wrote",
 		func(ctx SpecContext) {
@@ -514,7 +534,7 @@ var _ = Describe("Channel create", func() {
 	It("Should serve other calls while it syncs its files", func(ctx SpecContext) {
 		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		db := mustOpenDBOnFS(ctx, holdChannelSyncFS{FS: disk, h: h})
 		// Cleanups run last first, so a failed spec releases the hold before it closes
 		// db, which waits for the held create.
 		release := sync.OnceFunc(func() { close(h.release) })
@@ -547,7 +567,7 @@ var _ = Describe("Channel create", func() {
 	It("Should fail a create whose index goes while it syncs", func(ctx SpecContext) {
 		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		db := mustOpenDBOnFS(ctx, holdChannelSyncFS{FS: disk, h: h})
 		// Cleanups run last first, so a failed spec releases the hold before it closes
 		// db, which waits for the held create.
 		release := sync.OnceFunc(func() { close(h.release) })
@@ -578,7 +598,7 @@ var _ = Describe("Channel create", func() {
 		func(ctx SpecContext) {
 			h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 			disk := MustSucceed(fault.New(fault.Config{}))
-			db := openDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+			db := openDBOnFS(ctx, holdChannelSyncFS{FS: disk, h: h})
 			release := sync.OnceFunc(func() { close(h.release) })
 			DeferCleanup(release)
 			h.armed.Store(true)
