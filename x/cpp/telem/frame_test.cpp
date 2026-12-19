@@ -906,7 +906,11 @@ TEST(FrameKeep, KeepsInPlaceWhatTheCopyingKeepKeeps) {
     const auto copied = grouped_frame().keep(keep);
     auto source = grouped_frame();
     const auto *data = source.series->at(2).data();
+    const auto *series = source.series.get();
+    const auto *channels = source.channels.get();
     const auto kept = std::move(source).keep(keep);
+    ASSERT_EQ(kept.series.get(), series);
+    ASSERT_EQ(kept.channels.get(), channels);
     ASSERT_EQ(*kept.channels, *copied.channels);
     ASSERT_EQ(*kept.groups, *copied.groups);
     ASSERT_EQ(kept.writer, copied.writer);

@@ -228,13 +228,7 @@ public:
         const std::uint64_t writer = 0
     ) {
         const auto keys = this->current_keys();
-        bool all_match = true;
-        for (const auto &[key, _]: frame) {
-            if (!keys->set.contains(key)) {
-                all_match = false;
-                break;
-            }
-        }
+        const bool all_match = holds_all(*keys, frame);
         auto out = all_match ? frame.shallow_copy()
                              : frame.keep([&keys](const synnax::channel::Key key) {
                                    return keys->set.contains(key);
@@ -259,13 +253,7 @@ public:
     /// @returns true if the subscription holds any channel of frame.
     bool filter_and_push(x::telem::Frame &&frame) {
         const auto keys = this->current_keys();
-        bool all_match = true;
-        for (const auto &[key, _]: frame) {
-            if (!keys->set.contains(key)) {
-                all_match = false;
-                break;
-            }
-        }
+        const bool all_match = holds_all(*keys, frame);
         if (!all_match) {
             frame = std::move(frame).keep([&keys](const synnax::channel::Key key) {
                 return keys->set.contains(key);
@@ -297,6 +285,13 @@ private:
     std::shared_ptr<const Keys> current_keys() const {
         std::lock_guard lock(this->keys_mu);
         return this->keys;
+    }
+
+    /// @returns true if keys holds every channel of frame.
+    static bool holds_all(const Keys &keys, const x::telem::Frame &frame) {
+        for (const auto &[key, _]: frame)
+            if (!keys.set.contains(key)) return false;
+        return true;
     }
 };
 
