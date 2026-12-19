@@ -19,7 +19,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, type compare, deep, id } from "@synnaxlabs/x";
-import type { CSSProperties, ReactElement } from "react";
+import type { CSSProperties, ReactElement, ReactNode } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -114,6 +114,8 @@ const BandItem = ({
 
 interface FloorItemProps {
   background?: color.Color;
+  /** Whether the background differs across the values that the form edits. */
+  backgroundMixed: boolean;
   /** The lowest band threshold, or undefined when there are no bands. */
   threshold?: number;
   units: string;
@@ -121,7 +123,12 @@ interface FloorItemProps {
 
 // Values below every threshold show the value's background, set in the style tab. The
 // item mirrors a band's columns so the two line up.
-const FloorItem = ({ background, threshold, units }: FloorItemProps): ReactElement => (
+const FloorItem = ({
+  background,
+  backgroundMixed,
+  threshold,
+  units,
+}: FloorItemProps): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("redline-form", "floor")}>
     <Bar on={color.cssString(background ?? color.TRANSPARENT)} />
     <Base.Swatch
@@ -145,7 +152,7 @@ const FloorItem = ({ background, threshold, units }: FloorItemProps): ReactEleme
     </Text.Text>
     <Flex.Box x className={CSS.BE("redline-form", "actions")}>
       <Text.Text level="small" color={9}>
-        {background == null ? "No fill" : "Fill"}
+        {backgroundMixed ? "Mixed" : background == null ? "No fill" : "Fill"}
       </Text.Text>
     </Flex.Box>
   </Flex.Box>
@@ -153,13 +160,15 @@ const FloorItem = ({ background, threshold, units }: FloorItemProps): ReactEleme
 
 interface TransitionFieldProps {
   path: deep.Path<color.Scale>;
+  /** Whether the transition differs across the values, so no option is selected. */
+  mixed: boolean;
 }
 
-const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
+const TransitionField = ({ path, mixed }: TransitionFieldProps): ReactElement => (
   <Form.Field path={path.smooth} label="Transition" padHelpText={false}>
     {({ value, onChange }) => (
       <Select.Buttons
-        value={value ? "smooth" : "steps"}
+        value={mixed ? undefined : value ? "smooth" : "steps"}
         onChange={(v: string) => onChange(v === "smooth")}
       >
         <Select.Item itemKey="steps">Steps</Select.Item>
@@ -169,18 +178,36 @@ const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
   </Form.Field>
 );
 
-export interface RedlineFormProps {
+export interface RedlineSectionsProps {
   /** The path of the redline. */
   path: deep.Path<color.Scale>;
   /** The fill behind the value where no band paints. Absent paints no fill. */
   background?: color.Color;
+  /** Whether the fill differs across the values that the form edits. */
+  backgroundMixed?: boolean;
+  /** Whether the transition differs across the values that the form edits. */
+  smoothMixed?: boolean;
+  /** The titles of the band and option sections. */
+  titles?: { bands: string; options: string };
+  /** Shown in the header of the band section. */
+  actions?: ReactNode;
 }
 
+const DEFAULT_TITLES = { bands: "Bands", options: "Options" };
+
 /**
- * Edits a redline as a list of threshold bands, lowest first. Rows sort by threshold
- * as thresholds change. Reads the value's units from the form root.
+ * Edits a redline as a list of threshold bands, lowest first, in two sections to place
+ * inside a `Form.Sections`. Rows sort by threshold as thresholds change. Reads the
+ * value's units from the form root.
  */
-export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElement => {
+export const RedlineSections = ({
+  path,
+  background,
+  backgroundMixed = false,
+  smoothMixed = false,
+  titles = DEFAULT_TITLES,
+  actions,
+}: RedlineSectionsProps): ReactElement => {
   const redline = Form.useFieldValue(path);
   const units = Form.useFieldValue(root.units, { optional: true }) ?? "";
   const { push, remove } = Form.useFieldListUtils(path.bands);
@@ -225,11 +252,16 @@ export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElemen
   };
 
   return (
-    <Form.Sections x className={CSS.B("redline-form")}>
-      <Form.Section title="Bands">
+    <>
+      <Form.Section
+        title={titles.bands}
+        actions={actions}
+        className={CSS.B("redline-form")}
+      >
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
           <FloorItem
             background={background}
+            backgroundMixed={backgroundMixed}
             threshold={lowest?.threshold}
             units={units}
           />
@@ -265,9 +297,21 @@ export const RedlineForm = ({ path, background }: RedlineFormProps): ReactElemen
           </Button.Button>
         </Flex.Box>
       </Form.Section>
-      <Form.Section title="Options">
-        <TransitionField path={path} />
+      <Form.Section title={titles.options}>
+        <TransitionField path={path} mixed={smoothMixed} />
       </Form.Section>
-    </Form.Sections>
+    </>
   );
 };
+
+export interface RedlineFormProps extends Pick<
+  RedlineSectionsProps,
+  "path" | "background"
+> {}
+
+/** Edits a redline in its own `Form.Sections`. See {@link RedlineSections}. */
+export const RedlineForm = (props: RedlineFormProps): ReactElement => (
+  <Form.Sections x>
+    <RedlineSections {...props} />
+  </Form.Sections>
+);

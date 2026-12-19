@@ -75,6 +75,8 @@ export interface SelectionArgs<C extends { variant: string }> {
 export interface Selection<C> {
   /** @returns true if any selected element declares the field. */
   has: (field: Field<C>) => boolean;
+  /** @returns true if there are selected elements and each one declares the field. */
+  every: (field: Field<C>) => boolean;
   /** @returns the value of the field on the first element that declares it. */
   first: <F extends Field<C>>(field: F) => Value<C, F> | undefined;
   /** @returns the value of the field on each element that declares it. */
@@ -129,6 +131,7 @@ export const selection = <C extends { variant: string }>({
     );
   return {
     has: (field) => withField(field).length > 0,
+    every: (field) => configs.size > 0 && withField(field).length === configs.size,
     first: (field) => {
       const [entry] = withField(field);
       return entry == null ? undefined : read(entry[1], field);
