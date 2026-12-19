@@ -258,9 +258,12 @@ func openEndGate(
 		[]telem.Series{stamps, values},
 	))).To(BeFalse())
 	Expect(leader.Close()).To(Succeed())
-	// The first commit after a refused write reports the refusal.
+	// The first commit after a refused write reports the refusal and commits nothing.
+	// The next commit stores the first batch.
 	_, authorized := MustSucceed2(g.data.Commit())
 	Expect(authorized).To(BeFalse())
+	_, authorized = MustSucceed2(g.data.Commit())
+	Expect(authorized).To(BeTrue())
 	return g
 }
 
