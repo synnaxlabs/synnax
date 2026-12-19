@@ -64,8 +64,10 @@ type session struct {
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
-	// autoIndex is nil when the writer does not stamp its indexes.
+	// autoIndex is nil when the writer neither stamps its indexes nor declares time.
 	autoIndex *indexStamper
+	// timeOf is the time_of source of the writer, or zero.
+	timeOf channel.Key
 	// autoCommit is true when the session commits after each write.
 	autoCommit bool
 	// persistInterval is the least time between two syncs of auto commits. The session
@@ -115,6 +117,7 @@ func (s *Service) newSession(
 		releaseStored:   releaseStored,
 		lacks:           g.lacks,
 		autoIndex:       autoIndex,
+		timeOf:          cfg.TimeOf,
 		writes:          s.cfg.Writes,
 		relayStopped:    s.cfg.RelayStopped,
 		autoCommit:      *cfg.EnableAutoCommit,
@@ -161,7 +164,10 @@ func (s *session) close(ctx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Combine(s.err, errors.Join(err, closeOwn(ctx, s.ws, lost)))
+	err = errors.Combine(
+		s.err,
+		timeOfError(s.timeOf, errors.Join(err, closeOwn(ctx, s.ws, lost))),
+	)
 	// The clock holds outlast closeOwn, so a session that opens on a clock meanwhile
 	// joins its entry, and its sync of the clock waits for these writers to close.
 	s.controls.releaseClocks(s.ws)
@@ -191,6 +197,7 @@ func (s *session) exec(
 	ctx context.Context,
 	req Request,
 ) (end telem.TimeStamp, authorized bool, err error) {
+	defer func() { err = timeOfError(s.timeOf, err) }()
 	switch req.Command {
 	case CommandWrite:
 		authorized, err = s.write(ctx, req.Frame)
@@ -215,7 +222,11 @@ func (s *session) exec(
 		s.controls.notify(transfers)
 		return 0, true, nil
 	case CommandEndDomain:
-		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
+		indexes := req.Config.Keys
+		if s.autoIndex != nil {
+			indexes = s.autoIndex.sets(indexes)
+		}
+		if authorized, err = s.endDomain(ctx, indexes); err != nil {
 			return 0, false, err
 		}
 		if err = s.maybeSync(ctx); err != nil {
@@ -245,7 +256,9 @@ func (s *session) write(
 	leased, leasedRefused := s.gates.exclude(leased)
 	st := fr.ToStorage()
 	if s.autoIndex != nil {
-		st = s.autoIndex.stamp(st)
+		if st, err = s.autoIndex.stamp(st); err != nil {
+			return false, err
+		}
 	}
 	st, refused, err := s.writeClocks(ctx, st)
 	if err != nil {
