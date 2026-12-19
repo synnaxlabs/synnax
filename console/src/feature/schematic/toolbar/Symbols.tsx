@@ -108,9 +108,16 @@ const NO_VALUES: Schematic.Node.Custom.StateValues = new Map();
 const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
   Schematic.Node.createConfig({ variant: "symbol", spec: ref });
 
+/** useRecordUse returns a function that saves a placed symbol at the top of Recent. */
+const useRecordUse = (): ((symbol: string) => void) => {
+  const dispatch = Session.useDispatch();
+  return (symbol) => dispatch(Session.Schematic.recordSymbolUse({ symbol }));
+};
+
 const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const addNode = Schematic.useAddNode();
+  const recordUse = useRecordUse();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
   const variant = itemKey as Schematic.Node.Variant;
   const item = List.useItem<string, StaticItem>(itemKey);
@@ -148,13 +155,17 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
     builtin != null
       ? createSymbolParams(ref, item.label)
       : { key: id.create(), config: { variant } };
-  const handleAddNode = () => addNode(createParams());
+  const handleAddNode = () => {
+    addNode(createParams());
+    recordUse(itemKey);
+  };
   const handleDragStart = (event: DragEvent<HTMLElement>) =>
     startDrag({
       event,
       items: [Schematic.createHaulItem(createParams())],
       preview: dragPreview,
       anchor: "corner",
+      onSuccessfulDrop: () => recordUse(itemKey),
     });
   return (
     <List.Item
@@ -350,6 +361,7 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
   const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
   const addNode = Schematic.useAddNode();
+  const recordUse = useRecordUse();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
 
   const change = use(ChangeContext);
@@ -361,7 +373,10 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
   const ref: schematic.symbol.Ref = { type: "custom", key: itemKey };
   const createParams = (): Schematic.AddNodeProps<"symbol"> =>
     createSymbolParams(ref, symbol.name);
-  const handleAddNode = () => addNode(createParams());
+  const handleAddNode = () => {
+    addNode(createParams());
+    recordUse(itemKey);
+  };
   // The node's own drawing reads the symbol through a hook, which a preview cannot.
   const handleDragStart = (event: DragEvent<HTMLElement>) =>
     startDrag({
@@ -373,6 +388,7 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
         </Schematic.Node.Primitive.Div>
       ),
       anchor: "corner",
+      onSuccessfulDrop: () => recordUse(itemKey),
     });
 
   return (
@@ -689,15 +705,6 @@ const useRecentSymbols = (): RecentSymbols => {
   return { data: keys.filter((k) => listed.has(k)), getItem, subscribe };
 };
 
-const BUTTON_SELECTOR = `.${CSS.BE("schematic-symbols", "button")}`;
-
-// A list item carries its key as its id, so one handler on the tab sees every use.
-const symbolOf = (target: EventTarget): string | undefined => {
-  if (!(target instanceof Element)) return undefined;
-  const key = target.closest(BUTTON_SELECTOR)?.id;
-  return key == null || key.length === 0 ? undefined : key;
-};
-
 interface RecentSymbolListProps {
   symbols: RecentSymbols;
   onSelectGroup: (group: group.Key) => void;
@@ -954,10 +961,6 @@ export const Symbols = ({
       const created = await createGroup({ offerImport: true });
       if (created != null) handleSelect(created);
     }, "Failed to create group");
-  const recordUse = (target: EventTarget) => {
-    const symbol = symbolOf(target);
-    if (symbol != null) dispatch(Session.Schematic.recordSymbolUse({ symbol }));
-  };
   let list: ReactElement;
   if (searching)
     list = (
@@ -984,8 +987,6 @@ export const Symbols = ({
           CSS.BE("schematic", "symbols"),
           change != null && CSS.M("changing"),
         )}
-        onClickCapture={(e) => recordUse(e.target)}
-        onDragStartCapture={(e) => recordUse(e.target)}
       >
         <Flex.Box y empty className={CSS.BE("schematic", "symbols", "groups")}>
           <Menu.ContextMenu

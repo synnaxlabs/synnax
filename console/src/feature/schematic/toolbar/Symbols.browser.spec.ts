@@ -32,9 +32,13 @@ import {
   client,
   createLegacySymbolFile,
   createSymbolPayload,
+  createValveNode,
+  getPane,
   preloadTab,
   renderSchematic,
+  STUB_REGISTRY,
   SYMBOL_FILE_DROP_PROMPT,
+  TabContent,
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { findButton } from "@/platform/modals/testutil";
@@ -65,6 +69,25 @@ const renderSymbolsToolbar = async (as?: Client) =>
     additionalRegistry: theming.REGISTRY,
     as,
   });
+
+type Store = Awaited<ReturnType<typeof renderSymbolsToolbar>>["store"];
+
+// The names of the symbols that the tab shows, in order.
+const shownSymbols = (): (string | null)[] =>
+  Array.from(
+    document.querySelectorAll(".console-schematic-symbols__button > small"),
+    (el) => el.textContent,
+  );
+
+// The count that the Recent item of the group list shows.
+const recentCount = async (): Promise<string | null | undefined> =>
+  (await screen.findByText("Recent"))
+    .closest(".console-schematic__symbols-groups-item")
+    ?.querySelector(".console-schematic__symbols-count")?.textContent;
+
+// The symbols that the session saves for Recent, newest first.
+const savedRecent = (store: Store): string[] =>
+  store.getState()[Session.Schematic.SLICE_NAME].recentSymbols;
 
 const createRemoteSymbolGroup = async (
   symbolNames: string[],
@@ -128,18 +151,33 @@ describe("Schematic toolbar Symbols", () => {
   });
 
   it("should list the symbols placed last under Recent, newest first", async () => {
-    await renderSymbolsToolbar();
+    const { store } = await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Gauge"));
     fireEvent.click(screen.getByText("Valves"));
     fireEvent.click(await screen.findByText("Ball"));
     fireEvent.click(screen.getByText("Recent"));
-    await waitFor(() => {
-      const names = Array.from(
-        document.querySelectorAll(".console-schematic-symbols__button > small"),
-        (el) => el.textContent,
-      );
-      expect(names).toEqual(["Ball", "Gauge"]);
+    await waitFor(() => expect(shownSymbols()).toEqual(["Ball", "Gauge"]));
+    expect(savedRecent(store)).toEqual(["ball_valve", "gauge"]);
+  });
+
+  it("should list the symbols on the schematic under Recent, last placed first", async () => {
+    // A valve node stores the old name valve, which the Gate item stands for.
+    await renderSchematic(TabToolbar, {
+      schematic: {
+        nodes: [
+          { key: "n1", position: { x: 0, y: 0 }, config: createValveNode() },
+          {
+            key: "n2",
+            position: { x: 0, y: 0 },
+            config: Schematic.Node.createConfig({ variant: "gauge" }),
+          },
+        ],
+      },
+      sessionState: { editable: true },
+      additionalRegistry: theming.REGISTRY,
     });
+    fireEvent.click(await screen.findByText("Recent"));
+    await waitFor(() => expect(shownSymbols()).toEqual(["Gauge", "Gate"]));
   });
 
   it("should list a recent custom symbol that sorts past the first page", async () => {
@@ -164,10 +202,6 @@ describe("Schematic toolbar Symbols", () => {
       symbols: [symbol],
     } = await createRemoteSymbolGroup([uniqueName("deleted_recent_sym")]);
     const { store } = await renderSymbolsToolbar();
-    const recentCount = async (): Promise<string | null | undefined> =>
-      (await screen.findByText("Recent"))
-        .closest(".console-schematic__symbols-groups-item")
-        ?.querySelector(".console-schematic__symbols-count")?.textContent;
     act(() => {
       store.dispatch(Session.Schematic.recordSymbolUse({ symbol: symbol.key }));
     });
@@ -261,7 +295,6 @@ describe("Schematic toolbar Symbols", () => {
   });
 
   describe("symbol set", () => {
-    type Store = Awaited<ReturnType<typeof renderSymbolsToolbar>>["store"];
     const toolbarOf = (store: Store, key: string) =>
       documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar;
 
@@ -636,6 +669,15 @@ describe("Schematic toolbar Symbols", () => {
 const DraggableToolbar = (): ReactElement =>
   createElement(HaulProvider, null, createElement(TabToolbar));
 
+// The toolbar fills its parent, so each half gets its own height and the canvas draws.
+const ToolbarOnCanvas = (): ReactElement =>
+  createElement(
+    HaulProvider,
+    null,
+    createElement("div", { style: { height: 400 } }, createElement(TabContent)),
+    createElement("div", { style: { height: 400 } }, createElement(TabToolbar)),
+  );
+
 const layer = (): Element | null => document.querySelector(".lyra-haul__layer");
 
 describe("Schematic toolbar Symbols drag preview", () => {
@@ -834,6 +876,46 @@ describe("Schematic toolbar Symbols drag", () => {
         },
       },
     ]);
+  });
+
+  it("should save a symbol to Recent when a drop places it on the schematic", async () => {
+    const { key, store } = await renderSchematic(ToolbarOnCanvas, {
+      sessionState: { editable: true },
+      additionalRegistry: STUB_REGISTRY,
+      visible: true,
+    });
+    fireEvent.click(await screen.findByText("Valves"));
+    const gate = await screen.findByText("Gate");
+    const pane = await waitFor(getPane);
+    const { left, top, width, height } = pane.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    const pointer = {
+      clientX: left + width / 2,
+      clientY: top + height / 2,
+      dataTransfer,
+    };
+    await act(async () => {
+      fireEvent.dragStart(gate, { dataTransfer });
+      fireEvent.dragOver(pane, pointer);
+      fireEvent.drop(pane, pointer);
+    });
+    await waitFor(async () =>
+      expect((await client.schematics.retrieve(key)).nodes).toHaveLength(1),
+    );
+    expect(savedRecent(store)).toEqual(["gate_valve"]);
+  });
+
+  it("should not save a symbol to Recent when its drag ends off the schematic", async () => {
+    const { store } = await renderSchematic(DraggableToolbar, {
+      sessionState: { editable: true },
+    });
+    const gauge = await screen.findByText("Gauge");
+    const dataTransfer = new DataTransfer();
+    await act(async () => {
+      fireEvent.dragStart(gauge, { dataTransfer });
+      fireEvent.dragEnd(gauge, { dataTransfer });
+    });
+    expect(savedRecent(store)).toEqual([]);
   });
 
   it("should haul a remote symbol as a symbol node", async () => {
