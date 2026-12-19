@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -910,7 +909,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					ctx,
 					fs.NewMem(),
 					true,
-					alamos.Instrumentation{},
 					cesium.WithFileSizeCap(32),
 				)
 				idx, text = db.createIndexed(ctx, telem.StringT)

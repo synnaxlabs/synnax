@@ -29,6 +29,9 @@ var _ = Describe("Writer groups", func() {
 		db          *cesium.DB
 		index, data cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	open := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
