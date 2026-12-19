@@ -108,6 +108,10 @@ var (
 	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
 	// write is durable until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
+	// ErrSamplesTakenBack marks each error of the error handler for committed samples
+	// that a failed Sync took out of view, which readers may have seen. The error names
+	// the channel and the time range, and wraps the error of the Sync.
+	ErrSamplesTakenBack = errors.New("took back committed samples that a sync lost")
 	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
 	// head names a database other than the one that WithIdentity states, or names one
 	// when WithIdentity states none. The Open changed no file. A lost or restored

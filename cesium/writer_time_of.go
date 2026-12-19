@@ -235,7 +235,7 @@ func (w *logWriter) moveClock(
 			clock,
 		)
 	}
-	if err := w.syncIn(ctx, false); err != nil {
+	if err := w.syncIn(ctx, false, false); err != nil {
 		return err
 	}
 	var err error

@@ -40,9 +40,10 @@ type Handle struct {
 	b    *Budget
 	fs   xfs.FS
 	name string
-	// wmu serializes the writes and syncs of the file, so none runs between a failed
-	// sync and its mark. It comes before b.mu.
-	wmu sync.Mutex
+	// wmu serializes the writes of the file, and smu its syncs, so no sync runs between
+	// a failed sync and its mark. A write does not wait for a sync. Both come before
+	// b.mu.
+	wmu, smu sync.Mutex
 	// The fields below are guarded by b.mu.
 	file xfs.File
 	// flag opens file. It holds O_CREATE until the first open.
@@ -51,8 +52,9 @@ type Handle struct {
 	refs int
 	// busy is true while the file opens or closes. Calls on the handle wait.
 	busy bool
-	// written counts writes, and synced is written at the last sync that passed. The
-	// budget closes a file only when they are equal or the handle is failed.
+	// written counts writes, and synced is written at the start of the last sync that
+	// passed. The budget closes a file only when they are equal or the handle is
+	// failed.
 	written, synced uint64
 	// fresh is true until a sync makes the directory entry of a created file durable.
 	fresh bool
@@ -216,11 +218,11 @@ func (h *Handle) failure() error {
 
 // sync makes every write that returned before the call durable, and the directory entry
 // of a created file. It runs one sync of the handle at a time, inside the width of the
-// budget. It returns the error of the failed sync when the handle is failed, from this
-// call or an earlier one.
+// budget, and writes go on while it runs. It returns the error of the failed sync when
+// the handle is failed, from this call or an earlier one.
 func (h *Handle) sync() error {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+	h.smu.Lock()
+	defer h.smu.Unlock()
 	b := h.b
 	b.mu.Lock()
 	for h.busy {
@@ -234,7 +236,9 @@ func (h *Handle) sync() error {
 		b.mu.Unlock()
 		return h.failed
 	}
-	file, dirty, fresh := h.file, h.written != h.synced, h.fresh
+	// A write that ends after this point can miss the sync, so it stays unsynced.
+	file, written, fresh := h.file, h.written, h.fresh
+	dirty := written != h.synced
 	if dirty {
 		h.refs++
 		h.unlink()
@@ -256,7 +260,7 @@ func (h *Handle) sync() error {
 	if err != nil {
 		h.fail(err)
 	} else {
-		h.synced, h.fresh = h.written, false
+		h.synced, h.fresh = written, false
 	}
 	if dirty {
 		h.releaseLocked(false)

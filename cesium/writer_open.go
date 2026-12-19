@@ -263,6 +263,7 @@ func (db *DB) OpenWriter(
 		}
 		w := assembleWriter(cfg, nil, &db.guard)
 		w.groups, w.lock, w.order = groups, groups[0].lock, db.writers.Add(1)
+		w.due = groups[0].due
 		return w, nil
 	}
 	if len(cfg.Groups) > 0 {

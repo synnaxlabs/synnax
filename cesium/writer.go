@@ -22,7 +22,12 @@ import (
 
 // Writer writes frames to one clock and the channels it times, or to several such
 // groups on the pointer log layout, and commits them. A Writer is not safe for
-// concurrent use.
+// concurrent use, except that a Sync or SyncClock can run beside one other call.
+//
+// On the pointer log layout, Commit neither syncs a file nor waits for the log. When a
+// commit seals a full segment, or its records fill a log entry, SyncDue fires. A caller
+// whose writes can fill a segment must then call Sync: until a Sync, the files of the
+// sealed segments stay open and the full entries stay in memory, up to Close.
 //
 // The first error breaks the writer: every later call returns that error, and Close
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
@@ -53,6 +58,8 @@ type Writer struct {
 	// groups holds a writer for each group on the pointer log layout, and is empty on
 	// the old layout.
 	groups []*logWriter
+	// due is the channel of SyncDue, and nil on the old layout.
+	due chan struct{}
 }
 
 // writerLock is the lock of one Writer.
@@ -115,8 +122,12 @@ func (w *Writer) fail(err error) error {
 // durable, and ends with an error that wraps ctx.Err() when ctx ends first: its commits
 // then stay visible, and a later call syncs them. When Run stops first, the wait ends
 // with an error that wraps ErrDBClosed, and the sync takes those commits back. It syncs
-// every group, also after one that fails, and joins their errors. On the old layout, it
-// persists the index of each channel that the writer stores, and syncs no file.
+// every group, also after one that fails, and joins their errors. Its file and log
+// syncs
+// run with the writer free, so a Write, Commit, or EndDomain runs beside them, and one
+// Sync of a group runs at a time. After a Close that runs meanwhile, it syncs no other
+// group. On the old layout, it persists the index of each channel that the writer
+// stores, and syncs no file.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.guard.check()
 	w.lock.Lock()
@@ -130,6 +141,9 @@ func (w *Writer) Sync(ctx context.Context) error {
 	// A group that fails does not keep the groups after it from turning durable.
 	var ended, failed error
 	for _, g := range w.groups {
+		if w.closed {
+			break
+		}
 		if err := g.sync(ctx); waitEnded(err) {
 			ended = errors.Join(ended, err)
 		} else {
@@ -164,6 +178,13 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 	}
 	return w.fail(err)
 }
+
+// SyncDue returns a channel that receives a value when the writer holds work that only
+// a
+// Sync releases: a segment that a commit sealed, or log records that fill an entry. It
+// holds one value at most, and a Sync after a receive releases all of the work. It
+// returns nil on the old layout, which needs no such Sync.
+func (w *Writer) SyncDue() <-chan struct{} { return w.due }
 
 // group returns the group of clock, or nil.
 func (w *Writer) group(clock ChannelKey) *logWriter {
