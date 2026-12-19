@@ -1597,7 +1597,11 @@ func (w *Writer) Cursor(at telem.TimeStamp) (Cursor, bool, error) {
 }
 
 type endedRequest struct {
-	w      *Writer
+	w *Writer
+	// on is the clock of the stretch, or zero for the clock of w. kept is true when the
+	// stretch that the clock keeps for its next session counts as a writer of it.
+	on     uint32
+	kept   bool
 	number uint32
 	gap    telem.TimeRange
 	ended  bool
@@ -1605,9 +1609,18 @@ type endedRequest struct {
 
 func (r *endedRequest) fail(err error) { r.w.done <- err }
 
+// clock returns the clock whose stretch r asks about.
+func (r *endedRequest) clock() uint32 {
+	if r.on != 0 {
+		return r.on
+	}
+	return r.w.cfg.Clock
+}
+
 func (r *endedRequest) run(s *State) {
-	r.ended = s.core.stretches[r.w.cfg.Clock].Number != r.number
-	if ch := s.core.channels[r.w.cfg.Clock]; r.ended && ch != nil {
+	clock := r.clock()
+	r.ended = !r.kept || s.core.stretches[clock].Number != r.number
+	if ch := s.core.channels[clock]; r.ended && ch != nil {
 		for _, c := range ch.claims {
 			if c.w == nil || c.pinned {
 				continue
@@ -1629,7 +1642,28 @@ func (r *endedRequest) run(s *State) {
 // its stretch counts as a writer of n until it takes another number, so Ended can
 // return false for a stretch that has ended, but never true for one that has not.
 func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
-	w.ended = endedRequest{w: w, number: n, gap: gap}
+	return w.endedOn(0, n, gap, true)
+}
+
+// EndedOn returns what Ended does, for the stretch n of clock, which can be another
+// clock than that of w. Without kept, the stretch that clock keeps for its next
+// session does not count, so only its open writers do.
+func (w *Writer) EndedOn(
+	clock, n uint32,
+	gap telem.TimeRange,
+	kept bool,
+) (bool, error) {
+	return w.endedOn(clock, n, gap, kept)
+}
+
+// endedOn asks Ended of the stretch n of clock, or of the clock of w when clock is
+// zero.
+func (w *Writer) endedOn(
+	clock, n uint32,
+	gap telem.TimeRange,
+	kept bool,
+) (bool, error) {
+	w.ended = endedRequest{w: w, on: clock, kept: kept, number: n, gap: gap}
 	if err := w.call(&w.ended); err != nil {
 		return false, err
 	}
