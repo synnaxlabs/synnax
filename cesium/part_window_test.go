@@ -87,7 +87,7 @@ func (d *partedDB) open(ctx context.Context) {
 		cesium.WithPartSize(size),
 	))
 	d.stop = StartRun(d.Run)
-	switchArmed(d.clock)
+	awaitSwitchArmed(d.clock)
 }
 
 func (d *partedDB) close(ctx context.Context) {

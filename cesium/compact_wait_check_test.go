@@ -112,7 +112,7 @@ func (w *waitDB) open(ctx context.Context) {
 		}),
 	))
 	w.stop = StartRun(w.db.Run)
-	switchArmed(w.clock)
+	awaitSwitchArmed(w.clock)
 }
 
 func (w *waitDB) close(ctx context.Context) {
