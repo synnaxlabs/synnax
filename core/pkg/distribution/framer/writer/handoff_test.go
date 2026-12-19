@@ -240,8 +240,8 @@ var _ = Describe("Writes across a handoff", func() {
 			DeferClose(high)
 			highWrites := write(high, frameOf(keys, 11, 2))
 			release()
-			Expect(receive(ctx, lowWrites)).To(BeTrue())
-			Expect(receive(ctx, highWrites)).To(BeTrue())
+			Expect(receive(ctx, lowWrites)).To(Succeed())
+			Expect(receive(ctx, highWrites)).To(Succeed())
 			var first, second relay.Response
 			Eventually(ctx, r.Outlet()).Should(Receive(&first))
 			Eventually(ctx, r.Outlet()).Should(Receive(&second))
@@ -811,8 +811,8 @@ var _ = Describe("Writes across a handoff", func() {
 	)
 
 	DescribeTable(
-		"Should report the data-only write of a writer that takes the data channel "+
-			"while Cesium holds the write of the clock's writer",
+		"Should drop and report once the data-only write of a writer that takes the "+
+			"data channel while Cesium holds the write of the clock's writer",
 		func(ctx SpecContext, autoCommit bool) {
 			keys := clockKeys()
 			reports := make(chan error, 16)
@@ -842,6 +842,15 @@ var _ = Describe("Writes across a handoff", func() {
 					Sync:             new(true),
 				}
 			}
+			goWrite := func(w *writer.Writer, fr frame.Frame) <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					Expect(w.Write(fr)).To(BeTrue())
+					done <- nil
+				}()
+				return done
+			}
 			clock := MustSucceed(db.svc.Open(ctx, cfg("clock", 100, 10*telem.SecondTS,
 				keys[:1], false)))
 			Expect(clock.Write(frame.NewUnary(keys[0], telem.NewSeriesSecondsTSV(10)))).
@@ -851,31 +860,30 @@ var _ = Describe("Writes across a handoff", func() {
 			low := MustSucceed(db.svc.Open(ctx, cfg("low", 100, 11*telem.SecondTS,
 				keys, true)))
 			fs.armed.Store(true)
-			lowWrites := write(low, frameOf(keys, 11, 1))
+			lowWrites := goWrite(low, frameOf(keys, 11, 1))
 			Eventually(ctx, fs.entered).Should(BeClosed())
 			high := MustSucceed(db.svc.Open(ctx, cfg("high", 200, 11*telem.SecondTS,
 				keys[1:], autoCommit)))
-			highWrites := write(
+			highWrites := goWrite(
 				high,
 				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
 			)
 			fs.free()
-			GinkgoWriter.Printf("low write: %v\n", receive(ctx, lowWrites))
-			GinkgoWriter.Printf("high write: %v\n", receive(ctx, highWrites))
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, highWrites)).To(BeTrue())
 			if !autoCommit {
-				_, _, err := high.Commit()
-				GinkgoWriter.Printf("high commit: %v\n", err)
+				MustSucceed2(high.Commit())
 			}
-			GinkgoWriter.Printf("high close: %v\n", high.Close())
-			GinkgoWriter.Printf("low close: %v\n", low.Close())
-			GinkgoWriter.Printf("stored: %v\n", storedValues(ctx, db, keys[1]))
-			GinkgoWriter.Printf("reports: %d\n", len(reports))
-			Eventually(ctx, reports).Should(Receive(MatchError(
-				ContainSubstring("discontinuous"),
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+			Expect(storedValues(ctx, db, keys[1])).To(Equal([]int64{1}))
+			Eventually(ctx, reports).Should(Receive(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring(
+					"channel <"+strconv.Itoa(int(keys[1]))+">: count 1:",
+				)),
 			)))
-			for len(reports) > 0 {
-				GinkgoWriter.Printf("report: %v\n", <-reports)
-			}
+			Expect(reports).ToNot(Receive())
 		},
 		Entry("that commits each write", true),
 		Entry("that commits once", false),
