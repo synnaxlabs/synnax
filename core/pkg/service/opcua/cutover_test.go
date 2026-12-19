@@ -949,6 +949,23 @@ var _ = Describe("Cutover", func() {
 			),
 		)
 
+		It(
+			"Should keep the time node of a moved config when the Core opens again",
+			func(
+				ctx SpecContext,
+			) {
+				cfg := migrate(ctx, []entry{{name: "A", isIndex: true}, {name: "a"}})
+				Expect(cfg.Time).To(HaveValue(HaveField("NodeID", node("A"))))
+				open(ctx)
+				got := new(opcua.ReadConfig)
+				Expect(gorp.NewRetrieve[uuid.UUID, *opcua.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *opcua.ReadConfig](cfg.Key)).
+					Entry(&got).
+					Exec(ctx, e.db)).To(Succeed())
+				Expect(*got).To(Equal(cfg))
+			},
+		)
+
 		DescribeTable("Should give a time node to a config that skips the stored steps",
 			func(
 				ctx SpecContext,
