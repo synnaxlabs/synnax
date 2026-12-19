@@ -72,14 +72,9 @@ var _ = Describe("Refused writes across index groups", func() {
 		auth control.Authority,
 	) *writer.Writer {
 		GinkgoHelper()
-		w := MustSucceed(svc.Open(context.WithoutCancel(ctx), writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{auth},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		}))
+		w := MustSucceed(
+			svc.Open(context.WithoutCancel(ctx), controlConfig(name, auth, keys...)),
+		)
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		return w
 	}
@@ -376,8 +371,11 @@ var _ = Describe("Refused writes across index groups", func() {
 			a, b := hold(ctx, group1, group1)
 			Expect(b.Write(write(12, group1))).To(BeTrue())
 			MustSucceed2(b.Commit())
-			Expect(domainFiles(fs, data1)).To(ContainElement("2.domain"))
 			Expect(b.Write(write(14, group1))).To(BeTrue())
+			Expect(domainFiles(fs, data1)).To(
+				ContainElements(HaveSuffix(".seg"), HaveSuffix(".seg")),
+				"the file did not roll over",
+			)
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
 			regain(a)
 			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))

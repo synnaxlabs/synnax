@@ -63,7 +63,12 @@ var _ = Describe("Session sync and errors", func() {
 	// sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"db",
+			cesium.WithFS(fs),
+			cesium.WithIdentity(db.Identity().DB),
+		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()

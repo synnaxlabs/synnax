@@ -149,9 +149,10 @@ var _ = Describe("Control moved from Cesium", func() {
 						Expect(db.OpenWriter(ctx, persistConfig(15*telem.SecondTS))).
 							Error().To(And(
 							MatchError(xcontrol.ErrUnauthorized),
-							MatchError(
-								ContainSubstring("cannot access time range"),
-							),
+							MatchError(ContainSubstring(
+								"[Backfill]<backfill> has no control authority - "+
+									"it is currently held by [Live]<live>",
+							)),
 						))
 						MustSucceed(live.Write(ctx, frame(10)))
 						MustSucceed(live.Commit(ctx))

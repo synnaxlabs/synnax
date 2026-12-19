@@ -34,7 +34,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// readHookFS calls onRead with the directory and the size of each ReadAt on its files,
+// readHookFS calls onRead with the directory of the file and the size of each ReadAt,
 // and fails the read with the error that onRead returns.
 type readHookFS struct {
 	xfs.FS
@@ -57,7 +57,11 @@ func (f readHookFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readHookFile{File: file, dir: f.dir, onRead: f.onRead}, nil
+	return readHookFile{
+		File:   file,
+		dir:    path.Dir(path.Join(f.dir, name)),
+		onRead: f.onRead,
+	}, nil
 }
 
 type readHookFile struct {

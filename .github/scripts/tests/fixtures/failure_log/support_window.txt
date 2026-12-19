@@ -1,0 +1,9 @@
+2026-12-18T04:07:54.9742127Z ##[group]Run scripts/check_declarations_ts.sh --window
+2026-12-18T04:07:54.9742816Z [36;1mscripts/check_declarations_ts.sh --window[0m
+2026-12-18T04:07:54.9773583Z shell: /usr/bin/bash -e {0}
+2026-12-18T04:07:54.9773985Z ##[endgroup]
+2026-12-18T04:07:55.2602442Z The check uses TypeScript 5.8.3 5.9.3 6.0.3 7.0.2: change versions to 5.8.3 5.9.3 6.0.3 7.0.2 7.1.2
+2026-12-18T04:07:55.2700762Z ##[error]Process completed with exit code 1.
+2026-12-18T04:07:55.2800387Z Post job cleanup.
+2026-12-18T04:07:55.3451779Z [command]/usr/bin/git version
+2026-12-18T04:07:55.3484040Z git version 2.56.1

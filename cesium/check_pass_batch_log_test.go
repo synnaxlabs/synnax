@@ -357,7 +357,7 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 		ctx SpecContext,
 	) {
 		lost := MustSucceed(fault.New(fault.Config{}))
-		old := writePassRoot(ctx, lost)
+		old := writePassRoot(lost)
 		disk := &holdFS{FS: lost}
 		gate := newOpGateFS(disk)
 		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
@@ -401,7 +401,7 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 		r := rand.New(rand.NewPCG(uint64(GinkgoRandomSeed()), 2))
 		for range 10 {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			old := writePassRoot(ctx, disk)
+			old := writePassRoot(disk)
 			ptrs := indexPointers(disk, passIdx)
 			var (
 				lost   []int

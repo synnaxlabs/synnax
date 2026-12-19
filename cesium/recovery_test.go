@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -129,15 +130,13 @@ var _ = Describe("Recovery", func() {
 
 	DescribeTable("Should convert a root that holds the old layout",
 		func(ctx SpecContext, empty ...string) {
-			old := MustSucceed(
-				cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs)),
-			)
-			Expect(old.CreateChannel(ctx, cesium.Channel{
+			Expect(oldlayout.Write(fs, oldlayout.Key{Channel: oldlayout.Channel{
 				Key:      1,
+				Index:    1,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
-			})).To(Succeed())
-			Expect(old.Close(ctx)).To(Succeed())
+				Version:  3,
+			}})).To(Succeed())
 			for _, name := range empty {
 				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
 			}
@@ -153,7 +152,7 @@ var _ = Describe("Recovery", func() {
 		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),
 	)
 
-	DescribeTable("Should be refused by the old layout, which leaves the root as it is",
+	DescribeTable("Should be refused by CheckOldLayout, which leaves the root as it is",
 		func(ctx SpecContext, headless bool) {
 			cycle(ctx)
 			names := func() []string {
@@ -180,10 +179,6 @@ var _ = Describe("Recovery", func() {
 				MatchError("a newer version of Synnax wrote this data, and this "+
 					"version cannot read it, so start the newer version"),
 			)
-			Expect(
-				cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs)),
-			).Error().
-				To(beRefused)
 			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
 			Expect(names()).To(Equal(before))
 			if headless {
@@ -712,8 +707,13 @@ var _ = Describe("Recovery", func() {
 			// them, and opens and runs the copy.
 			crash := func() {
 				GinkgoHelper()
-				cp := xfs.NewMem()
-				Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
+				// The log removes log 2 after each open of it that the full disk fails,
+				// so a copy can find log 2 gone after it lists it, and tries again.
+				var cp xfs.FS
+				Eventually(func() error {
+					cp = xfs.NewMem()
+					return xfs.CopyDir(fs, cp, "")
+				}).Should(Succeed())
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				fs = cp

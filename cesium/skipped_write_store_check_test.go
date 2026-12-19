@@ -113,6 +113,9 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 				w                *cesium.Writer
 				idx, held, other cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, w = nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, openFS())
 				idx = GenerateChannelKey()

@@ -23,8 +23,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -65,6 +67,19 @@ func openLayer(ctx context.Context, dir, version string) *storage.Layer {
 	return l
 }
 
+// samples returns the three samples that write and writeOld give key, from start
+// seconds.
+func samples(start int, key cesium.ChannelKey) telem.Series {
+	if key == indexCh.Key {
+		return telem.NewSeriesSecondsTSV(
+			telem.TimeStamp(start),
+			telem.TimeStamp(start+1),
+			telem.TimeStamp(start+2),
+		)
+	}
+	return telem.NewSeriesV(1.0, 2.0, 3.0)
+}
+
 // write writes three samples to each of the channels, starting at start seconds.
 func write(
 	ctx context.Context,
@@ -75,15 +90,7 @@ func write(
 	GinkgoHelper()
 	series := make([]telem.Series, len(keys))
 	for i, key := range keys {
-		if key == indexCh.Key {
-			series[i] = telem.NewSeriesSecondsTSV(
-				telem.TimeStamp(start),
-				telem.TimeStamp(start+1),
-				telem.TimeStamp(start+2),
-			)
-		} else {
-			series[i] = telem.NewSeriesV(1.0, 2.0, 3.0)
-		}
+		series[i] = samples(start, key)
 	}
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
@@ -93,6 +100,80 @@ func write(
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 	MustSucceed2(w.Commit(ctx, nil))
 	Expect(w.Close(ctx)).To(Succeed())
+}
+
+// createOld makes dir hold the data of a Core of the given version that never opened
+// the pointer log: a key-value store with no Cesium identity, and an empty Cesium
+// directory for the files of the old layout.
+func createOld(ctx context.Context, dir, version string) {
+	GinkgoHelper()
+	l := openLayer(ctx, dir, version)
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+	Expect(l.Close(ctx)).To(Succeed())
+	root := filepath.Join(dir, "cesium")
+	Expect(os.RemoveAll(root)).To(Succeed())
+	Expect(os.Mkdir(root, 0o700)).To(Succeed())
+}
+
+// writeOld writes three samples to each of the channels in the Cesium directory of
+// dir, starting at start seconds, as a Core before 0.63 does: one more data file and
+// pointer for each channel.
+func writeOld(dir string, start int, keys ...cesium.ChannelKey) {
+	GinkgoHelper()
+	fs := MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium")))
+	held := make(map[cesium.ChannelKey]oldlayout.Key)
+	for _, k := range MustSucceed(oldlayout.Read(fs)) {
+		held[k.Channel.Key] = k
+	}
+	written := make([]oldlayout.Key, len(keys))
+	for i, key := range keys {
+		k, ok := held[key]
+		if !ok {
+			ch := map[cesium.ChannelKey]cesium.Channel{
+				indexCh.Key: indexCh,
+				dataCh.Key:  dataCh,
+				addedCh.Key: addedCh,
+			}[key]
+			index := ch.Index
+			if ch.IsIndex {
+				index = ch.Key
+			}
+			k = oldlayout.Key{
+				Channel: oldlayout.Channel{
+					Key:      ch.Key,
+					Index:    index,
+					IsIndex:  ch.IsIndex,
+					DataType: ch.DataType,
+					Version:  3,
+				},
+				Files: map[uint16][]byte{},
+			}
+		}
+		b := samples(start, key).Data
+		k.Counter++
+		file := uint16(k.Counter)
+		k.Files[file] = b
+		first := telem.TimeStamp(start) * telem.SecondTS
+		k.Pointers = append(k.Pointers, oldlayout.Pointer{
+			TimeRange: first.Range(first + 2*telem.SecondTS + 1),
+			File:      file,
+			Size:      uint32(len(b)),
+		})
+		written[i] = k
+	}
+	Expect(oldlayout.Write(fs, written...)).To(Succeed())
+}
+
+// oldSamples returns the bytes of indexCh and dataCh that a read returns after
+// writeOld wrote both at each of starts.
+func oldSamples(starts ...int) map[cesium.ChannelKey][]byte {
+	data := make(map[cesium.ChannelKey][]byte)
+	for _, start := range starts {
+		for _, key := range []cesium.ChannelKey{indexCh.Key, dataCh.Key} {
+			data[key] = append(data[key], samples(start, key).Data...)
+		}
+	}
+	return data
 }
 
 func writeFile(path, data string) {
@@ -177,9 +258,9 @@ var _ = Describe("Backup", func() {
 		func(ctx SpecContext) {
 			l := openLayer(ctx, dir, "0.59.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-			write(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
+			createOld(ctx, dir, "0.59.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 			openAt(ctx, dir, "0.60.0")
 
 			archived := archiveEntries(archiveFile(dir, onlyBackup(dir)))

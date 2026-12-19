@@ -327,7 +327,7 @@ var _ = Describe("Storage", func() {
 			gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(ctx, &drop),
 		).
 			To(Succeed())
-		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		tsFS.SetOptions(WithFailWriteAt())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		for range 2 {
 			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
@@ -378,7 +378,7 @@ var _ = Describe("Storage", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		tsFS.SetOptions(WithFailWriteAt())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())

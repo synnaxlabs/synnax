@@ -11,6 +11,8 @@ package storage_test
 
 import (
 	"context"
+	"encoding/binary"
+	"hash/crc32"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,6 +44,22 @@ func startUpdate(ctx context.Context, dir, version string) *storage.Layer {
 	return l
 }
 
+// oldIntents returns a file of the delete intents of the old Cesium layout that holds
+// one batch, which deletes keys: the count of its records, then a CRC32C of its offset
+// and its records, then each key with zero flags.
+func oldIntents(keys ...cesium.ChannelKey) []byte {
+	records := make([]byte, 0, 8*len(keys))
+	for _, k := range keys {
+		records = binary.LittleEndian.AppendUint32(records, uint32(k))
+		records = binary.LittleEndian.AppendUint32(records, 0)
+	}
+	table := crc32.MakeTable(crc32.Castagnoli)
+	sum := crc32.Update(0, table, binary.LittleEndian.AppendUint64(nil, 0))
+	b := binary.LittleEndian.AppendUint32(nil, uint32(len(keys)))
+	b = binary.LittleEndian.AppendUint32(b, crc32.Update(sum, table, records))
+	return append(b, records...)
+}
+
 func readValue(l *storage.Layer) string {
 	GinkgoHelper()
 	value, closer := MustSucceed2(l.KV.Get([]byte("key")))
@@ -68,34 +86,42 @@ var _ = Describe("Update", func() {
 			"0.59.0. Run Core 0.59.0, or fix the cause and run `synnax update retry`."
 	}
 
-	// deleteAtClose creates a channel in the time-series engine of dir with no Core
-	// open, and deletes it while an iterator holds it, so its delete is still live at
-	// the close.
-	deleteAtClose := func(ctx SpecContext) cesium.ChannelKey {
+	// deleteHeld creates a channel in the time-series engine of dir with no Core open,
+	// and deletes it while an iterator holds it, so its removal is still open when Run
+	// ends.
+	deleteHeld := func(ctx SpecContext, id uint64) {
 		GinkgoHelper()
-		ts := MustSucceed(cesium.Open(ctx, filepath.Join(dir, "cesium")))
-		key := cesium.ChannelKey(1)
-		Expect(ts.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		ts := MustSucceed(cesium.Open(
+			ctx,
+			filepath.Join(dir, "cesium"),
+			cesium.WithIdentity(id),
+		))
+		stop := GoRun(ctx, ts.Run)
+		Expect(ts.CreateChannel(ctx, indexCh)).To(Succeed())
 		i := MustSucceed(ts.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{key},
+			Channels: []cesium.ChannelKey{indexCh.Key},
 		}))
-		Expect(ts.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		Expect(ts.Close(ctx)).To(MatchError(cesium.ErrOpen))
+		Expect(ts.Delete([]cesium.ChannelKey{indexCh.Key})).To(Succeed())
+		Expect(stop()).To(Succeed())
 		Expect(i.Close()).To(Succeed())
 		Expect(ts.Close(ctx)).To(Succeed())
-		return key
 	}
 
 	It("Should clear the deletes of the time-series engine on an update from a Core "+
 		"that cannot read them", func(ctx SpecContext) {
-		key := deleteAtClose(ctx)
+		createOld(ctx, dir, "0.59.0")
+		writeOld(dir, 1, indexCh.Key)
+		// A candidate of 0.63 on the old layout wrote the delete, and an undo of its
+		// update kept the file.
+		Expect(os.WriteFile(
+			filepath.Join(dir, "cesium", "delete-intents"),
+			oldIntents(indexCh.Key),
+			0o644,
+		)).To(Succeed())
 		l := startUpdate(ctx, dir, "0.63.0")
-		MustSucceed(l.TS.RetrieveChannel(ctx, key))
+		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
 	})
 
@@ -105,10 +131,11 @@ var _ = Describe("Update", func() {
 		func(ctx SpecContext, from, to string) {
 			l := startUpdate(ctx, dir, from)
 			Expect(l.Update.Commit()).To(Succeed())
+			id := MustSucceed(storedIdentity(l))
 			Expect(l.Close(ctx)).To(Succeed())
-			key := deleteAtClose(ctx)
+			deleteHeld(ctx, id)
 			l = startUpdate(ctx, dir, to)
-			Expect(l.TS.RetrieveChannel(ctx, key)).Error().
+			Expect(l.TS.RetrieveChannel(ctx, indexCh.Key)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
 			Expect(l.Close(ctx)).To(Succeed())
 		},

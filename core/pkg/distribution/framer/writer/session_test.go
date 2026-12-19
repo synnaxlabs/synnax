@@ -83,12 +83,21 @@ var _ = Describe("Session", func() {
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
-	// durable returns the number of samples of key that a DB opened on the same files
-	// sees, as a restart after a crash would.
+	// durable returns the number of samples of key that a DB opened on a copy of the
+	// files sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		image := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"db",
+			cesium.WithFS(image),
+			cesium.WithIdentity(db.Identity().DB),
+		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
+		stop := StartRun(probe.Run)
+		defer stop()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}

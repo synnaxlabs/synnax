@@ -206,7 +206,7 @@ func defaultLayerConfig() LayerConfig {
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
-		PointerLogEnabled:    new(false),
+		PointerLogEnabled:    new(true),
 		ReadsChecked:         new(false),
 	}
 }
@@ -285,6 +285,7 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"ts_engine":              cfg.TSEngine.String(),
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
+		"reads_checked":          cfg.ReadsChecked,
 		"update_disabled":        cfg.UpdateDisabled,
 	}
 }
