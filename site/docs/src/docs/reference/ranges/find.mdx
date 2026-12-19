@@ -262,7 +262,7 @@ If a range has child ranges, you can retrieve them directly from the parent rang
   <Fragment slot="python">
 
 ```python
-child_ranges = my_range.children
+child_ranges = my_range.retrieve_children()
 ```
 
   </Fragment>
@@ -289,12 +289,11 @@ Navigate up the hierarchy by retrieving a child range's parent.
   <Fragment slot="python">
 
 ```python
-if my_range.parent is not None:
-    parent = client.ranges.retrieve(key=my_range.parent)
+parent_range = my_range.retrieve_parent()
 ```
 
-`my_range.parent` is the key of the parent range, or `None` when the range has no
-parent.
+`retrieve_parent` returns `None` when the range has no parent. To read the parent from
+the key of a range, use `client.ranges.retrieve_parent(key)`.
 
   </Fragment>
 
@@ -303,6 +302,9 @@ parent.
 ```typescript
 const parentRange = await myRange.retrieveParent();
 ```
+
+`retrieveParent` returns `null` when the range has no parent. To read the parent from
+the key of a range, use `client.ranges.retrieveParent(key)`.
 
   </Fragment>
 </Client.Tabs>

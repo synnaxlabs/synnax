@@ -518,6 +518,45 @@ describe("range", () => {
       });
       const parent = await childRange.retrieveParent();
       expect(parent?.key).toEqual(parentRange.key);
+      const fromClient = await client.ranges.retrieveParent(childRange.key);
+      expect(fromClient?.key).toEqual(parentRange.key);
+    });
+
+    it("should return null for a range with no parent", async () => {
+      const rng = await client.ranges.create({
+        name: "Top Level",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      expect(await rng.retrieveParent()).toBeNull();
+      expect(await client.ranges.retrieveParent(rng.key)).toBeNull();
+    });
+
+    it("should throw a NotFoundError when no range has the key", async () => {
+      await expect(client.ranges.retrieveParent(uuid.create())).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+  });
+
+  describe("retrieveChildren", () => {
+    it("should retrieve the ranges nested in a range", async () => {
+      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const parent = await client.ranges.create({ name: "Parent", timeRange });
+      const child = await client.ranges.create({
+        name: "Child",
+        timeRange,
+        parent: parent.key,
+      });
+      const children = await parent.retrieveChildren();
+      expect(children.map(({ key }) => key)).toEqual([child.key]);
+    });
+
+    it("should return an empty list for a range with no children", async () => {
+      const rng = await client.ranges.create({
+        name: "Leaf",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      expect(await rng.retrieveChildren()).toEqual([]);
     });
   });
 
