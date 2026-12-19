@@ -253,7 +253,7 @@ class KafkaCase(SimulatorCase):
             reads = []
         self.client.kafka.clusters.delete(key)
         self.cluster = None
-        delete_channels(self.client, [k for r in reads for k in (r.channel, r.index)])
+        delete_channels(self.client, [r.channel for r in reads])
 
     def release_channels(self) -> None:
         """Delete the cluster, whose reads keep the task channels from deletion."""
