@@ -150,22 +150,6 @@ func newVirtualRecords(keys ...channel.Key) virtualRecords {
 	return r
 }
 
-// parkedOpen is an open of a writer that waits on a park.
-type parkedOpen struct {
-	p    *park
-	done chan struct{}
-	w    *writer.Writer
-	err  error
-}
-
-// finish releases the park and returns the result of the open.
-func (o *parkedOpen) finish() (*writer.Writer, error) {
-	GinkgoHelper()
-	o.p.release()
-	Eventually(o.done).WithTimeout(5 * time.Second).Should(BeClosed())
-	return o.w, o.err
-}
-
 var _ = Describe("Check: control transfers reach observers as core/v0.62.0", func() {
 	var (
 		db     *cesium.DB

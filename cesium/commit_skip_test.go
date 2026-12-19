@@ -1094,6 +1094,21 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			},
 		),
 	)
+	DescribeTable(
+		"Should keep the domain when skip holds a channel with nothing to commit",
+		func(ctx SpecContext, skip func(cesium.ChannelKey) bool) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
+			Expect(clock.EndDomain(ctx, skip)).To(BeTrue())
+			mustWrite(ctx, clock, clockFrame(11, data))
+			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
+			Expect(fr.Get(index).Series).To(HaveLen(1))
+		},
+		Entry("a data channel", skipData),
+		Entry("the index", skipIndex),
+	)
 	It(
 		"Should end the domains of a writer whose writes all skipped its data channel",
 		func(ctx SpecContext) {

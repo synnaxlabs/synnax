@@ -518,7 +518,9 @@ func (w *Writer) EndDomain(
 			if len(clocks) > 0 && !slices.Contains(clocks, g.named()) {
 				return nil
 			}
-			kept, err := g.endStretch(ctx, skip)
+			// A key with no samples to commit can lose control during the call, so
+			// skip decides again for each key before the end.
+			kept, err := g.endStretch(ctx, skip, skip)
 			partial = partial || kept
 			return err
 		}); err != nil {

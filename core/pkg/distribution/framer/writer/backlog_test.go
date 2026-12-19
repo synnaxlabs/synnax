@@ -168,11 +168,10 @@ var _ = Describe("Backlog writer", func() {
 				context.WithoutCancel(ctx),
 				config(20*telem.SecondTS, writer.ModePersistStream),
 			))
-			_, err := svc.Open(
+			Expect(svc.Open(
 				context.WithoutCancel(ctx),
 				config(25*telem.SecondTS, writer.ModePersistOnly),
-			)
-			Expect(err).To(SatisfyAll(
+			)).Error().To(SatisfyAll(
 				MatchError(control.ErrHeld),
 				MatchError(control.ErrUnauthorized),
 				MatchError(ContainSubstring(

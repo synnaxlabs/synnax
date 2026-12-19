@@ -766,7 +766,7 @@ func (w *logWriter) stretch(
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
-		if refused, err := w.endStretch(ctx, skip); err != nil || refused {
+		if refused, err := w.endStretch(ctx, skip, nil); err != nil || refused {
 			return refused, err
 		}
 	}
@@ -1465,10 +1465,11 @@ func (w *logWriter) seal(lk *logKey) error {
 
 // endStretch commits, then breaks the stretch of a writer of its clock. A writer that
 // does not write its clock leaves the stretches of the clock. When skip holds a key, it
-// commits nothing, keeps the stretch, and returns true.
+// commits nothing, keeps the stretch, and returns true. When keep holds a key after the
+// commit, it keeps the stretch and returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
-	skip func(ChannelKey) bool,
+	skip, keep func(ChannelKey) bool,
 ) (bool, error) {
 	w.writeSkipped = false
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
@@ -1476,6 +1477,11 @@ func (w *logWriter) endStretch(
 	}
 	if w.stamps != nil {
 		return false, nil
+	}
+	if keep != nil && slices.ContainsFunc(w.keys, func(lk *logKey) bool {
+		return keep(lk.ch.Key)
+	}) {
+		return true, nil
 	}
 	return false, w.breakStretch()
 }
