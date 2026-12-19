@@ -61,6 +61,9 @@ type options struct {
 	clock    xtime.Clock
 	random   rand.Source
 	executor func(f func())
+	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
+	// that each owner runs its steps on its own goroutine.
+	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
@@ -116,6 +119,7 @@ func mergeAndValidateOptions(o *options) error {
 			binary.LittleEndian.Uint64(entropy[8:]),
 		)
 	}
+	o.steps = o.executor
 	if o.executor == nil {
 		o.executor = func(f func()) { go f() }
 	}
@@ -204,7 +208,8 @@ func WithRandom(src rand.Source) Option { return func(o *options) { o.random = s
 
 // WithExecutor sets the executor that runs each step of the owners of the DB and each
 // sync of its segment files. It must run every function it gets, and no function may
-// wait for another that it runs. This defaults to one goroutine per function.
+// wait for another that it runs. Without it, each owner runs its steps on its own
+// goroutine, and each other function runs on a new goroutine.
 func WithExecutor(exec func(f func())) Option {
 	return func(o *options) { o.executor = exec }
 }
