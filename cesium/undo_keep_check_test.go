@@ -18,11 +18,22 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// writeOldRoot writes to fs the root of the old layout that Cesium at core/v0.62.0
+// wrote with three samples at 1 second to metaIndexCh and metaDataCh.
+func writeOldRoot(fs xfs.FS) {
+	GinkgoHelper()
+	root := MustSucceed(
+		xfs.Default.Sub("testutil/oldlayout/testdata/v0.62.0/three-samples"),
+	)
+	Expect(oldlayout.Write(fs, MustSucceed(oldlayout.Read(root))...)).To(Succeed())
+}
 
 var _ = Describe("Check: a restore that undoes the pointer log after an earlier undo "+
 	"with the same identity", func() {
@@ -31,10 +42,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 	) {
 		root := xfs.NewMem()
 		fs, backup := MustSucceed(root.Sub("db")), MustSucceed(root.Sub("backup"))
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldRoot(fs)
 		backUpMeta(fs, backup)
 		// convertAndRestore moves fs to the pointer log and writes samples from start
 		// seconds. It then zeroes the head and the log, so no identity passes, and
@@ -79,7 +87,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 		for name, b := range first {
 			Expect(xfs.ReadFile(fs, name)).To(Equal(b), name)
 		}
-		db = openDBOnFS(ctx, fs)
+		db := openDBOnFS(ctx, fs)
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 		Expect(frame.Len()).To(BeEquivalentTo(3))
 		Expect(db.Close(ctx)).To(Succeed())
@@ -118,10 +126,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 		"earlier undo", func(ctx SpecContext) {
 		root := xfs.NewMem()
 		fs, backup := MustSucceed(root.Sub("db")), MustSucceed(root.Sub("backup"))
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldRoot(fs)
 		backUpMeta(fs, backup)
 		// convert moves fs to the pointer log with the identity that PCG(1, 2) draws,
 		// and commits samples from start seconds until the log writes head.
@@ -198,7 +203,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 			Expect(after).To(HaveKey(name))
 		}
 		Expect(bySuffix).To(HaveLen(1))
-		db = openDBOnFS(ctx, fs)
+		db := openDBOnFS(ctx, fs)
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 		Expect(frame.Len()).To(BeEquivalentTo(3))
 		Expect(db.Close(ctx)).To(Succeed())
