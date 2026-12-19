@@ -10,19 +10,13 @@
 import { array, math, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import {
-  type Key,
-  type Name,
-  nameZ,
-  type Payload,
-  payloadZ,
-} from "@/channel/types.gen";
+import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 
 /** Contains parameters for creating a new channel. Only the Core sets builtin. */
 export type New = Omit<z.input<typeof payloadZ>, "builtin">;
 
 /** One or many channels, named by key or by name. */
-export type PrimitiveParams = Key | Name | Key[] | Name[];
+export type PrimitiveParams = Key | string | Key[] | string[];
 
 /**
  * Zod schema for {@link Params}, resolving every form to an array of lookups. A string
@@ -30,7 +24,7 @@ export type PrimitiveParams = Key | Name | Key[] | Name[];
  */
 export const paramsZ = z.union([
   zod.toArray(z.uint32()),
-  zod.toArray(nameZ),
+  zod.toArray(payloadZ.shape.name),
   zod.toArray(payloadZ).transform((p) => p.map((c) => c.key)),
 ]);
 /** Anything that names one or many channels. */
@@ -68,7 +62,7 @@ export const isCalculationReadable = ({ calculation }: Payload): boolean =>
   calculation != null;
 
 /** A channel as a caller names it: a key, or a path that the Core reads. */
-export type Lookup = Key | Name;
+export type Lookup = Key | string;
 
 /**
  * @returns the lookup that the text names: a key when the text holds only digits and

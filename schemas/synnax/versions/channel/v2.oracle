@@ -17,8 +17,6 @@ Key = v0.Key
 
 LocalKey = v0.LocalKey
 
-Name = v0.Name
-
 CommandStatePair = v1.CommandStatePair
 
 Channel struct extends v1.Channel {
@@ -27,6 +25,14 @@ Channel struct extends v1.Channel {
     -expression
     description string = "" {
         @doc value "is free text that says what the channel holds."
+    }
+    name        string {
+        @doc value         """
+            is the human-readable channel name. It must start with a letter or
+            underscore and contain only letters, digits, and underscores. Names are not
+            guaranteed to be unique across channels.
+        """
+        @validate required
     }
 
     @retrieve key "Key"
@@ -87,8 +93,9 @@ Tombstone struct {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name  Name       {
-        @doc value "is the name of the deleted channel."
+    name  string     {
+        @doc value         "is the name of the deleted channel."
+        @validate required
     }
     group group.Key? {
         @doc value "is the group of the deleted channel, if any."

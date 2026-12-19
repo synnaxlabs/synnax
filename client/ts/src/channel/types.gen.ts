@@ -138,22 +138,33 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
+const cursorZSchema = z.object({
+  /** key is the key of the channel at the position. */
+  key: keyZ,
+  /** name is the name of the channel at the position, when the order sorts by it. */
+  name: z.string().optional(),
+});
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of channels: the sort value and the key of a
+ * channel.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
+export interface Cursor extends z.infer<typeof cursorZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of channels. */
 export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
-
-export const nameZ = z.string().min(1, "Name is required");
-export type Name = z.infer<typeof nameZ>;
 const payloadZSchema = z.object({
   /**
    * key is the unique identifier for this channel, automatically assigned by Synnax.
    */
   key: keyZ.default(0),
   /** name is the human-readable channel name. */
-  name: nameZ,
+  name: z.string().min(1, "Name is required"),
   /**
    * leaseholder is the node that holds the lease for this channel. Mostly for internal
    * use.
@@ -226,29 +237,6 @@ export interface PayloadZ extends PayloadZSchema {}
  */
 export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
-const cursorZSchema = z.object({
-  /** key is the key of the channel at the position. */
-  key: keyZ,
-  /** name is the name of the channel at the position, when the order sorts by it. */
-  name: nameZ.optional(),
-});
-type CursorZSchema = typeof cursorZSchema;
-export interface CursorZ extends CursorZSchema {}
-/**
- * Cursor is a position in an order of channels: the sort value and the key of a
- * channel.
- */
-export const cursorZ: CursorZ = cursorZSchema;
-export interface Cursor extends z.infer<typeof cursorZ> {}
-const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
-  /** channels are the channels the request selects. */
-  channels: payloadZ.array().default(() => []),
-});
-type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
-export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
-/** RetrieveResponse holds the channels a RetrieveRequest selects. */
-export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
-export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -274,6 +262,15 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve channels. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
+  /** channels are the channels the request selects. */
+  channels: payloadZ.array().default(() => []),
+});
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the channels a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
+export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("channel");
 export const TYPE_RESOURCE_ID = resourceID(0);

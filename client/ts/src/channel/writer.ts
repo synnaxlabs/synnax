@@ -12,7 +12,7 @@ import type { DataType } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { New } from "@/channel/payload";
-import { type Key, keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";
+import { type Key, keyZ, type Payload, payloadZ } from "@/channel/types.gen";
 
 const createReqZ = z.object({
   // A path is never written: the Core computes it from the folders.
@@ -23,7 +23,7 @@ const createResZ = z.object({ channels: payloadZ.array() });
 
 const deleteReqZ = z.object({
   keys: keyZ.array().optional(),
-  names: nameZ.array().optional(),
+  names: payloadZ.shape.name.array().optional(),
 });
 const deleteResZ = z.object({ keys: keyZ.array().default(() => []) });
 

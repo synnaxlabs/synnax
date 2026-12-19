@@ -2202,6 +2202,66 @@ Panel struct {
 			},
 			[]string{"Crew(old)"},
 		),
+		Entry("copies a field whose alias of a primitive becomes the primitive",
+			"member",
+			`Name = string
+
+Member struct {
+	name Name
+	role string
+
+	@go marshal
+}
+`,
+			`Member struct {
+	name string
+	role string
+	rank int32
+
+	@go marshal
+}
+`,
+			`Member struct {
+	name string
+	role string
+	rank int32
+}
+`,
+			true,
+			[]string{"Name: old.Name", "Role: old.Role"},
+			nil,
+		),
+		Entry("copies a field whose primitive becomes an alias of it",
+			"member",
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+`,
+			`Name = string
+
+Member struct {
+	name Name
+	role string
+	rank int32
+
+	@go marshal
+}
+`,
+			`Name = string
+
+Member struct {
+	name Name
+	role string
+	rank int32
+}
+`,
+			true,
+			[]string{"Name: old.Name", "Role: old.Role"},
+			nil,
+		),
 		Entry("migrates an alias of a struct alias through the target's fields",
 			"member",
 			`Member struct {

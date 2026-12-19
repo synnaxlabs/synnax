@@ -53,7 +53,7 @@ type MovePayload patch.Move
 
 // RenamePayload renames the channel.
 type RenamePayload struct {
-	Name Name `json:"name" msgpack:"name"`
+	Name string `json:"name" msgpack:"name"`
 }
 
 // Action is a discriminated union for all Channel mutations. Type names

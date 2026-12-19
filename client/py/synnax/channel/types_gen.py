@@ -34,8 +34,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 
 OrderField = Literal["name"]
 
-Name: TypeAlias = str
-
 
 class CommandStatePair(BaseModel):
     """Is the pair of channels that writes to one port.
@@ -151,6 +149,18 @@ WhereInput = TypedDict(
 )
 
 
+class Cursor(BaseModel):
+    """Is a position in an order of channels: the sort value and the key of a channel.
+
+    Attributes:
+        key: Is the key of the channel at the position.
+        name: Is the name of the channel at the position, when the order sorts by it.
+    """
+
+    key: Key = Field(ge=0, le=4294967295)
+    name: str | None = None
+
+
 class Order(BaseModel):
     """Is a sort of channels.
 
@@ -161,18 +171,6 @@ class Order(BaseModel):
 
     field: OrderField
     descending: bool = False
-
-
-class Cursor(BaseModel):
-    """Is a position in an order of channels: the sort value and the key of a channel.
-
-    Attributes:
-        key: Is the key of the channel at the position.
-        name: Is the name of the channel at the position, when the order sorts by it.
-    """
-
-    key: Key = Field(ge=0, le=4294967295)
-    name: Name | None = None
 
 
 class Payload(BaseModel):
@@ -211,7 +209,7 @@ class Payload(BaseModel):
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: Name = Field(min_length=1)
+    name: str = Field(min_length=1)
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
     is_index: bool = False

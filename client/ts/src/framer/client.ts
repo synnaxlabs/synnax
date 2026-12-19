@@ -125,19 +125,19 @@ export class Client {
 
   async write(
     start: CrudeTimeStamp,
-    channel: channel.Key | channel.Name,
+    channel: channel.Key | string,
     data: CrudeSamples,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Key[] | channel.Name[],
+    channels: channel.Key[] | string[],
     data: CrudeSamples[],
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    data: Record<channel.Key | channel.Name, CrudeSamples>,
+    data: Record<channel.Key | string, CrudeSamples>,
   ): Promise<void>;
 
   /**
@@ -152,14 +152,14 @@ export class Client {
    */
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    channels: channel.Params | Record<channel.Key | string, CrudeSamples>,
     data?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
     const isRecord = data == null;
     const w = await this.openWriter({
       start,
       channels: isRecord
-        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSamples>)
+        ? Object.keys(channels as Record<channel.Key | string, CrudeSamples>)
         : (channels as channel.Params),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
@@ -167,7 +167,7 @@ export class Client {
     });
     try {
       if (isRecord)
-        await w.write(channels as Record<channel.Key | channel.Name, CrudeSamples>);
+        await w.write(channels as Record<channel.Key | string, CrudeSamples>);
       else await w.write(channels as channel.Params, data);
     } catch (err) {
       // The write error is the cause; a close error would only hide it.
@@ -185,7 +185,7 @@ export class Client {
    */
   async read(
     tr: CrudeTimeRange | CrudeTimeRange[],
-    channel: channel.Key | channel.Name,
+    channel: channel.Key | string,
     opts?: ReadOptions,
   ): Promise<MultiSeries>;
   async read(
@@ -257,10 +257,7 @@ export class Client {
     return await this.reader.readTDMS(tr, channels, opts);
   }
 
-  async readLatest(
-    channel: channel.Key | channel.Name,
-    n: number,
-  ): Promise<MultiSeries>;
+  async readLatest(channel: channel.Key | string, n: number): Promise<MultiSeries>;
 
   async readLatest(channels: channel.Params, n: number): Promise<Frame>;
 
@@ -300,7 +297,7 @@ export class Client {
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
     const lookups = channel.lookups(channels);
     const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
-    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
+    const names = lookups.filter((l): l is string => typeof l === "string");
     const bounds = new TimeRange(timeRange);
     return await this.deleter.delete({ keys, names, bounds });
   }

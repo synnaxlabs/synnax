@@ -43,8 +43,8 @@ class Where;
 namespace synnax::channel {
 
 struct CommandStatePair;
-struct Where;
 struct Channel;
+struct Where;
 struct Cursor;
 struct Order;
 struct RetrieveResponse;
@@ -56,8 +56,6 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 /// a node key (first 12 bits) and a local key (last 20 bits), enabling distributed
 /// assignment while maintaining global uniqueness.
 using Key = std::uint32_t;
-
-using Name = std::string;
 
 /// @brief CommandStatePair is the pair of channels that writes to one port.
 struct CommandStatePair {
@@ -74,6 +72,53 @@ struct CommandStatePair {
     to_proto() const;
     static std::pair<CommandStatePair, x::errors::Error>
     from_proto(const ::service::channel::pb::CommandStatePair &pb);
+};
+
+/// @brief Channel is a logical collection of samples emitted by or representing values
+/// from a single source. Channels are the fundamental unit of telemetry storage and
+/// streaming in Synnax.
+struct Channel {
+    /// @brief key is the unique identifier for this channel, automatically assigned by
+    /// Synnax.
+    Key key = Key(0);
+    /// @brief name is the human-readable channel name.
+    std::string name;
+    /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
+    /// internal use.
+    ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
+    /// @brief data_type is the data type of samples stored in this channel (e.g.,
+    /// float64, int32, timestamp).
+    ::x::telem::DataType data_type;
+    /// @brief is_index is true if this is an index channel. Index channels must have
+    /// int64 values (TIMESTAMP data type) written in ascending order, and are most
+    /// commonly Unix nanosecond timestamps.
+    bool is_index = false;
+    /// @brief index is the channel used to index this channel's values, associating
+    /// each value with a timestamp.
+    Key index = Key(0);
+    /// @brief is_virtual is true if this channel does not store data in the database
+    /// but can still be used for streaming purposes.
+    bool is_virtual = false;
+    /// @brief builtin is true for a channel that a Core service makes for its own work.
+    bool builtin = false;
+    /// @brief concurrency sets the policy for concurrent writes to the channel's data.
+    /// Only virtual channels can have a policy of shared concurrency.
+    ::x::control::Concurrency concurrency = ::x::control::Concurrency::Exclusive;
+    /// @brief path is the names of the channel's folders from the top, then its name,
+    /// joined by '.'. It is filled only when a retrieve request asks for it, and only
+    /// when the caller can retrieve every folder on it.
+    std::optional<std::string> path;
+    /// @brief description is free text that says what the channel holds.
+    std::string description = "";
+
+    static Channel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::channel::pb::Channel;
+    [[nodiscard]] std::pair<::api::channel::pb::Channel, x::errors::Error>
+    to_proto() const;
+    static std::pair<Channel, x::errors::Error>
+    from_proto(const ::api::channel::pb::Channel &pb);
 };
 
 /// @brief Where is a filter that selects channels.
@@ -137,53 +182,6 @@ struct Where {
     from_proto(const ::service::channel::pb::Where &pb);
 };
 
-/// @brief Channel is a logical collection of samples emitted by or representing values
-/// from a single source. Channels are the fundamental unit of telemetry storage and
-/// streaming in Synnax.
-struct Channel {
-    /// @brief key is the unique identifier for this channel, automatically assigned by
-    /// Synnax.
-    Key key = Key(0);
-    /// @brief name is the human-readable channel name.
-    Name name;
-    /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
-    /// internal use.
-    ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
-    /// @brief data_type is the data type of samples stored in this channel (e.g.,
-    /// float64, int32, timestamp).
-    ::x::telem::DataType data_type;
-    /// @brief is_index is true if this is an index channel. Index channels must have
-    /// int64 values (TIMESTAMP data type) written in ascending order, and are most
-    /// commonly Unix nanosecond timestamps.
-    bool is_index = false;
-    /// @brief index is the channel used to index this channel's values, associating
-    /// each value with a timestamp.
-    Key index = Key(0);
-    /// @brief is_virtual is true if this channel does not store data in the database
-    /// but can still be used for streaming purposes.
-    bool is_virtual = false;
-    /// @brief builtin is true for a channel that a Core service makes for its own work.
-    bool builtin = false;
-    /// @brief concurrency sets the policy for concurrent writes to the channel's data.
-    /// Only virtual channels can have a policy of shared concurrency.
-    ::x::control::Concurrency concurrency = ::x::control::Concurrency::Exclusive;
-    /// @brief path is the names of the channel's folders from the top, then its name,
-    /// joined by '.'. It is filled only when a retrieve request asks for it, and only
-    /// when the caller can retrieve every folder on it.
-    std::optional<std::string> path;
-    /// @brief description is free text that says what the channel holds.
-    std::string description = "";
-
-    static Channel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::channel::pb::Channel;
-    [[nodiscard]] std::pair<::api::channel::pb::Channel, x::errors::Error>
-    to_proto() const;
-    static std::pair<Channel, x::errors::Error>
-    from_proto(const ::api::channel::pb::Channel &pb);
-};
-
 /// @brief Cursor is a position in an order of channels: the sort value and the key of a
 /// channel.
 struct Cursor {
@@ -191,7 +189,7 @@ struct Cursor {
     Key key = 0;
     /// @brief name is the name of the channel at the position, when the order sorts by
     /// it.
-    std::optional<Name> name;
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

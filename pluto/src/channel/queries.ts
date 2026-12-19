@@ -65,7 +65,7 @@ export const formSchema = channel.payloadZ
     description: true,
   })
   .extend({
-    name: channel.nameZ,
+    name: channel.payloadZ.shape.name,
     description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
@@ -101,7 +101,7 @@ export const calculatedFormSchema = z.object({
   /** The key of the output channel, zero until the Core creates it. */
   key: channel.keyZ,
   calculation: calculation.keyZ.optional(),
-  name: channel.nameZ,
+  name: channel.payloadZ.shape.name,
   group: group.keyZ.optional(),
   description: descriptionZ,
   expression: z
