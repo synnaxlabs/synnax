@@ -750,6 +750,9 @@ var _ = Describe("Check pass on the pointer log", func() {
 		// it returns errors and asserts nothing.
 		check := func(image *fault.FS) error {
 			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+			// The spec can end while a check runs, and GoRun panics off the Ginkgo
+			// goroutine once its context ends, so a check ignores that end.
+			ctx := context.WithoutCancel(ctx)
 			id, _, err := cesium.RootIdentity(image)
 			if err != nil {
 				return err
@@ -830,7 +833,15 @@ var _ = Describe("Check pass on the pointer log", func() {
 			},
 			cesium.WithInstrumentation(ins),
 		)
-		Eventually(counted(logs, roundDone)).Should(Equal(1))
+		// A failed spec checks no more images while its cleanup closes db.
+		DeferCleanup(func() {
+			mu.Lock()
+			taking = false
+			mu.Unlock()
+		})
+		// The pass checks a crash image at each of its events before it goes on, so it
+		// takes about half the default wait alone under the race detector.
+		Eventually(counted(logs, roundDone)).WithTimeout(time.Minute).Should(Equal(1))
 		mu.Lock()
 		taking = false
 		mu.Unlock()

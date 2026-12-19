@@ -449,6 +449,9 @@ var _ = Describe("Leftovers of the old layout", func() {
 		// so it returns errors and asserts nothing. A second open of the image ends
 		// with the files of a whole removal.
 		check := func(image *fault.FS) error {
+			// The spec can end while a check runs, and GoRun panics off the Ginkgo
+			// goroutine once its context ends, so a check ignores that end.
+			ctx := context.WithoutCancel(ctx)
 			for range 2 {
 				db, err := cesium.Open(
 					ctx,

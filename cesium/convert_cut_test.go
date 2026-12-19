@@ -349,6 +349,9 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 		// check opens image, a crash image of the first open, on a goroutine of that
 		// open, so it returns errors and asserts nothing.
 		check := func(image *fault.FS) error {
+			// The spec can end while a check runs, and GoRun panics off the Ginkgo
+			// goroutine once its context ends, so a check ignores that end.
+			ctx := context.WithoutCancel(ctx)
 			if err := sameOld(image, before); err != nil {
 				return err
 			}
