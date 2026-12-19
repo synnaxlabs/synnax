@@ -1736,6 +1736,17 @@ var _ = Describe("Expressions", func() {
 				}
 			`, "incompatible"),
 		)
+
+		DescribeTable("Should reject a numeric literal with an unknown unit",
+			func(ctx SpecContext, code string) {
+				expectFailure(ctx, code, nil, "unknown unit: bogus")
+			},
+			Entry("a returned literal", `func f() f64 { return 5bogus }`),
+			Entry("a declared literal", `func f() { x := 5bogus }`),
+			Entry("a cast literal", `func f() f64 { return f64(5.0bogus) }`),
+			Entry("a literal in a series", `func f() { s := [1.0, 2bogus] }`),
+			Entry("a flow variable", `x := 5bogus`),
+		)
 	})
 
 	Describe("Series Type Operations", func() {
