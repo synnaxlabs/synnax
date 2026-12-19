@@ -505,7 +505,7 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v1.ReadMessage{
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Index:   new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+				Time:    new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 				Bindings: []v1.ReadBinding{
 					{
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
@@ -516,12 +516,12 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("zero values", v1.ReadMessage{
 				Message:  uuid.Nil(),
-				Index:    nil,
+				Time:     nil,
 				Bindings: []v1.ReadBinding{},
 			}),
 			Entry("empty collections", v1.ReadMessage{
 				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Index:    new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+				Time:     new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 				Bindings: []v1.ReadBinding{},
 			}),
 		)
@@ -1018,7 +1018,7 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 	seed := v1.ReadMessage{
 		Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Index:   new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+		Time:    new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 		Bindings: []v1.ReadBinding{
 			{
 				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
@@ -2068,7 +2068,7 @@ func FuzzDecodeReadMessage(f *testing.F) {
 	{
 		seed := v1.ReadMessage{
 			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Index:   new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+			Time:    new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			Bindings: []v1.ReadBinding{
 				{
 					Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
@@ -2086,7 +2086,7 @@ func FuzzDecodeReadMessage(f *testing.F) {
 	{
 		seed := v1.ReadMessage{
 			Message:  uuid.Nil(),
-			Index:    nil,
+			Time:     nil,
 			Bindings: []v1.ReadBinding{},
 		}
 		w := orc.NewWriter(0)
@@ -2098,7 +2098,7 @@ func FuzzDecodeReadMessage(f *testing.F) {
 	{
 		seed := v1.ReadMessage{
 			Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Index:    new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+			Time:     new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			Bindings: []v1.ReadBinding{},
 		}
 		w := orc.NewWriter(0)

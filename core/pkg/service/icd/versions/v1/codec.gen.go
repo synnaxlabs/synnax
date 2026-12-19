@@ -1440,9 +1440,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rm ReadMessage) EncodeOrc(w *orc.Writer) error {
 	w.Write(rm.Message[:])
-	if rm.Index != nil {
+	if rm.Time != nil {
 		w.Bool(true)
-		w.Write((*rm.Index)[:])
+		w.Write((*rm.Time)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -1473,7 +1473,7 @@ func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			rm.Index = &hv
+			rm.Time = &hv
 		}
 	}
 	{

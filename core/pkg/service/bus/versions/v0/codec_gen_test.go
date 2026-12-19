@@ -59,7 +59,7 @@ var _ = Describe("Codec", func() {
 				Messages: []icd.ReadMessage{
 					{
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+						Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
@@ -155,7 +155,7 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 		Messages: []icd.ReadMessage{
 			{
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-				Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Bindings: []icd.ReadBinding{
 					{
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
@@ -265,7 +265,7 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			Messages: []icd.ReadMessage{
 				{
 					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-					Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+					Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 					Bindings: []icd.ReadBinding{
 						{
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),

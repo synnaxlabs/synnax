@@ -882,10 +882,10 @@ struct BinaryBaseField : public BaseField {
 struct ReadMessage {
     /// @brief message is the key of the ICD message to read.
     MessageKey message;
-    /// @brief index is the key of the field whose channel indexes the others. Absent
+    /// @brief time is the key of the field that gives the time of the message. Absent
     /// when the task stamps samples on arrival, or with the timestamp of the Kafka
     /// record.
-    std::optional<FieldKey> index;
+    std::optional<FieldKey> time;
     /// @brief bindings are the fields the task reads. A field with no binding is not
     /// read.
     std::vector<ReadBinding> bindings = {};

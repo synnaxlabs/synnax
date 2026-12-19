@@ -148,12 +148,12 @@ func MigrateJSONMatch(ctx context.Context, old v0.JSONMatch) (JSONMatch, error) 
 	return autoMigrateJSONMatch(ctx, old)
 }
 
-// MigrateReadMessage lifts a v0 read message to v1. A binding with an empty data type
-// gets none.
+// MigrateReadMessage lifts a v0 read message to v1. Its index field becomes its time
+// field, and a binding with an empty data type gets none.
 func MigrateReadMessage(_ context.Context, old v0.ReadMessage) (ReadMessage, error) {
 	return ReadMessage{
 		Message:  old.Message,
-		Index:    old.Index,
+		Time:     old.Index,
 		Bindings: lo.Map(old.Bindings, migrateReadBinding),
 	}, nil
 }
