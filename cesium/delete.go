@@ -111,7 +111,11 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // and the directory of the key goes with its last segment file. Until that removal
 // ends, which is after the root syncs, a channel of the key cannot be created. A
 // removal that an open read still holds when Run ends finishes at the next Open. A
-// Delete of a key whose removal failed also tries the removal again.
+// Delete of a key whose removal failed also tries the removal again. A key of keys can
+// also be a clock with no channel, such as one that Clocks returns. Delete deletes such
+// a clock only when no key outside keys uses it after the delete: a writer that claims
+// it, samples on it that are not durable, or a segment of another key on it keeps it,
+// and Delete then leaves it with no error.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
@@ -119,14 +123,12 @@ func (db *DB) Delete(keys []ChannelKey) error {
 			return err
 		}
 		<-db.engine.ready
+		return db.deleteLog(keys)
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	if db.closed.Load() {
 		return ErrDBClosed
-	}
-	if db.engine != nil {
-		return db.deleteLog(keys)
 	}
 	keys = lo.Filter(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.dbs.unary[key]
@@ -324,10 +326,12 @@ func (db *DB) removeDirs(names ...string) {
 // can end. With a zero tr, it returns each clock of a segment of keys, in memory or in
 // parts, that no other key stores a segment on, for a Delete of keys and the clocks. A
 // key with a delete intent counts as gone. With a non-zero tr, it returns each clock of
-// a segment of keys, for a DeleteTimeRange of keys over tr with the clocks. It never
-// returns a clock with a channel, such as an index. The answer can be old once it
-// returns, and the delete checks it again. On the old layout, it returns no clock. It
-// returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
+// a segment of keys that can reach tr, for a DeleteTimeRange of keys over tr with the
+// clocks. A record of keys in a part that is not packed can make it return each clock
+// of that part, also one that keys do not use in tr; DeleteTimeRange skips such a
+// clock. It never returns a clock with a channel, such as an index. The answer can be
+// old once it returns, and the delete checks it again. On the old layout, it returns no
+// clock. It returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) Clocks(
 	ctx context.Context,
 	keys []ChannelKey,
@@ -368,7 +372,8 @@ func (db *DB) Clocks(
 // chs uses. The reach of a writer claim, and samples that are not durable yet, keep
 // their stamps, and never refuse the delete. When no key uses a clock after the
 // delete, DeleteTimeRange deletes the whole clock as Delete does. It skips a key of
-// clocks with a channel or with none, and reports no history change for a clock.
+// clocks that has a channel or that is not a clock, and reports no history change for
+// a clock.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -103,14 +104,21 @@ func (s *Service) unrecordedClocks(
 	if err != nil || len(clocks) == 0 {
 		return nil, err
 	}
-	records, err := (*s.resolver.Load()).Resolve(ctx, channel.KeysFromUint32(clocks))
-	if err != nil {
-		return nil, err
+	resolver := *s.resolver.Load()
+	unrecorded := make([]cesium.ChannelKey, 0, len(clocks))
+	// A resolver can fail a call with query.ErrNotFound when one key of it has no
+	// record, so each clock takes its own call.
+	for _, clock := range clocks {
+		key := channel.Key(clock)
+		records, err := resolver.Resolve(ctx, channel.Keys{key})
+		if err != nil && !errors.Is(err, query.ErrNotFound) {
+			return nil, err
+		}
+		if _, ok := records[key]; !ok {
+			unrecorded = append(unrecorded, clock)
+		}
 	}
-	return lo.Reject(clocks, func(k cesium.ChannelKey, _ int) bool {
-		_, ok := records[channel.Key(k)]
-		return ok
-	}), nil
+	return unrecorded, nil
 }
 
 // stored returns the keys of keys that are neither free nor virtual.

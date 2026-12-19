@@ -34,23 +34,66 @@ import (
 // intent for each key in one entry, and returns once the entry is durable. Run then
 // removes their files. A key that already has a live intent gets no new intent, and Run
 // tries its removal again. A clock with no channel gets an intent only when no key
-// outside keys stays on it. It returns ErrDBClosed when the stop of Run closed the log
-// first. The caller holds db.mu.
-func (db *DB) deleteLog(keys []ChannelKey) error {
-	asked := lo.Uniq(keys)
-	var clocks []ChannelKey
-	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
+// outside keys stays on it. It takes db.mu only for the entry: the wait for a delete in
+// flight on a clock of keys, and the load of the users of each clock in parts, come
+// before it. It returns ErrDBClosed after Close, or when the stop of Run closed the log
+// first.
+func (db *DB) deleteLog(asked []ChannelKey) error {
+	asked = lo.Uniq(asked)
+	for {
+		db.mu.Lock()
+		if db.closed.Load() {
+			db.mu.Unlock()
+			return ErrDBClosed
+		}
+		keys, clocks := db.splitDelete(asked)
+		db.mu.Unlock()
+		var (
+			d   *state.Delete
+			err error
+		)
+		if len(clocks) > 0 {
+			if d, err = db.engine.beginIntents(keys, clocks); err != nil {
+				return err
+			}
+		}
+		db.mu.Lock()
+		err = db.logDelete(asked, keys, clocks, d)
+		db.mu.Unlock()
+		if !errors.Is(err, state.ErrStale) {
+			return err
+		}
+	}
+}
+
+// splitDelete returns the keys of asked that Delete gives an intent, and apart from
+// them the clocks of asked with no channel. The caller holds db.mu.
+func (db *DB) splitDelete(asked []ChannelKey) (keys, clocks []ChannelKey) {
+	for _, key := range asked {
 		_, ok := db.mu.channels[key]
 		if ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) {
-			return true
-		}
-		if db.hiddenClock(key) {
+			keys = append(keys, key)
+		} else if db.hiddenClock(key) {
 			clocks = append(clocks, key)
 		}
-		return false
-	})
-	if len(clocks) > 0 {
-		ended, err := db.engine.logIntents(keys, clocks)
+	}
+	return keys, clocks
+}
+
+// logDelete logs the entry of deleteLog for keys and clocks, which splitDelete gave for
+// asked, through d, the delete that the engine began for clocks, or nil when clocks is
+// empty. It returns an error that wraps state.ErrStale, and logs nothing, when keys or
+// clocks changed since the split, or when d must begin again. The caller holds db.mu.
+func (db *DB) logDelete(asked, keys, clocks []ChannelKey, d *state.Delete) error {
+	if db.closed.Load() {
+		return ErrDBClosed
+	}
+	if now, nowClocks := db.splitDelete(asked); !slices.Equal(now, keys) ||
+		!slices.Equal(nowClocks, clocks) {
+		return errors.Wrap(state.ErrStale, "the keys of a delete changed")
+	}
+	if d != nil {
+		ended, err := db.engine.logIntents(d)
 		if err != nil {
 			return err
 		}
@@ -89,16 +132,28 @@ func closedError(err error) error {
 	return err
 }
 
-// logIntents logs, in one entry, the delete intent of each of keys, and of each of
-// clocks that no key outside keys stays on, and returns those clocks. It returns
-// ErrDBClosed once the engine starts to close.
-func (e *engine) logIntents(keys, clocks []ChannelKey) ([]ChannelKey, error) {
+// beginIntents begins the delete of keys and clocks through their delete intents, as
+// state.BeginIntents does. It returns ErrDBClosed once the engine starts to close.
+func (e *engine) beginIntents(keys, clocks []ChannelKey) (*state.Delete, error) {
 	if !e.appends.enter() {
 		return nil, ErrDBClosed
 	}
 	defer e.appends.exit()
-	ended, err := e.state.LogIntents(keys, clocks)
-	return ended, closedError(err)
+	d, err := e.state.BeginIntents(keys, clocks)
+	return d, closedError(err)
+}
+
+// logIntents logs the entry of d, a delete of beginIntents, and returns the clocks
+// that the entry ends. It returns ErrDBClosed once the engine starts to close.
+func (e *engine) logIntents(d *state.Delete) ([]ChannelKey, error) {
+	if !e.appends.enter() {
+		return nil, ErrDBClosed
+	}
+	defer e.appends.exit()
+	if err := d.LogIntents(); err != nil {
+		return nil, closedError(err)
+	}
+	return d.EndedClocks, nil
 }
 
 // removeDeleted removes the files of each key with a live delete intent that no open
@@ -406,7 +461,7 @@ func (db *DB) clocksLog(
 	if !tr.Valid() {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"clock start %d cannot be after clock end %d",
+			"time range start %d cannot be after time range end %d",
 			tr.Start,
 			tr.End,
 		)
@@ -428,26 +483,9 @@ func (db *DB) clocksLog(
 	}
 	gone := set.New(keys...)
 	gone.Add(snap.Intents...)
-	candidates := set.New[ChannelKey]()
-	for _, key := range lo.Uniq(keys) {
-		// A published Channel holds the part range that a snapshot leaves out.
-		ch := db.engine.state.Channel(key)
-		if ch == nil {
-			continue
-		}
-		for seg := range ch.All() {
-			if seg.Clock != key && (tr.IsZero() || reaches(seg.Pointers, tr)) {
-				candidates.Add(seg.Clock)
-			}
-		}
-		if ch.Oldest == 0 {
-			continue
-		}
-		clocks, err := db.engine.ckpt.Cache().Clocks(ch)
-		if err != nil {
-			return nil, err
-		}
-		candidates.Add(clocks...)
+	candidates, err := db.engine.clocksOf(keys, tr)
+	if err != nil {
+		return nil, err
 	}
 	db.mu.RLock()
 	clocks := slices.DeleteFunc(
@@ -460,9 +498,19 @@ func (db *DB) clocksLog(
 	if !tr.IsZero() {
 		return clocks, nil
 	}
+	return db.engine.unused(snap, clocks, gone)
+}
+
+// unused returns each of clocks that no key outside gone uses in snap or in the parts
+// of the state.
+func (e *engine) unused(
+	snap *state.Snapshot,
+	clocks []ChannelKey,
+	gone set.Set[ChannelKey],
+) ([]ChannelKey, error) {
 	var ended []ChannelKey
 	for _, clock := range clocks {
-		users, err := db.engine.liveUsers(snap, clock)
+		users, err := e.liveUsers(snap, clock)
 		if err != nil {
 			return nil, err
 		}
@@ -476,6 +524,37 @@ func (db *DB) clocksLog(
 		}
 	}
 	return ended, nil
+}
+
+// clocksOf returns the clocks of the segments of keys, in memory or in parts, that can
+// reach tr, or of each of their segments when tr is zero. A record in a part that is
+// not packed adds each clock of that part.
+func (e *engine) clocksOf(
+	keys []ChannelKey,
+	tr telem.TimeRange,
+) (set.Set[ChannelKey], error) {
+	clocks := set.New[ChannelKey]()
+	for _, key := range lo.Uniq(keys) {
+		// A published Channel holds the part range that a snapshot leaves out.
+		ch := e.state.Channel(key)
+		if ch == nil {
+			continue
+		}
+		for seg := range ch.All() {
+			if seg.Clock != key && (tr.IsZero() || reaches(seg.Pointers, tr)) {
+				clocks.Add(seg.Clock)
+			}
+		}
+		if ch.Oldest == 0 {
+			continue
+		}
+		inParts, err := e.ckpt.Cache().Clocks(ch)
+		if err != nil {
+			return nil, err
+		}
+		clocks.Add(inParts...)
+	}
+	return clocks, nil
 }
 
 // liveUsers returns the keys other than clock with a segment on clock in snap, or with
@@ -603,7 +682,7 @@ func (e *engine) deleteRange(
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
 	defer e.unregister(count)
-	d, err := e.state.BeginClockDelete(keys, clocks, drops, tr.Start, tr.End)
+	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End, clocks...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -622,8 +701,9 @@ func (e *engine) deleteRange(
 			ts, deleted = append(ts, t), append(deleted, ends.Key)
 		}
 	}
-	// The parts of a clock that do not fit stay until a later delete takes them.
-	limit := log.Tombstones(e.entryLimit)
+	// The parts of a clock that do not fit stay until a later delete takes them. Each
+	// clock keeps room for the intent that ends it.
+	limit := log.Tombstones(e.entryLimit) - len(clocks)
 	for _, f := range d.Free {
 		if len(ts) >= limit {
 			break
@@ -649,7 +729,7 @@ func (e *engine) deleteRange(
 		}
 		return nil, nil, err
 	}
-	return deleted, d.Ended, nil
+	return deleted, d.EndedClocks, nil
 }
 
 // tombstone returns the Tombstone of tr for ch, with the cuts of the pointers at ends,

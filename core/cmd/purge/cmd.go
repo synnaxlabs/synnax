@@ -184,20 +184,11 @@ func purge(
 	faults *faultLog,
 	keys []channel.Key,
 ) error {
-	stored, err := layer.TS.Keys()
-	var empty channel.Keys
-	if err == nil {
-		empty, err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
-	}
+	purged := set.New(keys...)
+	empty, err := purgeClocks(ctx, layer, keys, purged)
 	// Close waits for the removals, so a removal that fails reaches faults first.
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
-	}
-	purged := set.New(keys...)
-	for _, k := range stored {
-		if k.Clock {
-			purged.Add(channel.Key(k.Key))
-		}
 	}
 	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
 		chErr, ok := errors.AsType[cesium.ChannelError](err)
@@ -218,6 +209,43 @@ func purge(
 		return err
 	}
 	return report(w, other)
+}
+
+// purgeClocks purges keys from layer, and adds to purged each clock that the purge
+// ends with its last key.
+func purgeClocks(
+	ctx context.Context,
+	layer *storage.Layer,
+	keys []channel.Key,
+	purged set.Set[channel.Key],
+) (channel.Keys, error) {
+	clocks := func() (set.Set[channel.Key], error) {
+		stored, err := layer.TS.Keys()
+		return set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (
+			channel.Key,
+			bool,
+		) {
+			return channel.Key(k.Key), k.Clock
+		})...), err
+	}
+	before, err := clocks()
+	if err != nil {
+		return nil, err
+	}
+	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+	if err != nil {
+		return nil, err
+	}
+	after, err := clocks()
+	if err != nil {
+		return nil, err
+	}
+	for k := range before {
+		if !after.Contains(k) {
+			purged.Add(k)
+		}
+	}
+	return empty, nil
 }
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
