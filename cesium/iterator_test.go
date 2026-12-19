@@ -2275,6 +2275,9 @@ var _ = Describe("Iterator read failures", func() {
 		logs           *observer.ObservedLogs
 		idx, good, bad cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, mem, logs = nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
 		ins, observed := ObservedInstrumentation(zapcore.ErrorLevel)

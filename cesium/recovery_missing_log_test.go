@@ -16,6 +16,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -224,6 +226,92 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			}.Encode(0))
 		}),
 	)
+
+	DescribeTable(
+		"Should refuse each open of a root that holds data and no head or log, "+
+			"and change no file",
+		func(ctx SpecContext, name string, also func()) {
+			commitTo(ctx, 2)
+			for _, info := range MustSucceed(fs.List("")) {
+				if ext := path.Ext(info.Name()); ext == ".head" || ext == ".log" {
+					remove(info.Name())
+				}
+			}
+			also()
+			before := files()
+			Expect(before).To(HaveKey(MatchRegexp(name)))
+			for range 2 {
+				Expect(open(ctx)).Error().To(And(
+					MatchError(place.ErrCorrupt),
+					MatchError(MatchRegexp(
+						"the root holds "+name+", and the heads and logs of its "+
+							"database are lost",
+					)),
+				))
+				Expect(files()).To(Equal(before))
+			}
+		},
+		Entry("when a segment is left", `\d+/[0-9a-f]{16}\.seg`, func() {}),
+		Entry("when a segment is left beside a create that a crash cut short",
+			`\d+/[0-9a-f]{16}\.seg`,
+			func() {
+				Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).
+					To(Succeed())
+				Expect(xfs.WriteFile(fs, checkpoint.Name(1), nil)).To(Succeed())
+			},
+		),
+		Entry("when only a part is left", `[0-9a-f]{16}\.part`, func() {
+			dir := strconv.FormatUint(uint64(key), 10)
+			for _, info := range MustSucceed(fs.List(dir)) {
+				remove(path.Join(dir, info.Name()))
+			}
+			Expect(xfs.WriteFile(fs, "0000000000000001.part", []byte{1})).
+				To(Succeed())
+		}),
+	)
+
+	It("Should take a root that a crash cut short before a convert wrote a segment, "+
+		"part, or head as the old layout, not as lost data", func(ctx SpecContext) {
+		db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    key,
+			Channels: []cesium.ChannelKey{key},
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			key,
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
+		dir := strconv.FormatUint(uint64(key), 10)
+		Expect(xfs.WriteFile(fs, dir+"/channel", []byte{1})).To(Succeed())
+		Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).
+			To(Succeed())
+		before := files()
+		Expect(before).To(HaveKey(dir + "/meta.json"))
+		Expect(before).To(HaveKey(MatchRegexp(`\.domain$`)))
+		Expect(before).ToNot(HaveKey(MatchRegexp(`\.(seg|chk|part|head)$`)))
+		Expect(open(ctx)).Error().To(And(
+			MatchError(xerrors.ErrUnsupported),
+			MatchError(ContainSubstring("cannot open a root of the old layout")),
+			Not(MatchError(place.ErrCorrupt)),
+		))
+		Expect(files()).To(Equal(before))
+	})
+
+	It("Should open a new database in a root whose channel directory holds no file",
+		func(ctx SpecContext) {
+			Expect(MustSucceed(fs.Sub("1")).Exists("")).To(BeTrue())
+			session(ctx, func(*cesium.DB) {})
+			Expect(fs.Exists(checkpoint.Name(1))).To(BeTrue())
+		})
 
 	DescribeTable(
 		"Should refuse each open of a root that lost its heads or log 1, and "+
