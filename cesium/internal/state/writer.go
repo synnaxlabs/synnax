@@ -2058,36 +2058,62 @@ type claimFromRequest struct {
 func (r *claimFromRequest) fail(err error) { r.w.done <- err }
 
 func (r *claimFromRequest) run(s *State) {
-	r.released = s.claimFrom(r.w, r.first)
-	r.w.done <- nil
+	var err error
+	r.released, err = s.claimFrom(r.w, r.first)
+	r.w.done <- err
 }
 
-// claimFrom gives the idle claims of w the start first, or returns the released channel
-// of a delete claim that one of them would reach.
-func (s *State) claimFrom(w *Writer, first telem.TimeStamp) <-chan struct{} {
+// claimFrom gives the idle claims of w the start first, and moves each claim of w that
+// starts after first back to first. It returns the released channel of a delete claim
+// that one of them would reach, or the refusal of a move that reaches the claim of
+// another writer that is not bounded.
+func (s *State) claimFrom(
+	w *Writer,
+	first telem.TimeStamp,
+) (<-chan struct{}, error) {
 	start, end := w.claimFrom(first)
 	for key, c := range w.claims {
+		from, to := start, end
 		if !c.idle {
+			if first >= c.start {
+				continue
+			}
+			from, to = first, c.start-1
+		}
+		if released := s.core.deleting(key, from, to); released != nil {
+			return released, nil
+		}
+	}
+	for key, c := range w.claims {
+		if c.idle || first >= c.start {
 			continue
 		}
-		if released := s.core.deleting(key, start, end); released != nil {
-			return released
+		if o := s.holder(w, key); o != nil && o.reaches(first, c.start-1) {
+			return nil, reachError(o, key, first, c.start-1)
 		}
 	}
 	for _, c := range w.claims {
 		if c.idle {
 			c.start, c.end, c.idle = start, end, false
+		} else if first < c.start {
+			c.start = first
 		}
 	}
 	// A later HandTo gives w the claims of another writer from here.
-	w.cfg.Start, w.cfg.Idle = first, false
-	return nil
+	if w.cfg.Idle || first < w.cfg.Start {
+		w.cfg.Start, w.cfg.Idle = first, false
+	}
+	return nil, nil
 }
 
 // ClaimFrom gives the claims of w, which opened idle, the start first. Call it before
 // the first write of w, so that no other writer can commit over samples that w has not
-// committed. It waits for each delete that the claims would reach. A claim that reaches
-// the claim of another writer, or stored data, fails the commit of w that reaches it.
+// committed. For a writer that has a start, it moves each claim that starts after first
+// back to first, so a first write before the start holds its time. It waits for each
+// delete that the claims would reach. A move that reaches the claim of another writer
+// that is not bounded fails with a claim.HeldError of the key, and changes nothing. A
+// claim that reaches a bounded claim of another writer, or stored data, fails the
+// commit of w that reaches it.
 func (w *Writer) ClaimFrom(ctx context.Context, first telem.TimeStamp) error {
 	for {
 		r := &claimFromRequest{w: w, first: first}
