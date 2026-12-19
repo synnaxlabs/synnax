@@ -33,9 +33,12 @@ jobs:
     name: Requeue stalled merge groups
     runs-on: [self-hosted, control]
     timeout-minutes: 10
-    # Lets GITHUB_TOKEN rerun the failed jobs of a merge group, as Merge - Rerun does.
+    # Lets GITHUB_TOKEN rerun the failed jobs of a merge group, as Merge - Rerun does,
+    # and mark a group commit with the Relay alert status. This file runs from the
+    # default branch, so the queued commit cannot edit the steps that post it.
     permissions:
       actions: write
+      statuses: write
     steps:
       # A queue add by GITHUB_TOKEN starts no workflow for the new merge group.
       - name: Create an App token

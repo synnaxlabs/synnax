@@ -9,15 +9,21 @@
 
 import json
 import subprocess
-from datetime import UTC, datetime, timedelta
-from functools import partial
-from itertools import pairwise
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 import requeue_stalled
-from requeue_stalled import Lost, requeue, rerun_gates, stalled, sweep, ungated
+from requeue_stalled import (
+    Lost,
+    Unmarked,
+    requeue,
+    rerun_gates,
+    stalled,
+    sweep,
+    ungated,
+)
 
 REPO = "synnaxlabs/synnax"
 # The merge group of #9065 on 2026-12-02: seven apps added suites at 17:06 and GitHub
@@ -35,6 +41,7 @@ def entry(
     actions: int = 0,
     base: str = "main",
     gate: str | None = None,
+    alert: str | None = None,
 ) -> dict[str, Any]:
     return {
         "position": position,
@@ -50,6 +57,7 @@ def entry(
             "checkSuites": {"nodes": [{"createdAt": created}] * suites},
             "actions": {"totalCount": actions},
             "status": {"context": {"state": gate} if gate else None},
+            "alert": {"context": {"state": alert} if alert else None},
         },
     }
 
@@ -233,11 +241,6 @@ def run(
 
 
 GATE_ID = 50419300000
-RUN_ID = "50419500000"
-
-
-def last_sweep() -> tuple[datetime, datetime]:
-    return datetime(2026, 12, 2, 17, 17, tzinfo=UTC), NOW
 
 
 PASSED = run(conclusion="success")
@@ -261,7 +264,7 @@ def test_ungated_counts_a_pending_review_gate() -> None:
 def test_rerun_gates_reruns_a_failed_relay() -> None:
     read = Api(run())
     rerun = Api("")
-    lines = rerun_gates(read, rerun, REPO, [GATED, UNGATED], NOW, last_sweep)
+    lines = rerun_gates(read, rerun, REPO, [GATED, UNGATED], NOW)
     assert lines == [
         (
             "Reran the relay of #12576. "
@@ -278,16 +281,14 @@ def test_rerun_gates_reruns_a_failed_relay() -> None:
 
 def test_rerun_gates_reruns_a_timed_out_relay() -> None:
     rerun = Api("")
-    assert rerun_gates(
-        Api(run(conclusion="timed_out")), rerun, REPO, [UNGATED], NOW, last_sweep
-    )
+    assert rerun_gates(Api(run(conclusion="timed_out")), rerun, REPO, [UNGATED], NOW)
     assert rerun.calls == [rerun_of(50419271026)]
 
 
 def test_rerun_gates_reruns_the_failed_gate_run_of_a_relay_that_passed() -> None:
     read = Api(PASSED, run(id=GATE_ID))
     rerun = Api("")
-    lines = rerun_gates(read, rerun, REPO, [UNGATED], NOW, last_sweep)
+    lines = rerun_gates(read, rerun, REPO, [UNGATED], NOW)
     assert lines[0][0].startswith("Reran the Review gate run of #12576")
     assert read.calls[1] == (
         f"repos/{REPO}/actions/workflows/check.review.queue.yaml/runs"
@@ -300,7 +301,7 @@ def test_rerun_gates_reruns_the_failed_gate_run_of_a_relay_that_passed() -> None
 
 def test_rerun_gates_reruns_a_passed_relay_whose_gate_run_is_missing() -> None:
     rerun = Api("")
-    lines = rerun_gates(Api(PASSED, "null"), rerun, REPO, [UNGATED], NOW, last_sweep)
+    lines = rerun_gates(Api(PASSED, "null"), rerun, REPO, [UNGATED], NOW)
     assert lines[0][0].startswith("Reran the relay of #12576")
     assert rerun.calls == [rerun_of(50419271026, "rerun")]
 
@@ -308,9 +309,7 @@ def test_rerun_gates_reruns_a_passed_relay_whose_gate_run_is_missing() -> None:
 def test_rerun_gates_waits_for_a_late_gate_run() -> None:
     recent = run(conclusion="success", updated="2026-12-02T17:24:00Z")
     rerun = Api()
-    assert (
-        rerun_gates(Api(recent, "null"), rerun, REPO, [UNGATED], NOW, last_sweep) == []
-    )
+    assert rerun_gates(Api(recent, "null"), rerun, REPO, [UNGATED], NOW) == []
     assert rerun.calls == []
 
 
@@ -319,111 +318,78 @@ def test_rerun_gates_skips_a_gate_run_that_runs_or_passed() -> None:
     passed = run(id=GATE_ID, conclusion="success")
     read = Api(PASSED, running, PASSED, passed)
     rerun = Api()
-    assert rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW, last_sweep) == []
+    assert rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW) == []
     assert rerun.calls == []
 
 
 def test_rerun_gates_skips_a_relay_that_runs_or_has_no_run() -> None:
     read = Api(run(status="in_progress", conclusion=None), "null")
     rerun = Api()
-    assert rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW, last_sweep) == []
+    assert rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW) == []
     assert rerun.calls == []
 
 
-def test_rerun_gates_asks_a_person_after_the_last_attempt() -> None:
-    rerun = Api()
-    lines = rerun_gates(Api(run(attempt=3)), rerun, REPO, [UNGATED], NOW, last_sweep)
+def alert_of(sha: str, what: str) -> tuple[str, ...]:
+    return (
+        f"repos/{REPO}/statuses/{sha}",
+        *("-f", "state=failure", "-f", "context=Relay alert"),
+        *("-f", f"description=The {what} ran 3 times"),
+        *("-f", f"target_url=https://github.com/{REPO}/actions/runs/50419271026"),
+    )
+
+
+def test_rerun_gates_alerts_and_marks_the_commit_on_the_first_sweep() -> None:
+    rerun = Api("")
+    lines = rerun_gates(Api(run(attempt=3)), rerun, REPO, [UNGATED], NOW)
     assert len(lines) == 1
     assert lines[0][0].startswith("The relay of #12576 ran 3 times")
     assert lines[0][1] is True
+    assert rerun.calls == [alert_of(f"{2:040x}", "relay")]
+
+
+def test_rerun_gates_stays_quiet_on_a_marked_commit() -> None:
+    marked = entry(2, 12576, actions=3, alert="FAILURE")
+    rerun = Api()
+    assert rerun_gates(Api(run(attempt=3)), rerun, REPO, [marked], NOW) == []
     assert rerun.calls == []
 
 
-def at(minute: int) -> datetime:
-    return datetime(2026, 12, 2, 17, 0, tzinfo=UTC) + timedelta(minutes=minute)
+def test_rerun_gates_alerts_once_a_missing_gate_run_outlasts_the_wait() -> None:
+    # A third relay attempt passed 7 minutes ago, and no gate run started.
+    passed = run(conclusion="success", attempt=3)
+    rerun = Api("")
+    lines = rerun_gates(Api(passed, "null"), rerun, REPO, [UNGATED], NOW)
+    assert lines[0][0].startswith("The relay of #12576 ran 3 times")
+    assert rerun.calls == [alert_of(f"{2:040x}", "relay")]
 
 
-def _same(window: tuple[datetime, datetime]) -> tuple[datetime, datetime]:
-    return window
+def test_rerun_gates_alerts_for_a_failed_last_gate_run() -> None:
+    rerun = Api("")
+    read = Api(PASSED, run(id=GATE_ID, attempt=3))
+    lines = rerun_gates(read, rerun, REPO, [UNGATED], NOW)
+    assert lines[0][0].startswith("The Review gate run of #12576 ran 3 times")
+    assert rerun.calls[0][6] == "description=The Review gate run ran 3 times"
 
 
-def posts(starts: list[int], ended: int) -> int:
-    """Counts the lines that sweeps starting at the given minutes post for a relay
-    whose third attempt ended at minute ended."""
-    count = 0
-    for before, start in pairwise(starts):
-        if at(start) < at(ended):
-            continue
-        last = run(attempt=3, updated=at(ended).isoformat())
-        window = (at(before), at(start))
-        lines = rerun_gates(
-            Api(last), Api(), REPO, [UNGATED], at(start), partial(_same, window)
-        )
-        count += sum(act for _, act in lines)
-    return count
-
-
-@pytest.mark.parametrize(
-    "starts",
-    [
-        pytest.param([0, 7, 14, 21, 28, 35], id="sweeps 7 minutes apart"),
-        pytest.param([0, 14, 28, 42], id="sweeps 14 minutes apart"),
-        # The run at minute 20 was skipped.
-        pytest.param([0, 10, 30, 40], id="the first sweep after a skipped run"),
-    ],
-)
-@pytest.mark.parametrize("ended", [1, 7, 12, 14, 19, 25])
-def test_rerun_gates_asks_once_for_each_failure(starts: list[int], ended: int) -> None:
-    assert posts(starts, ended) == 1
-
-
-def test_window_spans_the_previous_scheduled_sweep_to_this_one() -> None:
-    read = Api("2026-12-02T17:10:02Z\n", "2026-12-02T17:20:03Z\n")
-    since, until = requeue_stalled._window(read, REPO, RUN_ID)
-    assert (since, until) == (
-        at(10) + timedelta(seconds=2),
-        at(20) + timedelta(seconds=3),
-    )
-    assert read.calls[0] == (
-        f"repos/{REPO}/actions/workflows/relay.queue.yaml/runs"
-        "?event=schedule&status=completed&per_page=10",
-        "--jq",
-        f"[.workflow_runs[] | select(.id != {RUN_ID})][0].run_started_at",
-    )
-    assert read.calls[1] == (
-        f"repos/{REPO}/actions/runs/{RUN_ID}",
-        "--jq",
-        ".run_started_at",
-    )
-
-
-def test_window_starts_at_the_earliest_time_with_no_earlier_sweep() -> None:
-    since, _ = requeue_stalled._window(
-        Api("null", "2026-12-02T17:20:03Z"), REPO, RUN_ID
-    )
-    assert since == requeue_stalled.EARLIEST
-
-
-def test_rerun_gates_reads_no_window_without_a_last_attempt() -> None:
-    def window() -> tuple[datetime, datetime]:
-        raise AssertionError("read the window")
-
-    assert rerun_gates(Api(run()), Api(""), REPO, [UNGATED], NOW, window)
+def test_rerun_gates_raises_unmarked_with_the_lines_when_the_mark_fails() -> None:
+    read = Api(run(attempt=3), run(id=7))
+    with pytest.raises(Unmarked) as e:
+        rerun_gates(read, Api(failed(), ""), REPO, [UNGATED, LATER], NOW)
+    assert [act for _, act in e.value.lines] == [True, False]
+    assert e.value.numbers == [12576]
 
 
 def test_rerun_gates_keeps_going_after_a_last_attempt() -> None:
     read = Api(run(attempt=3), run(id=7))
-    rerun = Api("")
-    lines = rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW, last_sweep)
+    lines = rerun_gates(read, Api("", ""), REPO, [UNGATED, LATER], NOW)
     assert [act for _, act in lines] == [True, False]
     assert lines[1][0].startswith("Reran the relay of #9000")
-    assert rerun.calls == [rerun_of(7)]
 
 
 def test_sweep_reads_once_and_writes_nothing_when_no_group_stalled() -> None:
     read = Api(queue(STARTED))
     write = Api()
-    assert sweep(read, write, Api(), REPO, RUN_ID, NOW) == []
+    assert sweep(read, write, Api(), REPO, NOW) == []
     assert len(read.calls) == 1
     assert write.calls == []
 
@@ -431,7 +397,7 @@ def test_sweep_reads_once_and_writes_nothing_when_no_group_stalled() -> None:
 def test_sweep_requeues_the_stalled_group() -> None:
     read = Api(queue(STARTED, entry(2, 8476)), "null")
     write = Api("{}", "{}")
-    lines = sweep(read, write, Api(), REPO, RUN_ID, NOW, no_sleep)
+    lines = sweep(read, write, Api(), REPO, NOW, no_sleep)
     assert len(lines) == 1
     assert lines[0][0].startswith("Requeued #8476")
     assert lines[0][1] is True
@@ -442,7 +408,7 @@ def test_sweep_requeues_and_reruns_in_one_pass() -> None:
     read = Api(queue(GATED, entry(2, 8476), entry(3, 12576, actions=3)), "null", run())
     write = Api("{}", "{}")
     rerun = Api("")
-    lines = sweep(read, write, rerun, REPO, RUN_ID, NOW, no_sleep)
+    lines = sweep(read, write, rerun, REPO, NOW, no_sleep)
     assert [line[:12] for line, _ in lines] == ["Requeued #84", "Reran the re"]
     assert len(rerun.calls) == 1
 
@@ -452,7 +418,6 @@ def test_main_prints_a_rerun_only_to_stderr(
 ) -> None:
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setenv("RERUN_TOKEN", "token")
-    monkeypatch.setenv("GITHUB_RUN_ID", RUN_ID)
     monkeypatch.setattr(requeue_stalled, "sweep", lambda *_: [("Reran", False)])
     requeue_stalled.main()
     out = capsys.readouterr()
@@ -468,7 +433,6 @@ def test_main_prints_a_link_to_a_lost_pull_request(
 
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setenv("RERUN_TOKEN", "token")
-    monkeypatch.setenv("GITHUB_RUN_ID", RUN_ID)
     monkeypatch.setattr(requeue_stalled, "sweep", lost)
     with pytest.raises(SystemExit):
         requeue_stalled.main()
@@ -481,7 +445,7 @@ def test_main_prints_a_link_to_a_lost_pull_request(
 def test_rerun_gates_skips_a_cancelled_relay() -> None:
     rerun = Api()
     cancelled = run(conclusion="cancelled")
-    assert rerun_gates(Api(cancelled), rerun, REPO, [UNGATED], NOW, last_sweep) == []
+    assert rerun_gates(Api(cancelled), rerun, REPO, [UNGATED], NOW) == []
     assert rerun.calls == []
 
 
@@ -501,7 +465,6 @@ def test_main_reruns_with_the_rerun_token(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setenv("RERUN_TOKEN", "rerun-token")
-    monkeypatch.setenv("GITHUB_RUN_ID", RUN_ID)
     monkeypatch.setattr(subprocess, "run", fake_run)
     monkeypatch.setattr(requeue_stalled, "sweep", calls_each)
     requeue_stalled.main()
@@ -511,3 +474,27 @@ def test_main_reruns_with_the_rerun_token(monkeypatch: pytest.MonkeyPatch) -> No
         ("w", None),
         ("x", "rerun-token"),
     ]
+
+
+def test_sweep_keeps_the_requeue_line_when_a_mark_fails() -> None:
+    read = Api(queue(GATED, entry(2, 8476), entry(3, 12576, actions=3)), "null")
+    read.answers.append(run(attempt=3))
+    with pytest.raises(Unmarked) as e:
+        sweep(read, Api("{}", "{}"), Api(failed()), REPO, NOW, no_sleep)
+    assert [line[:12] for line, _ in e.value.lines] == ["Requeued #84", "The relay of"]
+
+
+def test_main_prints_the_lines_and_fails_when_a_mark_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unmarked(*_: Any) -> None:
+        raise Unmarked([("Alert", True)], [12576])
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("RERUN_TOKEN", "token")
+    monkeypatch.setattr(requeue_stalled, "sweep", unmarked)
+    with pytest.raises(SystemExit):
+        requeue_stalled.main()
+    out = capsys.readouterr()
+    assert out.out == "Alert\n"
+    assert out.err == "Could not post the Relay alert status of #12576.\n"
