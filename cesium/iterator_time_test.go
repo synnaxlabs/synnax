@@ -327,8 +327,9 @@ var _ = Describe("Timed read", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
-	It("Should give the stamps of a timed read whose clock domain a commit extends "+
-		"during the read", func(ctx SpecContext) {
+	It("Should give the samples of the state at the start of the call when a commit "+
+		"extends the clock domain during a Next of a timed read, and the new samples "+
+		"at the next seek", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
 		createTimed(ctx, db, 0)
@@ -369,14 +370,19 @@ var _ = Describe("Timed read", func() {
 		fr := iter.Value()
 		Expect(iter.Error()).To(Succeed())
 		Expect(ok).To(BeTrue())
-		Expect(fr.Get(timedData).Series).To(HaveLen(2))
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
 		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		Expect(fr.Get(timedData).Series[1]).To(MatchSeriesDataV[int64](12, 13))
-		Expect(fr.Get(timedIdx).Series).To(HaveLen(2))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
 		Expect(fr.Get(timedIdx).Series[0]).
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
-		Expect(fr.Get(timedIdx).Series[1]).
-			To(MatchSeriesData(telem.NewSeriesSecondsTSV(12, 13)))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
+		fr = iter.Value()
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 		Expect(iter.Close()).To(Succeed())
 	})
 
