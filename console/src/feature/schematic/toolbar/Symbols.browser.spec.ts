@@ -72,6 +72,9 @@ const renderSymbolsToolbar = async (as?: Client) =>
 
 type Store = Awaited<ReturnType<typeof renderSymbolsToolbar>>["store"];
 
+// The keys of the built-in items of the tab, which Recent can list.
+const STATIC_KEYS = [...new Set(Schematic.Node.GROUPS.flatMap((g) => g.symbols))];
+
 // The names of the symbols that the tab shows, in order.
 const shownSymbols = (): (string | null)[] =>
   Array.from(
@@ -178,6 +181,34 @@ describe("Schematic toolbar Symbols", () => {
     });
     fireEvent.click(await screen.findByText("Recent"));
     await waitFor(() => expect(shownSymbols()).toEqual(["Gauge", "Gate"]));
+  });
+
+  it("should fill Recent past a saved symbol that was deleted", async () => {
+    const {
+      symbols: [symbol],
+    } = await createRemoteSymbolGroup([uniqueName("deleted_recent_sym")]);
+    await client.schematics.symbols.delete([symbol.key]);
+    const saved = STATIC_KEYS.filter((key) => key !== "gauge").slice(0, 19);
+    const { store } = await renderSchematic(TabToolbar, {
+      schematic: {
+        nodes: [
+          {
+            key: "n1",
+            position: { x: 0, y: 0 },
+            config: Schematic.Node.createConfig({ variant: "gauge" }),
+          },
+        ],
+      },
+      sessionState: { editable: true },
+      additionalRegistry: theming.REGISTRY,
+    });
+    act(() => {
+      for (const key of [symbol.key, ...saved])
+        store.dispatch(Session.Schematic.recordSymbolUse({ symbol: key }));
+    });
+    // The deleted symbol holds one of the 20 saved places, so the schematic's gauge
+    // takes the last place in the list.
+    await waitFor(async () => expect(await recentCount()).toBe("20"));
   });
 
   it("should list a recent custom symbol that sorts past the first page", async () => {

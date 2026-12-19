@@ -678,7 +678,7 @@ const useRecentKeys = (): string[] => {
     placed.push(Schematic.Node.ALIASES.get(key) ?? key);
   });
   placed.reverse();
-  return [...new Set([...session, ...placed])].filter(isListed).slice(0, MAX_RECENT);
+  return [...new Set([...session, ...placed])].filter(isListed);
 };
 
 type RecentSymbols = List.FrameProps<string, StaticItem | schematic.symbol.Symbol>;
@@ -692,8 +692,10 @@ const useRecentSymbols = (): RecentSymbols => {
   // The list cache keys a query by the order of its keys, so a sorted query reads
   // nothing again when a placement only moves a symbol up the list.
   const custom = keys.filter((k) => z.validate(schematic.symbol.keyZ, k)).toSorted();
+  // A deleted symbol gives its place to the next key, so the read takes every key.
   const remote = Schematic.Symbol.useList({
     query: custom.length === 0 ? null : { key: custom },
+    initialSize: custom.length,
     eager: true,
   });
   const staticData = List.useStaticData<string, StaticItem>({ data: STATIC_ITEMS });
@@ -702,7 +704,11 @@ const useRecentSymbols = (): RecentSymbols => {
     StaticItem | schematic.symbol.Symbol
   >({ first: staticData, second: remote });
   const listed = new Set(data);
-  return { data: keys.filter((k) => listed.has(k)), getItem, subscribe };
+  return {
+    data: keys.filter((k) => listed.has(k)).slice(0, MAX_RECENT),
+    getItem,
+    subscribe,
+  };
 };
 
 interface RecentSymbolListProps {
