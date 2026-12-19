@@ -44,6 +44,9 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			guard:     &db.guard,
 		}
 	)
+	if db.engine != nil {
+		it.db, it.deletes = db, db.deletes.Load()
+	}
 	it.clocks = it.clockArr[:0]
 	var timed set.Set[ChannelKey]
 	if len(cfg.Timed) > 0 {

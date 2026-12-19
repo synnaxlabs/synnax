@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // openFS counts the open files of its tree, and refuses to remove a file or directory
@@ -291,53 +290,42 @@ var _ = Describe("Reads on the pointer log", func() {
 		return r
 	}
 
-	It("Should close a read with no error when the unlink of a segment that it kept "+
-		"after a range delete fails, and send the failure to the error handler",
-		func(ctx SpecContext) {
-			r := openKeptRead(ctx)
-			Expect(r.db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{r.data},
-				telem.TimeStamp(0).Range(15*telem.SecondTS),
-			)).To(Succeed())
-			prefix := strconv.FormatUint(uint64(r.data), 10) + "/"
-			r.fs.prefix.Store(&prefix)
-			Expect(r.iter.Close()).To(Succeed())
-			Eventually(r.errs).Should(Receive(SatisfyAll(
-				MatchError(errRemoveRefused),
-				MatchError(ContainSubstring(
-					"failed to unlink the file of a dead segment",
-				)),
-			)))
-		})
-
-	It("Should close a read with no error when the unlink of a segment that it kept "+
-		"and the removal of its directory fail, send each failure to the error "+
-		"handler, and leave the key torn until a Delete removes its directory", func(
-		ctx SpecContext,
-	) {
+	It("Should send the failure to the error handler when the unlink of a segment "+
+		"that a range delete empties fails while a read stays open, and close the "+
+		"read with no error", func(ctx SpecContext) {
 		r := openKeptRead(ctx)
-		deleteKeys(r.db, r.data)
-		prefix := strconv.FormatUint(uint64(r.data), 10)
+		prefix := strconv.FormatUint(uint64(r.data), 10) + "/"
 		r.fs.prefix.Store(&prefix)
-		Expect(r.iter.Close()).To(Succeed())
+		Expect(r.db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{r.data},
+			telem.TimeStamp(0).Range(15*telem.SecondTS),
+		)).To(Succeed())
 		Eventually(r.errs).Should(Receive(SatisfyAll(
 			MatchError(errRemoveRefused),
 			MatchError(ContainSubstring("failed to unlink the file of a dead segment")),
 		)))
+		Expect(r.iter.Close()).To(Succeed())
+	})
+
+	It("Should send the failure to the error handler when the removal of the files of "+
+		"a deleted key fails while a read of it stays open, and leave the key torn "+
+		"until a Delete removes its directory", func(ctx SpecContext) {
+		r := openKeptRead(ctx)
+		prefix := strconv.FormatUint(uint64(r.data), 10)
+		r.fs.prefix.Store(&prefix)
+		Expect(r.db.Delete([]cesium.ChannelKey{r.data})).To(Succeed())
 		Eventually(r.errs).Should(Receive(SatisfyAll(
 			MatchError(errRemoveRefused),
 			beMarked(cesium.ErrRemoveFailed),
 			MatchError(ContainSubstring(prefix)),
 		)))
+		Expect(r.iter.Close()).To(Succeed())
 		Expect(r.db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(MatchError(ContainSubstring("its delete has not finished")))
 		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
-		// The end of a read takes each directory that is due. This one is not again.
-		MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, r.idx))
-		Consistently(r.errs).ShouldNot(Receive())
 		r.fs.prefix.Store(nil)
 		deleteKeys(r.db, r.data)
 		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
@@ -516,44 +504,6 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 	})
 
-	It("Should keep reading the frozen load of a read across a Delete of its key", func(
-		ctx SpecContext,
-	) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeries([]int64{10, 11}),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{data},
-		}))
-		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		deleteKeys(db, data)
-		Expect(iter.SeekGE(ctx, 10*telem.SecondTS)).To(BeTrue())
-		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
-		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		Expect(iter.Error()).To(Succeed())
-	})
-
 	It("Should seek the first and the last range in bounds that SetBounds sets after "+
 		"the open", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
@@ -594,8 +544,10 @@ var _ = Describe("Reads on the pointer log", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
 
-	It("Should give the next read of an iterator open at a Delete its data, and "+
-		"refuse a create of the key until the iterator closes", func(ctx SpecContext) {
+	It("Should fail the next call of an iterator open at a Delete, take a create of "+
+		"the key once its files go, and fail each call after it", func(
+		ctx SpecContext,
+	) {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -633,21 +585,15 @@ var _ = Describe("Reads on the pointer log", func() {
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		deleteKeys(db, data)
-		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
-		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		Expect(db.CreateChannel(ctx, dataCh)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("its delete has not finished")),
-		))
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
-		Expect(iter.Error()).To(Succeed())
-		Expect(iter.Close()).To(Succeed())
+		Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
 		Eventually(db.CreateChannel).
 			WithArguments(ctx, dataCh).
 			WithTimeout(10 * time.Second).
 			Should(Succeed())
 		write(20, 21)
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
 		Expect(series).To(HaveLen(1))
 		Expect(series[0]).To(MatchSeriesDataV[int64](20, 21))
