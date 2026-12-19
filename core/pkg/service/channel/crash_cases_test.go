@@ -11,14 +11,14 @@ package channel_test
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
-	"hash/crc32"
-	"os"
+	"sync/atomic"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -29,104 +29,97 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// deleteCases counts the crash images that a recovery finds in each state of a delete.
+// deleteCases counts the crash images that a recovery finds in each state of a delete
+// of a channel. The Core removes the record and saves a pending drop in one commit.
+// Cesium logs a delete intent, the Core clears the pending drop, and Cesium removes the
+// directory in the background and then ends the intent.
 type deleteCases struct {
-	// recorded is an intent whose record survived. The channel service writes an intent
-	// only after the delete of the record commits, so no image holds one.
+	// recorded is a pending drop whose record survived. The Core saves the pending drop
+	// with the delete of the record, so no image holds one.
 	recorded int
-	// committed is an intent whose record is gone.
+	// committed is a pending drop whose channel Cesium still holds.
 	committed int
-	// cutRemoval is an intent whose directory a crash kept.
+	// cutRemoval is a pending drop whose channel Cesium dropped, and whose directory a
+	// crash kept.
 	cutRemoval int
-	// cutClear is an intent whose directory is gone: a crash came before its clear.
+	// cutClear is a pending drop whose channel and directory are gone. Only a removal
+	// that ends before the clear of the pending drop reaches it, so no spec needs one.
 	cutClear int
-	// tornTail is an intents file that ends in a batch that a crash tore.
-	tornTail int
+	// swept is a delete intent of Cesium whose pending drop the Core cleared: the
+	// removal of the directory is left to the recovery of Cesium.
+	swept int
 }
 
-// files counts the states that the Cesium files of image show, and returns the keys
-// with an intent. Each batch of the intents file is a count, a CRC32C of the batch's
-// offset and records, then the records. A record is a key and flags, and a record with
-// the clear flag clears its key.
-func (c *deleteCases) files(image *fault.FS) []cesium.ChannelKey {
+// observe counts the state of each delete of image. It reads an exact copy of image,
+// so the recovery under test opens the files as the crash left them.
+func (c *deleteCases) observe(ctx context.Context, image *fault.FS) {
 	GinkgoHelper()
-	if !MustSucceed(image.Exists("cesium")) {
-		return nil
+	if !MustSucceed(image.Exists("kv")) || !MustSucceed(image.Exists("cesium")) {
+		return
 	}
-	if !MustSucceed(image.Exists("cesium/delete-intents")) {
-		return nil
-	}
-	f := MustSucceed(image.Open("cesium/delete-intents", os.O_RDONLY))
-	defer func() { Expect(f.Close()).To(Succeed()) }()
-	data := make([]byte, MustSucceed(f.Stat()).Size())
-	if len(data) > 0 {
-		MustSucceed(f.ReadAt(data, 0))
-	}
-	const headerSize, recordSize, clearFlag = 8, 8, 1
-	var (
-		keys  = set.New[cesium.ChannelKey]()
-		table = crc32.MakeTable(crc32.Castagnoli)
-		good  int
+	cp := MustSucceed(image.Crash(fault.CrashConfig{}))
+	e := &crashEngine{fs: cp, removing: &atomic.Int32{}}
+	defer func() { Expect(e.Close(ctx)).To(Succeed()) }()
+	Expect(e.openKV(ctx, MustSucceed(cp.Sub("kv")))).To(Succeed())
+	var pending []channel.PendingDrop
+	Expect(gorp.BindValues(
+		gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
+		&pending,
+	).Exec(ctx, e.db)).To(Succeed())
+	// The recovery under test reports an image that Cesium cannot open.
+	ts, err := cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(MustSucceed(cp.Sub("cesium"))),
+		cesium.WithIdentity(MustSucceed(e.identity())),
 	)
-	for off := 0; off+headerSize <= len(data); {
-		count := int(binary.LittleEndian.Uint32(data[off:]))
-		end := off + headerSize + count*recordSize
-		if count == 0 || end > len(data) {
-			break
-		}
-		records := data[off+headerSize : end]
-		var b [8]byte
-		binary.LittleEndian.PutUint64(b[:], uint64(off))
-		sum := crc32.Update(crc32.Checksum(b[:], table), table, records)
-		if binary.LittleEndian.Uint32(data[off+4:]) == sum {
-			good = end
-			for at := 0; at < len(records); at += recordSize {
-				key := binary.LittleEndian.Uint32(records[at:])
-				if binary.LittleEndian.Uint32(records[at+4:])&clearFlag != 0 {
-					keys.Remove(key)
-				} else {
-					keys.Add(key)
-				}
-			}
-		}
-		off = end
+	if err != nil {
+		return
 	}
-	if good < len(data) {
-		c.tornTail++
-	}
-	for k := range keys {
-		if MustSucceed(image.Exists(fmt.Sprintf("cesium/%d", k))) {
-			c.cutRemoval++
+	e.closers = append(e.closers, func() error { return ts.Close(ctx) })
+	// Open loads the intents, and Run ends them, so the keys come before Run.
+	live, deleting := set.New[cesium.ChannelKey](), set.New[cesium.ChannelKey]()
+	for _, k := range MustSucceed(ts.Keys()) {
+		if k.Deleted {
+			deleting.Add(k.Key)
 		} else {
-			c.cutClear++
+			live.Add(k.Key)
 		}
 	}
-	return keys.Slice()
-}
-
-// records counts the intents of keys whose records survived in e, and those whose
-// records are gone.
-func (c *deleteCases) records(
-	ctx context.Context,
-	e *crashEngine,
-	keys []cesium.ChannelKey,
-) error {
-	for _, k := range keys {
-		var ch channel.Channel
-		err := e.svc.NewRetrieve().
-			Where(channel.MatchKeys(channel.Key(k))).
+	e.closers = append(e.closers, goRun(ctx, ts.Run))
+	recorded := func(key channel.Key) bool {
+		ch := new(channel.Channel)
+		err := gorp.NewRetrieve[channel.Key, *channel.Channel]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Channel](key)).
 			Entry(&ch).
 			Exec(ctx, e.db)
-		switch {
-		case err == nil:
-			c.recorded++
-		case errors.Is(err, query.ErrNotFound):
-			c.committed++
-		default:
-			return err
+		if err == nil {
+			return true
+		}
+		Expect(err).To(MatchError(query.ErrNotFound))
+		return false
+	}
+	for _, d := range pending {
+		for _, key := range d.Keys {
+			k := cesium.ChannelKey(key)
+			deleting.Remove(k)
+			switch {
+			case recorded(key):
+				c.recorded++
+			case live.Contains(k):
+				c.committed++
+			case MustSucceed(image.Exists(fmt.Sprintf("cesium/%d", k))):
+				c.cutRemoval++
+			default:
+				c.cutClear++
+			}
 		}
 	}
-	return nil
+	for k := range deleting {
+		if !recorded(channel.Key(k)) {
+			c.swept++
+		}
+	}
 }
 
 // run runs the crash table in one mode under profile, and counts the cases it reaches.
@@ -138,16 +131,10 @@ func (c *deleteCases) run(
 	GinkgoHelper()
 	_, err := crash.Run(ctx, crash.Config{
 		Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-			image, ok := fs.(*fault.FS)
-			var keys []cesium.ChannelKey
-			if ok {
-				keys = c.files(image)
+			if image, ok := fs.(*fault.FS); ok {
+				c.observe(ctx, image)
 			}
-			e, err := openEngine(ctx, fs, dirsDurable)
-			if err != nil || !ok {
-				return e, err
-			}
-			return e, c.records(ctx, e, keys)
+			return openEngine(ctx, fs, dirsDurable)
 		},
 		Commits:    4,
 		Stride:     1,
@@ -169,8 +156,7 @@ var _ = Describe("Crash adapter, delete cases", func() {
 			Expect(cases.recorded).To(BeZero())
 			Expect(cases.committed).To(BeNumerically(">", 0))
 			Expect(cases.cutRemoval).To(BeNumerically(">", 0))
-			Expect(cases.cutClear).To(BeNumerically(">", 0))
-			Expect(cases.tornTail).To(BeNumerically(">", 0))
+			Expect(cases.swept).To(BeNumerically(">", 0))
 		},
 	)
 })
