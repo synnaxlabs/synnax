@@ -39,6 +39,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
+        id: sparse-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: sparse-checkout-2
+        if: steps.sparse-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/agents
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.sparse-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/agents
@@ -97,6 +119,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts

@@ -164,6 +164,34 @@ class TestRead:
         verdict = read(fixture("action_timeout"))
         assert (verdict.kind, verdict.reason) == ("infra", "timeout")
 
+    def test_should_skip_a_checkout_timeout_that_a_retry_recovered(self) -> None:
+        verdict = read(fixture("checkout_retried"), "The action has timed out.\n")
+        assert (verdict.kind, verdict.reason) == ("unknown", "no test failed")
+        assert verdict.error == "pull request 12345 has no head commit"
+
+    def test_should_skip_a_checkout_error_that_a_retry_recovered(self) -> None:
+        lines = fixture("checkout_retried").splitlines()
+        failed = [
+            "2026-12-19T01:00:01.0000000Z fatal: unable to access"
+            " 'https://github.com/synnaxlabs/synnax/': Could not resolve host:"
+            " github.com",
+            "2026-12-19T01:00:01.1000000Z ##[error]The process '/usr/bin/git' failed"
+            " with exit code 128",
+        ]
+        log = "\n".join([*lines[:6], *failed, *lines[7:]])
+        notes = "The process '/usr/bin/git' failed with exit code 128\n"
+        verdict = read(log, notes)
+        assert (verdict.kind, verdict.reason) == ("unknown", "no test failed")
+        assert verdict.error == "pull request 12345 has no head commit"
+
+    def test_should_call_a_timeout_of_the_last_checkout_try_infra(self) -> None:
+        lines = fixture("checkout_retried").splitlines()
+        # The second try times out too, and no try follows it.
+        log = "\n".join([*lines[:13], lines[6]])
+        verdict = read(log, "The action has timed out.\nThe action has timed out.\n")
+        assert (verdict.kind, verdict.reason) == ("infra", "timeout")
+        assert verdict.error == "The action has timed out."
+
     def test_should_call_a_wait_for_a_group_that_left_the_queue_collateral(
         self,
     ) -> None:
