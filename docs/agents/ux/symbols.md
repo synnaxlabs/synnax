@@ -338,9 +338,10 @@
 ## Heat exchangers
 
 - An exchanger is cut open: one medium sits inside the other, and the outline names the
-  kind. Thirteen kinds, in their own toolbar group: general, U tube, fixed tube sheet,
+  kind. Thirteen kinds, in the Heat exchangers group: general, U tube, fixed tube sheet,
   floating head, plate and frame, plate fin, spiral, kettle reboiler, coil in a bath,
-  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer.
+  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer. The heaters come
+  after them.
 - A shell and tube exchanger is a channel head of the tube side, flanged to a shell of
   the shell side, with three U tubes or six straight tubes and four baffles inside. The
   tube side's nozzles leave the head's barrel, and the shell side's leave the shell.
@@ -377,7 +378,7 @@
 
 ## Control
 
-- Control hardware and safety devices are their own toolbar group: DAQ chassis, DAQ
+- Control hardware and safety devices are the Control hardware group: DAQ chassis, DAQ
   module, PLC, remote I/O node, network switch, computer, emergency stop, interlock,
   stack light, light, beacon, horn, arm switch, safety controller, and guard switch.
 - Hardware is solid steel, seen from the front at its real proportion, in the sensors'
@@ -420,10 +421,11 @@
 
 ## Power
 
-- Power devices are their own toolbar group, after the cryogenic parts: battery, BMS,
+- Power devices are their own toolbar group, after the control hardware: battery, BMS,
   battery cycler, DC power supply, electronic load, inverter, DC-DC converter, load
   bank, contactor, circuit breaker, drawout breaker, disconnect switch, fuse, utility
-  source, transformer, bus, ground, UPS, drive, power meter, and insulation monitor.
+  source, transformer, bus, ground, UPS, drive, power meter, insulation monitor, and
+  electric machine.
 - A device is a steel case in the sensors' grays, with a dark window that holds its IEC
   60617 mark. Its conductors, windings, and bus bar draw in the node's color, 2 px wide
   as a line with no tube, so a wire meets them with no step. Each end of a conductor is
@@ -455,11 +457,11 @@
 
 ## Agitators
 
-- Agitators are their own toolbar group, after the heat exchangers: pitched blade
+- Agitators are the Mixers and agitators group, after the heat exchangers: pitched blade
   turbine, propeller, flat blade turbine, paddle, gate, anchor, helical ribbon, sawtooth
-  disperser, two impellers, side entry, and inline rotor stator. The static mixer stays
-  a line part in the process group. A jacketed reactor is a vessel with an agitator on
-  it, not a built-in.
+  disperser, two impellers, side entry, and inline rotor stator. The static mixer, a
+  line part, comes last. A jacketed reactor is a vessel with an agitator on it, not a
+  built-in.
 - An agitator is its own symbol on a vessel's nozzle. Its one handle, "4", is where a
   pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
   does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
@@ -624,15 +626,37 @@
 - A container draws its name above its wall, from its left edge, as a symbol draws its
   label. A container with no name draws none, and shows Container in the layers panel.
 
+## Symbol groups
+
+- The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
+  compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
+  groups come after them.
+- A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
+  sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
+  and a vent stack is a safety part. A heater goes with the heat exchangers.
+- Propulsion, Test equipment, and Cryogenics are field groups. Each holds only the parts
+  that its field alone uses, such as a thruster, a dynamometer, or a dilution unit.
+- Each group has its own icon, filled, in the look of the other Console icons. An icon
+  can be abstract when it reads as its kind, such as the signal of Sensors.
+- A code folder of drawings is not a group. Pluto lists the members of each group in one
+  table, and a symbol is in one group of its set at most.
+
 ## ISO set
 
 - The library holds two sets of symbols: the full design, which is the default, and the
   ISO set. The symbols tab picks one with Full and ISO buttons after the search, and the
   Console remembers the pick for each schematic in its session. No setting changes the
   set of a schematic, a symbol, or a viewer.
+- A symbols tab cell shows its symbol at its size on the canvas at 100%, strokes
+  included, so a preview is a true miniature. Only a drawing too big for the cell
+  shrinks, as a whole. Each drawing stands on the bottom of its area, so a row of valves
+  shares one pipe line, and the title sits below it, clamped at two lines. The cell has
+  square corners.
 - The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
-  Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
-  Both sets start with the General group.
+  Valves, Pumps and compressors, Fittings, Flowmeters, Safety, Heat exchangers, and
+  Mixers and agitators. Each ISO group has the name, icon, and place of its twin in the
+  full set. Both sets start with the General group.
 - An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
   filled with the ground, on lines that keep the full look. A solid mark takes the
   symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps

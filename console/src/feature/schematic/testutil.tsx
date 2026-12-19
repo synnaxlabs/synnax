@@ -538,7 +538,7 @@ export const pickSymbol = async (name: string): Promise<void> => {
     assertDefined(el);
     return el;
   });
-  fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+  fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));

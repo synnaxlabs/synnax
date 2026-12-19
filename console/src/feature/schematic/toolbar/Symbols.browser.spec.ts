@@ -30,6 +30,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   client,
+  createLegacySymbolFile,
   createSymbolPayload,
   preloadTab,
   renderSchematic,
@@ -43,10 +44,10 @@ import {
   captureBrowserDownloads,
   countEditableText,
   createTestClientWithGrants,
-  getIconButton,
-  getIconButtons,
+  fakePickedFile,
   type Grants,
   HaulProvider,
+  interceptFilePicker,
   removeSaveFilePicker,
 } from "@/testutil";
 
@@ -54,6 +55,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   removeSaveFilePicker();
 });
+
+const SEARCH = "Search symbols";
+const GROUP_IMPORT_PROMPT = "Drop a .zip or folder here";
 
 const renderSymbolsToolbar = async (as?: Client) =>
   await renderSchematic(TabToolbar, {
@@ -132,7 +136,7 @@ describe("Schematic toolbar Symbols", () => {
   it("searches static symbols across groups", async () => {
     await renderSymbolsToolbar();
     await screen.findByText("Gauge");
-    const search = screen.getByPlaceholderText("Search symbols...");
+    const search = screen.getByPlaceholderText(SEARCH);
     fireEvent.change(search, { target: { value: "tank" } });
     expect(await screen.findByText("Tank")).toBeDefined();
   });
@@ -143,7 +147,7 @@ describe("Schematic toolbar Symbols", () => {
     await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText(grp.name));
     await screen.findByText(name);
-    fireEvent.change(screen.getByPlaceholderText("Search symbols..."), {
+    fireEvent.change(screen.getByPlaceholderText(SEARCH), {
       target: { value: "tank" },
     });
     expect(await screen.findByText("Tank")).toBeDefined();
@@ -155,7 +159,7 @@ describe("Schematic toolbar Symbols", () => {
     await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText(grp.name));
     await screen.findByText(name);
-    const search = screen.getByPlaceholderText<HTMLInputElement>("Search symbols...");
+    const search = screen.getByPlaceholderText<HTMLInputElement>(SEARCH);
     fireEvent.change(search, { target: { value: "tank" } });
     await screen.findByText("Tank");
     fireEvent.click(screen.getByText(grp.name));
@@ -248,7 +252,7 @@ describe("Schematic toolbar Symbols", () => {
     it("should search only the symbols of the picked set", async () => {
       const { key } = await renderSymbolsToolbar();
       fireEvent.click(await screen.findByText("ISO"));
-      const search = screen.getByPlaceholderText("Search symbols...");
+      const search = screen.getByPlaceholderText(SEARCH);
       fireEvent.change(search, { target: { value: "tank" } });
       const [tank] = await screen.findAllByText("Tank");
       expect(screen.getAllByText("Tank")).toHaveLength(1);
@@ -293,13 +297,26 @@ describe("Schematic toolbar Symbols", () => {
     });
   });
 
-  it("opens the symbol-create modal from an empty remote group", async () => {
+  it("should open the symbol editor from a group's New symbol cell", async () => {
     const { grp } = await createRemoteSymbolGroup([]);
     await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText(grp.name));
-    await screen.findByText("No symbols found");
-    fireEvent.click(screen.getByText("Create symbol"));
+    fireEvent.click(await screen.findByText("New symbol"));
     expect(await screen.findByText(SYMBOL_FILE_DROP_PROMPT)).toBeDefined();
+  });
+
+  it("should import symbols into the group from the editor of a new symbol", async () => {
+    const { grp } = await createRemoteSymbolGroup([]);
+    const picker = interceptFilePicker();
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    fireEvent.click(await screen.findByText("New symbol"));
+    fireEvent.click(await screen.findByRole("button", { name: "Import symbol" }));
+    await waitFor(() => expect(screen.queryByText(SYMBOL_FILE_DROP_PROMPT)).toBeNull());
+    const name = uniqueName("imported_sym");
+    await waitFor(() => expect(picker.lastInput()).toBeDefined());
+    picker.selectFiles([fakePickedFile(`${name}.json`, createLegacySymbolFile(name))]);
+    expect(await screen.findByText(name)).toBeDefined();
   });
 
   it("deletes a remote symbol through the context menu", async () => {
@@ -438,7 +455,7 @@ describe("Schematic toolbar Symbols", () => {
     const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
     const name = uniqueName("dup_grp");
     fireEvent.change(input, { target: { value: name } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const created = await waitFor(async () => {
       const [found] = await client.groups.retrieve({ searchTerm: name });
       if (found?.name !== name) throw new Error(`group ${name} not created`);
@@ -452,7 +469,7 @@ describe("Schematic toolbar Symbols", () => {
     const { grp } = await createRemoteSymbolGroup([]);
     await renderSymbolsToolbar();
     await screen.findByText("Gauge");
-    fireEvent.change(screen.getByPlaceholderText("Search symbols..."), {
+    fireEvent.change(screen.getByPlaceholderText(SEARCH), {
       target: { value: "ball" },
     });
     fireEvent.contextMenu(await screen.findByText("Ball"));
@@ -461,9 +478,7 @@ describe("Schematic toolbar Symbols", () => {
     fireEvent.click(within(menu).getByText(grp.name));
     expect((await findCopy(grp.key)).name).toBe("Ball (copy)");
     await waitFor(() =>
-      expect(
-        screen.getByPlaceholderText<HTMLInputElement>("Search symbols...").value,
-      ).toBe(""),
+      expect(screen.getByPlaceholderText<HTMLInputElement>(SEARCH).value).toBe(""),
     );
     expect(await screen.findByDisplayValue("Ball (copy)")).toBeDefined();
   });
@@ -473,7 +488,7 @@ describe("Schematic toolbar Symbols", () => {
     await createRemoteSymbolGroup([name]);
     await renderSymbolsToolbar();
     await screen.findByText("Gauge");
-    fireEvent.change(screen.getByPlaceholderText("Search symbols..."), {
+    fireEvent.change(screen.getByPlaceholderText(SEARCH), {
       target: { value: name },
     });
     fireEvent.contextMenu(await screen.findByText(name));
@@ -487,17 +502,13 @@ describe("Schematic toolbar Symbols", () => {
     expect(screen.queryByText("Duplicate to")).toBeNull();
   });
 
-  it("creates a new symbol group through the actions bar and selects it", async () => {
-    const { key, result, store } = await renderSymbolsToolbar();
-    await screen.findByText("Gauge");
-    const createGroup = await waitFor(() =>
-      getIconButton(result.container, "group-create"),
-    );
-    fireEvent.click(createGroup);
+  it("should create a symbol group through New group and select it", async () => {
+    const { key, store } = await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("New group"));
     const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
     const name = uniqueName("new_grp");
     fireEvent.change(input, { target: { value: name } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const [created] = await waitFor(async () => {
       const found = await client.groups.retrieve({ searchTerm: name });
       if (found[0]?.name !== name) throw new Error(`group ${name} not created`);
@@ -511,11 +522,20 @@ describe("Schematic toolbar Symbols", () => {
           .selectedSymbolGroup,
       ).toBe(created.key),
     );
-    expect(await screen.findByText("No symbols found")).toBeDefined();
+    expect(await screen.findByText("New symbol")).toBeDefined();
     expect(
       documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar
         .selectedSymbolGroup,
     ).toBe(created.key);
+  });
+
+  it("should offer an import of a group in the New group dialog", async () => {
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("New group"));
+    await screen.findByPlaceholderText("Name");
+    fireEvent.click(screen.getByRole("button", { name: "Import group" }));
+    expect(await screen.findByText(GROUP_IMPORT_PROMPT)).toBeDefined();
+    expect(screen.queryByPlaceholderText("Name")).toBeNull();
   });
 });
 
@@ -565,7 +585,7 @@ describe("Schematic toolbar Symbols drag preview", () => {
     ["Block tee", 4],
   ])("should keep the open arms of a %s when a drag starts", async (name, arms) => {
     await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
-    fireEvent.click(await screen.findByText("Vessels"));
+    fireEvent.click(await screen.findByText("Fittings"));
     const label = await screen.findByText(name);
     const icon = label.closest('[draggable="true"]')?.querySelector("svg");
     expect(icon?.querySelectorAll(".pluto-lines__core")).toHaveLength(arms);
@@ -639,6 +659,51 @@ describe("Schematic toolbar Symbols preview", () => {
     expect(
       document.querySelector(".pluto-symbol .pluto-symbol__drawing"),
     ).toBeInstanceOf(Element);
+  });
+
+  const previewOf = (name: string): { box: HTMLElement; drawing: HTMLElement } => {
+    const cell = screen.getByText(name).closest(".console-schematic-symbols__button");
+    const box = cell?.querySelector<HTMLElement>(".console-schematic-preview__box");
+    const drawing = box?.querySelector<HTMLElement>(
+      ".console-schematic-preview__drawing",
+    );
+    if (box == null || drawing == null) throw new Error(`no preview for ${name}`);
+    return { box, drawing };
+  };
+
+  const near = (a: number, b: number): void =>
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+
+  it("should draw a symbol that fits its cell at its size on the canvas", async () => {
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("Valves"));
+    await screen.findByText("Ball");
+    await waitFor(() => {
+      const { drawing } = previewOf("Ball");
+      const shown = drawing.getBoundingClientRect();
+      expect(shown.width).toBeGreaterThan(0);
+      near(shown.width, drawing.offsetWidth);
+      near(shown.height, drawing.offsetHeight);
+    });
+  });
+
+  it("should shrink a drawing too big for its cell as a whole, on the cell's bottom", async () => {
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("Vessels"));
+    await screen.findByText("Tank");
+    await waitFor(() => {
+      const { box, drawing } = previewOf("Tank");
+      const cell = box.getBoundingClientRect();
+      const shown = drawing.getBoundingClientRect();
+      expect(shown.width).toBeGreaterThan(0);
+      expect(shown.height).toBeLessThan(drawing.offsetHeight);
+      const scale = shown.height / drawing.offsetHeight;
+      near(shown.width, drawing.offsetWidth * scale);
+      expect(shown.left).toBeGreaterThanOrEqual(cell.left);
+      expect(shown.right).toBeLessThanOrEqual(cell.right);
+      expect(shown.top).toBeGreaterThanOrEqual(cell.top);
+      near(cell.bottom - shown.bottom, parseFloat(getComputedStyle(box).paddingBottom));
+    });
   });
 
   it("should draw a remote symbol as a symbol node draws it", async () => {
@@ -721,12 +786,15 @@ describe("schematic/toolbar/Symbols permissions", () => {
     });
 
   it("should withhold the creation actions from an editor who cannot add symbols", async () => {
-    const { result } = await renderSymbolsToolbar(await createEditor());
-    await screen.findByText("Gauge");
-    await waitFor(() =>
-      expect(getIconButtons(result.container, "group-create")).toHaveLength(0),
-    );
-    expect(getIconButtons(result.container, "schematic-create")).toHaveLength(0);
+    const { grp } = await createRemoteSymbolGroup([]);
+    await renderSymbolsToolbar(await createEditor());
+    fireEvent.click(await screen.findByText(grp.name));
+    // The empty state shows once the group's symbols load, so the absences below are
+    // read after the grid settles.
+    expect(await screen.findByText("No symbols found")).toBeDefined();
+    expect(screen.queryByText("New symbol")).toBeNull();
+    expect(screen.queryByText("Create symbol")).toBeNull();
+    expect(screen.queryByText("New group")).toBeNull();
   });
 
   it("should withhold symbol and group rename from an editor who cannot update them", async () => {
@@ -750,12 +818,11 @@ describe("schematic/toolbar/Symbols permissions", () => {
     const editor = await createEditor({
       create: [group.TYPE_RESOURCE_ID, schematicClient.symbol.TYPE_RESOURCE_ID],
     });
-    const { result } = await renderSymbolsToolbar(editor);
-    await screen.findByText("Gauge");
-    await waitFor(() =>
-      expect(getIconButtons(result.container, "group-create")).toHaveLength(1),
-    );
-    expect(getIconButtons(result.container, "schematic-create")).toHaveLength(1);
+    const { grp } = await createRemoteSymbolGroup([]);
+    await renderSymbolsToolbar(editor);
+    expect(await screen.findByText("New group")).toBeDefined();
+    fireEvent.click(await screen.findByText(grp.name));
+    expect(await screen.findByText("New symbol")).toBeDefined();
   });
 
   it("should withhold Duplicate to from an editor who cannot add symbols", async () => {
