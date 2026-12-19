@@ -11,7 +11,6 @@ package opcua_test
 
 import (
 	"context"
-	"maps"
 	"strings"
 	"uuid"
 
@@ -951,16 +950,12 @@ var _ = Describe("Cutover", func() {
 		)
 
 		DescribeTable("Should give a time node to a config that skips the stored steps",
-			func(ctx SpecContext, version imex.Version, in msgpack.EncodedJSON) {
-				chs := in["channels"].([]any)
-				withKeys := make([]any, len(chs))
-				for i, c := range chs {
-					ch := maps.Clone(c.(map[string]any))
-					ch["channel"] = keys[ch["channel"].(string)]
-					withKeys[i] = ch
-				}
-				in = maps.Clone(in)
-				in["channels"] = withKeys
+			func(
+				ctx SpecContext,
+				version imex.Version,
+				config func(key func(string) channel.Key) msgpack.EncodedJSON,
+			) {
+				in := config(func(name string) channel.Key { return keys[name] })
 				svc := open(ctx)
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version, in)).
 					Normalize(ctx, e.db))
@@ -969,26 +964,36 @@ var _ = Describe("Cutover", func() {
 					HaveKeyWithValue("node_id", node("a")),
 				))
 			},
-			Entry("an import from v0.62", v2.Version, msgpack.EncodedJSON{
-				"channels": []any{
-					map[string]any{"key": "A", "node_id": node("A"), "channel": "A"},
-					map[string]any{"key": "a", "node_id": node("a"), "channel": "a"},
+			Entry("an import from v0.62", v2.Version,
+				func(key func(string) channel.Key) msgpack.EncodedJSON {
+					return msgpack.EncodedJSON{"channels": []any{
+						map[string]any{
+							"key": "A", "node_id": node("A"), "channel": key("A"),
+						},
+						map[string]any{
+							"key": "a", "node_id": node("a"), "channel": key("a"),
+						},
+					}}
 				},
-			}),
-			Entry("a config that a task held", imex.Version(0), msgpack.EncodedJSON{
-				"sampleRate": 10,
-				"streamRate": 5,
-				"channels": []any{
-					map[string]any{
-						"key": "A", "enabled": true, "nodeId": node("A"),
-						"channel": "A", "useAsIndex": false,
-					},
-					map[string]any{
-						"key": "a", "enabled": true, "nodeId": node("a"),
-						"channel": "a",
-					},
+			),
+			Entry("a config that a task held", imex.Version(0),
+				func(key func(string) channel.Key) msgpack.EncodedJSON {
+					return msgpack.EncodedJSON{
+						"sampleRate": 10,
+						"streamRate": 5,
+						"channels": []any{
+							map[string]any{
+								"key": "A", "enabled": true, "nodeId": node("A"),
+								"channel": key("A"), "useAsIndex": false,
+							},
+							map[string]any{
+								"key": "a", "enabled": true, "nodeId": node("a"),
+								"channel": key("a"),
+							},
+						},
+					}
 				},
-			}),
+			),
 		)
 	})
 })

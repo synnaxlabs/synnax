@@ -268,7 +268,7 @@ func (m move) bind(
 	key server.Key,
 ) error {
 	bindings := legacyBindings(p, m.nodes[device.TypedKey(d.Key)])
-	isIndex, err := m.channels(ctx, bindings)
+	chs, err := m.channels(ctx, bindings)
 	if err != nil {
 		return err
 	}
@@ -276,8 +276,8 @@ func (m move) bind(
 		set.Set[channel.Key]{}
 	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
-		index, ok := isIndex[b.channel]
-		if index && !b.write {
+		ch, ok := chs[b.channel]
+		if ch.IsIndex && !b.write {
 			continue
 		}
 		// The unresolved list keys reads and writes alike, by channel.
@@ -322,12 +322,12 @@ func (m move) bind(
 	return nil
 }
 
-// channels reports whether the channel of each binding is an index channel, keyed by
-// channel. A missing channel has no entry.
+// channels returns the channel of each binding, keyed by channel. A missing channel
+// has no entry.
 func (m move) channels(
 	ctx context.Context,
 	bindings []binding,
-) (map[channel.Key]bool, error) {
+) (map[channel.Key]channel.Channel, error) {
 	keys := make([]channel.Key, len(bindings))
 	for i, b := range bindings {
 		keys[i] = b.channel
@@ -340,11 +340,11 @@ func (m move) channels(
 		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	isIndex := make(map[channel.Key]bool, len(chs))
+	byKey := make(map[channel.Key]channel.Channel, len(chs))
 	for _, ch := range chs {
-		isIndex[ch.Key()] = ch.IsIndex
+		byKey[ch.Key()] = ch
 	}
-	return isIndex, nil
+	return byKey, nil
 }
 
 // action returns the insert of b into the reads, writes, or unresolved list of a
