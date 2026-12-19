@@ -84,7 +84,8 @@ type run struct {
 // Exhaustive. It returns the counts of what it checked, and a *Violation for the first
 // rule that the engine breaks, an error that matches validate.ErrValidation for a bad
 // cfg, an error when no fault of the profile fired after the open, so the run checked
-// nothing that the profile names, or nil when the engine holds.
+// nothing that the profile names, an error that wraps the cause of ctx when ctx ends
+// before the last check, or nil when the engine holds.
 func Run(ctx context.Context, cfg Config) (Result, error) {
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
@@ -111,10 +112,21 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			cfg.Profile == NewCorruption || cfg.Profile == RepeatedReadFaults,
 	}
 	r.pending = r.snapshot(0)
+	// An engine can start goroutines that panic off the goroutine of the caller once
+	// their ctx ends, so a check runs on a ctx that the end of ctx does not end. The
+	// run
+	// starts no check after ctx ends.
+	checkCtx := context.WithoutCancel(ctx)
+	endCheck := func() {
+		if ctx.Err() != nil {
+			r.abort(context.Cause(ctx))
+		}
+	}
 	var checker sync.WaitGroup
 	checker.Go(func() {
 		for c := range r.checks {
-			r.check(ctx, c.snapshot, c.attempts)
+			endCheck()
+			r.check(checkCtx, c.snapshot, c.attempts)
 			close(c.done)
 		}
 	})
@@ -125,7 +137,8 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		}()
 		r.work(workCtx, disk)
 	}()
-	r.finish(ctx)
+	endCheck()
+	r.finish(checkCtx)
 	return r.outcome()
 }
 

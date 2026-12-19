@@ -13,7 +13,9 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -247,6 +249,33 @@ var _ = Describe("Run", func() {
 			})
 	})
 
+	Describe("End of the context", func() {
+		It("Should fail the run with the end of its context when the context ends "+
+			"while a recovery opens the engine", func(ctx SpecContext) {
+			runCtx, cancel := context.WithCancelCause(ctx)
+			DeferCleanup(func() { cancel(nil) })
+			ended := errors.New("ended")
+			var opens atomic.Int32
+			Expect(violation(runCtx, crash.Config{
+				Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+					// The second open is the first recovery. It ends the context of
+					// the run while the engine starts a goroutine that is slow to
+					// settle.
+					if opens.Add(1) == 2 {
+						cancel(ended)
+						if err := GoRun(ctx, busy)(); err != nil {
+							return nil, err
+						}
+					}
+					return openPlainLog(plainOpts{})(ctx, fs)
+				},
+				Commits: 4,
+				Stride:  1,
+				Profile: crash.Strict,
+			})).To(MatchError(ended))
+		})
+	})
+
 	Describe("Exhaustive", func() {
 		It(
 			"Should check each crash image and list each violation",
@@ -452,6 +481,13 @@ func workloadCause(ctx context.Context, exhaustive bool) error {
 	})
 	Expect(broke(err)).ToNot(BeZero())
 	return cause
+}
+
+// busy runs for 50 ms without parking.
+func busy(context.Context) error {
+	for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); {
+	}
+	return nil
 }
 
 // watched is an engine that records the cause of its ctx when it closes.
