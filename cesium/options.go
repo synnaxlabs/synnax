@@ -77,6 +77,7 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 		dirname:         dirname,
 		chunkSize:       defaultChunkSize,
 		restartInterval: time.Second,
+		pointerLog:      true,
 	}
 	for _, opt := range opts {
 		opt(o)

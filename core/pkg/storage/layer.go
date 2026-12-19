@@ -200,7 +200,7 @@ func defaultLayerConfig() LayerConfig {
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
-		PointerLogEnabled:    new(false),
+		PointerLogEnabled:    new(true),
 		ReadsChecked:         new(false),
 	}
 }
