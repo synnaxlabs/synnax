@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "cancel_ci_runs.sh"
 RUNS = "api */actions/workflows/ci.yaml/runs*"
@@ -43,15 +42,14 @@ def gh(tmp_path: Path) -> FakeGH:
 
 
 def run(gh: FakeGH, wait: int = 60) -> subprocess.CompletedProcess[str]:
-    env = {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GH_REPO": "synnaxlabs/synnax",
-        "HEAD_SHA": "abc",
-        "GH_API_RETRY_DELAY": "0",
-        "CANCEL_RETRY_DELAY": "0",
-        "CANCEL_WAIT_SECONDS": str(wait),
-    }
+    env = stub_env(
+        gh.bin_dir,
+        GH_REPO="synnaxlabs/synnax",
+        HEAD_SHA="abc",
+        GH_API_RETRY_DELAY="0",
+        CANCEL_RETRY_DELAY="0",
+        CANCEL_WAIT_SECONDS=str(wait),
+    )
     return subprocess.run([str(SCRIPT)], env=env, capture_output=True, text=True)
 
 

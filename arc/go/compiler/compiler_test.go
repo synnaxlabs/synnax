@@ -1064,6 +1064,23 @@ var _ = Describe("Compiler", func() {
 			Expect(outValue).To(Equal(uint64(13))) // Should be 10 + 3
 		})
 
+		It("Should write an output named output beside another output", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func split() {x i64} (low i64, output i64) {
+				low = x
+				output = x * 2
+			}
+			`))
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			Expect(mod.ExportedFunction("split").Call(ctx, 7)).To(BeEmpty())
+			mem := mod.Memory()
+			Expect(MustBeOk(mem.ReadUint64Le(0x1000))).To(Equal(uint64(3)))
+			Expect(MustBeOk(mem.ReadUint64Le(0x1008))).To(Equal(uint64(7)))
+			Expect(MustBeOk(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
+		})
+
 		It("Should reject a named output that holds a series", func(ctx SpecContext) {
 			prog := MustSucceed(text.Parse(text.Text{
 				Raw: "func f() (out series i64) {\n\tout = [1, 2]\n}",
