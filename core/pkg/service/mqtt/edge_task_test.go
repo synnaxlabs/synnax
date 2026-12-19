@@ -450,6 +450,56 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should stamp a tag whose series is shorter than its index series with the "+
+			"first times of the index", func(ctx SpecContext) {
+			idx, data := createFree(ctx, telem.Float64T, telem.Float64T)
+			start(ctx, edgeConfig(
+				dev,
+				edgeTag("long", data[0], "double"),
+				edgeTag("short", data[1], "double"),
+			))
+			keys := []channel.Key{idx.Key(), data[0].Key(), data[1].Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          nextStamp(1),
+				ControlSubject: testSubject,
+			}))
+			defer func() { Expect(w.Close()).To(Succeed()) }()
+			var written []telem.TimeStamp
+			seen := func() []hostMessage {
+				for _, stamp := range written {
+					if m := host.dataAt(stamp); len(m) > 0 {
+						return m
+					}
+				}
+				return nil
+			}
+			Eventually(func(g Gomega) {
+				stamp := nextStamp(3)
+				fr := frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV(
+						stamp,
+						stamp+telem.MillisecondTS,
+						stamp+2*telem.MillisecondTS,
+					),
+					telem.NewSeriesV(1.5, 2.5, 3.5),
+					telem.NewSeriesV(4.5, 5.5),
+				})
+				g.Expect(w.Write(fr)).To(BeTrue())
+				written = append(written, stamp)
+				g.Expect(seen()).ToNot(BeEmpty())
+			}).Should(Succeed())
+			m := seen()[0]
+			first := m.payload.Metrics[0].GetTimestamp()
+			stamps := make([]uint64, len(m.payload.Metrics))
+			for i, pm := range m.payload.Metrics {
+				stamps[i] = pm.GetTimestamp()
+			}
+			Expect(stamps).To(Equal([]uint64{
+				first, first + 1, first + 2, first, first + 1,
+			}))
+		})
+
 		It("Should count the sequence up across NDATA messages", func(ctx SpecContext) {
 			idx, data := createIndexed(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
