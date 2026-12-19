@@ -44,7 +44,7 @@ interface ChildrenProps {
   onCreate?: () => void;
 }
 
-export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
+const Internal = ({ range, onCreate }: ChildrenProps): ReactElement => {
   const openedAt = useNow(() => null);
   const [chosenLayout, setLayout] = useState<view.RangeLayout | null>(null);
   const layout = chosenLayout ?? defaultLayout(range, openedAt);
@@ -63,8 +63,10 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
   const [expanded, toggle] = Tree.useExpanded();
   const [selected, setSelected] = useState<ranger.Key[]>([]);
   const tree = Tree.use({ roots: list.data, expanded, order });
+  const drop = Tree.useDropTarget(range.key);
   return (
     <Section
+      {...drop}
       title="Child ranges"
       icon={<Icon.Range />}
       className={CSS.BE("range-overview", "children")}
@@ -105,3 +107,13 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
     </Section>
   );
 };
+
+/**
+ * The children of a range. A range dropped on the section becomes a child of the range,
+ * and one dropped on a child becomes a child of that child.
+ */
+export const Children = (props: ChildrenProps): ReactElement => (
+  <Tree.DropProvider>
+    <Internal {...props} />
+  </Tree.DropProvider>
+);

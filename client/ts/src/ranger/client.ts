@@ -304,6 +304,9 @@ export class Client extends query.Retriever<
   private readonly store: query.Table<Key, Range>;
   private readonly dispatcher: actions.Controller<Key, Range, Action>;
   private readonly kvPairs: query.Table<string, kv.Pair>;
+  /** The sequence of the last mark of each parent, so a read keeps newer marks. */
+  private readonly marks = new Map<Key, number>();
+  private markSeq = 0;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -334,19 +337,30 @@ export class Client extends query.Retriever<
     });
     const listener = dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ);
     // The Core derives hasChildren only on read, so a range that a create or a move
-    // places under a parent marks the parent here. The parent keeps the mark after its
-    // last child leaves.
+    // places under a parent marks the parent here. A move or a delete can take the last
+    // child from a parent, so either reads the marked ranges again. The read runs off
+    // the stream, so it does not hold back later changes.
+    const readParents = () => void this.readParents().catch(cache.onError);
     cache.listen({
       ...listener,
       onChange: (frames) => {
         listener.onChange(frames);
-        frames.forEach(({ actions }) =>
-          actions.forEach((action) => {
+        let moved = false;
+        frames.forEach(({ actions: acts }) =>
+          acts.forEach((action) => {
             const parent = parentOf(action);
             if (parent != null) this.markParent(parent);
+            if (actions.changesField(action, ["parent"])) moved = true;
           }),
         );
+        if (moved) readParents();
       },
+    });
+    cache.listen({
+      channel: DELETE_CHANNEL_NAME,
+      records: "ranges",
+      schema: keyZ,
+      onChange: readParents,
     });
     const single = cache.queries<Key, Range, Key, Range>({
       name: "range",
@@ -513,10 +527,26 @@ export class Client extends query.Retriever<
   }
 
   private markParent(key: Key): void {
+    this.marks.set(key, ++this.markSeq);
+    this.setHasChildren(key, true);
+  }
+
+  // A mark made during the read is newer than what the read returns for that range.
+  private async readParents(): Promise<void> {
+    const keys = this.store.get((r) => r.hasChildren).map(({ key }) => key);
+    if (keys.length === 0) return;
+    const since = this.markSeq;
+    const { records } = await this.execRetrieve(query.keysRequest(keys));
+    records.forEach(({ key, hasChildren }) => {
+      if ((this.marks.get(key) ?? 0) <= since) this.setHasChildren(key, hasChildren);
+    });
+  }
+
+  private setHasChildren(key: Key, hasChildren: boolean): void {
     this.store.mirrorSet(key, (p) =>
-      p == null || p.hasChildren
+      p == null || p.hasChildren === hasChildren
         ? p
-        : this.sugarOne({ ...p.payload, hasChildren: true }),
+        : this.sugarOne({ ...p.payload, hasChildren }),
     );
   }
 

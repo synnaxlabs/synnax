@@ -12,6 +12,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import type { ComponentType, ReactElement } from "react";
 
+import { DropProvider } from "@/feature/range/tree/drop";
 import { FlatItem, Item } from "@/feature/range/tree/Item";
 import type { LayoutProps } from "@/feature/range/tree/Layout";
 import { NodeProvider } from "@/feature/range/tree/tree";
@@ -44,9 +45,11 @@ export const createItemCounter = (): ItemCounter => {
   const items = { tree: counted(Item), list: counted(FlatItem) };
   const Items = ({ layout, ...rest }: CountedItemsProps): ReactElement => (
     <NodeProvider {...rest}>
-      <List.Scroll>
-        <List.Items<ranger.Key>>{items[layout]}</List.Items>
-      </List.Scroll>
+      <DropProvider>
+        <List.Scroll>
+          <List.Items<ranger.Key>>{items[layout]}</List.Items>
+        </List.Scroll>
+      </DropProvider>
     </NodeProvider>
   );
   return { Items, counts, reset };

@@ -10,6 +10,8 @@
  */
 
 .console-range-toolbar {
+    flex-shrink: 0;
+
     --line-h: 5rem;
     --inset: 1rem;
     --pad: 1rem;
@@ -30,6 +32,8 @@
 }
 
 .console-range-toolbar__frame {
+    display: flex;
+    flex-direction: column;
     height: 100%;
     overflow: hidden auto;
     overscroll-behavior: contain;

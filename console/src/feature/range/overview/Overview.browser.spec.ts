@@ -395,6 +395,83 @@ describe("range/overview", () => {
     });
   });
 
+  describe("drop", () => {
+    const row = (r: ranger.Range): HTMLElement =>
+      screen.getByRole("listitem", { name: r.name });
+    const section = (): HTMLElement =>
+      screen.getByRole("group", { name: "Child ranges" });
+    const drag = (r: ranger.Range): boolean =>
+      fireEvent.dragStart(row(r), { dataTransfer: new DataTransfer() });
+    const readParent = async (r: ranger.Range): Promise<ranger.Key | undefined> =>
+      (await client.ranges.retrieve(r.key)).parent;
+
+    it("should make a range dropped on the section a child of the range", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      const grandchild = await createChild(child);
+      await renderOverview(rng.key, createTestClient());
+      fireEvent.click(
+        await within(
+          await screen.findByRole("listitem", { name: child.name }),
+        ).findByRole("button", { name: "Expand" }),
+      );
+      await screen.findByRole("listitem", { name: grandchild.name });
+      drag(grandchild);
+      await waitFor(() => expect(section().hasAttribute("data-droppable")).toBe(true));
+      fireEvent.drop(section(), { dataTransfer: new DataTransfer() });
+      await waitFor(async () => expect(await readParent(grandchild)).toBe(rng.key));
+    });
+
+    it("should keep a range dropped on a row that refuses it", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      const grandchild = await createChild(child);
+      await renderOverview(rng.key, createTestClient());
+      fireEvent.click(
+        await within(
+          await screen.findByRole("listitem", { name: child.name }),
+        ).findByRole("button", { name: "Expand" }),
+      );
+      await screen.findByRole("listitem", { name: grandchild.name });
+      drag(grandchild);
+      await waitFor(() => expect(section().hasAttribute("data-droppable")).toBe(true));
+      fireEvent.dragEnter(row(child));
+      expect(section().hasAttribute("data-drag-over")).toBe(false);
+      fireEvent.drop(row(child), { dataTransfer: new DataTransfer() });
+      fireEvent.dragEnd(row(grandchild), { dataTransfer: new DataTransfer() });
+      await act(async () => {});
+      expect(await readParent(grandchild)).toBe(child.key);
+    });
+
+    it("should refuse a drop on the section of a child of the range", async () => {
+      const rng = await createTestRange(client);
+      const first = await createChild(rng);
+      const second = await createChild(rng);
+      await renderOverview(rng.key, createTestClient());
+      await screen.findByRole("listitem", { name: second.name });
+      drag(first);
+      // Once the sibling takes the drag, the refusal of the section has loaded.
+      await waitFor(() =>
+        expect(row(second).hasAttribute("data-droppable")).toBe(true),
+      );
+      expect(section().hasAttribute("data-droppable")).toBe(false);
+    });
+
+    it("should make a range dropped on a child a child of that child", async () => {
+      const rng = await createTestRange(client);
+      const first = await createChild(rng);
+      const second = await createChild(rng);
+      await renderOverview(rng.key, createTestClient());
+      await screen.findByRole("listitem", { name: second.name });
+      drag(first);
+      await waitFor(() =>
+        expect(row(second).hasAttribute("data-droppable")).toBe(true),
+      );
+      fireEvent.drop(row(second), { dataTransfer: new DataTransfer() });
+      await waitFor(async () => expect(await readParent(first)).toBe(second.key));
+    });
+  });
+
   describe("tab", () => {
     it("should list the children of the range that the tab swaps to", async () => {
       const parent = await createTestRange(client);

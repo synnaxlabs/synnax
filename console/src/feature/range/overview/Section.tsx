@@ -16,12 +16,14 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { CSS } from "@/platform/css";
 import { Section as PlatformSection } from "@/platform/section";
 
-interface SectionProps {
+interface SectionProps extends Omit<
+  PlatformSection.SectionProps,
+  "title" | "children" | "y" | "empty"
+> {
   title: string;
   icon: Icon.ReactElement;
   actions?: ReactNode;
   children: ReactNode;
-  className?: string;
 }
 
 /**
@@ -34,10 +36,14 @@ export const Section = ({
   actions,
   children,
   className,
+  ...rest
 }: SectionProps): ReactElement => {
   const [open, setOpen] = useState(true);
   return (
     <PlatformSection.Section
+      {...rest}
+      role="group"
+      aria-label={title}
       y
       empty
       className={CSS.cls(

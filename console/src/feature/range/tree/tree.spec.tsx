@@ -56,13 +56,15 @@ const Harness = ({ label, layout }: HarnessProps): ReactElement => {
       onChange={noop}
     >
       {layout === "timeline" ? (
-        <Tree.Layout
-          layout="timeline"
-          nodes={tree.nodes}
-          expanded={expanded}
-          onExpand={toggle}
-          more={tree.more}
-        />
+        <Tree.DropProvider>
+          <Tree.Layout
+            layout="timeline"
+            nodes={tree.nodes}
+            expanded={expanded}
+            onExpand={toggle}
+            more={tree.more}
+          />
+        </Tree.DropProvider>
       ) : (
         <Items
           layout={layout}

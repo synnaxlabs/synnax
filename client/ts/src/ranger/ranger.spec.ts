@@ -769,6 +769,43 @@ describe("range", () => {
         .toBe(true);
     });
 
+    it("should clear the mark of a cached range when another client moves its last range out", async () => {
+      const remote = createTestClient();
+      const parent = await client.ranges.create({ name: "Parent", timeRange });
+      const child = await client.ranges.create({
+        name: "Child",
+        timeRange,
+        parent: parent.key,
+      });
+      await remote.ranges.retrieve(child.key);
+      await waitForStreamLive(client.connection);
+      await expect
+        .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
+        .toBe(true);
+      await remote.ranges.setParent(child.key, null);
+      await expect
+        .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
+        .toBe(false);
+    });
+
+    it("should clear the mark of a cached range when another client deletes its last range", async () => {
+      const remote = createTestClient();
+      const parent = await client.ranges.create({ name: "Parent", timeRange });
+      const child = await client.ranges.create({
+        name: "Child",
+        timeRange,
+        parent: parent.key,
+      });
+      await waitForStreamLive(client.connection);
+      await expect
+        .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
+        .toBe(true);
+      await remote.ranges.delete(child.key);
+      await expect
+        .poll(() => expectLive(client.ranges.watch(parent.key).getCached()).hasChildren)
+        .toBe(false);
+    });
+
     it("should mark a range that its create batch nests a range in", async () => {
       const local = createTestClient();
       const key = uuid.create();
