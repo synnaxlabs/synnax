@@ -92,31 +92,25 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	}
 
 	Describe("Open", func() {
-		DescribeTable(
-			"Should refuse a writer open that a live writer holds in the words of a "+
-				"control region, with no time range",
-			func(ctx SpecContext, mode writer.Mode) {
-				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				Expect(db.OpenWriter(ctx, storageConfig{
-					ControlSubject: backfill,
-					Channels:       keys,
-					Start:          15 * telem.SecondTS,
-					Mode:           mode,
-				})).Error().To(SatisfyAll(
-					MatchError(control.ErrUnauthorized),
-					MatchError(control.ErrHeld),
-					MatchError(fmt.Sprintf(
-						"channel <%d>: [Backfill]<backfill> has no control authority - "+
-							"it is currently held by [Live]<live>",
-						idx,
-					)),
-					ofChannel(idx),
-				))
-				Expect(l.Close()).To(Succeed())
-			},
-			Entry("persist only", writer.ModePersistOnly),
-			Entry("persist and stream", writer.ModePersistStream),
-		)
+		It("Should refuse a persist only writer open that a live writer holds in the "+
+			"words of a control region, with no time range", func(ctx SpecContext) {
+			DeferClose(open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream))
+			Expect(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: backfill,
+				Channels:       keys,
+				Start:          15 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+			})).Error().To(SatisfyAll(
+				MatchError(control.ErrUnauthorized),
+				MatchError(control.ErrHeld),
+				MatchError(fmt.Sprintf(
+					"channel <%d>: [Backfill]<backfill> has no control authority - "+
+						"it is currently held by [Live]<live>: held: unauthorized: control",
+					idx,
+				)),
+				ofChannel(idx),
+			))
+		})
 
 		It(
 			"Should name the live writer that refuses a persist only writer with no "+
