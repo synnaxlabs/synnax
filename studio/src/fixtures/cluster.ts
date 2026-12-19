@@ -306,12 +306,12 @@ export const createStaticTelemetry = async ({
       string,
       BigInt64Array<ArrayBuffer> | Float32Array<ArrayBuffer>
     > = { [time.key]: times };
-    data.forEach((ch, c) => {
+    for (const [c, ch] of data.entries()) {
       const wave = new Float32Array(samples);
       for (let i = 0; i < samples; i++)
         wave[i] = 60 + 25 * Math.sin(i / (25 + 10 * c) + c) + 2 * Math.sin(i / (3 + c));
       frame[ch.key] = wave;
-    });
+    }
     await client.write(start, frame);
     return data.map((ch) => ch.name);
   } finally {
