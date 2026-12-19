@@ -57,8 +57,8 @@ func newTarget(wt WriteTarget, c write.Checker) (*target, error) {
 }
 
 // records returns the record of each payload that the commands in fr build. now is the
-// time of a record whose command has no clock. records counts each command in
-// skips as read, and each command that it drops as skipped.
+// time of a record whose command has no clock. records counts each command in skips as
+// read, and each command that it drops as skipped.
 func (t *target) records(
 	fr framer.Frame,
 	now telem.TimeStamp,
