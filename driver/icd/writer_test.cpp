@@ -447,6 +447,35 @@ TEST(Writer, DropEachCommandOfFirstPayload) {
     );
 }
 
+/// @brief it should drop each command that waits for the first command of another
+/// field, give back the ones of channels with no command in the frame, and keep the
+/// commands that a payload held.
+TEST(Writer, DropWaitingCommands) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    c.bind(at("b", 1), 3);
+    c.bind(at("d", 2), 4);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    const auto fr = frame(3, x::telem::Series(5.0));
+    EXPECT_TRUE(sent(w, fr).empty());
+    x::telem::Frame taken;
+    w.drop_waiting(fr, &taken);
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    EXPECT_TRUE(sent(w, frame(4, x::telem::Series(9.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0), 3, x::telem::Series(6.0))),
+        (std::vector<std::string>{"2,6,9"})
+    );
+    w.drop_waiting(frame(2, x::telem::Series(3.0)), &taken);
+    EXPECT_EQ(taken.size(), 1U);
+    EXPECT_EQ(
+        sent(w, frame(4, x::telem::Series(1.0))),
+        (std::vector<std::string>{"2,6,1"})
+    );
+}
+
 /// @brief it should go back to the command that the last sent payload held when a
 /// payload that a newer command waited for fails.
 TEST(Writer, GoBackPastWaitingCommand) {

@@ -341,21 +341,26 @@ Writer::write(const x::telem::Frame &fr, const Send &send, x::telem::Frame *take
             continue;
         }
         result.error = this->send_ready(send);
-        if (result.error) this->take_back(taken);
+        if (result.error) this->take_back(fr, taken);
         this->waiting.clear();
     }
     return result;
 }
 
-void Writer::take_back(x::telem::Frame *taken) {
+void Writer::take_back(const x::telem::Frame &fr, x::telem::Frame *taken) {
     std::swap(this->last, this->previous);
+    this->drop_waiting(fr, taken);
+}
+
+void Writer::drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken) {
     for (auto &[b, before]: this->waiting) {
-        if (taken != nullptr && !this->updated[b] &&
-            !taken->contains(this->channels[b]))
-            taken->emplace(this->channels[b], this->last[b].deep_copy());
+        const auto channel = this->channels[b];
+        if (taken != nullptr && !fr.contains(channel) && !taken->contains(channel))
+            taken->emplace(channel, this->last[b].deep_copy());
         this->last[b] = std::move(before);
         this->updated[b] = true;
     }
+    this->waiting.clear();
 }
 
 Writer::Result Writer::keep(const x::telem::Frame &fr) {

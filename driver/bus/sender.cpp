@@ -148,7 +148,14 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
     common::Warning warning;
     if (refused)
         warning = {.message = "Skipped invalid command", .description = refused.data()};
-    return {warning, transport_err ? transport_err : error};
+    const auto err = transport_err ? transport_err : error;
+    if (err)
+        // The caller sends fr and taken again or drops them, so no command may wait
+        // past the failure and go out later with another one.
+        for (auto &d: this->deliveries)
+            if (!d.period.has_value() && d.writer.binds(fr))
+                d.writer.drop_waiting(fr, taken);
+    return {warning, err};
 }
 
 std::pair<x::telem::TimeSpan, x::errors::Error> Sender::send(transport::Transport &t) {
