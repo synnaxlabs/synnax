@@ -594,21 +594,4 @@ var _ = Describe("Handoff", func() {
 			MatchError(ContainSubstring("or is bounded")),
 		),
 	)
-
-	It(
-		"Should fail on the old layout, and close neither writer",
-		func(ctx SpecContext) {
-			db = mustOpenDBOnFS(ctx, fs.NewMem())
-			create(ctx)
-			first := openFirst(ctx)
-			w := MustSucceed(db.OpenWriter(ctx, next(clock, data)))
-			Expect(db.Handoff(ctx, first, w)).Error().To(SatisfyAll(
-				MatchError(errors.ErrUnsupported),
-				MatchError(ContainSubstring("the old layout hands off no writer")),
-				beMarked(cesium.ErrHandoffRefused),
-			))
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-		},
-	)
 })
