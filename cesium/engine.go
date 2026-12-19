@@ -1037,7 +1037,7 @@ func (e *engine) orphansOf(
 	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
-		return copies, err
+		return nil, err
 	}
 	changed := false
 	for _, info := range infos {
@@ -1060,19 +1060,21 @@ func (e *engine) orphansOf(
 			// No read opens a file that neither the state nor a part names, so no read
 			// handle needs a close first.
 			if err = e.fs.Remove(name); err != nil {
-				return copies, err
+				return nil, err
 			}
 			changed = true
 			continue
 		}
 		if info.Size() > end {
 			if err = e.cut(name, end); err != nil {
-				return copies, err
+				return nil, err
 			}
 		}
 	}
 	if changed {
-		return copies, e.fs.SyncDir(dir)
+		if err = e.fs.SyncDir(dir); err != nil {
+			return nil, err
+		}
 	}
 	return copies, nil
 }
