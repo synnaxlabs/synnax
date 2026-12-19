@@ -357,7 +357,7 @@ const denoConnector = (deno: object, ca: string): Connector => {
     },
     dial: async (url, headers) => {
       // Deno before 2.5.1 ignores the client option, so it never reads the getter.
-      let supported = false;
+      let supported = false as boolean;
       const ws = openWithOptions(url, {
         headers,
         get client() {
