@@ -53,8 +53,85 @@ cc_library(
     deps = [
         ":frame",
         "//client/cpp/can/bus",
+        "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "error_frame",
+    srcs = ["error_frame.cpp"],
+    hdrs = ["error_frame.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        ":port",
+    ],
+)
+
+cc_test(
+    name = "error_frame_test",
+    size = "small",
+    srcs = ["error_frame_test.cpp"],
+    deps = [
+        ":error_frame",
+        ":frame",
+        ":port",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "clock",
+    srcs = ["clock.cpp"],
+    hdrs = ["clock.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//x/cpp/telem"],
+)
+
+cc_test(
+    name = "clock_test",
+    size = "small",
+    srcs = ["clock_test.cpp"],
+    deps = [
+        ":clock",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "status",
+    srcs = ["status.cpp"],
+    hdrs = ["status.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":link",
+        ":port",
+        "//client/cpp/can/bus",
+        "//client/cpp/status",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "status_test",
+    size = "small",
+    srcs = ["status_test.cpp"],
+    deps = [
+        ":port",
+        ":status",
+        "//client/cpp/can/bus",
+        "//client/cpp/status",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -64,9 +141,11 @@ cc_library(
     hdrs = ["session.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":clock",
         ":frame",
         ":link",
         ":port",
+        ":status",
         "//client/cpp/can/bus",
         "//driver/bus:holders",
         "//driver/transport",
@@ -84,9 +163,11 @@ cc_test(
         ":frame",
         ":port",
         ":session",
+        ":status",
         ":testutil",
         "//client/cpp/can/bus",
         "//client/cpp/icd",
+        "//client/cpp/status",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/telem",
@@ -103,6 +184,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":frame",
+        ":port",
         "//client/cpp/can",
         "//client/cpp/can/bus",
         "//driver/transport",
@@ -116,6 +198,7 @@ cc_test(
     srcs = ["link_test.cpp"],
     deps = [
         ":link",
+        ":port",
         "//client/cpp/can",
         "//client/cpp/can/bus",
         "//driver/transport",
@@ -132,6 +215,7 @@ cc_library(
     target_compatible_with = ["@platforms//os:linux"],
     visibility = ["//visibility:public"],
     deps = [
+        ":error_frame",
         ":frame",
         ":link",
         ":port",
@@ -149,6 +233,7 @@ cc_test(
     srcs = ["socketcan_test.cpp"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        ":error_frame",
         ":frame",
         ":link",
         ":port",
@@ -180,6 +265,7 @@ cc_library(
         ":frame",
         ":port",
         ":session",
+        ":status",
         "//client/cpp/bus",
         "//client/cpp/can",
         "//client/cpp/can/bus",
@@ -187,6 +273,7 @@ cc_library(
         "//client/cpp/framer",
         "//client/cpp/icd",
         "//client/cpp/rack",
+        "//client/cpp/status",
         "//client/cpp/task",
         "//driver/bus:device",
         "//driver/bus:factory",
@@ -211,6 +298,7 @@ cc_library(
     deps = [
         ":frame",
         ":port",
+        ":status",
         "//client/cpp/can/bus",
         "//x/cpp/errors",
         "//x/cpp/telem",
@@ -224,6 +312,7 @@ cc_test(
     deps = [
         ":frame",
         ":link",
+        ":port",
         ":session",
         ":tasks",
         ":testutil",

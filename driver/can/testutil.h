@@ -15,8 +15,10 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -26,6 +28,7 @@
 
 #include "driver/can/frame.h"
 #include "driver/can/port.h"
+#include "driver/can/status.h"
 
 namespace driver::can::testutil {
 /// @returns the bytes of a data frame with id and data, in the layout of frame.h.
@@ -58,16 +61,24 @@ inline Frame data_frame(
     return f;
 }
 
+/// @brief NO_REPORT drops the statuses of a session.
+inline const Report NO_REPORT = [](const synnax::can::bus::Status &) {};
+
 /// @brief Backend is a CAN backend that a spec drives. Each open gives a port onto one
 /// shared bus: a read gives the next arrival that the spec pushed, whatever the filters
-/// of the port, and a write keeps its frame and queues it for a read. It is safe for
-/// concurrent use.
+/// of the port, and a write keeps its frame and queues it for a read. A restart puts a
+/// controller that is bus-off back on the bus. It is safe for concurrent use.
 class Backend final : public can::Backend {
 public:
     /// @brief Arrival is what one read of a port gives.
     struct Arrival {
         std::vector<Frame> frames;
         std::size_t dropped = 0;
+        std::size_t overruns = 0;
+        std::size_t error_frames = 0;
+        /// @brief health is the health of the port from this read on, or nothing to
+        /// keep its health.
+        std::optional<Health> health;
         /// @brief err is the error of the read, after its frames.
         x::errors::Error err;
     };
@@ -82,8 +93,13 @@ private:
         std::vector<synnax::can::bus::Bus> buses;
         std::size_t opens = 0;
         std::size_t closes = 0;
+        std::size_t restarts = 0;
+        Health health;
+        std::function<void()> on_close;
         /// @brief err fails each open while it is set.
         x::errors::Error err;
+        /// @brief restart_err fails each restart while it is set.
+        x::errors::Error restart_err;
     };
 
     class FakePort final : public Port {
@@ -93,18 +109,30 @@ private:
         explicit FakePort(std::shared_ptr<State> state): state(std::move(state)) {}
 
         x::errors::Error read(Batch &batch, const x::telem::TimeSpan timeout) override {
-            batch.frames.clear();
-            batch.dropped = 0;
             std::unique_lock lock(this->state->mu);
-            if (!this->state->cv.wait_for(lock, timeout.chrono(), [this] {
+            Arrival a;
+            if (this->state->cv.wait_for(lock, timeout.chrono(), [this] {
                     return !this->state->pending.empty();
-                }))
-                return x::errors::NIL;
-            auto a = std::move(this->state->pending.front());
-            this->state->pending.pop_front();
-            batch.frames = std::move(a.frames);
-            batch.dropped = a.dropped;
+                })) {
+                a = std::move(this->state->pending.front());
+                this->state->pending.pop_front();
+            }
+            if (a.health.has_value()) this->state->health = *a.health;
+            batch = {
+                .frames = std::move(a.frames),
+                .dropped = a.dropped,
+                .overruns = a.overruns,
+                .error_frames = a.error_frames,
+                .health = this->state->health,
+            };
             return a.err;
+        }
+
+        x::errors::Error restart() override {
+            const std::lock_guard lock(this->state->mu);
+            this->state->restarts++;
+            if (!this->state->restart_err) this->state->health = {};
+            return this->state->restart_err;
         }
 
         x::errors::Error write(const Frame &frame, x::telem::TimeSpan) override {
@@ -124,8 +152,13 @@ private:
         }
 
         void close() override {
-            const std::lock_guard lock(this->state->mu);
-            this->state->closes++;
+            std::function<void()> on_close;
+            {
+                const std::lock_guard lock(this->state->mu);
+                this->state->closes++;
+                on_close = this->state->on_close;
+            }
+            if (on_close) on_close();
         }
     };
 
@@ -150,6 +183,25 @@ public:
     void fail(const x::errors::Error &err) const {
         const std::lock_guard lock(this->state->mu);
         this->state->err = err;
+    }
+
+    /// @brief makes each later restart fail with err, or put the controller back on
+    /// the bus when err is NIL, as at first.
+    void fail_restarts(const x::errors::Error &err) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->restart_err = err;
+    }
+
+    /// @brief calls fn at each later close of a port, before the close returns.
+    void on_close(std::function<void()> fn) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->on_close = std::move(fn);
+    }
+
+    /// @returns the number of restarts, failed ones included.
+    [[nodiscard]] std::size_t restarts() const {
+        const std::lock_guard lock(this->state->mu);
+        return this->state->restarts;
     }
 
     /// @returns the frames of each write, in order.
