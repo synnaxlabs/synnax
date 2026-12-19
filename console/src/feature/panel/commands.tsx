@@ -79,7 +79,7 @@ const RenameTabCommand = Command.create({
   key: RENAME_TAB_COMMAND,
   name: "Rename tab",
   icon: <Icon.Rename />,
-  keys: ["Mod+E"],
+  keys: ["Mod+E", "F2"],
 });
 
 const OverlayCommand = Command.create({
