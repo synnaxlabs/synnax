@@ -155,6 +155,21 @@ var _ = Describe("Preloads", func() {
 		Expect(loads).To(HaveExactElements(needs(20, 6), needs(20, 6)))
 	})
 
+	It("Should check the records that parts hold before ClaimFree claims a key",
+		func(ctx SpecContext) {
+			holder := MustSucceed(s.OpenWriter(ctx, writer(31)))
+			cfg := writer(20)
+			cfg.Inheriting = true
+			w := MustSucceed(s.OpenWriter(ctx, cfg))
+			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			Expect(holder.Close()).To(Succeed())
+			records[6] = []state.Segment{six}
+			Expect(w.ClaimFree(ctx, []uint32{6})).Error().To(inside)
+			records[6] = nil
+			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
+		},
+	)
+
 	It("Should load nothing for a step after the last stamp of a key", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), writer(31)))
 		Expect(w.Close()).To(Succeed())
@@ -455,12 +470,12 @@ var _ = Describe("Preloads", func() {
 			DeferCleanup(func() { Expect(to.Close()).To(Succeed()) })
 			loads = nil
 			records[6] = []state.Segment{six}
-			Expect(w.HandTo(ctx, to)).Error().To(inside)
+			Expect(w.HandTo(ctx, to, []uint32{5, 6})).Error().To(inside)
 			Expect(w.Unclaimed(6)).To(Succeed())
 			records[6] = nil
 			parted(6)
 			after = func() { parted(7) }
-			Expect(w.HandTo(ctx, to)).To(BeTrue())
+			Expect(w.HandTo(ctx, to, []uint32{5, 6})).To(BeTrue())
 			Expect(to.Unclaimed(5)).To(Succeed())
 			Expect(to.Unclaimed(6)).To(Succeed())
 			both := needs(20, 5, 6)
@@ -485,7 +500,7 @@ var _ = Describe("Preloads", func() {
 				parted(6)
 			}
 			loads = nil
-			Expect(from.HandTo(ctx, to)).Error().To(SatisfyAll(
+			Expect(from.HandTo(ctx, to, []uint32{5})).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
 			))

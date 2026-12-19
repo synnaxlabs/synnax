@@ -432,7 +432,7 @@ func partLoadHandoff(start, next, n int, value float64) partLoadPlan {
 					if err != nil {
 						return errors.Join(err, p.close(ctx))
 					}
-					if err := r.db.Handoff(ctx, p.w, w); err != nil {
+					if err := r.db.Handoff(ctx, partDelIndex, p.w, w); err != nil {
 						return errors.Join(err, w.Close(ctx), p.close(ctx))
 					}
 					err = p.close(ctx)

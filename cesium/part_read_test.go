@@ -1488,9 +1488,9 @@ var _ = Describe("Claims over parts", func() {
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(from.Close(ctx)).To(Succeed())
 			})
-			Expect(db.Handoff(ctx, from, to)).To(MatchError(place.ErrCorrupt))
+			Expect(db.Handoff(ctx, 1, from, to)).To(MatchError(place.ErrCorrupt))
 			restore()
-			Expect(db.Handoff(ctx, from, to)).To(refusal)
+			Expect(db.Handoff(ctx, 1, from, to)).To(refusal)
 		})
 	})
 

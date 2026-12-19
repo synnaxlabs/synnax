@@ -4140,8 +4140,6 @@ type enumValueData struct {
 
 var templateFuncs = template.FuncMap{
 	"camelCase": casing.CamelAcronym,
-	"title":     lo.Capitalize,
-	"lower":     strings.ToLower,
 	"pluralUpper": func(name string) string {
 		s := strings.ToUpper(lo.SnakeCase(name))
 		if strings.HasSuffix(s, "S") {

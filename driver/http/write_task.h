@@ -129,8 +129,8 @@ public:
     /// the sink sends the latest command of the endpoint again in the background, with
     /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
     /// command, or the retry window ends. A command that reached the device is sent
-    /// again only when its endpoint is idempotent, or after a 408, 429, or 503, since
-    /// the device may have run it. Otherwise the sink drops it.
+    /// again only when its endpoint is idempotent, or after a 408, 425, 429, or 503,
+    /// since the device may have run it. Otherwise the sink drops it.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
     /// failure. Its type is that of the first failure that is not temporary. When a

@@ -7,12 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env
 
 SCRIPT = Path(__file__).parents[1] / "security_scan.sh"
 SARIF = '{"runs": []}'
@@ -52,7 +52,7 @@ def test_should_write_sarif_log_and_exit_code_per_scan(
         (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
         (bin_dir / name).chmod(0o755)
     out = tmp_path / "out"
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    env = stub_env(bin_dir)
     done = subprocess.run(
         ["bash", str(SCRIPT), str(out)], cwd=repo, env=env, capture_output=True
     )
