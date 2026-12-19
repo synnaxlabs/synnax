@@ -220,10 +220,6 @@ export const useLabels = (key: ranger.Key | null): label.Label[] | undefined => 
   return Label.useResultMultiple(labels == null ? null : { keys: labels }).data;
 };
 
-export const metaDataFormSchema = z.object({
-  pairs: z.array(z.object({ key: z.string(), value: z.string() })),
-});
-
 export type MetaDataQuery = {
   rangeKey: ranger.Key;
 };
