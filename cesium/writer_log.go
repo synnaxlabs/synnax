@@ -1477,6 +1477,13 @@ func (w *logWriter) endStretch(
 	if w.stamps != nil {
 		return false, nil
 	}
+	// A key with no samples to commit can lose control during the call, so skip
+	// decides for each key before the stretch ends.
+	if skip != nil && slices.ContainsFunc(w.keys, func(lk *logKey) bool {
+		return skip(lk.ch.Key)
+	}) {
+		return true, nil
+	}
 	return false, w.breakStretch()
 }
 
