@@ -771,8 +771,9 @@ func (s *State) reserveAhead() {
 
 // reserveForOpen appends a Reserve at the open of a writer of keys when none is in
 // flight and the room below the durable limits is less than a segment of each key,
-// one more, and an alignment number, so that the first write after the open does not
-// wait for the log. The open does not wait for the Reserve.
+// one more, and an alignment number. The Reserve gives out at most laterBlock values,
+// so the first write of a writer of more than 1,023 keys can still wait for a second
+// one. The open does not wait for the Reserve.
 func (s *State) reserveForOpen(keys int) {
 	l := s.core.limits
 	if s.core.reserved != l {
