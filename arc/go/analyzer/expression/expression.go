@@ -769,7 +769,7 @@ func analyzeLen[T antlr.ParserRuleContext](
 	signature := ir.FormatFunctionSignature(funcName, fnType)
 	bound := bindArguments(ctx, "func", funcName, fnType, args, signature, "")
 	if len(bound) == 0 {
-		if len(args) == 0 {
+		if len(args) == 0 && len(fnType.Inputs) > 0 {
 			ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
 				site,
 				"missing required argument: parameter '%s' of func '%s'",
