@@ -19,7 +19,8 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 STATUS = re.compile(r"\b(always|failure|cancelled)\(\)")
 # A try after the first runs only when the try before it failed.
 RETRY = re.compile(r"^steps\.([\w-]+)\.outcome == 'failure'$")
-SCRIPTS = ".github/scripts"
+# A sparse list that names one of these holds the scripts.
+SCRIPTS = {".github", ".github/scripts"}
 TRIES = 3
 
 
@@ -100,7 +101,7 @@ class TestWorkflowCheckouts:
 
 
 def scripts_checkouts() -> list[tuple[str, str, int]]:
-    """Finds the first try of each checkout of only the scripts."""
+    """Finds the first try of each sparse checkout whose list holds the scripts."""
     found = []
     for path in sorted(WORKFLOWS.glob("*.yaml")):
         workflow = yaml.safe_load(path.read_text())
@@ -109,7 +110,7 @@ def scripts_checkouts() -> list[tuple[str, str, int]]:
                 sparse = str((step.get("with") or {}).get("sparse-checkout", ""))
                 if (
                     is_checkout(step)
-                    and SCRIPTS in sparse.split()
+                    and SCRIPTS & set(sparse.split())
                     and retries(step) is None
                 ):
                     found.append((path.name, job, i))
@@ -117,7 +118,7 @@ def scripts_checkouts() -> list[tuple[str, str, int]]:
 
 
 class TestScriptsCheckoutRetries:
-    """A checkout of only the scripts gets three tries of one minute each."""
+    """A sparse checkout of the scripts gets three tries of one minute each."""
 
     @pytest.mark.parametrize(("workflow", "job", "index"), scripts_checkouts())
     def test_should_try_the_checkout_three_times(
