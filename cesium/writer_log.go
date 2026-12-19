@@ -1848,11 +1848,12 @@ func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 // runs at a time. A failed segment sync, an entry that the log refuses, or a clock that
 // takes the stamps back, takes the samples that no durable record covers out of view,
 // also those of a segment whose Seal is not durable and those committed during the
-// sync, reports their time ranges to history and to the error handler, and logs the
-// Seal of each segment at its durable length. A full log refuses those Seals too, and
-// the state then holds them. Once the engine starts to close, sync returns ErrDBClosed
-// and syncs nothing. A sync in progress then ends its wait for stamps with ErrDBClosed,
-// and takes back the commits that the stamps were for.
+// sync, reports their time ranges to history, and also to the error handler after a
+// failed file or log sync, and logs the Seal of each segment at its durable length. A
+// full log refuses those Seals too, and the state then holds them. Once the engine
+// starts to close, sync returns ErrDBClosed and syncs nothing. A sync in progress then
+// ends its wait for stamps with ErrDBClosed, and takes back the commits that the stamps
+// were for.
 func (w *logWriter) sync(ctx context.Context) error { return w.syncIn(ctx, true, true) }
 
 // syncIn syncs as syncWith does, once it enters the append gate, so the close of the
@@ -1877,7 +1878,7 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 		return err
 	}
 	if err != nil {
-		err = w.takeBackAll(ctx, err)
+		err = w.takeBackAll(ctx, err, false)
 		for _, h := range w.sealed {
 			err = errors.Join(err, h.Close())
 		}
@@ -1993,16 +1994,16 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 				lk.dirty = true
 			}
 		}
-		err = w.takeBackAll(ctx, f.syncErr)
+		err = w.takeBackAll(ctx, f.syncErr, true)
 	case errors.Is(f.logErr, log.ErrSyncFailed):
 		// The log may hold the entry, so the records since stay out of it.
 		w.resetEntry()
 		taken, takeErr := w.st.TakeBackUnknown()
-		w.reportTaken(ctx, taken, f.logErr)
+		w.reportTaken(ctx, taken, f.logErr, true)
 		err = errors.Join(f.logErr, takeErr)
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
-		err = w.takeBackAll(ctx, f.logErr)
+		err = w.takeBackAll(ctx, f.logErr, true)
 	case f.pinned:
 		err = w.st.Unpin()
 	}
@@ -2014,11 +2015,12 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 
 // takeBackAll drops every record that w has not logged, takes back the samples that no
 // durable record covers, and logs the Seals of their segments. It reports the samples
-// that it took as caused by cause, and returns cause with the errors of the take back.
-func (w *logWriter) takeBackAll(ctx context.Context, cause error) error {
+// that it took as caused by cause, to the error handler too when lost is true, and
+// returns cause with the errors of the take back.
+func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) error {
 	w.resetEntry()
 	seals, taken, err := w.st.TakeBack()
-	w.reportTaken(ctx, taken, cause)
+	w.reportTaken(ctx, taken, cause, lost)
 	for i := range seals {
 		w.entry.Add(&seals[i])
 	}
@@ -2026,16 +2028,23 @@ func (w *logWriter) takeBackAll(ctx context.Context, cause error) error {
 }
 
 // reportTaken reports to history each time range that a take back took out of view.
-// Readers may have seen those samples, so it also reports them to the error handler in
-// one error, with an error of each key that wraps cause and is marked with
-// ErrSamplesTakenBack.
-func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken, cause error) {
-	if len(taken) == 0 {
+// When lost is true, a failed file or log sync lost the samples, which readers may have
+// seen, so it also reports them to the error handler in one error, with an error of
+// each key that wraps cause and is marked with ErrSamplesTakenBack.
+func (w *logWriter) reportTaken(
+	ctx context.Context,
+	taken []state.Taken,
+	cause error,
+	lost bool,
+) {
+	for _, t := range taken {
+		w.history(ctx, HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
+	}
+	if !lost || len(taken) == 0 {
 		return
 	}
 	errs := make([]error, len(taken))
 	for i, t := range taken {
-		w.history(ctx, HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
 		errs[i] = channel.Wrap(t.Key, errors.Mark(errors.Wrapf(
 			cause,
 			"took back the samples from %s to %s",
