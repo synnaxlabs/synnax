@@ -183,7 +183,6 @@ protected:
                    {"node_id", "NS=1;S=TestBoolean"},
                    {"channel", this->bool_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "uint8"}},
                   {{"key", "NS=2;I=2"},
                    {"name", "uint16_test"},
@@ -191,7 +190,6 @@ protected:
                    {"node_id", "NS=1;S=TestUInt16"},
                    {"channel", this->uint16_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "uint16"}},
                   {{"key", "NS=2;I=3"},
                    {"name", "uint32_test"},
@@ -199,7 +197,6 @@ protected:
                    {"node_id", "NS=1;S=TestUInt32"},
                    {"channel", this->uint32_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "uint32"}},
                   {{"key", "NS=2;I=4"},
                    {"name", "uint64_test"},
@@ -207,7 +204,6 @@ protected:
                    {"node_id", "NS=1;S=TestUInt64"},
                    {"channel", this->uint64_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "uint64"}},
                   {{"key", "NS=2;I=5"},
                    {"name", "int8_test"},
@@ -215,7 +211,6 @@ protected:
                    {"node_id", "NS=1;S=TestInt8"},
                    {"channel", this->int8_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "int8"}},
                   {{"key", "NS=2;I=6"},
                    {"name", "int16_test"},
@@ -223,7 +218,6 @@ protected:
                    {"node_id", "NS=1;S=TestInt16"},
                    {"channel", this->int16_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "int16"}},
                   {{"key", "NS=2;I=7"},
                    {"name", "int32_test"},
@@ -231,7 +225,6 @@ protected:
                    {"node_id", "NS=1;S=TestInt32"},
                    {"channel", this->int32_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "int32"}},
                   {{"key", "NS=2;I=8"},
                    {"name", "int64_test"},
@@ -239,7 +232,6 @@ protected:
                    {"node_id", "NS=1;S=TestInt64"},
                    {"channel", this->int64_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "int64"}},
                   {{"key", "NS=2;I=9"},
                    {"name", "float_test"},
@@ -247,7 +239,6 @@ protected:
                    {"node_id", "NS=1;S=TestFloat"},
                    {"channel", this->float_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "float32"}},
                   {{"key", "NS=2;I=10"},
                    {"name", "double_test"},
@@ -255,7 +246,6 @@ protected:
                    {"node_id", "NS=1;S=TestDouble"},
                    {"channel", this->double_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "float64"}}}
              )},
             {"sample_rate", 50},
@@ -305,7 +295,6 @@ protected:
             {"node_id", "NS=1;S=TestFloat"},
             {"channel", this->float_channel.key},
             {"disabled", disabled},
-            {"is_index", false},
             {"data_type", "float32"}
         };
     }
@@ -404,7 +393,6 @@ protected:
                    {"node_id", "NS=1;S=TestDoubleArray"},
                    {"channel", this->double_channel.key},
                    {"disabled", false},
-                   {"is_index", false},
                    {"data_type", "float64"}}}
              )},
             {"sample_rate", ARRAY_SAMPLE_RATE.hz()},
@@ -2010,7 +1998,6 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
               {"node_id", "NS=1;S=TestDouble"},
               {"channel", this->double_channel.key},
               {"disabled", false},
-              {"is_index", false},
               {"data_type", "float64"}}}
         ),
         {{"type", "array"}, {"size", 10}}
@@ -2056,7 +2043,6 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
          {"node_id", "NS=1;S=InvalidBoolean"},
          {"channel", this->bool_channel.key},
          {"disabled", false},
-         {"is_index", false},
          {"data_type", "uint8"}},
         {{"type", "unary"}}
     );
@@ -2072,7 +2058,6 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
          {"node_id", "NS=1;S=InvalidFloat"},
          {"channel", this->float_channel.key},
          {"disabled", false},
-         {"is_index", false},
          {"data_type", "float32"}},
         {{"type", "unary"}}
     );
@@ -2088,7 +2073,6 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
          {"node_id", "NS=1;S=InvalidDouble"},
          {"channel", this->double_channel.key},
          {"disabled", false},
-         {"is_index", false},
          {"data_type", "float64"}},
         {{"type", "array"}, {"size", 5}}
     );
