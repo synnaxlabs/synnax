@@ -662,6 +662,43 @@ var _ = Describe("Handoff", func() {
 			),
 		)
 
+		It("Should place a channel that no other writer holds at the stamps of the "+
+			"moved channel, after its last sample", func(ctx SpecContext) {
+			other := createOther(ctx)
+			holder := MustSucceed(db.OpenWriter(ctx, config(clock)))
+			mustWrite(ctx, holder, telem.UnaryFrame(
+				clock,
+				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
+			))
+			MustSucceed2(holder.Commit(ctx, nil))
+			Expect(holder.Sync(ctx)).To(Succeed())
+			first := openData(ctx, 10*telem.SecondTS, data)
+			mustWrite(ctx, first, telem.UnaryFrame(
+				data,
+				telem.NewSeriesV[int64](1, 2, 3),
+			))
+			w := openData(ctx, 11*telem.SecondTS, data, other)
+			Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{data, other},
+				[]telem.Series{
+					telem.NewSeriesV[int64](7, 8),
+					telem.NewSeriesV[int64](-7, -8),
+				},
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(holder.Close(ctx)).To(Succeed())
+			tr := (13 * telem.SecondTS).Range(15 * telem.SecondTS)
+			fr := MustSucceed(db.Read(ctx, tr, data, other))
+			Expect(fr.Get(data).Series).
+				To(HaveExactElements(MatchSeriesDataV[int64](7, 8)))
+			Expect(fr.Get(other).Series).
+				To(HaveExactElements(MatchSeriesDataV[int64](-7, -8)))
+			Expect(stored(ctx, other)).To(Equal(int64(2)))
+		})
+
 		It("Should give the clock to a writer of data that asks for it, after the "+
 			"samples that it wrote against the stored stamps", func(ctx SpecContext) {
 			holder := committedFirst(ctx, clock)
