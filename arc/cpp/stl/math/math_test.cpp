@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -218,6 +219,10 @@ TEST(MathModuleTest, HandlesMathTypes) {
     EXPECT_TRUE(module.handles("derivative"));
     EXPECT_TRUE(module.handles("moving_avg"));
     EXPECT_FALSE(module.handles_bare("moving_avg"));
+    for (const auto *filter: {"low_pass", "high_pass", "band_pass"}) {
+        EXPECT_TRUE(module.handles(filter));
+        EXPECT_FALSE(module.handles_bare(filter));
+    }
     EXPECT_FALSE(module.handles("other"));
 }
 
@@ -2374,6 +2379,429 @@ TEST(MathMovingAvgTest, EmitsNothingForAnEmptyOrStaleInput) {
         types::Kind::F64,
         "moving_avg",
         {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    bool changed = false;
+    auto ctx = make_context();
+    ctx.mark_changed = [&](size_t) { changed = true; };
+    auto source = setup.make_source_node();
+    write_source_f64(source, {}, {});
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_FALSE(changed);
+}
+
+// The filter specs use the input and output vectors of the Go specs.
+namespace {
+types::Param hz_param(const std::string &name, const double value) {
+    types::Param p;
+    p.name = name;
+    p.type = types::Type{.kind = types::Kind::F64};
+    p.value = value;
+    return p;
+}
+
+/// @brief returns the weight a first-order low-pass stage gives a new sample dt
+/// seconds after the last one, at the cutoff fc.
+double alpha(const double fc, const double dt) {
+    return 1 - std::exp(-2 * std::numbers::pi * fc * dt);
+}
+
+void expect_filtered(TestSetup &setup, const std::vector<double> &want) {
+    auto checker = setup.make_target_node();
+    ASSERT_EQ(checker.output(0)->size(), want.size());
+    for (size_t i = 0; i < want.size(); i++) {
+        const auto got = checker.output(0)->at<double>(static_cast<int>(i));
+        if (std::isnan(want[i]))
+            EXPECT_TRUE(std::isnan(got)) << "sample " << i << " is " << got;
+        else if (std::isinf(want[i]))
+            EXPECT_EQ(got, want[i]) << "sample " << i;
+        else
+            EXPECT_NEAR(got, want[i], 1e-12) << "sample " << i;
+    }
+}
+}
+
+/// @brief it should weight each sample by its own time step.
+TEST(MathFilterTest, LowPassWeightsEachSampleByItsOwnTimeStep) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {0, 1, 1, 1},
+        {1000 * ms, 1100 * ms, 1150 * ms, 1450 * ms}
+    );
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    const double y1 = alpha(1, 0.1);
+    const double y2 = y1 + alpha(1, 0.05) * (1 - y1);
+    const double y3 = y2 + alpha(1, 0.3) * (1 - y2);
+    expect_filtered(setup, {0, y1, y2, y3});
+    auto checker = setup.make_target_node();
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(3), 1450 * ms);
+}
+
+/// @brief it should keep its state across batches.
+TEST(MathFilterTest, LowPassKeepsItsStateAcrossBatches) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 0.2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {4}, {sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {4});
+    write_source_f64(source, {0}, {2 * sec});
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {4 - 4 * alpha(0.2, 1)});
+}
+
+/// @brief it should give f64 for an integer input.
+TEST(MathFilterTest, LowPassGivesF64ForAnIntegerInput) {
+    TestSetup setup(
+        types::Kind::I32,
+        "low_pass",
+        {hz_param("cutoff", 0.2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_i32(source, {2, 4}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {2, 2 + 2 * alpha(0.2, 1)});
+}
+
+/// @brief it should hold its value for a repeated stamp.
+TEST(MathFilterTest, LowPassHoldsItsValueForARepeatedStamp) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1, 5, 3}, {2 * sec, 2 * sec, sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {1, 1, 1});
+}
+
+/// @brief it should not move back in time for an earlier stamp.
+TEST(MathFilterTest, LowPassDoesNotMoveBackInTimeForAnEarlierStamp) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {1, 5, 3, 3, 0},
+        {1000 * ms, 2000 * ms, 1000 * ms, 1500 * ms, 3000 * ms}
+    );
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    const double y = 1 + 4 * alpha(1, 1);
+    expect_filtered(setup, {1, y, y, y, y - y * alpha(1, 1)});
+}
+
+/// @brief it should pass NaN and infinity through without changing the filter.
+TEST(MathFilterTest, LowPassPassesNaNAndInfinityThrough) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 0.1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    const auto inf = std::numeric_limits<double>::infinity();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {2, nan, inf, -inf, 4},
+        {sec, 2 * sec, 3 * sec, 4 * sec, 5 * sec}
+    );
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {2, nan, inf, -inf, 2 + 2 * alpha(0.1, 4)});
+}
+
+/// @brief it should start over on a reset.
+TEST(MathFilterTest, LowPassStartsOverOnAReset) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 0.2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1, 2}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    node->reset(ctx);
+    write_source_f64(source, {10}, {3 * sec});
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {10});
+}
+
+/// @brief it should give the input minus its low-pass value.
+TEST(MathFilterTest, HighPassGivesTheInputMinusItsLowPassValue) {
+    TestSetup setup(
+        types::Kind::F64,
+        "high_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {3, 5, 5}, {1000 * ms, 1100 * ms, 1300 * ms});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    const double lp1 = 3 + alpha(1, 0.1) * 2;
+    const double lp2 = lp1 + alpha(1, 0.2) * (5 - lp1);
+    expect_filtered(setup, {0, 5 - lp1, 5 - lp2});
+}
+
+/// @brief it should hold its value for a repeated stamp.
+TEST(MathFilterTest, HighPassHoldsItsValueForARepeatedStamp) {
+    TestSetup setup(
+        types::Kind::F64,
+        "high_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {0, 4, 9}, {sec, 2 * sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {0, 4 - 4 * alpha(1, 1), 4 - 4 * alpha(1, 1)});
+}
+
+/// @brief it should low-pass the high-pass of the input.
+TEST(MathFilterTest, BandPassLowPassesTheHighPassOfTheInput) {
+    TestSetup setup(
+        types::Kind::F64,
+        "band_pass",
+        {hz_param("low", 1), hz_param("high", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {3, 5, 5}, {1000 * ms, 1100 * ms, 1300 * ms});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    const double lp1 = 3 + alpha(1, 0.1) * 2;
+    const double lp2 = lp1 + alpha(1, 0.2) * (5 - lp1);
+    const double y1 = alpha(2, 0.1) * (5 - lp1);
+    const double y2 = y1 + alpha(2, 0.2) * ((5 - lp2) - y1);
+    expect_filtered(setup, {0, y1, y2});
+}
+
+/// @brief it should refuse cutoffs that are not valid.
+TEST(MathFilterTest, RefusesCutoffsThatAreNotValid) {
+    struct Case {
+        std::string node_type;
+        std::vector<types::Param> params;
+        std::string message;
+    };
+    const auto inf = std::numeric_limits<double>::infinity();
+    const std::vector<Case> cases = {
+        {"low_pass", {}, "low_pass cutoff must be positive and finite"},
+        {"high_pass",
+         {hz_param("cutoff", 0)},
+         "high_pass cutoff must be positive and finite"},
+        {"low_pass",
+         {hz_param("cutoff", inf)},
+         "low_pass cutoff must be positive and finite"},
+        {"band_pass",
+         {hz_param("low", -1), hz_param("high", 2)},
+         "band_pass low must be positive and finite"},
+        {"band_pass",
+         {hz_param("low", 1), hz_param("high", 0)},
+         "band_pass high must be positive and finite"},
+        {"band_pass",
+         {hz_param("low", 3), hz_param("high", 2)},
+         "band_pass high must be above low"},
+    };
+    for (const auto &c: cases) {
+        SCOPED_TRACE(c.message);
+        TestSetup
+            setup(types::Kind::F64, c.node_type, c.params, false, types::Kind::F64);
+        Module module;
+        auto [node, err] = module.create(
+            runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
+        );
+        ASSERT_MATCHES(err, x::errors::VALIDATION);
+        EXPECT_EQ(err.data(), c.message);
+    }
+}
+
+/// @brief it should warn once after three slow time steps in a row.
+TEST(MathFilterTest, WarnsOnceAfterThreeSlowTimeStepsInARow) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 50)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    std::vector<x::errors::Error> errors;
+    auto ctx = make_context();
+    ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1, 2, 3, 4}, {0, 9 * ms, 19 * ms, 29 * ms});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_TRUE(errors.empty());
+    write_source_f64(source, {5, 6}, {39 * ms, 49 * ms});
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_MATCHES(errors[0], runtime::errors::NEAR_NYQUIST);
+    EXPECT_EQ(
+        runtime::errors::warning_message(errors[0]),
+        "Cutoff is near the Nyquist limit"
+    );
+    EXPECT_EQ(
+        errors[0].data(),
+        "The low_pass cutoff of 50 Hz is 0.49 or more times the 100 Hz sample rate, "
+        "so the filter has almost no effect. Lower the cutoff or sample faster."
+    );
+    node->reset(ctx);
+    write_source_f64(source, {1, 2, 3, 4}, {60 * ms, 70 * ms, 80 * ms, 90 * ms});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(errors.size(), 2);
+}
+
+/// @brief it should not warn for one long gap in the data.
+TEST(MathFilterTest, DoesNotWarnForOneLongGapInTheData) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 50)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    std::vector<x::errors::Error> errors;
+    auto ctx = make_context();
+    ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {0, 0, 0, 0, 0, 0, 0, 0},
+        {0, ms, 2 * ms, 102 * ms, 103 * ms, 203 * ms, 204 * ms, 304 * ms}
+    );
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_TRUE(errors.empty());
+}
+
+/// @brief it should report invalid live cutoffs once and again after they recover.
+TEST(MathFilterTest, ReportsInvalidLiveCutoffsOnce) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {var_param("cutoff", types::Kind::F64)},
+        false,
+        types::Kind::F64,
+        {var_node(types::Kind::F64)}
+    );
+    auto node = setup.create_node();
+    std::vector<x::errors::Error> errors;
+    bool changed = false;
+    auto ctx = make_context();
+    ctx.mark_changed = [&](size_t) { changed = true; };
+    ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1}, {sec});
+    ASSERT_NIL(node->next(ctx));
+    write_source_f64(source, {2}, {2 * sec});
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_MATCHES(errors[0], x::errors::VALIDATION);
+    EXPECT_EQ(errors[0].data(), "low_pass cutoff must be positive and finite");
+    EXPECT_FALSE(changed);
+
+    const auto w = ASSERT_NIL_P(setup.state->node("w"));
+    *w.output(0) = x::telem::Series(std::vector<double>{0.2});
+    write_source_f64(source, {3, 5}, {3 * sec, 4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_TRUE(changed);
+    expect_filtered(setup, {3, 3 + 2 * alpha(0.2, 1)});
+
+    *w.output(0) = x::telem::Series(std::vector<double>{0});
+    write_source_f64(source, {7}, {5 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(errors.size(), 2);
+}
+
+/// @brief it should stamp the cycle when the input is a literal.
+TEST(MathFilterTest, StampsTheCycleWhenTheInputIsALiteral) {
+    auto prog = build_literal_input_ir("high_pass");
+    prog.nodes[0].inputs.push_back(hz_param("cutoff", 1));
+    const auto state = testutil::open_state(prog);
+    Module module;
+    auto target = ASSERT_NIL_P(state->node("target"));
+    auto node = ASSERT_NIL_P(
+        module.create(runtime::node::Config(prog, prog.nodes[0], std::move(target)))
+    );
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto ctx = make_context();
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
+    ASSERT_NIL(node->next(ctx));
+    auto checker = ASSERT_NIL_P(state->node("target"));
+    ASSERT_EQ(checker.output_time(0)->size(), 1);
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 1234 * sec);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 0);
+}
+
+/// @brief it should emit nothing for an empty or stale input.
+TEST(MathFilterTest, EmitsNothingForAnEmptyOrStaleInput) {
+    TestSetup setup(
+        types::Kind::F64,
+        "band_pass",
+        {hz_param("low", 1), hz_param("high", 2)},
         false,
         types::Kind::F64
     );

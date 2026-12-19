@@ -2,7 +2,7 @@
 title: "`math`"
 description:
   "Look up math.abs, math.avg, math.min, math.max, math.moving_avg, math.derivative, the
-  float checks, and the float constants of the Arc math module."
+  filters, the float checks, and the float constants of the Arc math module."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -10,10 +10,11 @@ import { Field } from "@/components/field";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-The `math` module gives running statistics and rates of change of a numeric value, the
-absolute value of a number, and checks and constants for NaN and infinity. Import it
-with `import math`. `avg`, `min`, `max`, `moving_avg`, and `derivative` are flow
-functions: a function body cannot call them.
+The `math` module gives running statistics, rates of change, and filters of a numeric
+value, the absolute value of a number, and checks and constants for NaN and infinity.
+Import it with `import math`. `avg`, `min`, `max`, `moving_avg`, `derivative`,
+`low_pass`, `high_pass`, and `band_pass` are flow functions: a function body cannot call
+them.
 
 `avg`, `min`, and `max` share these parameters:
 
@@ -173,6 +174,63 @@ tank_pt -> math.moving_avg(count=10) -> tank_pt_smooth
 
 A NaN value makes the output NaN until the NaN leaves the window. An infinite value does
 the same with infinity. The Core and the Driver give the same values.
+
+<Divider.Divider x />
+
+## Filters
+
+- `low_pass` -> passes changes slower than `cutoff` and smooths faster changes.
+- `high_pass` -> passes changes faster than `cutoff` and removes slower changes, such as
+  a steady offset.
+- `band_pass` -> passes changes between `low` and `high`. It is a high-pass filter at
+  `low`, then a low-pass filter at `high`.
+
+Each filter is first order.
+
+- Trigger -> a numeric value.
+- Output -> one `f64` value for each trigger value, with the same timestamp.
+- Runs -> on each new trigger. It starts again when its stage starts.
+
+<Field.List>
+
+<Field.Item name="cutoff" type="f64 Hz">
+
+The cutoff frequency of `low_pass` and `high_pass`. Write it with a unit, such as `5hz`
+or `1khz`, or as a number of Hz.
+
+</Field.Item>
+
+<Field.Item name="low" type="f64 Hz">
+
+The low cutoff frequency of `band_pass`.
+
+</Field.Item>
+
+<Field.Item name="high" type="f64 Hz">
+
+The high cutoff frequency of `band_pass`. It must be above `low`.
+
+</Field.Item>
+
+</Field.List>
+
+```arc channels="tank_pt, tank_pt_smooth"
+import math
+
+tank_pt -> math.low_pass(cutoff=2hz) -> tank_pt_smooth
+```
+
+Each value moves the output by an amount that the time since the previous value sets, so
+uneven timestamps stay correct. The first value starts the filter: `low_pass` gives the
+value, and `high_pass` and `band_pass` give 0. A value with a timestamp that is not
+later than the previous one does not move the output. A NaN or infinite value goes to
+the output as it is and does not change the filter. The Core and the Driver give the
+same values.
+
+The compiler rejects a cutoff that is not positive, and a `band_pass` with `low` not
+below `high`. When a cutoff is 0.49 or more times the sample rate for three time steps
+in a row, the filter is near the Nyquist frequency and has almost no effect. The task
+then shows a warning once. One long gap in the data does not cause the warning.
 
 <Divider.Divider x />
 

@@ -10,11 +10,15 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <limits>
+#include <numbers>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -513,6 +517,35 @@ inline bool valid_window(const int64_t count, const x::telem::TimeSpan duration)
     return (count > 0) != (duration > x::telem::TimeSpan(0));
 }
 
+/// @brief returns sample i of data, of the given kind, as an f64.
+inline double
+sample_as_f64(const types::Kind kind, const runtime::state::Series &data, const int i) {
+    switch (kind) {
+        case types::Kind::F64:
+            return data->at<double>(i);
+        case types::Kind::F32:
+            return static_cast<double>(data->at<float>(i));
+        case types::Kind::I64:
+            return static_cast<double>(data->at<int64_t>(i));
+        case types::Kind::I32:
+            return static_cast<double>(data->at<int32_t>(i));
+        case types::Kind::I16:
+            return static_cast<double>(data->at<int16_t>(i));
+        case types::Kind::I8:
+            return static_cast<double>(data->at<int8_t>(i));
+        case types::Kind::U64:
+            return static_cast<double>(data->at<uint64_t>(i));
+        case types::Kind::U32:
+            return static_cast<double>(data->at<uint32_t>(i));
+        case types::Kind::U16:
+            return static_cast<double>(data->at<uint16_t>(i));
+        case types::Kind::U8:
+            return static_cast<double>(data->at<uint8_t>(i));
+        default:
+            return 0;
+    }
+}
+
 /// @brief MovingAvg averages the last count samples, or the samples in the last
 /// duration, and outputs one f64 for each input sample.
 class MovingAvg : public runtime::node::Node {
@@ -562,7 +595,7 @@ public:
             const int64_t stamp = timed ? input_time->at<int64_t>(idx)
                                         : ctx.cycle.now.nanoseconds();
             this->evict(count, duration, stamp);
-            const double value = this->sample_at(input_data, idx);
+            const double value = sample_as_f64(this->kind, input_data, idx);
             this->window.push_back({value, stamp});
             this->sum.add(value);
             output->set(idx, this->sum.mean(this->window.size()));
@@ -600,33 +633,245 @@ private:
         }
         if (this->window.empty()) this->sum = MovingSum();
     }
+};
 
-    [[nodiscard]] double
-    sample_at(const runtime::state::Series &data, const int i) const {
-        switch (this->kind) {
-            case types::Kind::F64:
-                return data->at<double>(i);
-            case types::Kind::F32:
-                return static_cast<double>(data->at<float>(i));
-            case types::Kind::I64:
-                return static_cast<double>(data->at<int64_t>(i));
-            case types::Kind::I32:
-                return static_cast<double>(data->at<int32_t>(i));
-            case types::Kind::I16:
-                return static_cast<double>(data->at<int16_t>(i));
-            case types::Kind::I8:
-                return static_cast<double>(data->at<int8_t>(i));
-            case types::Kind::U64:
-                return static_cast<double>(data->at<uint64_t>(i));
-            case types::Kind::U32:
-                return static_cast<double>(data->at<uint32_t>(i));
-            case types::Kind::U16:
-                return static_cast<double>(data->at<uint16_t>(i));
-            case types::Kind::U8:
-                return static_cast<double>(data->at<uint8_t>(i));
-            default:
-                return 0;
+/// @brief the product of a cutoff and a sample period at and above which the cutoff
+/// is near the Nyquist frequency.
+inline constexpr double NYQUIST_RATIO = 0.49;
+/// @brief the number of time steps in a row with the cutoff near the Nyquist frequency
+/// at which a filter warns, so one long gap in the data does not warn.
+inline constexpr int NYQUIST_RUN = 3;
+
+enum class FilterKind { LowPass, HighPass, BandPass };
+
+/// @brief returns the filter kind of a node type, or nothing for a type that is not a
+/// filter.
+inline std::optional<FilterKind> filter_kind(const std::string &node_type) {
+    if (node_type == "low_pass") return FilterKind::LowPass;
+    if (node_type == "high_pass") return FilterKind::HighPass;
+    if (node_type == "band_pass") return FilterKind::BandPass;
+    return std::nullopt;
+}
+
+inline std::string filter_name(const FilterKind kind) {
+    switch (kind) {
+        case FilterKind::LowPass:
+            return "low_pass";
+        case FilterKind::HighPass:
+            return "high_pass";
+        default:
+            return "band_pass";
+    }
+}
+
+/// @brief Cutoffs holds the cutoffs of a filter in Hz.
+struct Cutoffs {
+    double cutoff = 0;
+    double low = 0;
+    double high = 0;
+
+    /// @brief reads the cutoffs of a filter of the given kind from state.
+    static Cutoffs read(const runtime::state::Node &state, const FilterKind kind) {
+        if (kind == FilterKind::BandPass)
+            return {
+                .low = state.numeric_input<double>("low"),
+                .high = state.numeric_input<double>("high"),
+            };
+        return {.cutoff = state.numeric_input<double>("cutoff")};
+    }
+
+    /// @brief returns a validation error when a cutoff of kind is not positive and
+    /// finite, or when the low cutoff of band_pass is not below its high cutoff.
+    [[nodiscard]] x::errors::Error check(const FilterKind kind) const {
+        const auto valid = [](const double v) { return v > 0 && !std::isinf(v); };
+        const auto name = filter_name(kind);
+        if (kind != FilterKind::BandPass) {
+            if (valid(this->cutoff)) return x::errors::NIL;
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                name + " cutoff must be positive and finite"
+            );
         }
+        if (!valid(this->low))
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                name + " low must be positive and finite"
+            );
+        if (!valid(this->high))
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                name + " high must be positive and finite"
+            );
+        if (this->low >= this->high)
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                name + " high must be above low"
+            );
+        return x::errors::NIL;
+    }
+
+    /// @brief returns the highest cutoff of kind.
+    [[nodiscard]] double top(const FilterKind kind) const {
+        return kind == FilterKind::BandPass ? this->high : this->cutoff;
+    }
+};
+
+/// @brief LowPass is one first-order low-pass stage in exponential form.
+struct LowPass {
+    double y = 0;
+    bool primed = false;
+
+    /// @brief folds x, sampled dt seconds after the last sample, into the stage at the
+    /// cutoff fc, and returns the output. The first sample primes the stage to x.
+    double next(const double x, const double fc, const double dt) {
+        if (!this->primed) {
+            this->y = x;
+            this->primed = true;
+            return x;
+        }
+        this->y += -std::expm1(-2 * std::numbers::pi * fc * dt) * (x - this->y);
+        return this->y;
+    }
+};
+
+/// @brief Filter applies a first-order low-pass, high-pass, or band-pass filter, and
+/// outputs one f64 for each input sample. It uses the time step of each sample, so
+/// uneven sample rates stay correct.
+class Filter : public runtime::node::Node {
+    runtime::state::Node state;
+    types::Kind kind;
+    FilterKind filter;
+    size_t input_idx;
+    /// @brief first is the low-pass stage of every kind. second is the low-pass stage
+    /// at the high cutoff of band_pass.
+    LowPass first, second;
+    /// @brief the latest stamp of a finite sample.
+    int64_t last = 0;
+    /// @brief the last output for a finite sample.
+    double out = 0;
+    /// @brief the number of time steps in a row with the top cutoff near the Nyquist
+    /// frequency.
+    int nyquist_steps = 0;
+    /// @brief true once next reported invalid live cutoffs, so it reports once until
+    /// they are valid again.
+    bool invalid_reported = false;
+    /// @brief true once next reported a cutoff near the Nyquist frequency, so it
+    /// reports once until a reset.
+    bool nyquist_reported = false;
+
+public:
+    Filter(
+        runtime::state::Node &&state,
+        const types::Kind kind,
+        const FilterKind filter,
+        const size_t input_idx
+    ):
+        state(std::move(state)), kind(kind), filter(filter), input_idx(input_idx) {}
+
+    x::errors::Error next(runtime::node::Context &ctx) override {
+        if (!this->state.refresh_inputs() || this->state.input_stale(this->input_idx))
+            return x::errors::NIL;
+        const auto c = Cutoffs::read(this->state, this->filter);
+        if (const auto err = c.check(this->filter)) {
+            if (!this->invalid_reported) ctx.report_error(err);
+            this->invalid_reported = true;
+            return x::errors::NIL;
+        }
+        this->invalid_reported = false;
+        const auto &input_data = this->state.input(this->input_idx);
+        const auto &input_time = this->state.input_time(this->input_idx);
+        const auto n = input_data->size();
+        if (n == 0) return x::errors::NIL;
+        const bool timed = this->state.has_time(this->input_idx);
+        auto &output = this->state.output(0);
+        auto &output_time = this->state.output_time(0);
+        output->resize(n);
+        output_time->resize(n);
+        for (size_t i = 0; i < n; i++) {
+            const auto idx = static_cast<int>(i);
+            const int64_t stamp = timed ? input_time->at<int64_t>(idx)
+                                        : ctx.cycle.now.nanoseconds();
+            const double x = sample_as_f64(this->kind, input_data, idx);
+            output->set(idx, this->step(ctx, x, stamp, c));
+            output_time->set(idx, stamp);
+        }
+        output->alignment = input_data->alignment;
+        output->time_range = input_data->time_range;
+        output_time->alignment = input_data->alignment;
+        output_time->time_range = input_data->time_range;
+        this->state.emit(ctx.mark_changed, 0);
+        return x::errors::NIL;
+    }
+
+    void reset(runtime::node::Context &) override {
+        this->state.reset();
+        this->first = LowPass();
+        this->second = LowPass();
+        this->last = 0;
+        this->out = 0;
+        this->nyquist_steps = 0;
+        this->invalid_reported = false;
+        this->nyquist_reported = false;
+    }
+
+    [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
+        return this->state.is_output_truthy(output_idx);
+    }
+
+private:
+    /// @brief filters x, stamped stamp, and returns the output.
+    double step(
+        runtime::node::Context &ctx,
+        const double x,
+        const int64_t stamp,
+        const Cutoffs &c
+    ) {
+        if (!std::isfinite(x)) return x;
+        double dt = 0;
+        if (this->first.primed) {
+            if (stamp <= this->last) return this->out;
+            dt = static_cast<double>(stamp - this->last) / 1e9;
+            this->warn_near_nyquist(ctx, c, dt);
+        }
+        this->last = stamp;
+        switch (this->filter) {
+            case FilterKind::LowPass:
+                this->out = this->first.next(x, c.cutoff, dt);
+                break;
+            case FilterKind::HighPass:
+                this->out = x - this->first.next(x, c.cutoff, dt);
+                break;
+            default:
+                this->out = this->second
+                                .next(x - this->first.next(x, c.low, dt), c.high, dt);
+        }
+        return this->out;
+    }
+
+    /// @brief reports, once until a reset, a top cutoff that is at or above
+    /// NYQUIST_RATIO of the sample rate for NYQUIST_RUN time steps in a row. dt is the
+    /// current time step in seconds.
+    void
+    warn_near_nyquist(runtime::node::Context &ctx, const Cutoffs &c, const double dt) {
+        const double fc = c.top(this->filter);
+        if (fc * dt < NYQUIST_RATIO) {
+            this->nyquist_steps = 0;
+            return;
+        }
+        this->nyquist_steps++;
+        if (this->nyquist_reported || this->nyquist_steps < NYQUIST_RUN) return;
+        this->nyquist_reported = true;
+        std::array<char, 256> msg{};
+        std::snprintf(
+            msg.data(),
+            msg.size(),
+            "The %s cutoff of %.6g Hz is 0.49 or more times the %.6g Hz sample rate, so "
+            "the filter has almost no effect. Lower the cutoff or sample faster.",
+            filter_name(this->filter).c_str(),
+            fc,
+            1 / dt
+        );
+        ctx.report_error(x::errors::Error(runtime::errors::NEAR_NYQUIST, msg.data()));
     }
 };
 
@@ -883,14 +1128,15 @@ public:
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return node_type == "avg" || node_type == "min" || node_type == "max" ||
                node_type == "derivative" || node_type == "moving_avg" ||
-               node_type == "add" || node_type == "subtract" ||
-               node_type == "multiply" || node_type == "divide" || node_type == "mod" ||
-               node_type == "neg";
+               filter_kind(node_type).has_value() || node_type == "add" ||
+               node_type == "subtract" || node_type == "multiply" ||
+               node_type == "divide" || node_type == "mod" || node_type == "neg";
     }
 
     /// @brief handles the operators and the deprecated bare reductions.
     [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
-        return node_type != "moving_avg" && this->handles(node_type);
+        return node_type != "moving_avg" && !filter_kind(node_type) &&
+               this->handles(node_type);
     }
 
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
@@ -924,6 +1170,29 @@ public:
                 return {nullptr, x::errors::Error(x::errors::VALIDATION, WINDOW_ERROR)};
             return {
                 std::make_unique<MovingAvg>(std::move(cfg.state), kind, input_idx),
+                x::errors::NIL
+            };
+        }
+
+        if (const auto filter = filter_kind(cfg.node.type)) {
+            auto [input_idx, err] = cfg.node.resolve_input(ir::default_input_param);
+            if (err) return {nullptr, err};
+            const auto kind = cfg.node.inputs[input_idx].type.kind;
+            bool var_bound = false;
+            for (const auto &p: cfg.node.inputs)
+                if (p.name != ir::default_input_param &&
+                    p.type.kind == types::Kind::VarRef)
+                    var_bound = true;
+            if (!var_bound)
+                if (auto check_err = Cutoffs::read(cfg.state, *filter).check(*filter))
+                    return {nullptr, check_err};
+            return {
+                std::make_unique<Filter>(
+                    std::move(cfg.state),
+                    kind,
+                    *filter,
+                    input_idx
+                ),
                 x::errors::NIL
             };
         }

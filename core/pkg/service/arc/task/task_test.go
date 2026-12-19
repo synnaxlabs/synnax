@@ -5251,6 +5251,28 @@ var _ = Describe("Task", func() {
 			}).Should(Succeed())
 		})
 
+		It("Should warn when a filter cutoff is near the Nyquist limit",
+			func(ctx SpecContext) {
+				out := createVirtualCh(ctx, "nyquist_output", telem.Float64T)
+				prog := arc.Text{Raw: fmt.Sprintf(`
+					import math
+					interval(period=10ms) -> math.low_pass(cutoff=1khz) -> %s
+				`, out.Name)}
+				svcTask := startText(ctx, prog, "test-nyquist")
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Variant).To(BeEquivalentTo("warning"))
+					g.Expect(stat.Message).To(Equal("Cutoff is near the Nyquist limit"))
+					g.Expect(stat.Description).
+						To(HavePrefix("The low_pass cutoff of 1000 Hz is 0.49 or more"))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+			},
+		)
+
 		It(
 			"Should report WASM division by zero via status service",
 			func(ctx SpecContext) {

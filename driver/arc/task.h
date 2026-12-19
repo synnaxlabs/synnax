@@ -1021,6 +1021,10 @@ public:
                     return;
                 }
                 std::lock_guard lock(task_ptr->state_mu);
+                if (const auto message = ::arc::runtime::errors::warning_message(err)) {
+                    task_ptr->state.send_warning(*message, err.data());
+                    return;
+                }
                 task_ptr->state.send_warning("Node failed", description);
             }
         );

@@ -72,3 +72,17 @@ type Context struct {
 	// The node should continue where possible, using safe defaults.
 	ReportError func(err error)
 }
+
+// Warning is an error that a node reports while it still runs correctly. The runtime
+// shows it as a warning status with Message, and with Description as its reason.
+type Warning struct {
+	// Message is what happened, in one short line.
+	Message string
+	// Description is why, and what to do now, in full sentences.
+	Description string
+}
+
+var _ error = Warning{}
+
+// Error implements error.
+func (w Warning) Error() string { return w.Message + ": " + w.Description }
