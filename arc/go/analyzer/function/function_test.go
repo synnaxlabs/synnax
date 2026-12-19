@@ -1373,6 +1373,41 @@ var _ = Describe("Function Analyzer", func() {
 			})
 		})
 
+		Context("an output named output beside another output", func() {
+			It("Should take the outputs with no return", func(bCtx SpecContext) {
+				analyzeExpectSuccess(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+						output = x * 2
+					}
+				`, nil)
+			})
+
+			It("Should reject a return value", func(bCtx SpecContext) {
+				analyzeExpectError(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+						output = x * 2
+						return x
+					}
+				`, nil, ContainSubstring(
+					"cannot return a value from a function with no return type",
+				))
+			})
+
+			It("Should warn when it is never assigned", func(bCtx SpecContext) {
+				ctx := analyzeProgram(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+					}
+				`, nil)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(
+					ContainSubstring("output 'output' is never assigned"),
+				)
+			})
+		})
+
 		Context("output assignment warnings", func() {
 			It(
 				"should warn when named output is never assigned",
