@@ -1342,8 +1342,8 @@ var _ = Describe("Writer", func() {
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					// The delete fails only when its intent fails to append.
-					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+					// The delete fails when its log append fails.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,
