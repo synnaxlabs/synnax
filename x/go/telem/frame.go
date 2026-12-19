@@ -459,9 +459,10 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 
 // Time returns the times of the samples of the series at raw position i, as a
 // timestamp series whose sample j is the time of sample j. It can cover only the first
-// samples of the series: its length gives how many. A series that is its own clock
-// gives its own values. Time returns false when the series has no clock, when the
-// frame holds no series of its clock that covers its first sample, or when a sample
+// samples of the series: its length gives how many. The times share their data with
+// the clock series. A series that is its own clock gives its own values. Time returns
+// false when the series has no clock, when the frame holds no series of its clock that
+// covers its first sample, when the clock does not hold 64-bit times, or when a sample
 // stands for a group of stored samples.
 //
 // Of the clock series with the same alignment bounds as the series, the n-th is the
