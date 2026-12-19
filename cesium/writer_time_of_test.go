@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -718,7 +719,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(db.Delete([]cesium.ChannelKey{src})).To(Succeed())
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 3), nil))
 		deleted := SatisfyAll(
-			MatchError(cesium.ErrSourceDeleted),
+			MatchError(ContainSubstring("the source of the group was deleted")),
 			MatchError(cesium.ErrChannelNotFound),
 			MatchError(ContainSubstring("channel <%d>", src)),
 		)
@@ -734,7 +735,10 @@ var _ = Describe("Writers timed by a source", func() {
 	// refused matches the refusal of a handoff of a, with source src.
 	refused := func() OmegaMatcher {
 		return SatisfyAll(
-			MatchError(cesium.ErrTimeOfHandoff),
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring(
+				"a handoff moves no key into or out of a group with a source",
+			)),
 			Not(MatchError(cesium.ErrHandoffRefused)),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("source <%d>", src)),
