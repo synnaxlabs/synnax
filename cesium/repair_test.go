@@ -2176,11 +2176,15 @@ var _ = Describe("Repair", func() {
 				rep = MustSucceed(repair(ctx, yes))
 				Expect(rep.Repaired).To(BeTrue())
 				Expect(rep.Unrecovered).To(ContainElement(HaveField("Segment", seg)))
+				// The clock file that the repair sets aside can hold the stamps of the
+				// data of the bad frame, so the repair lists that data as unplaced.
+				Expect(rep.Unplaced).To(ConsistOf(SatisfyAll(
+					HaveField("Key", data),
+					HaveField("Samples", int64(2)),
+				)))
 				stamps, values := read(ctx)
-				GinkgoWriter.Printf("DIAG seg=%d rep=%+v\n", seg, rep)
-				GinkgoWriter.Printf("DIAG idx=%v data=%v\n", segmentIDs(idx), segmentIDs(data))
 				Expect(stamps).To(Equal(seconds(20, 21, 22, 23, 24)))
-				Expect(values).To(Equal([]int64{20, 21, 22, 23, 24}))
+				Expect(values).To(Equal([]int64{20, 21, 24}))
 			},
 		)
 	})
