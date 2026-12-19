@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 type mockPlugin struct {
@@ -279,7 +280,7 @@ var _ = Describe("Analyze", func() {
 			table, diag := Analyze(
 				"User struct {\n  name string\n}\n", "user", NewMockFileLoader(),
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(table.MustGet("user.User").Namespace).To(Equal("user"))
 		},
 	)
@@ -307,7 +308,16 @@ var _ = Describe("MustGenerateRequest", func() {
 		failures := InterceptGomegaFailures(func() {
 			MustGenerateRequest("User struct {", "bad", loader)
 		})
-		Expect(failures).To(ConsistOf(ContainSubstring("failed to analyze source")))
+		Expect(failures).To(ConsistOf(ContainSubstring("Expected no diagnostics")))
+	})
+
+	It("should fail the spec when the source analyzes with a warning", func() {
+		failures := InterceptGomegaFailures(func() {
+			MustGenerateRequest(
+				"Entry struct {\n  key filter.Key\n}\n", "warn", loader,
+			)
+		})
+		Expect(failures).To(ConsistOf(ContainSubstring("unresolved type: filter.Key")))
 	})
 
 	It("should return a request with resolved types", func() {

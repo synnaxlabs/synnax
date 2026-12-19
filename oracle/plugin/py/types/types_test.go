@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/py/types"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -422,7 +423,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "ranger", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -531,7 +532,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "device", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -559,7 +560,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "device", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -585,7 +586,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "device", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -612,7 +613,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -645,7 +646,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "frame", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -667,7 +668,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "item", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -691,7 +692,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "item", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -712,7 +713,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "item", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -737,7 +738,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "server", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -773,7 +774,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "server", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -804,7 +805,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "server", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
 			)
@@ -826,7 +827,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "wave", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(typesPlugin.Generate(
 					&plugin.Request{Resolutions: table},
 				))
@@ -857,7 +858,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "range", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(typesPlugin.Generate(
 					&plugin.Request{Resolutions: table},
 				))
@@ -888,7 +889,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "entry", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(typesPlugin.Generate(
 				&plugin.Request{Resolutions: table},
 			))
@@ -906,7 +907,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "entry", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(typesPlugin.Generate(
 				&plugin.Request{Resolutions: table},
 			))
@@ -926,7 +927,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "range", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(typesPlugin.Generate(
 				&plugin.Request{Resolutions: table},
 			))
@@ -963,7 +964,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "range", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(typesPlugin.Generate(
 					&plugin.Request{Resolutions: table},
 				))
@@ -1001,7 +1002,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(typesPlugin.Generate(&plugin.Request{
 					Resolutions: table,
 				}))
@@ -1051,7 +1052,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "task", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1083,7 +1084,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "telem", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1169,7 +1170,7 @@ var _ = Describe("Python Types Plugin", func() {
 				AxisKey enum extends XAxisKey, YAxisKey {}
 			`
 				table, diag := Analyze(source, "lineplot", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				resp := MustSucceed(
 					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -1197,7 +1198,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "modbus", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			resp := MustSucceed(
 				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -1225,7 +1226,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "config", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1394,7 +1395,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "user", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1422,7 +1423,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "device", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1446,7 +1447,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "policy", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1471,7 +1472,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "config", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -1741,7 +1742,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1851,7 +1852,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1968,7 +1969,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2002,7 +2003,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "test", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2042,7 +2043,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2074,7 +2075,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "animals", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
@@ -2101,7 +2102,7 @@ var _ = Describe("Python Types Plugin", func() {
 				}
 			`
 			table, diag := Analyze(source, "order", loader)
-			Expect(diag.Ok()).To(BeTrue())
+			Expect(diag).To(HaveNoDiagnostics())
 
 			req := &plugin.Request{
 				Resolutions: table,
