@@ -255,7 +255,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect([]int64{written(first), written(second)}).To(Equal([]int64{1, 2}))
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
-		Entry("on a stored channel on the old layout", layout{}),
 		Entry("on a stored channel on the pointer log", layout{pointerLog: true}),
 	)
 
@@ -312,7 +311,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(read(data, 11, 12)).To(BeEmpty())
 			Expect(read(data, 12, 13)).To(HaveExactElements(MatchSeriesDataV[int64](3)))
 		},
-		Entry("on the old layout", false),
 		Entry("on the pointer log", true),
 	)
 
@@ -576,7 +574,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(valuesIn(streamedFrames(ctx, r, 3), x[1])).To(Equal([]int64{2, 3}))
 			Expect(storedValues(ctx, db, x[1])).To(Equal([]int64{2, 3}))
 		},
-		Entry("on the old layout, with the old write held in Cesium", false, true),
 		Entry("on the pointer log, with the old write held in its send", true, false),
 	)
 

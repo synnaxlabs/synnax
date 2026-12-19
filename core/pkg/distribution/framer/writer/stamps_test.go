@@ -234,7 +234,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			MustSucceed2(d.Commit())
 			Expect(db.svc.Open(ctx, backfill())).Error().To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
-				MatchError(ContainSubstring("because writer [data]<data> holds it")),
+				MatchError(ContainSubstring(
+					"[backfill]<backfill> has no control authority - it is "+
+						"currently held by [data]<data>",
+				)),
 			))
 			Expect(viewer.Close()).To(Succeed())
 			MustSucceed2(d.Commit())

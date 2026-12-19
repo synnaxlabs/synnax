@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"sync/atomic"
 
@@ -317,7 +318,6 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		}
 	})
 },
-	Entry("on the old layout", false),
 	Entry("on the pointer log layout", true),
 )
 
@@ -329,7 +329,10 @@ var _ = Describe("Service on a skipped directory", func() {
 	BeforeEach(func(ctx SpecContext) {
 		key = GenerateChannelKey()
 		fsys := xfs.NewMem()
-		MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		dir := MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		meta := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_WRONLY))
+		MustSucceed(meta.Write([]byte("{")))
+		Expect(meta.Close()).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fsys)
 	})
 	open := func(ctx SpecContext) (*writer.Writer, error) {

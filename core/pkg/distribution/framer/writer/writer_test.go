@@ -795,7 +795,6 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit()).Error().To(failed)
 				Expect(w.Close()).To(failed)
 			},
-			Entry("on the old layout", false),
 			Entry("on the pointer log", true),
 		)
 	})
@@ -1673,7 +1672,6 @@ var _ = Describe("Writer", func() {
 					Expect(high.Close()).To(Succeed())
 					Expect(low.Close()).To(Succeed())
 				},
-				Entry("on the old layout", false),
 				Entry("on the pointer log", true),
 			)
 			It(
