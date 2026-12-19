@@ -30,6 +30,7 @@ var _ = Describe(
 		const idx, data cesium.ChannelKey = 1, 2
 		var (
 			db      *cesium.DB
+			stopRun func()
 			fs      xfs.FS
 			opts    []cesium.Option
 			writers []*cesium.Writer
@@ -81,14 +82,18 @@ var _ = Describe(
 			opts = append([]cesium.Option{cesium.WithErrorHandler(record)}, o...)
 			db = openDBOnFS(ctx, fs, opts...)
 			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
+			stopRun = StartRun(db.Run)
 			DeferCleanup(closeWriters)
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
 		}
 		reopen := func(ctx SpecContext) {
 			GinkgoHelper()
 			closeWriters(ctx)
+			stopRun()
 			Expect(db.Close(ctx)).To(Succeed())
 			db = openDBOnFS(ctx, fs, opts...)
+			stopRun = StartRun(db.Run)
+			DeferCleanup(closeWriters)
 		}
 		open := func(
 			ctx SpecContext,

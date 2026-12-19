@@ -32,11 +32,13 @@ type stampNeed struct {
 	first, last telem.TimeStamp
 }
 
-// stampWaitRequest waits until the durable pointers of the clock of w hold the stamps
-// of each need. It answers on done, which only it writes, so an abandoned wait answers
-// no other call.
+// stampWaitRequest waits until the durable pointers of its clock hold the stamps of
+// each need. It answers on done, which only it writes, so an abandoned wait answers no
+// other call.
 type stampWaitRequest struct {
-	w     *Writer
+	w *Writer
+	// on is the clock of the needs, or zero for the clock of w.
+	on    uint32
 	needs []stampNeed
 	park  bool
 	done  chan error
@@ -45,6 +47,14 @@ type stampWaitRequest struct {
 }
 
 func (r *stampWaitRequest) fail(err error) { r.done <- err }
+
+// clock returns the clock whose stamps r waits for.
+func (r *stampWaitRequest) clock() uint32 {
+	if r.on != 0 {
+		return r.on
+	}
+	return r.w.cfg.Clock
+}
 
 func (r *stampWaitRequest) run(s *State) {
 	done, err := s.stampsDurable(r)
@@ -64,7 +74,7 @@ func (r *stampWaitRequest) undurable(cause error) error {
 	return errors.Wrapf(
 		cause,
 		"clock %d has not made the stamps from %d to %d durable",
-		r.w.cfg.Clock,
+		r.clock(),
 		r.needs[0].first,
 		r.needs[len(r.needs)-1].last,
 	)
@@ -74,7 +84,7 @@ func (r *stampWaitRequest) undurable(cause error) error {
 // the stamps of each need, and true and an error when the visible pointers lack one,
 // since no later entry can make it durable. It returns false otherwise.
 func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
-	clock := r.w.cfg.Clock
+	clock := r.clock()
 	ch := s.core.channels[clock]
 	for _, n := range r.needs {
 		if ch != nil &&
@@ -137,10 +147,31 @@ func (s *State) checkStampWaits() {
 // when the clock took back a stamp that commits need, after the owner took back in the
 // same step the visible data of w that needed it.
 func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
+	return w.waitStamps(ctx, 0, commits)
+}
+
+// WaitStampsOn waits as WaitStamps does, for the stamps of clock, which can be another
+// clock than that of w. Each of commits is then a commit against the stored stamps of
+// clock that w has not made yet.
+func (w *Writer) WaitStampsOn(
+	ctx context.Context,
+	clock uint32,
+	commits ...*log.Commit,
+) error {
+	return w.waitStamps(ctx, clock, commits)
+}
+
+// waitStamps waits for the stamps of commits on clock, or on the clock of w when clock
+// is zero.
+func (w *Writer) waitStamps(
+	ctx context.Context,
+	clock uint32,
+	commits []*log.Commit,
+) error {
 	if len(commits) == 0 {
 		return nil
 	}
-	r, err := w.askStamps(true, commits)
+	r, err := w.askStamps(true, clock, commits)
 	if err != nil {
 		return err
 	}
@@ -163,21 +194,23 @@ func (w *Writer) StampsDurable(commits ...*log.Commit) error {
 	if len(commits) == 0 {
 		return nil
 	}
-	r, err := w.askStamps(false, commits)
+	r, err := w.askStamps(false, 0, commits)
 	if err != nil {
 		return err
 	}
 	return wait(w.s, r.done)
 }
 
-// askStamps asks the owner if the stamps of commits are durable. When park is true, the
-// owner answers once they are.
+// askStamps asks the owner if the stamps of commits on clock, or on the clock of w when
+// clock is zero, are durable. When park is true, the owner answers once they are.
 func (w *Writer) askStamps(
 	park bool,
+	clock uint32,
 	commits []*log.Commit,
 ) (*stampWaitRequest, error) {
 	r := &stampWaitRequest{
 		w:     w,
+		on:    clock,
 		needs: make([]stampNeed, len(commits)),
 		park:  park,
 		done:  make(chan error, 1),

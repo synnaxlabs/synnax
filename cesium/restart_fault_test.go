@@ -159,12 +159,23 @@ var _ = Describe("Restart frame limits", func() {
 			}
 		}
 		reports := make(chan error, 4)
+		// The step that makes log 2 gives its file the full size before it marks log 2
+		// ready, so the wait for log 2 also waits until no step runs.
+		var steps atomic.Int32
+		exec := func(f func()) {
+			steps.Add(1)
+			go func() {
+				defer steps.Add(-1)
+				f()
+			}()
+		}
 		open := func() *cesium.DB {
 			return openDBOnFS(
 				ctx,
 				input,
 				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
+				cesium.WithExecutor(exec),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			)
 		}
@@ -224,6 +235,7 @@ var _ = Describe("Restart frame limits", func() {
 				info, err := fs.Stat(log.Name(2))
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(info.Size()).To(Equal(int64(minLogFileSize)))
+				g.Expect(steps.Load()).To(BeZero())
 			}).Should(Succeed())
 		}
 		key := cesium.ChannelKey(100)

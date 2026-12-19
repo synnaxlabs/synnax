@@ -340,12 +340,12 @@ var _ = Describe("Preloads", func() {
 			DeferCleanup(func() { Expect(to.Close()).To(Succeed()) })
 			loads = nil
 			records[6] = []state.Segment{six}
-			Expect(w.HandTo(ctx, to)).Error().To(inside)
+			Expect(w.HandTo(ctx, to, []uint32{5, 6})).Error().To(inside)
 			Expect(w.Unclaimed(6)).To(Succeed())
 			records[6] = nil
 			parted(6)
 			after = func() { parted(7) }
-			Expect(w.HandTo(ctx, to)).To(BeTrue())
+			Expect(w.HandTo(ctx, to, []uint32{5, 6})).To(BeTrue())
 			Expect(to.Unclaimed(5)).To(Succeed())
 			Expect(to.Unclaimed(6)).To(Succeed())
 			both := needs(5, 6)
