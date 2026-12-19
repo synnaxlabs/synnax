@@ -40,6 +40,17 @@ var _ = Describe("A delete of BeginIntents", func() {
 		Eventually(done).Should(Receive(BeNil()))
 		return entry
 	}
+	// returned calls LogIntents of d and returns its error. It fails the spec when the
+	// call waits for an entry to become durable, so a call that must log nothing fails
+	// fast instead of a hang.
+	returned := func(d *state.Delete) error {
+		GinkgoHelper()
+		done := make(chan error, 1)
+		go func() { done <- d.LogIntents() }()
+		var err error
+		Eventually(done).Should(Receive(&err))
+		return err
+	}
 
 	It("Should log the intent of each key, then of each clock that no other key "+
 		"uses, in one entry", func() {
@@ -53,7 +64,7 @@ var _ = Describe("A delete of BeginIntents", func() {
 
 	It("Should log nothing when another key uses each clock", func() {
 		d := MustSucceed(s.BeginIntents(nil, []uint32{5}))
-		Expect(d.LogIntents()).To(Succeed())
+		Expect(returned(d)).To(Succeed())
 		Expect(a.all()).To(BeEmpty())
 		Expect(d.EndedClocks).To(BeEmpty())
 	})
@@ -62,7 +73,7 @@ var _ = Describe("A delete of BeginIntents", func() {
 		"since the begin, and log once it begins again", func() {
 		d := MustSucceed(s.BeginIntents([]uint32{6}, []uint32{5}))
 		other := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5))
-		Expect(d.LogIntents()).To(SatisfyAll(
+		Expect(returned(d)).To(SatisfyAll(
 			MatchError(state.ErrStale),
 			MatchError(ContainSubstring("delete in flight on a clock")),
 		))
@@ -83,7 +94,7 @@ var _ = Describe("A delete of BeginIntents", func() {
 				nil,
 				func(uint64) {},
 			)).To(Succeed())
-			Expect(d.LogIntents()).To(SatisfyAll(
+			Expect(returned(d)).To(SatisfyAll(
 				MatchError(state.ErrStale),
 				MatchError(ContainSubstring("part records missing")),
 			))
