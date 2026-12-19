@@ -119,7 +119,7 @@ var _ = Describe(
 			root[key].Pointers[i].TimeRange = tr
 		}
 		loseStart := func(key cesium.ChannelKey, i int) {
-			root[key].Pointers[i].TimeRange.Start = 0
+			root[key].Pointers[i].Start = 0
 		}
 		// open writes root to disk and opens the DB on it, which converts it.
 		open := func(ctx SpecContext) *cesium.DB {
