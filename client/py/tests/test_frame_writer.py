@@ -33,6 +33,7 @@ from freighter import (
     WebsocketClient,
 )
 from freighter.mock import MockUnaryClient
+from synnax.channel.payload import Payload
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import create_registry
 from synnax.framer.adapter import WriteFrameAdapter
@@ -48,7 +49,7 @@ from synnax.framer.writer import (
     WriterCommand,
 )
 from tests.channel import RetrieveCounter, create_indexed
-from tests.framer import SlowUnaryClient, framer_client
+from tests.framer import ChannelUnaryClient, SlowUnaryClient, framer_client
 from x.codec import Codec, JSONCodec
 from x.exceptions import ExceptionPayload, Registry
 from x.strings import random_name
@@ -159,6 +160,188 @@ class TestWriteTime:
         stamps = seconds_linspace(1, count=2)
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
         assert list(idx.read(sy.TimeRange.MAX)) == stamps
+
+
+def _times(client: sy.Synnax, ch: sy.Channel) -> list[int]:
+    """Returns the time of each stored sample of ch."""
+    time = client.read(sy.TimeRange.MAX, [ch.key]).time(ch.key)
+    stamps: list[int] = time.to_numpy().astype(np.int64).tolist()
+    return stamps
+
+
+@pytest.mark.framer
+@pytest.mark.writer
+class TestTimeGroups:
+    """The time options of a writer, against a live Core."""
+
+    @pytest.mark.parametrize("named_by", ["key", "name", "both"])
+    def test_two_groups(self, client: sy.Synnax, named_by: str) -> None:
+        """Should store each channel with its own times when one writer writes two
+        groups in turn."""
+        _, a = create_indexed(client, sy.DataType.FLOAT64)
+        _, b = create_indexed(client, sy.DataType.FLOAT64)
+        ref_a: int | str = a.name if named_by != "key" else a.key
+        ref_b: int | str = b.name if named_by == "name" else b.key
+        start = 1 * sy.TimeSpan.SECOND
+        with client.open_writer(
+            start, [a.key, b.key], time_groups=[[ref_a], [ref_b]]
+        ) as w:
+            w.write({"time": seconds_linspace(1, count=2), a.key: [1.0, 2.0]})
+            w.write({"time": seconds_linspace(5, count=1), b.key: [3.0]})
+            w.write({"time": seconds_linspace(3, count=1), a.key: [4.0]})
+            w.commit()
+        assert _times(client, a) == [int(t) for t in seconds_linspace(1, count=3)]
+        assert _times(client, b) == [int(t) for t in seconds_linspace(5, count=1)]
+        assert list(a.read(sy.TimeRange.MAX)) == [1.0, 2.0, 4.0]
+        assert list(b.read(sy.TimeRange.MAX)) == [3.0]
+
+    def test_groups_on_one_index(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should send one time for two groups that share an index channel."""
+        idx, a = indexed_pair
+        b = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
+        )
+        stamps = seconds_linspace(1, count=2)
+        with client.open_writer(
+            stamps[0], [a.key, b.key], time_groups=[[a.key], [b.key]]
+        ) as w:
+            w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
+            w.commit()
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert list(b.read(sy.TimeRange.MAX)) == [3.0, 4.0]
+
+    def test_group_on_two_indexes(self, client: sy.Synnax) -> None:
+        """Should store the time of a group in each index channel of the group."""
+        idx_a, a = create_indexed(client, sy.DataType.FLOAT64)
+        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
+        stamps = seconds_linspace(1, count=2)
+        with client.open_writer(
+            stamps[0], [a.key, b.key], time_groups=[[a.key, b.key]]
+        ) as w:
+            w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
+            w.commit()
+        assert list(idx_a.read(sy.TimeRange.MAX)) == stamps
+        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
+
+    @pytest.mark.asyncio
+    async def test_two_groups_async(self, client: sy.Synnax) -> None:
+        """Should write two groups through an async writer."""
+        _, a = create_indexed(client, sy.DataType.FLOAT64)
+        _, b = create_indexed(client, sy.DataType.FLOAT64)
+        async with await client.open_async_writer(
+            1 * sy.TimeSpan.SECOND, [a.key, b.key], time_groups=[[a.key], [b.key]]
+        ) as w:
+            await w.write({"time": seconds_linspace(1, count=1), a.key: [1.0]})
+            await w.write({"time": seconds_linspace(2, count=1), b.key: [2.0]})
+            await w.commit()
+        assert _times(client, a) == [int(t) for t in seconds_linspace(1, count=1)]
+        assert _times(client, b) == [int(t) for t in seconds_linspace(2, count=1)]
+
+    def test_time_of(self, client: sy.Synnax) -> None:
+        """Should store the samples at the stamps of the source channel."""
+        idx, source = create_indexed(client, sy.DataType.FLOAT64)
+        stamps = seconds_linspace(1, count=3)
+        client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0, 3.0]})
+        derived = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
+        )
+        with client.open_writer(stamps[0], derived.key, time_of=source.name) as w:
+            w.write(derived.key, [2.0, 4.0, 6.0])
+            w.commit()
+        assert _times(client, derived) == [int(t) for t in stamps]
+        assert list(derived.read(sy.TimeRange.MAX)) == [2.0, 4.0, 6.0]
+
+    @pytest.mark.asyncio
+    async def test_arrival_timed_async(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should stamp the writes of an async arrival_timed writer on arrival, and
+        refuse a time that a script gives."""
+        _, data = indexed_pair
+        before = sy.Timestamp.now()
+        async with await client.open_async_writer(
+            before, data.key, arrival_timed=True
+        ) as w:
+            await w.write(data.key, [1.0, 2.0])
+            await w.commit()
+        after = sy.Timestamp.now()
+        first, last = _times(client, data)
+        assert int(before) <= first < last <= int(after)
+        with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
+            async with await client.open_async_writer(
+                sy.Timestamp.now(), data.key, arrival_timed=True
+            ) as w:
+                await w.write({"time": [sy.Timestamp.now()], data.key: [3.0]})
+                await w.commit()
+
+    @pytest.mark.asyncio
+    async def test_time_of_async(self, client: sy.Synnax) -> None:
+        """Should store the samples of an async time_of writer at the stamps of the
+        source channel, and refuse a time that a script gives."""
+        idx, source = create_indexed(client, sy.DataType.FLOAT64)
+        stamps = seconds_linspace(1, count=2)
+        client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0]})
+        derived = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
+        )
+        async with await client.open_async_writer(
+            stamps[0], derived.key, time_of=source.key
+        ) as w:
+            await w.write(derived.key, [3.0, 4.0])
+            await w.commit()
+        assert _times(client, derived) == [int(t) for t in stamps]
+        refused = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
+        )
+        with pytest.raises(sy.ValidationError, match="takes its time from"):
+            async with await client.open_async_writer(
+                stamps[0], refused.key, time_of=source.key
+            ) as w:
+                await w.write({"time": stamps, refused.key: [5.0, 6.0]})
+                await w.commit()
+
+    def test_one_channel_with_time(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a one-call write of one channel."""
+        _, data = indexed_pair
+        stamps = seconds_linspace(1, count=2)
+        data.write(stamps[0], [1.0, 2.0], time=stamps)
+        assert _times(client, data) == [int(t) for t in stamps]
+
+    def test_one_channel_arrival_timed(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should stamp a one-call write between its start and its end."""
+        _, data = indexed_pair
+        before = sy.Timestamp.now()
+        data.write(before, [1.0, 2.0], arrival_timed=True)
+        first, last = _times(client, data)
+        assert int(before) <= first < last
+
+    def test_one_channel_with_time_and_arrival_timed(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should refuse a time that a script gives to an arrival_timed write."""
+        _, data = indexed_pair
+        now = sy.Timestamp.now()
+        with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
+            data.write(now, [1.0], time=[now], arrival_timed=True)
+
+    def test_dataframe_round_trip(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should write the DataFrame of a read back at the times of the read."""
+        _, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
+        df = client.read(sy.TimeRange.MAX, [data.name]).to_df()
+        _, copy = create_indexed(client, sy.DataType.FLOAT64)
+        client.write(stamps[0], df.rename(columns={data.name: copy.name}))
+        assert _times(client, copy) == [int(t) for t in stamps]
+        assert list(copy.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
 
 
 @pytest.mark.framer
@@ -300,15 +483,14 @@ class TestWriter:
             data = np.random.rand(10).astype(np.float64)
             w.write(pd.DataFrame({data_ch.key: data}))
 
-    def test_auto_index_generates_timestamps_for_data_only_writer(
+    def test_arrival_timed_stamps_data_only_writer(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should generate timestamps for a writer opened with only a data channel
-        when auto_index is true."""
+        """Should stamp the writes of a writer that is open on a data channel alone."""
         idx_ch, data_ch = indexed_pair
         before = sy.Timestamp.now()
         with client.open_writer(
-            start=before, channels=[data_ch.key], auto_index=True
+            start=before, channels=[data_ch.key], arrival_timed=True
         ) as w:
             data = np.random.rand(4).astype(np.float64)
             w.write({data_ch.key: data})
@@ -318,15 +500,15 @@ class TestWriter:
         )
         assert len(f) == 4
 
-    def test_auto_index_omitted_index_in_mixed_writer(
+    def test_arrival_timed_stamps_listed_index(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should auto-stamp the index when the caller opens with both index and data
-        channels but omits the index series from a write."""
+        """Should stamp the writes of a writer that is open on an index channel and its
+        data channel."""
         idx_ch, data_ch = indexed_pair
         before = sy.Timestamp.now()
         with client.open_writer(
-            start=before, channels=[idx_ch.key, data_ch.key], auto_index=True
+            start=before, channels=[idx_ch.key, data_ch.key], arrival_timed=True
         ) as w:
             data = np.random.rand(3).astype(np.float64)
             w.write({data_ch.key: data})
@@ -336,60 +518,41 @@ class TestWriter:
         )
         assert len(f) == 3
 
-    def test_auto_index_mixes_user_provided_and_generated_in_one_writer(
+    def test_arrival_timed_refuses_given_times(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should let a single writer alternate between user-provided and auto-stamped
-        index series across separate write calls."""
+        """Should refuse a write that holds the index channel and store nothing."""
         idx_ch, data_ch = indexed_pair
-        user_stamps = seconds_linspace(200, count=2)
-        before_auto = sy.Timestamp.now()
-        with client.open_writer(
-            start=200 * sy.TimeSpan.SECOND,
-            channels=[idx_ch.key, data_ch.key],
-            auto_index=True,
-        ) as w:
-            w.write(
-                {
-                    idx_ch.key: user_stamps,
-                    data_ch.key: np.random.rand(2).astype(np.float64),
-                }
-            )
-            w.write({data_ch.key: np.random.rand(3).astype(np.float64)})
-            w.commit()
-        user_f = client.read(
-            sy.TimeRange(200 * sy.TimeSpan.SECOND, 202 * sy.TimeSpan.SECOND), idx_ch.key
-        )
-        assert list(user_f) == user_stamps
-        auto_f = client.read(
-            sy.TimeRange(before_auto, sy.Timestamp.now() + sy.TimeSpan.SECOND),
-            idx_ch.key,
-        )
-        assert len(auto_f) == 3
+        with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
+            with client.open_writer(
+                channels=[idx_ch.key, data_ch.key], arrival_timed=True
+            ) as w:
+                w.write(
+                    {idx_ch.key: seconds_linspace(200, count=3), data_ch.key: [1, 2, 3]}
+                )
+                w.commit()
+        assert len(client.read(sy.TimeRange.MAX, idx_ch.key)) == 0
 
-    def test_auto_index_leaves_user_provided_index_untouched(
+    def test_arrival_timed_ignores_datetime_index(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
-        """Should leave user-provided index timestamps exactly as written when
-        auto_index is enabled."""
+        """Should stamp a DataFrame with a DatetimeIndex on arrival, and not send the
+        index as the time."""
         idx_ch, data_ch = indexed_pair
-        expected = seconds_linspace(200, count=3)
+        before = sy.Timestamp.now()
+        df = pd.DataFrame(
+            {data_ch.key: np.random.rand(3).astype(np.float64)},
+            index=pd.date_range("2020-01-01", periods=3, freq="s"),
+        )
         with client.open_writer(
-            start=200 * sy.TimeSpan.SECOND,
-            channels=[idx_ch.key, data_ch.key],
-            auto_index=True,
+            start=before, channels=[data_ch.key], arrival_timed=True
         ) as w:
-            w.write(
-                {
-                    idx_ch.key: expected,
-                    data_ch.key: np.random.rand(3).astype(np.float64),
-                }
-            )
+            w.write(df)
             w.commit()
         f = client.read(
-            sy.TimeRange(200 * sy.TimeSpan.SECOND, 203 * sy.TimeSpan.SECOND), idx_ch.key
+            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
         )
-        assert list(f) == expected
+        assert len(f) == 3
 
     def test_client_write_non_dict_mapping(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -928,7 +1091,7 @@ class TestWriter:
         samples"""
         _, js = create_indexed(client, sy.DataType.JSON)
         with client.open_writer(
-            start=sy.Timestamp.now(), channels=[js.key], auto_index=True
+            start=sy.Timestamp.now(), channels=[js.key], arrival_timed=True
         ) as w:
             w.write(js.key, values)
             w.commit()
@@ -1209,6 +1372,77 @@ async def _serve_writer(
     handler = _WriterServer(delay)
     async with _serve(handler.handle, unary) as client:
         yield client, handler
+
+
+_TIMED_CHANNELS = [
+    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64, index=4),
+    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64, index=5),
+    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64, index=4),
+]
+
+
+@pytest.mark.framer
+@pytest.mark.writer
+@pytest.mark.asyncio
+class TestWriterTimeOptions:
+    """Specs that need no Core."""
+
+    @pytest.mark.parametrize("is_async", [False, True])
+    @pytest.mark.parametrize(
+        ("options", "sent"),
+        [
+            ({}, {"arrival_timed": False}),
+            (
+                {"time_groups": [["a"], [2]]},
+                {"arrival_timed": False, "time_groups": [[1], [2]]},
+            ),
+            (
+                {"time_groups": [["a", _TIMED_CHANNELS[1]]], "arrival_timed": True},
+                {"arrival_timed": True, "time_groups": [[1, 2]]},
+            ),
+            ({"time_of": "source"}, {"arrival_timed": False, "time_of": 3}),
+            ({"time_of": 3}, {"arrival_timed": False, "time_of": 3}),
+        ],
+    )
+    async def test_open(
+        self, is_async: bool, options: dict[str, Any], sent: dict[str, Any]
+    ) -> None:
+        """Should send each option with keys, leave out the ones not given, and look up
+        every channel in one request."""
+        unary = ChannelUnaryClient(_TIMED_CHANNELS)
+        async with _serve_writer(unary=unary) as (client, server):
+            if is_async:
+                w = await client.open_async_writer(channels=[1, "b"], **options)
+                await w.close()
+            else:
+
+                def open_and_close() -> None:
+                    client.open_writer(channels=[1, "b"], **options).close()
+
+                # The server shares the loop, so a call that blocks runs off it.
+                await asyncio.to_thread(open_and_close)
+        config = server.commands[0]["config"]
+        assert config["keys"] == [1, 2]
+        times = ("time_groups", "arrival_timed", "time_of")
+        assert {k: config[k] for k in times if k in config} == sent
+        assert len(unary.requests) == 1
+
+    async def test_one_call_write_arrival_timed(self) -> None:
+        """Should open a one-call write with arrival_timed and send the samples."""
+        async with _serve_writer() as (client, server):
+            await asyncio.to_thread(
+                client.write, sy.Timestamp(1), 1, [1.0, 2.0], arrival_timed=True
+            )
+        assert server.commands[0]["config"]["arrival_timed"] is True
+        assert server.written == [1, 2]
+
+    @pytest.mark.parametrize("data", [([1], [[1.0]]), ({1: [1.0]},)])
+    async def test_time_of_several_channels(self, data: tuple[Any, ...]) -> None:
+        """Should refuse time beside a list or a mapping, before the writer opens."""
+        async with _serve_writer() as (client, server):
+            with pytest.raises(sy.ValidationError, match="only for a write of one"):
+                client.write(sy.Timestamp(1), *data, time=[sy.Timestamp(1)])
+        assert server.commands == []
 
 
 @pytest.mark.framer

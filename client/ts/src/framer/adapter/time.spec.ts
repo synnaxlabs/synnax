@@ -300,6 +300,7 @@ const openWrite = async (
   channels: channel.Params,
   found: channel.Payload[],
   clocks: channel.Key[],
+  groups?: channel.Key[][],
 ): Promise<WriteAdapter> => {
   let opened = false;
   const adapter = await WriteAdapter.open(async (lookups) => {
@@ -307,7 +308,7 @@ const openWrite = async (
     opened = true;
     return found;
   }, channels);
-  adapter.setClocks(clocks);
+  adapter.setClocks(clocks, groups);
   return adapter;
 };
 
@@ -410,6 +411,36 @@ describe("the time of a write", () => {
     );
     const fr = await adapter.adapt({ time: [5n], d: [1], stamps: [9n], d4: [2] });
     expect(columns(fr)).toEqual({ 3: [1], 2: [9], 4: [2], 1: [5] });
+  });
+
+  it.each<[string, Record<string, CrudeSeries>, Record<string, number[]>]>([
+    ["one group", { time: [5n], 3: [1] }, { 3: [1], 1: [5] }],
+    ["another group", { time: [5n], 4: [1] }, { 4: [1], 2: [5] }],
+    [
+      "all groups",
+      { time: [5n], 3: [1], 4: [2], 5: [3] },
+      { 3: [1], 4: [2], 5: [3], 1: [5], 2: [5] },
+    ],
+    ["a channel on another index", { time: [5n], 8: [1] }, { 8: [1], 1: [5] }],
+    [
+      "a group beside an index in no group",
+      { time: [5n], 3: [1], 6: [9n] },
+      { 3: [1], 6: [9], 1: [5] },
+    ],
+  ])("should send the time once for each clock of %s", async (_, data, want) => {
+    // Groups 1 and 3 share an index, so they share a clock.
+    const adapter = await openWrite(
+      [3, 4, 5, 8, 6],
+      [stored, payload(4, 2), payload(5, 1), payload(8, 7), indexPayload(6, "stamps")],
+      [1, 2, 1],
+      [[3, 8], [4], [5]],
+    );
+    expect(columns(await adapter.adapt(data))).toEqual(want);
+  });
+
+  it("should refuse a time for a virtual channel in a group", async () => {
+    const adapter = await openWrite([4, 3], [CALC, stored], [1], [[4, 3]]);
+    await expect(adapter.adapt({ time: [5n], 4: [1] })).rejects.toThrow(/use its key/);
   });
 
   it("should send the time of a channel with no index under the clock from the Core", async () => {
