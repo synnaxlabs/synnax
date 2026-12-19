@@ -85,7 +85,32 @@ func (s *Service) DeleteTimeRange(
 	if err != nil {
 		return err
 	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr)
+	clocks, err := s.unrecordedClocks(ctx, stored, tr)
+	if err != nil {
+		return err
+	}
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr, clocks...)
+}
+
+// unrecordedClocks returns the clocks of the data of stored in tr that have no channel
+// record. A clock with a record keeps its stamps.
+func (s *Service) unrecordedClocks(
+	ctx context.Context,
+	stored channel.Keys,
+	tr telem.TimeRange,
+) ([]cesium.ChannelKey, error) {
+	clocks, err := s.cfg.TS.Clocks(ctx, stored.Uint32(), tr)
+	if err != nil || len(clocks) == 0 {
+		return nil, err
+	}
+	records, err := (*s.resolver.Load()).Resolve(ctx, channel.KeysFromUint32(clocks))
+	if err != nil {
+		return nil, err
+	}
+	return lo.Reject(clocks, func(k cesium.ChannelKey, _ int) bool {
+		_, ok := records[channel.Key(k)]
+		return ok
+	}), nil
 }
 
 // stored returns the keys of keys that are neither free nor virtual.

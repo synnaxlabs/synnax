@@ -12,6 +12,7 @@ package state
 import (
 	"cmp"
 	"fmt"
+	"iter"
 	"slices"
 	"sort"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -636,24 +638,35 @@ func (s *State) pending(
 	c *keyEntry,
 	start, last telem.TimeStamp,
 ) (*Writer, span, bool) {
-	for _, seg := range c.segs {
-		dur := seg.dur.pointers
-		for i, p := range seg.vis.Pointers.All() {
-			first := p.First
-			if i < dur.Len() {
-				d := dur.At(i)
-				if d.Last >= p.Last {
-					continue
-				}
-				first = d.Last + 1
-			}
-			if first > last || p.Last < start {
-				continue
-			}
-			return seg.holder, span{first: first, last: p.Last}, true
+	for w, sp := range c.notDurable() {
+		if sp.first <= last && sp.last >= start {
+			return w, sp, true
 		}
 	}
 	return nil, span{}, false
+}
+
+// notDurable yields the holder of each visible pointer of c with samples that the
+// durable view does not hold, and the span of those samples.
+func (c *keyEntry) notDurable() iter.Seq2[*Writer, span] {
+	return func(yield func(*Writer, span) bool) {
+		for _, seg := range c.segs {
+			dur := seg.dur.pointers
+			for i, p := range seg.vis.Pointers.All() {
+				first := p.First
+				if i < dur.Len() {
+					d := dur.At(i)
+					if d.Last >= p.Last {
+						continue
+					}
+					first = d.Last + 1
+				}
+				if !yield(seg.holder, span{first: first, last: p.Last}) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // addStamps sets the Stamps of e, when e is not nil. It takes the records of the clock
@@ -693,14 +706,32 @@ type Delete struct {
 	c    *claim
 	// pre holds the preloads of the begin in progress.
 	pre preloads
-	// claimed holds the entry of each key that c claims.
+	// claimed holds the entry of each key that a claim of the delete holds. Each claim
+	// of the delete shares the released channel of c.
 	claimed []*keyEntry
-	// logged is the first Tombstone of the entry of the delete, which the owner matches
-	// to the entry once the log takes or refuses it.
-	logged log.Tombstone
+	// logged is the first record of the entry of the delete, which the owner matches to
+	// the entry once the log takes or refuses it.
+	logged log.Record
+	// keys and clocks are those of the begin, and start and end bound its range.
+	keys       set.Set[uint32]
+	clocks     []uint32
+	start, end telem.TimeStamp
 	// Ends holds the ends of the range of each key with a durable pointer whose span
 	// overlaps the range, in the order of the keys of BeginDelete.
 	Ends []Ends
+	// Free holds the free parts of the clocks of BeginClockDelete, with those of one
+	// clock together and in falling order of time.
+	Free []Free
+	// Ended holds the clocks whose delete intent the entry of Log holds.
+	Ended []uint32
+}
+
+// Free is a part of the range of a delete in the stamps of one of its clocks that no
+// key outside the delete uses, with the durable pointers of the clock at its ends.
+type Free struct {
+	Ends
+	// Start and End bound the part.
+	Start, End telem.TimeStamp
 }
 
 type beginDeleteRequest struct {
@@ -708,6 +739,7 @@ type beginDeleteRequest struct {
 	// own is the writer that runs the delete, whose claims do not refuse it, or nil.
 	own        *Writer
 	keys       []uint32
+	clocks     []uint32
 	drops      uint64
 	start, end telem.TimeStamp
 	// released is that of the delete claim that the begin waits for, or nil when the
@@ -776,27 +808,59 @@ func (r *beginDeleteRequest) run(s *State) {
 		entries, pres = append(entries, ch), append(pres, pl)
 		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
 	}
-	if r.released = inFlight(entries); r.released != nil {
+	var clocks []*keyEntry
+	for _, clock := range r.clocks {
+		ch := s.core.channels[clock]
+		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) {
+			continue
+		}
+		pl, _ := r.d.pre.of(ch, r.start, last)
+		clocks, pres = append(clocks, ch), append(pres, pl)
+		s.core.addUsers(users, &r.d.pre, ch, r.start, last)
+	}
+	if r.released = inFlight(slices.Concat(entries, clocks)); r.released != nil {
 		r.d.done <- nil
 		return
 	}
-	if s.chk != nil && slices.ContainsFunc(r.keys, s.chk.touches) {
+	for _, ch := range clocks {
+		if r.released = s.usersInFlight(ch, users); r.released != nil {
+			r.d.done <- nil
+			return
+		}
+	}
+	all := slices.Concat(r.keys, r.clocks)
+	if s.chk != nil && slices.ContainsFunc(all, s.chk.touches) {
 		r.released = s.chk.released
 		r.d.done <- nil
 		return
 	}
-	if s.rep != nil && slices.ContainsFunc(r.keys, s.rep.touches) {
+	if s.rep != nil && slices.ContainsFunc(all, s.rep.touches) {
 		r.released = s.rep.released
 		r.d.done <- nil
 		return
 	}
-	var ends []Ends
+	var (
+		ends []Ends
+		free []Free
+	)
 	if !r.d.pre.missing {
 		for i, ch := range entries {
 			if e, ok := ch.ends(r.start, r.end, pres[i]); ok {
 				s.addStamps(&r.d.pre, e.Left)
 				s.addStamps(&r.d.pre, e.Right)
 				ends = append(ends, e)
+			}
+		}
+		for i, ch := range clocks {
+			parts := s.freeParts(ch, r.d.keys, users, r.start, last)
+			for _, sp := range slices.Backward(parts) {
+				e, ok := ch.ends(sp.first, sp.last+1, pres[len(entries)+i])
+				if !ok {
+					continue
+				}
+				s.addStamps(&r.d.pre, e.Left)
+				s.addStamps(&r.d.pre, e.Right)
+				free = append(free, Free{Ends: e, Start: sp.first, End: sp.last + 1})
 			}
 		}
 	}
@@ -810,11 +874,98 @@ func (r *beginDeleteRequest) run(s *State) {
 			s.core.putBack(ch, pres[i].Segments)
 		}
 	}
+	for i, ch := range clocks {
+		if pl := pres[len(entries)+i]; pl != nil {
+			s.core.putBack(ch, pl.Segments)
+		}
+	}
 	for key, records := range users {
 		s.core.putBack(s.core.channels[key], records)
 	}
-	r.d.Ends, r.d.claimed = ends, entries
+	for _, f := range free {
+		ch := s.core.channels[f.Key]
+		if !r.d.holds(ch) {
+			entries = append(entries, ch)
+		}
+		ch.claims = append(ch.claims, &claim{
+			start:    f.Start,
+			end:      f.End - 1,
+			bounded:  true,
+			released: r.d.c.released,
+		})
+	}
+	r.d.Ends, r.d.Free, r.d.claimed = ends, free, entries
 	r.d.done <- nil
+}
+
+// freeParts returns, in rising order, the spans from start to last of the stamps of
+// clock ch
+// that no key outside keys uses. A pointer of another key in memory or in users, the
+// records in parts of the begin, uses its stamps. So does the reach of each writer
+// claim of ch that is not idle. A pin reaches each stamp from its start on, since its
+// writer can commit against each one. The samples of ch that are not durable are not
+// free either.
+func (s *State) freeParts(
+	ch *keyEntry,
+	keys set.Set[uint32],
+	users map[uint32][]Segment,
+	start, last telem.TimeStamp,
+) []span {
+	var used []span
+	for _, cl := range ch.claims {
+		switch {
+		case cl.w == nil || cl.idle:
+		case cl.pinned:
+			used = append(used, span{first: cl.start, last: telem.TimeStampMax})
+		default:
+			used = append(used, span{first: cl.start, last: cl.end})
+		}
+	}
+	for _, sp := range ch.notDurable() {
+		used = append(used, sp)
+	}
+	addPointers := func(ptrs Pointers) {
+		for _, p := range ptrs.All() {
+			used = append(used, span{first: p.First, last: p.Last})
+		}
+	}
+	for seg := range s.core.clocks[ch.key] {
+		if seg.key != ch.key && !keys.Contains(seg.key) {
+			addPointers(seg.vis.Pointers)
+			addPointers(seg.dur.pointers)
+		}
+	}
+	for key, records := range users {
+		for _, seg := range records {
+			if seg.Clock == ch.key && !keys.Contains(key) {
+				addPointers(seg.Pointers)
+			}
+		}
+	}
+	return outside(span{first: start, last: last}, used)
+}
+
+// outside returns, in rising order, the spans of in that no span of used holds.
+func outside(in span, used []span) []span {
+	slices.SortFunc(used, func(a, b span) int { return cmp.Compare(a.first, b.first) })
+	var out []span
+	at := in.first
+	for _, u := range used {
+		if u.last < at {
+			continue
+		}
+		if u.first > in.last {
+			break
+		}
+		if u.first > at {
+			out = append(out, span{first: at, last: u.first - 1})
+		}
+		if u.last >= in.last {
+			return out
+		}
+		at = u.last + 1
+	}
+	return append(out, span{first: at, last: in.last})
 }
 
 // BeginDelete claims the time range from start to end of each of keys for a delete, in
@@ -838,7 +989,21 @@ func (s *State) BeginDelete(
 	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
-	return s.beginDelete(nil, keys, drops, start, end, false)
+	return s.beginDelete(nil, keys, nil, drops, start, end, false)
+}
+
+// BeginClockDelete is BeginDelete that also takes the free parts of clocks in the
+// range: the stamps of each clock that no key outside keys uses. It returns them in
+// Free. A writer claim of a clock and samples of a clock that are not durable never
+// refuse the delete. The stamps that they reach are not free. Each free part takes a
+// claim of the delete, which writers wait for as they wait for the claim of a key. A
+// clock that keys holds or that the state does not hold gets no part.
+func (s *State) BeginClockDelete(
+	keys, clocks []uint32,
+	drops uint64,
+	start, end telem.TimeStamp,
+) (*Delete, error) {
+	return s.beginDelete(nil, keys, clocks, drops, start, end, false)
 }
 
 // BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
@@ -848,7 +1013,7 @@ func (w *Writer) BeginDelete(
 	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
-	return w.s.beginDelete(w, keys, drops, start, end, false)
+	return w.s.beginDelete(w, keys, nil, drops, start, end, false)
 }
 
 // BeginCuts claims the time range from start to end of each of keys as BeginDelete
@@ -863,12 +1028,12 @@ func (s *State) BeginCuts(
 	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
-	return s.beginDelete(nil, keys, drops, start, end, true)
+	return s.beginDelete(nil, keys, nil, drops, start, end, true)
 }
 
 func (s *State) beginDelete(
 	own *Writer,
-	keys []uint32,
+	keys, clocks []uint32,
 	drops uint64,
 	start, end telem.TimeStamp,
 	cuts bool,
@@ -883,10 +1048,20 @@ func (s *State) beginDelete(
 			cuts:     cuts,
 			released: make(chan struct{}),
 		},
+		keys:   set.New(keys...),
+		clocks: clocks,
+		start:  start,
+		end:    end,
 	}
 	for {
 		r := &beginDeleteRequest{
-			d: d, own: own, keys: keys, drops: drops, start: start, end: end,
+			d:      d,
+			own:    own,
+			keys:   keys,
+			clocks: clocks,
+			drops:  drops,
+			start:  start,
+			end:    end,
 		}
 		if err := s.preloaded(&d.pre, func() error {
 			if err := s.enqueue(r); err != nil {
@@ -914,17 +1089,146 @@ type logDeleteRequest struct {
 func (r *logDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *logDeleteRequest) run(s *State) {
-	if err := s.checkDelete(r.d, r.ts); err != nil || len(r.ts) == 0 {
+	var ended []*keyEntry
+	for _, clock := range r.d.clocks {
+		ch := s.core.channels[clock]
+		if ch != nil && !s.core.intents.Contains(clock) && !r.d.keys.Contains(clock) &&
+			!s.clockUsed(ch, &r.d.pre, r.d.c.released, r.d.keeps) {
+			ended = append(ended, ch)
+		}
+	}
+	if r.d.pre.missing {
+		r.d.done <- errMissing
+		return
+	}
+	ts := slices.DeleteFunc(slices.Clone(r.ts), func(t *log.Tombstone) bool {
+		return slices.ContainsFunc(ended, func(ch *keyEntry) bool {
+			return ch.key == t.Key
+		})
+	})
+	if err := s.checkDelete(r.d, ts); err != nil || len(ts)+len(ended) == 0 {
 		s.endDelete(r.d, err)
 		return
 	}
 	var e log.Entry
-	for _, t := range r.ts {
+	for _, t := range ts {
 		e.Add(t)
 	}
-	r.d.logged = *r.ts[0]
+	if len(ts) > 0 {
+		first := *ts[0]
+		r.d.logged = &first
+	}
+	for _, ch := range ended {
+		intent := &log.Intent{Key: ch.key}
+		e.Add(intent)
+		if r.d.logged == nil {
+			r.d.logged = intent
+		}
+		r.d.claimAll(ch)
+		r.d.Ended = append(r.d.Ended, ch.key)
+	}
 	s.deletes = append(s.deletes, r.d)
 	s.cfg.Append(&e)
+}
+
+// keeps reports whether key keeps a sample of ptrs, pointers on a clock of d, after
+// the entry of d: whether key is not one of d, or holds a sample outside its range. A
+// key with a delete intent keeps none.
+func (d *Delete) keeps(key uint32, ptrs Pointers) bool {
+	if ptrs.Len() == 0 || d.s.core.intents.Contains(key) {
+		return false
+	}
+	if !d.keys.Contains(key) {
+		return true
+	}
+	for _, p := range ptrs.All() {
+		if p.First < d.start || p.Last >= d.end {
+			return true
+		}
+	}
+	return false
+}
+
+// clockUsed reports whether clock ch stays in use: a writer claims it, a claim of a
+// delete other than the one of released holds it, it holds samples that are not
+// durable, or keeps reports a sample that a segment on it in memory, or a live record
+// on it in the parts of the last head, keeps. It sets pre.missing when pre lacks the
+// records in parts.
+func (s *State) clockUsed(
+	ch *keyEntry,
+	pre *preloads,
+	released chan struct{},
+	keeps func(key uint32, ptrs Pointers) bool,
+) bool {
+	for _, cl := range ch.claims {
+		if cl.w != nil || cl.released != released {
+			return true
+		}
+	}
+	for range ch.notDurable() {
+		return true
+	}
+	for seg := range s.core.clocks[ch.key] {
+		if seg.key != ch.key && keeps(seg.key, seg.vis.Pointers) {
+			return true
+		}
+	}
+	users := map[uint32][]Segment{}
+	s.core.addUsers(users, pre, ch, telem.TimeStampMin, telem.TimeStampMax)
+	for key, records := range users {
+		for _, seg := range records {
+			if seg.Clock == ch.key && keeps(key, seg.Pointers) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// usersInFlight returns the released channel of a delete that claims a key with a
+// segment on clock ch, or with a record on it in users, or nil. Once that delete ends,
+// a check of the users of ch can find the end of ch.
+func (s *State) usersInFlight(
+	ch *keyEntry,
+	users map[uint32][]Segment,
+) <-chan struct{} {
+	var entries []*keyEntry
+	for seg := range s.core.clocks[ch.key] {
+		if seg.key != ch.key {
+			entries = append(entries, s.core.channels[seg.key])
+		}
+	}
+	for key := range users {
+		if user := s.core.channels[key]; user != nil {
+			entries = append(entries, user)
+		}
+	}
+	return inFlight(entries)
+}
+
+// claimAll gives ch one claim of d over all time, in place of the claims of d on it.
+func (d *Delete) claimAll(ch *keyEntry) {
+	if d.holds(ch) {
+		ch.claims = slices.DeleteFunc(ch.claims, d.owns)
+	} else {
+		d.claimed = append(d.claimed, ch)
+	}
+	ch.claims = append(ch.claims, &claim{
+		start:    telem.TimeStampMin,
+		end:      telem.TimeStampMax,
+		bounded:  true,
+		released: d.c.released,
+	})
+}
+
+// owns reports whether c is a claim of d.
+func (d *Delete) owns(c *claim) bool { return c.released == d.c.released }
+
+// holds reports whether a claim of d holds ch.
+func (d *Delete) holds(
+	ch *keyEntry,
+) bool {
+	return slices.ContainsFunc(ch.claims, d.owns)
 }
 
 // checkDelete checks ts, in order, with the rules that a durable Tombstone must pass
@@ -938,8 +1242,7 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 			n = len(ts)
 		}
 		ch := s.core.channels[key]
-		if ch == nil || !slices.Contains(ch.claims, d.c) ||
-			s.core.intents.Contains(key) {
+		if ch == nil || !d.holds(ch) || s.core.intents.Contains(key) {
 			return channel.Wrap(key, channel.ErrNotFound)
 		}
 		if before[key] != nil {
@@ -962,10 +1265,7 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 // waits for them, and answers d with err.
 func (s *State) endDelete(d *Delete, err error) {
 	for _, ch := range d.claimed {
-		ch.claims = slices.DeleteFunc(
-			ch.claims,
-			func(c *claim) bool { return c == d.c },
-		)
+		ch.claims = slices.DeleteFunc(ch.claims, d.owns)
 	}
 	close(d.c.released)
 	d.done <- err
@@ -986,14 +1286,8 @@ func inFlight(entries []*keyEntry) <-chan struct{} {
 // endDeletes ends each delete whose entry holds records, with err.
 func (s *State) endDeletes(records []log.Record, err error) {
 	for _, rec := range records {
-		t, ok := rec.(*log.Tombstone)
-		if !ok {
-			continue
-		}
-		// A claim keeps a second delete of a key from the range of the first, so no two
-		// deletes in flight log a Tombstone of one key from one start.
 		i := slices.IndexFunc(s.deletes, func(d *Delete) bool {
-			return d.logged.Key == t.Key && d.logged.Start == t.Start
+			return sameLogged(d.logged, rec)
 		})
 		if i >= 0 {
 			d := s.deletes[i]
@@ -1001,6 +1295,23 @@ func (s *State) endDeletes(records []log.Record, err error) {
 			s.endDelete(d, err)
 		}
 	}
+}
+
+// sameLogged reports whether rec matches logged, the first record of the entry of a
+// delete. A claim keeps a second delete of a key from the range of the first, so no two
+// deletes in flight log a Tombstone of one key from one start. A claim of a clock, and
+// the lock of the DB around a Delete of keys, keep two deletes in flight from the
+// intent of one key.
+func sameLogged(logged, rec log.Record) bool {
+	switch r := rec.(type) {
+	case *log.Tombstone:
+		l, ok := logged.(*log.Tombstone)
+		return ok && l.Key == r.Key && l.Start == r.Start
+	case *log.Intent:
+		l, ok := logged.(*log.Intent)
+		return ok && l.Key == r.Key && !r.Cleared
+	}
+	return false
 }
 
 // Log checks ts, the Tombstones of d, in order, with the rules that a durable Tombstone
@@ -1016,10 +1327,12 @@ func (s *State) endDeletes(records []log.Record, err error) {
 // BeginCuts, it returns an error that wraps ErrStale in place of a FallError. Then it
 // logs nothing.
 func (d *Delete) Log(ts []*log.Tombstone) error {
-	if err := d.s.enqueue(&logDeleteRequest{d: d, ts: ts}); err != nil {
-		return err
-	}
-	return wait(d.s, d.done)
+	return d.s.preloaded(&d.pre, func() error {
+		if err := d.s.enqueue(&logDeleteRequest{d: d, ts: ts}); err != nil {
+			return err
+		}
+		return wait(d.s, d.done)
+	})
 }
 
 type releaseDeleteRequest struct{ d *Delete }
@@ -1038,4 +1351,105 @@ func (d *Delete) Release() error {
 		return err
 	}
 	return wait(d.s, d.done)
+}
+
+type intentsRequest struct {
+	d            *Delete
+	keys, clocks []uint32
+	// released is that of the delete claim that a clock waits for, or nil.
+	released <-chan struct{}
+	// logged holds the clocks of the entry.
+	logged []uint32
+}
+
+func (r *intentsRequest) fail(err error) { r.d.done <- err }
+
+func (r *intentsRequest) run(s *State) {
+	var ended []*keyEntry
+	for _, clock := range r.clocks {
+		ch := s.core.channels[clock]
+		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) {
+			continue
+		}
+		users := map[uint32][]Segment{}
+		s.core.addUsers(users, &r.d.pre, ch, telem.TimeStampMin, telem.TimeStampMax)
+		if r.released = inFlight([]*keyEntry{ch}); r.released == nil {
+			r.released = s.usersInFlight(ch, users)
+		}
+		if r.released != nil {
+			r.d.done <- nil
+			return
+		}
+		if !s.clockUsed(ch, &r.d.pre, nil, r.d.keeps) {
+			ended = append(ended, ch)
+		}
+	}
+	if r.d.pre.missing {
+		r.d.done <- errMissing
+		return
+	}
+	if len(r.keys)+len(ended) == 0 {
+		r.d.done <- nil
+		return
+	}
+	var e log.Entry
+	for _, key := range r.keys {
+		e.Add(&log.Intent{Key: key})
+	}
+	for _, ch := range ended {
+		e.Add(&log.Intent{Key: ch.key})
+		r.d.claimAll(ch)
+		r.logged = append(r.logged, ch.key)
+	}
+	if len(r.keys) > 0 {
+		r.d.logged = &log.Intent{Key: r.keys[0]}
+	} else {
+		r.d.logged = &log.Intent{Key: r.logged[0]}
+	}
+	s.deletes = append(s.deletes, r.d)
+	s.cfg.Append(&e)
+}
+
+// LogIntents logs, in one entry, the delete intent of each of keys, and of each of
+// clocks that stays in use by no key outside keys once those intents apply. A clock
+// stays in use while a writer claims it, while it holds samples that are not durable,
+// or while a key with no intent has a segment on it in memory or a live record on it
+// in parts. LogIntents leaves such a clock out, and refuses none. It waits for a delete
+// in flight on one of clocks, then checks again. Until the entry is durable, a writer
+// open whose claim reaches a clock of the entry waits. It returns once the state
+// applied the entry, with the clocks that the entry holds, or with the error of the log
+// that refused it. keys holds no key twice, and no key of clocks.
+func (s *State) LogIntents(keys, clocks []uint32) ([]uint32, error) {
+	d := &Delete{
+		s:    s,
+		done: make(chan error, 1),
+		c: &claim{
+			start:    telem.TimeStampMin,
+			end:      telem.TimeStampMax,
+			bounded:  true,
+			released: make(chan struct{}),
+		},
+		keys: set.New(keys...),
+		// A key of the delete keeps no sample: its range is all time.
+		start: telem.TimeStampMin,
+		end:   telem.TimeStampMax,
+	}
+	for {
+		r := &intentsRequest{d: d, keys: keys, clocks: clocks}
+		if err := s.preloaded(&d.pre, func() error {
+			if err := s.enqueue(r); err != nil {
+				return err
+			}
+			return wait(s, d.done)
+		}); err != nil {
+			return nil, err
+		}
+		if r.released == nil {
+			return r.logged, nil
+		}
+		select {
+		case <-r.released:
+		case <-s.exit:
+		}
+	}
 }

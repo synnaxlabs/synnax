@@ -320,6 +320,26 @@ func (db *DB) removeDirs(names ...string) {
 	})
 }
 
+// Clocks returns, in rising order, the clocks with no channel that the deletes of keys
+// can end. With a zero tr, it returns each clock of a segment of keys, in memory or in
+// parts, that no other key stores a segment on, for a Delete of keys and the clocks. A
+// key with a delete intent counts as gone. With a non-zero tr, it returns each clock of
+// a segment of keys, for a DeleteTimeRange of keys over tr with the clocks. It never
+// returns a clock with a channel, such as an index. The answer can be old once it
+// returns, and the delete checks it again. On the old layout, it returns no clock. It
+// returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
+func (db *DB) Clocks(
+	ctx context.Context,
+	keys []ChannelKey,
+	tr telem.TimeRange,
+) ([]ChannelKey, error) {
+	db.guard.check()
+	if db.engine == nil {
+		return nil, nil
+	}
+	return db.clocksLog(ctx, keys, tr)
+}
+
 // DeleteTimeRange deletes a time range of data in the database in the given channels
 // This method return an error if the channel to be deleted is an index channel and
 // there are other channels depending on it in the time range. DeleteTimeRange is
@@ -342,10 +362,18 @@ func (db *DB) removeDirs(names ...string) {
 // an open writer, or the range of a DeleteTimeRange in flight on one of its channels,
 // reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight on one of
 // its channels.
+//
+// On the pointer log layout, DeleteTimeRange also deletes, in the same entry, the parts
+// of tr in the stamps of each of clocks, a clock with no channel, that no key outside
+// chs uses. The reach of a writer claim, and samples that are not durable yet, keep
+// their stamps, and never refuse the delete. When no key uses a clock after the
+// delete, DeleteTimeRange deletes the whole clock as Delete does. It skips a key of
+// clocks with a channel or with none, and reports no history change for a clock.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,
 	tr telem.TimeRange,
+	clocks ...ChannelKey,
 ) error {
 	db.guard.check()
 	var (
@@ -353,7 +381,7 @@ func (db *DB) DeleteTimeRange(
 		err     error
 	)
 	if db.engine != nil {
-		changes, err = db.deleteTimeRangeLog(ctx, chs, tr)
+		changes, err = db.deleteTimeRangeLog(ctx, chs, tr, clocks)
 	} else {
 		changes, err = db.deleteTimeRange(ctx, chs, tr)
 	}

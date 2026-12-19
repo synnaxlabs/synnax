@@ -175,7 +175,8 @@ func (f *faultLog) all() []error {
 }
 
 // purge removes the data of keys from layer, closes layer, and writes the result and
-// the reports of faults to w. A failed removal of the data of a key of keys fails it.
+// the reports of faults to w. A failed removal of the data of a key of keys fails it,
+// and so does a failed removal of a clock that the purge ends with its last key.
 func purge(
 	ctx context.Context,
 	w io.Writer,
@@ -183,12 +184,21 @@ func purge(
 	faults *faultLog,
 	keys []channel.Key,
 ) error {
-	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+	stored, err := layer.TS.Keys()
+	var empty channel.Keys
+	if err == nil {
+		empty, err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+	}
 	// Close waits for the removals, so a removal that fails reaches faults first.
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
 	}
 	purged := set.New(keys...)
+	for _, k := range stored {
+		if k.Clock {
+			purged.Add(channel.Key(k.Key))
+		}
+	}
 	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
 		chErr, ok := errors.AsType[cesium.ChannelError](err)
 		return ok && purged.Contains(channel.Key(chErr.Key)) &&
