@@ -138,11 +138,11 @@ type Iterator struct {
 
 // sought holds the positions that a seek looked up in a domain, so a later read does
 // not look them up again: start is the first sample of the domain at or after at.Start,
-// and end the first at or after at.End. They hold while the cuts of the resolver equal
-// cuts. A zero domain holds no positions. A read of the pointer log keeps none, since
-// each call loads its segments again.
+// and end the first at or after at.End. They hold while the domain is at loc and the
+// cuts of the resolver equal cuts. A zero domain holds no positions.
 type sought struct {
 	domain, at telem.TimeRange
+	loc        domain.Location
 	start, end int64
 	cuts       uint64
 }
@@ -403,12 +403,11 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 	if err != nil || start >= end {
 		return false, err
 	}
-	if i.reads != nil {
-		return true, nil
-	}
+	loc, _ := i.internal.Location()
 	i.sought = sought{
 		domain: domainTR,
 		at:     tr.BoundBy(i.internal.ReadRange()),
+		loc:    loc,
 		start:  start,
 		end:    end,
 		cuts:   cuts,
@@ -2038,7 +2037,9 @@ func (i *Iterator) samples(
 		at       = tr.BoundBy(i.internal.ReadRange())
 		approx   index.DistanceApproximation
 	)
-	kept := i.sought.domain == domainTR && i.sought.cuts == i.resolver.cuts.Load()
+	loc, _ := i.internal.Location()
+	kept := i.sought.domain == domainTR && i.sought.loc == loc &&
+		i.sought.cuts == i.resolver.cuts.Load()
 	start, end = i.sought.start, i.sought.end
 	if !kept || at.Start != i.sought.at.Start {
 		if approx, err = i.approximateStart(ctx, tr); err != nil {
