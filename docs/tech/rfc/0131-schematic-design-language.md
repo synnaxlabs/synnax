@@ -148,13 +148,13 @@ exists. A valve's ports take the tube width of its pipe, through the handle cont
 someone scaled keeps its ratio.
 
 Under the brightness model (locked 2026-12-04), an open valve fills 1.35 times brighter
-than its pipe's tint, a shut valve is Line gray, and a valve with no position sensor
-keeps a hollow body in its medium's color. Centrifugal pumps draw a volute, and every
-rotor is white while running. A pump needs a State reading (`active`) that matches
-Running to turn. State alone turns the rotor at nominal speed. An optional signed `rate`
-controls speed and direction while State is on. The nominal rate comes from
-`bounds.upper`, as for a line (§4.8). Until the decision in §9 is made, actuators draw
-from the state alone.
+than its pipe's tint, a shut valve keeps its color with a hollow body (decision 10), and
+a valve with no position sensor keeps a hollow body in its medium's color. Centrifugal
+pumps draw a volute, and every rotor is white while running. A pump needs a State
+reading (`active`) that matches Running to turn. State alone turns the rotor at nominal
+speed. An optional signed `rate` controls speed and direction while State is on. The
+nominal rate comes from `bounds.upper`, as for a line (§4.8). Until the decision in §9
+is made, actuators draw from the state alone.
 
 ### 4.4 Vessels
 
@@ -414,6 +414,11 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
    the `glow` field and its three modes were removed from schematic v14 before any
    release shipped them. A glow made a change easy to see, but it added a setting to
    every line and a second meaning for the same light tone.
+10. **Driven equipment keeps its color at rest** (locked 2026-12-19). A shut valve and a
+    stopped pump keep the color their user picked, with an empty body or casing. So does
+    a valve or pump whose channel has no data: it draws at rest, and its stale or
+    unknown badge shows the lost data. Line gray replaced the user's color and gave gray
+    two meanings, at rest and lost.
 
 ## 9 Open questions
 

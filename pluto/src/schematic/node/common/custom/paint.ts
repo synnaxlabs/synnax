@@ -15,7 +15,7 @@ import { bounds, color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
-import { MUTED, VALVES } from "@/schematic/node/common/custom/builtin";
+import { AT_REST, VALVES } from "@/schematic/node/common/custom/builtin";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -43,11 +43,6 @@ export interface PaintContext {
   nodeColor?: color.Color;
   /** defaultEntryColor is the color of an entry that has no color. */
   defaultEntryColor: color.Color;
-  /**
-   * mutedEntryColor is the color of driven equipment at rest, such as a stopped pump,
-   * or of a valve whose reading is lost, when its entry has no color.
-   */
-  mutedEntryColor: color.Color;
   /** gray returns the gray of the theme that `theme` paint of a role draws. */
   gray: (role: schematic.symbol.GrayRole) => color.Color;
   /** defaulted holds the keys of the states whose node sets their default. */
@@ -121,28 +116,22 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
 };
 
 /**
- * @returns the value that state draws at value. A driven valve whose channel has no
- * data draws as shut, in the looks of its shut entry. Any other state draws its match.
+ * @returns the value that state draws at value. Driven equipment whose channel has no
+ * data draws at rest, in the looks of its rest entry. Any other state draws its match.
  */
 export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
-  const shut =
+  const rest =
     state.type === "enumeration" && state.enumeration != null
-      ? MUTED.get(state.enumeration)
+      ? AT_REST.get(state.enumeration)
       : undefined;
   const v = typeof value === "number" ? value : value.get(state.key);
-  return shut != null && v != null && Number.isNaN(v) ? shut : matched(state, value);
+  return rest != null && v != null && Number.isNaN(v) ? rest : matched(state, value);
 };
 
 // sourced says whether state has a source in value. A number is the value of every
 // state.
 const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
   typeof value === "number" || value.has(state.key);
-
-// lost says whether the source of state reads no number, as when its channel stops.
-const lost = (state: schematic.symbol.State, value: StateValues): boolean => {
-  const v = typeof value === "number" ? value : value.get(state.key);
-  return v != null && Number.isNaN(v);
-};
 
 const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
@@ -159,18 +148,12 @@ const entryColor = (
     state.enumeration == null
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
-  const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
   const value = drawn(state, ctx.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
   const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
-  if (own != null) return own;
-  // A valve with no source shows no state, so it never draws muted. A valve at rest
-  // keeps its color, so it draws muted only when its reading is lost.
-  if (muted == null || !sourced(state, ctx.value)) return ctx.defaultEntryColor;
-  const rest = isValve(state) ? lost(state, ctx.value) : muted === value;
-  return rest ? ctx.mutedEntryColor : ctx.defaultEntryColor;
+  return own ?? ctx.defaultEntryColor;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
@@ -210,9 +193,8 @@ const resolvePaint = (
   if (paint == null) return undefined;
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
-  // The line gray of equipment at rest is meant to recede, so the band never lifts it.
   // A gray of the theme is already the gray the theme gives its role.
-  if (c === ctx.mutedEntryColor || paint.type === "theme") return c;
+  if (paint.type === "theme") return c;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
@@ -358,7 +340,6 @@ const usePaintContext = (
     enumerations,
     nodeColor: node,
     defaultEntryColor: node ?? t.colors.gray.l11,
-    mutedEntryColor: t.colors.gray.l8,
     gray: (role) => grayOf(role, t),
   };
 };

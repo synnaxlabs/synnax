@@ -49,12 +49,11 @@ const FAMILIES = {
 } as const satisfies Record<string, Family>;
 
 /**
- * MUTED maps the enumeration of each family of driven equipment to the value of its
- * entry at rest: a shut valve, or a stopped pump. Equipment at rest draws muted, in the
- * theme's line gray, unless its entry has a color of its own. A shut valve keeps its
- * color, and draws muted only when its reading is lost.
+ * AT_REST maps the enumeration of each family of driven equipment to the value of its
+ * entry at rest: a shut valve, or a stopped pump. Equipment whose channel has no data
+ * draws at rest.
  */
-export const MUTED: ReadonlyMap<string, number> = new Map([
+export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.valve.enumeration, 0],
   [FAMILIES.normallyOpenValve.enumeration, 1],
   [FAMILIES.pump.enumeration, 0],

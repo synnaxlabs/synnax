@@ -9,7 +9,6 @@
 
 import { type enumeration, NotFoundError, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { color } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
@@ -423,7 +422,6 @@ describe("Schematic.Node.BUILTINS", () => {
               nodeColor,
               defaulted,
             }),
-            gray: Theming.use().colors.gray.l8,
           }),
           { wrapper },
         );
@@ -441,24 +439,24 @@ describe("Schematic.Node.BUILTINS", () => {
         expect(paints).toEqual([{ stroke: RED }]);
       });
 
-      it("should draw a valve whose channel has no data in the line gray", async () => {
-        const { paints, gray } = await paintsOf(
+      it("should draw a valve whose channel has no data as shut, in its color", async () => {
+        const { paints } = await paintsOf(
           "solenoid_valve",
           new Map([["active", NaN]]),
           RED,
         );
-        expect(paints).toEqual([{ stroke: gray }]);
+        expect(paints).toEqual([{ stroke: RED }]);
       });
 
       it("should draw a normally open valve whose channel has no data as shut", async () => {
-        const { paints, gray } = await paintsOf(
+        const { paints } = await paintsOf(
           "normally_open_solenoid_valve",
           new Map([["active", NaN]]),
           RED,
         );
         expect(paints).toEqual([
-          { stroke: gray },
-          { selectors: [VALVE_ACTUATOR], fill: gray },
+          { stroke: RED },
+          { selectors: [VALVE_ACTUATOR], fill: RED },
         ]);
       });
 
@@ -540,18 +538,14 @@ describe("Schematic.Node.BUILTINS", () => {
         ]);
       });
 
-      it("should draw a stopped pump in the theme's line gray, with no fill", async () => {
-        const { paints, gray } = await paintsOf("pump", 0, RED);
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should draw a stopped pump hollow in its color", async () => {
+        const { paints } = await paintsOf("pump", 0, RED);
+        expect(paints).toEqual([{ stroke: RED }]);
       });
 
-      it("should draw a pump whose channel has no data in the line gray", async () => {
-        const { paints, gray } = await paintsOf(
-          "pump",
-          new Map([["active", NaN]]),
-          RED,
-        );
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should draw a pump whose channel has no data as stopped, in its color", async () => {
+        const { paints } = await paintsOf("pump", new Map([["active", NaN]]), RED);
+        expect(paints).toEqual([{ stroke: RED }]);
       });
 
       it("should fill a running pump's casing in its color, with a white rotor", async () => {
@@ -566,7 +560,7 @@ describe("Schematic.Node.BUILTINS", () => {
       it("should show an ejector's jet only while it runs", async () => {
         const stopped = await paintsOf("ejection_pump", 0, RED);
         expect(stopped.paints).toEqual([
-          { stroke: stopped.gray },
+          { stroke: RED },
           { selectors: [PUMP_ROTOR], hidden: true },
         ]);
         const { paints } = await paintsOf("ejection_pump", 1, RED);
@@ -630,7 +624,7 @@ describe("Schematic.Node.BUILTINS", () => {
         );
       });
 
-      it("should draw a shut ISO valve in the node color, never muted", async () => {
+      it("should draw a shut ISO valve in the node color", async () => {
         await expectPaints("iso_solenoid_valve", 0, [{ stroke: RED }], RED);
       });
 

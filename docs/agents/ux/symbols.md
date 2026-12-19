@@ -166,11 +166,11 @@
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
   actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
-  channel has no data draws as shut, a custom symbol's too, in the theme's line gray
-  unless its shut state has a color of its own. A built-in valve whose state has no
-  source draws hollow in its color, a normally open valve too, so it reads as neither
-  open nor shut. Its Default field shows no entry, and an entry that a person picks
-  there draws instead, as the default of a custom symbol does.
+  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
+  or stale badge shows that the data is lost. A built-in valve whose state has no source
+  draws hollow in its color, a normally open valve too, so it reads as neither open nor
+  shut. Its Default field shows no entry, and an entry that a person picks there draws
+  instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -193,9 +193,12 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
-  line gray with an empty casing, unless its stopped state has a color of its own. An
-  ejector's jet shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
+  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
+  shows only while it runs.
+- A valve or a pump never draws gray for its state, because gray would replace the color
+  its user picked. Filled and empty show open and shut, or running and stopped. The
+  stale and unknown badges show lost data.
 
 ## Sensors
 
