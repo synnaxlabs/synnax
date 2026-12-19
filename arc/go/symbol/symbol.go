@@ -497,8 +497,7 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 			return nil, existing.NameConflict()
 		}
 	}
-	child := &Symbol{}
-	*child = sym
+	child := &sym
 	child.Parent = s
 	if sym.Kind == KindFunction || sym.Kind == KindSequence ||
 		(sym.Kind == KindStage && !s.isBody()) {
@@ -1095,7 +1094,16 @@ func (s *Symbol) StageHolder(path string) (*Symbol, string) {
 // ResolveChannelKey finds the channel with key that s or an ancestor holds, or that a
 // global resolver gives.
 func (s *Symbol) ResolveChannelKey(ctx context.Context, key uint32) (*Symbol, error) {
-	return s.resolveChannel(ctx, channelLookup{key: key, byKey: true}, resolveOpts{}, s)
+	sym, err := s.findChannel(ctx, channelLookup{key: key, byKey: true}, resolveOpts{})
+	if sym != nil || err != nil {
+		return sym, err
+	}
+	return nil, codes.ChannelUndefined.Mark(&UndefinedSymbolError{
+		ctx:     ctx,
+		Name:    strconv.FormatUint(uint64(key), 10),
+		scope:   s,
+		channel: true,
+	})
 }
 
 // resolveMember finds the member of module s that the caller may see.
@@ -1185,31 +1193,9 @@ func (l channelLookup) resolve(ctx context.Context, r Resolver) (*Symbol, error)
 	return r.Resolve(ctx, l.path)
 }
 
-// name returns the path or the key as text, for the error when nothing matches.
-func (l channelLookup) name() string {
-	if l.byKey {
-		return strconv.FormatUint(uint64(l.key), 10)
-	}
-	return l.path
-}
-
-// resolveChannel finds the channel that l matches in s or its ancestors: a channel
-// child, or one that a global resolver gives.
-func (s *Symbol) resolveChannel(
-	ctx context.Context,
-	l channelLookup,
-	opts resolveOpts,
-	origin *Symbol,
-) (*Symbol, error) {
-	sym, err := s.findChannel(ctx, l, opts)
-	if sym != nil || err != nil {
-		return sym, err
-	}
-	return nil, undefinedChannel(ctx, l.name(), origin)
-}
-
-// findChannel is resolveChannel that returns no symbol and no error when no channel
-// matches.
+// findChannel returns the channel that l matches in s or its ancestors: a channel
+// child, or one that a global resolver gives. It returns no symbol and no error when
+// none matches.
 func (s *Symbol) findChannel(
 	ctx context.Context,
 	l channelLookup,
@@ -1247,12 +1233,6 @@ func (s *Symbol) findChannel(
 		}
 	}
 	return nil, nil
-}
-
-func undefinedChannel(ctx context.Context, name string, scope *Symbol) error {
-	return codes.ChannelUndefined.Mark(
-		&UndefinedSymbolError{ctx: ctx, Name: name, scope: scope, channel: true},
-	)
 }
 
 func (s *Symbol) resolveLexical(
