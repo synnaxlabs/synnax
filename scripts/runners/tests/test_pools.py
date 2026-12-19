@@ -12,8 +12,6 @@ import synnax as sy
 from common import BUSY, IDLE, OFFLINE
 from conftest import Client
 from pools import (
-    POOL_INDEX,
-    WAIT_INDEX,
     PoolReport,
     count_channels,
     pool_counts,
@@ -134,7 +132,7 @@ def report(client: Client) -> PoolReport:
     publisher = Publisher(
         client=client,
         name="pools",
-        channels=[POOL_INDEX, *count_channels(), WAIT_INDEX, *wait_channels()],
+        channels=[*count_channels(), *wait_channels()],
         report=lambda *_: None,
     )
     return PoolReport(publisher=publisher)
@@ -165,7 +163,7 @@ class TestPoolReport:
                 ready=True, counts={QUEUED: 2}, waits={WAIT: 30}, now=sy.TimeStamp.now()
             )
         # One frame for each clock, the counts' and the waits'.
-        assert [set(f) - {"time"} for f in client.frames] == [{QUEUED}, {WAIT}]
+        assert [set(f) for f in client.frames] == [{"time", QUEUED}, {"time", WAIT}]
 
     def test_should_write_again_after_a_failed_write(self, client: Client) -> None:
         r = report(client)
