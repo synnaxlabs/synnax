@@ -129,13 +129,19 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			Expect(client.CloseSend()).To(Succeed())
 			got := sent(ctx, err)
 			AddReportEntry("open refusal", got.Error())
+			// The claim of the holder refuses the open first, from its start to the
+			// end of time.
+			reached := telem.TimeRange{
+				Start: 10 * telem.SecondTS,
+				End:   telem.TimeStampMax,
+			}
 			Expect(got).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
+				MatchError(control.ErrHeld),
 				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: %s has no control authority - it is currently held "+
-						"by %s",
+					"channel %q: cannot access time range %s because writer %s holds it",
 					named().Name,
-					refused,
+					reached,
 					holder,
 				))),
 			))
@@ -210,10 +216,11 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 				))),
 			))
 		},
+		// A delete checks the data channels before their indexes.
 		Entry(
-			"held on the index",
+			"held on the index and the data channel",
 			func() channel.Keys { return keys },
-			func() channel.Channel { return index },
+			func() channel.Channel { return data },
 		),
 		Entry(
 			"held on the data channel only",
