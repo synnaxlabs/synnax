@@ -13,6 +13,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -118,15 +119,13 @@ var _ = Describe("Restore", func() {
 			Expect(entries(res.OrphanedDir)).To(HaveLen(1))
 			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
 			// The samples written after the backup stay only in the files of the
-			// pointer
-			// log, which the undo set aside.
-			undone := MustSucceed(filepath.Glob(
-				filepath.Join(dir, "cesium", "*", "*.seg.*.undone"),
-			))
+			// pointer log, which the undo set aside.
+			cesiumFS := os.DirFS(filepath.Join(dir, "cesium"))
+			undone := MustSucceed(fs.Glob(cesiumFS, "*/*.seg.*.undone"))
 			Expect(undone).ToNot(BeEmpty())
 			Expect(lo.ContainsBy(undone, func(file string) bool {
 				return bytes.Contains(
-					MustSucceed(os.ReadFile(file)),
+					MustSucceed(fs.ReadFile(cesiumFS, file)),
 					samples(10, indexCh.Key).Data,
 				)
 			})).To(BeTrue())
