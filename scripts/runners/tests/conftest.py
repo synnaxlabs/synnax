@@ -36,9 +36,9 @@ def samples(value: object) -> list[object]:
 
 
 class Writer:
-    """Refuses what the Core refuses: a time before the start, a timestamp outside
-    "time", a series whose length differs from its "time", and "time" in a writer
-    that the Core stamps."""
+    """Refuses what the client and the Core refuse: a time before the start, a
+    timestamp outside "time", a series whose length differs from its "time", "time"
+    in a writer that the Core stamps, and a write that holds only "time"."""
 
     def __init__(
         self, *, client: "Client", start: sy.TimeStamp, arrival_timed: bool = False
@@ -53,6 +53,8 @@ class Writer:
         time = frame.get("time")
         if time is not None and self.arrival_timed:
             raise ValueError('"time" in a writer that the Core stamps')
+        if time is not None and len(frame) == 1:
+            raise ValueError('a write that holds only "time"')
         for key, value in frame.items():
             if key == "time":
                 continue

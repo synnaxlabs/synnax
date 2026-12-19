@@ -45,7 +45,7 @@ def check(client: Core, *, now: sy.TimeStamp) -> tuple[bool, str]:
     when the controller beat no state for BEAT_WINDOW."""
     frame = client.read(sy.TimeRange(now - LOOKBACK, now), [SCALER_ENABLED])
     states = frame.get(SCALER_ENABLED) or []
-    times = frame.time(SCALER_ENABLED) if states else []
+    times = frame.time(SCALER_ENABLED)
     beats = [
         (t, bool(states[i]))
         for i in range(min(len(times), len(states)))

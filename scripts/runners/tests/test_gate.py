@@ -53,7 +53,9 @@ class TestGate:
     def test_should_publish_the_state_after_a_slow_step(self, client: Client) -> None:
         client.latency = 2 * OPEN_LEEWAY
         gate(client).step({RUNNER})
-        assert client.written(channel_name("gh_state", runner=RUNNER)) == [True]
+        state = channel_name("gh_state", runner=RUNNER)
+        assert client.written(state) == [True]
+        assert all("time" in f for f in client.frames if state in f)
 
     def test_should_apply_the_start_state_over_saved_states(
         self, client: Client

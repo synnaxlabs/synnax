@@ -37,6 +37,7 @@ class TestCommander:
         now = sy.TimeStamp.now()
         assert c.command({RUNNER: True}, now=now)
         assert client.written(CHANNEL) == [True]
+        assert client.written("time") == [now]
         assert c.commanded[RUNNER] == (now, True)
         assert c.ready({RUNNER}, now=now) == set()
 
