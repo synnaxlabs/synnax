@@ -63,8 +63,14 @@ def checkout_before(
     for i, step in enumerate(steps):
         if str(step.get("name")) == name:
             return None if last is None else (last[0], last[1], step)
-        if "actions/checkout" in str(step.get("uses", "")):
-            last = (step, i == 0)
+        if "actions/checkout" not in str(step.get("uses", "")):
+            continue
+        # A second try that runs when the last checkout failed covers the same paths.
+        if last is not None and last[0].get("continue-on-error") is True:
+            retry = f"steps.{last[0].get('id')}.outcome == 'failure'"
+            if conditions(step) == {retry}:
+                continue
+        last = (step, i == 0)
     raise AssertionError(f"no step {name}")
 
 
