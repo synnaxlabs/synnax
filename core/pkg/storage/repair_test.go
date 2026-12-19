@@ -107,7 +107,9 @@ var _ = Describe("Repair", func() {
 		func(ctx SpecContext) {
 			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3})
 			BreakCommit(dir, 3*telem.SecondTS)
-			logFile := filepath.Join(dir, "cesium", "0000000000000001.log")
+			logFile := filepath.Clean(
+				filepath.Join(dir, "cesium", "0000000000000001.log"),
+			)
 			before := MustSucceed(os.ReadFile(logFile))
 			Expect(os.WriteFile(
 				filepath.Join(dir, "UPDATING"),

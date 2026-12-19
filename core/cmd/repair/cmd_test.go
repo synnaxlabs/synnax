@@ -380,7 +380,9 @@ var _ = Describe("Repair", func() {
 
 		It("Should change nothing on an answer that is not yes", func(ctx SpecContext) {
 			damage(ctx)
-			logFile := filepath.Join(dir, "cesium", "0000000000000001.log")
+			logFile := filepath.Clean(
+				filepath.Join(dir, "cesium", "0000000000000001.log"),
+			)
 			before := MustSucceed(os.ReadFile(logFile))
 			out := MustSucceed(runRepairIn(strings.NewReader("n\n"), dir))
 			Expect(out).To(And(
