@@ -137,7 +137,7 @@ func (s StringZ) Parse(data, dest any) error {
 		case uuid.UUID:
 			data = v.String()
 		default:
-			return newInvalidUUIDTypeError(reflect.ValueOf(dataVal))
+			return newInvalidUUIDTypeError(dataVal)
 		}
 	}
 	strData, ok := data.(string)
