@@ -274,14 +274,14 @@ const useMessageProps = (
   path: deep.Path<ICDEndpoint>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { index, bindings } = PForm.useFieldValue(path.messages[read]);
+  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, path);
   return {
     path,
     read,
     prefix,
-    // A new index field keeps the channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
+    // A new time field keeps the index channel of the old one.
+    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Poll time",
   };
 };
@@ -639,7 +639,7 @@ const Endpoints: FC<EndpointsProps> = ({
         );
         ctx.set(path, {
           ...prior,
-          index: now.find(({ pointer }) => pointer === index)?.key ?? prior.index,
+          time: now.find(({ pointer }) => pointer === index)?.key ?? prior.time,
           bindings: [...prior.bindings, ...bindingsOf(key, read, added)],
         });
         tree.expand(key);

@@ -14,7 +14,7 @@ import { bindingDataType, converts, defaultDataType } from "@/platform/icd/dataT
 import { kindOf } from "@/platform/icd/inferred";
 import {
   type Field,
-  isIndexable,
+  givesTime,
   type Messages,
   readFields,
   type ReadSource,
@@ -57,10 +57,10 @@ export const boundMessage = <S extends ReadSource>(
   const where = source.messages.length > 1 ? `${message.name} of ${name}` : name;
   const readMessage = source.messages[read];
   const fields = readFields<Field>(message.payload.fields, readMessage);
-  const index = fields.find(({ key }) => key === readMessage.index);
-  if (index != null && !isIndexable(index))
+  const time = message.payload.fields.find(({ key }) => key === readMessage.time);
+  if (time != null && !givesTime(time))
     throw new ValidationError(
-      `In ${where}, the index field ${index.name} must be a timestamp field with no constant default`,
+      `In ${where}, the time field ${time.name} must be a timestamp field with no constant default`,
     );
   if (fields.length === 0)
     throw new ValidationError(`The task reads no fields of ${where}`);
@@ -69,12 +69,12 @@ export const boundMessage = <S extends ReadSource>(
 
 /**
  * @returns the name of the channel of each field that a message reads, after its
- * prefix, and the name of a new index of arrival times when it has no index field.
+ * prefix, and the name of a new index of arrival times when it reads no time field.
  */
 const channelNames = ({ source, read, fields }: BoundMessage<ReadSource>): string[] => {
   const names = fields.map(({ name }) => channel.escapeInvalidName(name));
-  const indexed = fields.some(({ key }) => key === source.messages[read].index);
-  return indexed ? names : [...names, Task.ARRIVAL_NAME];
+  const timed = fields.some(({ key }) => key === source.messages[read].time);
+  return timed ? names : [...names, Task.ARRIVAL_NAME];
 };
 
 // A JSON message tells its kind by the field that only it holds. A text or binary
@@ -91,8 +91,8 @@ export interface MessageField extends Task.ReadChannelField {
 
 /** The channels that deploying gives the fields that a message reads. */
 export interface MessagePlan {
-  /** The key of the index field, if the message has one. */
-  index?: string;
+  /** The key of the time field, if the message has one. */
+  time?: string;
   fields: MessageField[];
   channels: Task.ReadChannelPlan;
 }
@@ -124,7 +124,6 @@ const planMessage = (
   reads: readonly BoundMessage<ReadSource>[] = [],
 ): MessagePlan => {
   const read = source.messages[r];
-  const index = fields.find(({ key }) => key === read.index)?.key;
   const clashes = new Set(
     reads.filter((b) => b.source === source && b.read !== r).flatMap(channelNames),
   );
@@ -178,6 +177,22 @@ const planMessage = (
     const ch = live.get(key);
     if (ch != null && onTaken(ch)) delete held[at];
   }
+  const timeAt = fields.findIndex(({ key }) => key === read.time);
+  const timeChannel = timeAt < 0 ? undefined : live.get(reused[timeAt]);
+  // A time field keeps a live data channel that fits it, and then plans as any other
+  // field: the message takes its index as a message with no time field does.
+  const timeKeepsData =
+    timeChannel != null &&
+    !timeChannel.isIndex &&
+    !timeChannel.virtual &&
+    !onTaken(timeChannel) &&
+    converts(fields[timeAt], timeChannel.dataType.toString());
+  // The field whose channel is the index of the message.
+  const index = timeAt < 0 || timeKeepsData ? undefined : fields[timeAt].key;
+  // Another field keeps an index channel when the time field keeps one too, as a v0.62
+  // HTTP endpoint with two times does.
+  const twoTimes =
+    index != null && timeChannel?.isIndex === true && !onTaken(timeChannel);
   const storedIndex = props == null || taken.has(props.index) ? 0 : props.index;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
@@ -194,7 +209,7 @@ const planMessage = (
   const stale = (f: Field, ch?: channel.Channel): ch is channel.Channel =>
     ch != null &&
     (!converts(f, ch.dataType.toString()) ||
-      ch.isIndex !== (f.key === index) ||
+      (ch.isIndex !== (f.key === index) && !(twoTimes && ch.isIndex)) ||
       (indexed && ch.virtual));
   const planned = fields.map((f, i): MessageField => {
     const binding = bindingOf(f);
@@ -228,7 +243,10 @@ const planMessage = (
     indexKey: index ?? "",
     indexed: () => indexed,
   });
-  return { index, fields: planned, channels };
+  const time = message.payload.fields.some(({ key }) => key === read.time)
+    ? read.time
+    : undefined;
+  return { time, fields: planned, channels };
 };
 
 /**
@@ -292,7 +310,7 @@ export const planMessages = <B extends BoundMessage<ReadSource>>(
 export const applyMessage = async (
   client: Synnax,
   { source, read: r }: BoundMessage<ReadSource>,
-  { index, fields, channels }: MessagePlan,
+  { time, fields, channels }: MessagePlan,
   stored?: Task.StoredChannels,
 ): Promise<void> => {
   let failed = true;
@@ -302,7 +320,7 @@ export const applyMessage = async (
   } finally {
     source.messages[r] = {
       message: source.messages[r].message,
-      index,
+      time,
       bindings: fields.map(({ channel, binding }) => ({
         ...binding,
         channel: failed && channel === 0 ? binding.channel : channel,
