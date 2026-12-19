@@ -204,6 +204,9 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
+			// A commit asks to store the write of high, so its drop reports.
+			_, authorized = MustSucceed2(high.w.Commit())
+			Expect(authorized).To(BeTrue())
 			Expect(high.w.Close()).To(Succeed())
 			By("Storing no sample of high, and reporting its write once")
 			stored := MustSucceed(db.Read(

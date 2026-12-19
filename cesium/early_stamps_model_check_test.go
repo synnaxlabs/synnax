@@ -544,30 +544,37 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 		return
 	}
 	Expect(m.reports).To(HaveLen(1), "the report of %v lost samples", lost)
-	Expect(m.reports[0]).To(MatchError(cesium.ErrSamplesDropped))
-	// The report holds one error for each channel that lost samples, or that error
-	// alone when one channel lost samples.
-	members := errors.UnwrapMulti(m.reports[0])
-	if members == nil {
-		members = []error{m.reports[0]}
-	}
-	reported := map[cesium.ChannelKey]int{}
-	for _, member := range members {
-		var chErr cesium.ChannelError
-		Expect(errors.As(member, &chErr)).To(BeTrue(), "%v names no channel", member)
-		Expect(chErr.Err).To(MatchError(cesium.ErrSamplesDropped))
-		Expect(reported).ToNot(HaveKey(chErr.Key), "channel %d twice", chErr.Key)
-		var n int
-		MustSucceed(fmt.Sscanf(chErr.Err.Error(), "count %d:", &n))
-		reported[chErr.Key] = n
-	}
 	want := map[cesium.ChannelKey]int{}
 	for i, key := range w.keys {
 		if lost[i] > 0 {
 			want[key] = lost[i]
 		}
 	}
-	Expect(reported).To(Equal(want))
+	Expect(droppedCounts(m.reports[0])).To(Equal(want))
+}
+
+// droppedCounts returns the count of dropped samples that report names for each
+// channel.
+func droppedCounts(report error) map[cesium.ChannelKey]int {
+	GinkgoHelper()
+	Expect(report).To(MatchError(cesium.ErrSamplesDropped))
+	// The report holds one error for each channel that lost samples, or that error
+	// alone when one channel lost samples.
+	members := errors.UnwrapMulti(report)
+	if members == nil {
+		members = []error{report}
+	}
+	counts := make(map[cesium.ChannelKey]int, len(members))
+	for _, member := range members {
+		var chErr cesium.ChannelError
+		Expect(errors.As(member, &chErr)).To(BeTrue(), "%v names no channel", member)
+		Expect(chErr.Err).To(MatchError(cesium.ErrSamplesDropped))
+		Expect(counts).ToNot(HaveKey(chErr.Key), "channel %d twice", chErr.Key)
+		var n int
+		MustSucceed(fmt.Sscanf(chErr.Err.Error(), "count %d:", &n))
+		counts[chErr.Key] = n
+	}
+	return counts
 }
 
 // step takes one step of the model.
