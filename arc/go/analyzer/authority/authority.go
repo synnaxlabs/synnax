@@ -136,8 +136,13 @@ func analyzeChannelEntry(
 		))
 		return
 	}
-	// A bare name and a path can name one channel, so entries compare by key.
-	if _, ok := config.Channels[uint32(sym.ID)]; ok {
+	// A bare name, a path, and an alias can name one channel, so entries compare by
+	// key.
+	key := uint32(sym.ID)
+	if sym.SourceID != nil {
+		key = uint32(*sym.SourceID)
+	}
+	if _, ok := config.Channels[key]; ok {
 		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
 			entry,
 			"duplicate authority: '%s'",
@@ -156,7 +161,7 @@ func analyzeChannelEntry(
 	if config.Channels == nil {
 		config.Channels = make(map[uint32]uint8)
 	}
-	config.Channels[uint32(sym.ID)] = v
+	config.Channels[key] = v
 }
 
 func parseAuthorityValue(

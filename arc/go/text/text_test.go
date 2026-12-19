@@ -9609,6 +9609,65 @@ time.wait(duration=500ms) -> output`
 			Expect(inter.Authorities.Channels[200]).To(Equal(uint8(150)))
 		})
 
+		It(
+			"Should give the authority of an alias to its channel",
+			func(ctx SpecContext) {
+				resolver := []symbol.Symbol{{
+					Name: "valve",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}}
+				source := `
+			authority (
+			    cmd 150
+			)
+
+			cmd := valve
+
+			func a() f64 {
+			    return 0.0
+			}
+			a() -> cmd`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(inter.Authorities.Channels).To(Equal(map[uint32]uint8{100: 150}))
+			},
+		)
+
+		It(
+			"Should report a channel and its alias as duplicates",
+			func(ctx SpecContext) {
+				resolver := []symbol.Symbol{{
+					Name: "valve",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}}
+				source := `
+			authority (
+			    valve 100
+			    cmd 150
+			)
+
+			cmd := valve`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring("duplicate authority: 'cmd'"))
+			},
+		)
+
 		It("Should report error for authority after function", func(ctx SpecContext) {
 			source := `
 			func a() {}
