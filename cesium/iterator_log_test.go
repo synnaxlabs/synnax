@@ -335,6 +335,9 @@ var _ = Describe("Reads on the pointer log", func() {
 			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(MatchError(ContainSubstring("its delete has not finished")))
 		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
+		// The end of a read takes each directory that is due. This one is not again.
+		MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, r.idx))
+		Consistently(r.errs).ShouldNot(Receive())
 		r.fs.prefix.Store(nil)
 		deleteKeys(r.db, r.data)
 		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
@@ -349,9 +352,12 @@ var _ = Describe("Reads on the pointer log", func() {
 
 	It("Should give a read of a segment its own open of the file while another read "+
 		"of it waits inside a read", func(ctx SpecContext) {
-		fs := newReadGateFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		dir := strconv.FormatUint(uint64(data), 10)
+		open := newOpenFS(xfs.NewMem())
+		DeferCleanup(func() { Expect(open.openUnder(dir)).To(BeEmpty()) })
+		fs := newReadGateFS(open)
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		keys := []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
 			ctx,
@@ -371,8 +377,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		dir := strconv.FormatUint(uint64(data), 10) + "/"
-		fs.arm(dir)
+		fs.arm(dir + "/")
 		first := make(chan error, 1)
 		go func() {
 			_, err := db.Read(ctx, telem.TimeRangeMax, data)
@@ -383,7 +388,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fr.Get(data).Series).To(HaveLen(1))
 		close(fs.g.release)
 		Eventually(first).Should(Receive(BeNil()))
-		Expect(fs.segmentOpensUnder(dir)).To(Equal(2))
+		Expect(fs.segmentOpensUnder(dir + "/")).To(Equal(2))
 	})
 
 	It("Should open each segment file once across reads of its ranges", func(

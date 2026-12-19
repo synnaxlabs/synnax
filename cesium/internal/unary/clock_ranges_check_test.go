@@ -107,6 +107,8 @@ func (r *ckRanges) OpenReader(context.Context) (domain.RangeReader, error) {
 	return ckReader(r.in[r.pos].data), nil
 }
 
+func (*ckRanges) Error() error { return nil }
+
 func (*ckRanges) Close() error { return nil }
 
 type ckReader []byte
@@ -120,6 +122,10 @@ func (b ckReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+func (b ckReader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {
+	return domain.SearchStamps(b, b.Size(), stamp)
 }
 
 func (b ckReader) Size() telem.Size { return telem.Size(len(b)) }

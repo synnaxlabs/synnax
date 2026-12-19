@@ -45,6 +45,11 @@ type GCConfig struct {
 	//
 	// [OPTIONAL] Default: 0.2
 	Threshold float32
+	// Rate is the most bytes a second that the background reads of the pointer log
+	// layout take together, such as the rewrites of the segments that pass Threshold.
+	//
+	// [OPTIONAL] Default: 16 MiB
+	Rate telem.Size
 }
 
 var _ config.Config[GCConfig] = GCConfig{}
@@ -54,6 +59,7 @@ func (cfg GCConfig) Override(other GCConfig) GCConfig {
 	cfg.TryInterval = override.Numeric(cfg.TryInterval, other.TryInterval)
 	cfg.Threshold = override.Numeric(cfg.Threshold, other.Threshold)
 	cfg.MaxGoroutine = override.Numeric(cfg.MaxGoroutine, other.MaxGoroutine)
+	cfg.Rate = override.Numeric(cfg.Rate, other.Rate)
 	return cfg
 }
 
@@ -63,6 +69,7 @@ func (cfg GCConfig) Validate() error {
 	v.Positive("gc_try_interval", cfg.TryInterval)
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("max_goroutine", cfg.MaxGoroutine)
+	v.Positive("gc_rate", cfg.Rate)
 	return v.Error()
 }
 
@@ -86,17 +93,22 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // files of each channel that it indexes. Delete also removes the directory that an
 // older Core wrote for a virtual channel with one of the keys, and the directory of a
 // key that Open skipped. Close waits for the removals. A removal that fails goes to the
-// error handler, and the next Open removes the files. On the pointer log layout, Delete
-// waits until Run or Close starts, and returns ErrDBClosed at a Close or once the stop
-// of Run closes the log. The files go while Run runs. A segment file that an open read
-// uses stays until no read uses it, and the directory of the key goes with its last
-// segment file. Until that removal ends, which is after the root syncs, a channel of
-// the key cannot be created. A removal that an open read still holds when Run ends
-// finishes at the next Open. A Delete of a key whose removal failed also tries the
-// removal again.
+// error handler, and the next Open removes the files.
+//
+// On the pointer log layout, Delete waits until Run or Close starts, and returns
+// ErrDBClosed at a Close or once the stop of Run closes the log. While the recovery
+// entry of Open is pending, it deletes nothing and returns the cause. The files go
+// while Run runs. A segment file that an open read uses stays until no read uses it,
+// and the directory of the key goes with its last segment file. Until that removal
+// ends, which is after the root syncs, a channel of the key cannot be created. A
+// removal that an open read still holds when Run ends finishes at the next Open. A
+// Delete of a key whose removal failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
+		if err := db.restartError(); err != nil {
+			return err
+		}
 		<-db.engine.ready
 	}
 	db.mu.Lock()
@@ -314,11 +326,13 @@ func (db *DB) removeDirs(names ...string) {
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
 // releases tr before it calls the history handlers, so a handler may call the DB. On
 // the pointer log layout, DeleteTimeRange waits until Run or Close starts, deletes from
-// every channel or from none, and returns ErrDBClosed after Close or the stop of Run. A
-// commit that reaches tr fails with a HeldError that also wraps validate.ErrValidation,
-// and DeleteTimeRange fails with a HeldError when the claim of an open writer, or the
-// range of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise,
-// it waits until no other DeleteTimeRange is in flight on one of its channels.
+// every channel or from none, and returns ErrDBClosed after Close or the stop of Run.
+// While the recovery entry of Open is pending, it deletes nothing and returns the
+// cause. A commit that reaches tr fails with a HeldError that also wraps
+// validate.ErrValidation, and DeleteTimeRange fails with a HeldError when the claim of
+// an open writer, or the range of a DeleteTimeRange in flight on one of its channels,
+// reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight on one of
+// its channels.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,

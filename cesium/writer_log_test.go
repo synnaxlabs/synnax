@@ -50,7 +50,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -940,7 +940,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithFileSizeCap(24*telem.Byte),
 		))
@@ -1335,7 +1335,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
@@ -1391,7 +1391,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 				cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(mem),
+					cesium.WithFS(mem), heldIdentity(mem),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 				),
@@ -1423,7 +1423,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
@@ -1456,7 +1456,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
@@ -1617,7 +1617,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			db     = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(hold),
+				cesium.WithFS(hold), heldIdentity(hold),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
@@ -1658,7 +1658,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
@@ -1743,7 +1743,10 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}}),
+			cesium.WithFS(
+				syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}},
+			),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 			cesium.WithLogFileSize(minLogFileSize),

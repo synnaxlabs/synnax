@@ -27,7 +27,7 @@ import (
 )
 
 // nextLogFS blocks each open of the file of log 2, in any directory, until next closes,
-// and keeps in end the furthest end of a write to the file of log 1.
+// and keeps in end the furthest end of a synced write to the file of log 1.
 type nextLogFS struct {
 	xfs.FS
 	next <-chan struct{}
@@ -51,25 +51,42 @@ func (f nextLogFS) Open(name string, flag int) (xfs.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return liveLogFile{File: file, end: f.end}, nil
+		return &liveLogFile{File: file, end: f.end}, nil
 	}
 	return f.FS.Open(name, flag)
 }
 
+// liveLogFile keeps in end the furthest end of a synced write, so a crash keeps each
+// byte before end.
 type liveLogFile struct {
 	xfs.File
-	end *atomic.Int64
+	end     *atomic.Int64
+	pending atomic.Int64
 }
 
-func (f liveLogFile) WriteAt(p []byte, off int64) (int, error) {
+func (f *liveLogFile) WriteAt(p []byte, off int64) (int, error) {
 	n, err := f.File.WriteAt(p, off)
-	for end := off + int64(n); ; {
-		last := f.end.Load()
-		if end <= last || f.end.CompareAndSwap(last, end) {
-			break
+	raise(&f.pending, off+int64(n))
+	return n, err
+}
+
+func (f *liveLogFile) Sync() error {
+	pending := f.pending.Swap(0)
+	err := f.File.Sync()
+	if err == nil {
+		raise(f.end, pending)
+	}
+	return err
+}
+
+// raise sets v to n when n is greater.
+func raise(v *atomic.Int64, n int64) {
+	for {
+		last := v.Load()
+		if n <= last || v.CompareAndSwap(last, n) {
+			return
 		}
 	}
-	return n, err
 }
 
 var _ = Describe("Check: a Sync that the full log refuses", func() {
@@ -85,7 +102,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))

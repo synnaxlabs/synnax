@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -66,6 +67,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		logs = observed
 		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(syncFaultFS{FS: mem, faults: &faults}),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
@@ -250,8 +252,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
 	})
 
-	It("Should refuse a handoff to a writer of fewer channels, and let the next "+
-		"writer open after the close of the writer fails", func(ctx SpecContext) {
+	It("Should refuse the handoff of a channel when the sync of the writer fails, and "+
+		"let the next writer claim it after the close", func(ctx SpecContext) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
@@ -262,23 +264,25 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			telem.NewSeriesV[int64](10, 11),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		next := cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{idx},
-			Clock:    idx,
-			Start:    12 * telem.SecondTS,
-		}
-		inheriting := next
-		inheriting.Inheriting = true
-		gainer := MustSucceed(db.OpenWriter(ctx, inheriting))
-		Expect(db.Handoff(ctx, w, gainer)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("does not write channel")),
+		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels:   keys[1:],
+			Clock:      idx,
+			Start:      11 * telem.SecondTS,
+			Inheriting: true,
+		}))
+		faults.segmentSyncs.Store(true)
+		Expect(db.Handoff(ctx, idx, w, next)).Error().To(SatisfyAll(
+			MatchError(errSyncFault),
 			beMarked(cesium.ErrHandoffRefused),
 		))
-		Expect(gainer.Close(ctx)).To(Succeed())
-		faults.segmentSyncs.Store(true)
-		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 		faults.segmentSyncs.Store(false)
-		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+		MustSucceed2(next.Write(
+			ctx,
+			telem.UnaryFrame(keys[1], telem.NewSeriesV[int64](11)),
+			nil,
+		))
+		Expect(next.Close(ctx)).To(Succeed())
 	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+
@@ -442,6 +446,24 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			open(ctx)
 		})
 
+	It("Should log a failed sync of the header of the next log at a switch once",
+		func(ctx SpecContext) {
+			faults.headerSyncs.Store(true)
+			var err error
+			for s := telem.TimeStamp(10); err == nil && s < 100_000; s += 10 {
+				err = write(ctx, s, s+1)
+			}
+			Expect(err).To(SatisfyAll(
+				MatchError(errSyncFault),
+				MatchError(cesium.ErrLogSyncFailed),
+			))
+			Expect(faults.headerSyncs.Load()).To(BeFalse())
+			Expect(write(ctx, 200_000, 200_001)).To(MatchError(errSyncFault))
+			Expect(failedSyncs()).To(Equal(1))
+			Expect(shut(ctx)).To(MatchError(errSyncFault))
+			open(ctx)
+		})
+
 	It("Should log a failed close of the old log at a switch once", func(
 		ctx SpecContext,
 	) {
@@ -524,11 +546,13 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:  []cesium.ChannelKey{key},
-					Clock:     idx,
-					Start:     10 * telem.SecondTS,
-					Bounded:   true,
-					SyncClock: syncClock,
+					Groups: []cesium.Group{{
+						Index:     idx,
+						Keys:      []cesium.ChannelKey{key},
+						SyncClock: syncClock,
+					}},
+					Start:   10 * telem.SecondTS,
+					Bounded: true,
 				}))
 			}
 			calls := 0
@@ -574,6 +598,60 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("in Sync, after it took the clock", true, syncWriter),
 		Entry("in Close, after it took the clock", true, closeWriter),
 	)
+
+	It("Should sync the groups after one whose sync fails", func(ctx SpecContext) {
+		idx2, data2 := GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, idx2, data2, telem.Int64T)
+		open := func(groups ...cesium.Group) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: groups,
+				Start:  10 * telem.SecondTS,
+			}))
+		}
+		stamp := func(key cesium.ChannelKey) *cesium.Writer {
+			GinkgoHelper()
+			clock := open(cesium.Group{Index: key, Keys: []cesium.ChannelKey{key}})
+			mustWrite(ctx, clock, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10)))
+			MustSucceed2(clock.Commit(ctx, nil))
+			return clock
+		}
+		clock, clock2 := stamp(idx), stamp(idx2)
+		synced := 0
+		w := open(
+			cesium.Group{
+				Index:     idx,
+				Keys:      []cesium.ChannelKey{data},
+				SyncClock: func(context.Context) error { return nil },
+			},
+			cesium.Group{
+				Index: idx2,
+				Keys:  []cesium.ChannelKey{data2},
+				SyncClock: func(ctx context.Context) error {
+					synced++
+					return clock2.Sync(ctx)
+				},
+			},
+		)
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{data, data2},
+			[]telem.Series{telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)},
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		faults.segmentSyncs.Store(true)
+		Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
+		faults.segmentSyncs.Store(false)
+		tookBack := MatchError(
+			ContainSubstring("clock %d took back the stamps", idx),
+		)
+		Expect(w.Sync(ctx)).To(tookBack)
+		Expect(synced).To(Equal(1))
+		Expect(w.Close(ctx)).To(tookBack)
+		Expect(clock2.Close(ctx)).To(Succeed())
+		Expect(stored(ctx)).To(BeEmpty())
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).Get(data2).Data()).
+			To(Equal(telem.NewSeriesV[int64](2).Data))
+	})
 
 	It("Should report to history the data of another writer that a failed sync of "+
 		"its clock takes out of view, once", func(ctx SpecContext) {
@@ -633,11 +711,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 // each Sync of a segment file, before its fault, while it holds an armed syncHold.
 // logHold does the same for the first log file. channelHold holds each Remove of a
 // channel file the same way. logCloses fails the next Close of the first log file, then
-// clears itself.
+// clears itself. headerSyncs fails the next Sync of a header that a log file opened
+// without O_CREATE wrote, as at a switch, then clears itself.
 type syncFaults struct {
 	dirs, logSyncs, markSyncs, segmentSyncs, headSyncs, lose atomic.Bool
 	segmentsFull, logFull, segmentRemoves, logRemoves        atomic.Bool
-	logCloses                                                atomic.Bool
+	logCloses, headerSyncs                                   atomic.Bool
 	synced                                                   atomic.Int64
 	segmentHold, logHold, channelHold                        atomic.Pointer[syncHold]
 }
@@ -689,6 +768,9 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 			sf.hold = &f.faults.logHold
 			sf.closes = &f.faults.logCloses
 		}
+		if flag&os.O_CREATE == 0 {
+			sf.headers = &f.faults.headerSyncs
+		}
 		return sf, nil
 	case strings.HasSuffix(name, ".seg"):
 		return &syncFaultFile{
@@ -719,15 +801,16 @@ func (f syncFaultFS) Remove(name string) error {
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. Each
 // Sync first waits for the syncHold of hold. A Close while closes is set fails once and
-// clears closes. lose, full, markSync, closes, and hold may be nil. With marks set, a
+// clears closes, and so does a Sync of a write at offset 0 while headers is set. lose,
+// full, markSync, closes, headers, and hold may be nil. With marks set, a
 // Sync of marks alone fails only while markSync is set: the log writes a mark after it
 // acks a frame, so a spec that sets sync after a write would otherwise fail the mark of
 // that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
-	sync, markSync, lose, full, closes *atomic.Bool
-	hold                               *atomic.Pointer[syncHold]
-	marks                              bool
+	sync, markSync, lose, full, closes, headers *atomic.Bool
+	hold                                        *atomic.Pointer[syncHold]
+	marks                                       bool
 	// unsynced holds the offsets and lengths of the writes since the last Sync.
 	unsynced [][2]int64
 }
@@ -746,6 +829,12 @@ func (f *syncFaultFile) Sync() error {
 		if h := f.hold.Load(); h != nil {
 			h.wait()
 		}
+	}
+	if f.headers != nil &&
+		slices.ContainsFunc(f.unsynced, func(w [2]int64) bool { return w[0] == 0 }) &&
+		f.headers.CompareAndSwap(true, false) {
+		f.unsynced = f.unsynced[:0]
+		return errSyncFault
 	}
 	fault := f.sync
 	if f.onlyMarks() {

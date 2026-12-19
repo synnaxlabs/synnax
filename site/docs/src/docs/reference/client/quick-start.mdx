@@ -28,7 +28,11 @@ You need:
 
 ## Install the client
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -87,7 +91,11 @@ dependencies that only that operating system needs, and the install fails.
 
 ## Connect to the Core
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -106,7 +114,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -132,7 +140,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 ```
 
@@ -153,7 +161,11 @@ For TLS, API keys, and other options, see
 The samples go in a data channel, and their timestamps go in an index channel. For more
 about channels, see [Create channels](/reference/channels/create).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -197,7 +209,11 @@ const pressure = await client.channels.create(
 
 Write one sample every 100 milliseconds, starting now:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -235,7 +251,11 @@ await client.write(start, {
 
 ## Read the samples back
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -269,7 +289,11 @@ await client.close();
 
 ## Run the script
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This guide writes a Python or TypeScript script.",
+  }}
+>
 
   <Fragment slot="python">
 

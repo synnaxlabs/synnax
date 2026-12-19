@@ -102,7 +102,7 @@ class WriteTaskSink final : public common::Sink {
     void drop_retries(std::unique_lock<std::mutex> &lock);
 
 public:
-    /// @param cmd_keys the command channels of the enabled endpoints.
+    /// @param commands the command channels of the enabled endpoints.
     /// @param processor the shared HTTP processor for executing requests.
     /// @param requests the request of each enabled endpoint, parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
@@ -110,7 +110,7 @@ public:
     /// after the device may have run it, as idempotent_endpoints returns them.
     /// @param retry_cfg how the sink sends a command again after a temporary failure.
     WriteTaskSink(
-        std::vector<synnax::channel::Key> cmd_keys,
+        const std::vector<synnax::channel::Channel> &commands,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
         std::vector<driver::icd::Writer> writers,
@@ -129,8 +129,8 @@ public:
     /// the sink sends the latest command of the endpoint again in the background, with
     /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
     /// command, or the retry window ends. A command that reached the device is sent
-    /// again only when its endpoint is idempotent, or after a 408, 429, or 503, since
-    /// the device may have run it. Otherwise the sink drops it.
+    /// again only when its endpoint is idempotent, or after a 408, 425, 429, or 503,
+    /// since the device may have run it. Otherwise the sink drops it.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
     /// failure. Its type is that of the first failure that is not temporary. When a
@@ -171,16 +171,24 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     const secret::Reader &reader
 );
 
+/// @brief the message writers of the enabled write endpoints, and the command channels
+/// that they send.
+struct Writers {
+    /// @brief one writer per enabled endpoint, in order.
+    std::vector<driver::icd::Writer> writers;
+    /// @brief the command channels of the enabled endpoints.
+    std::vector<synnax::channel::Channel> commands;
+};
+
 /// @brief builds the message writer of each write endpoint from the message of its ICD.
 /// @param client the client that retrieves the ICDs and the command channels of the
 /// endpoints.
 /// @param endpoints the endpoints to build writers for.
-/// @returns one writer per enabled endpoint, in order. Returns CONFIGURATION_ERROR that
-/// names the endpoint when it sends no message, when its ICD does not exist, or when
-/// driver::icd::Writer rejects its message. Returns the error of a failed retrieve as
-/// is.
-[[nodiscard]] std::pair<std::vector<driver::icd::Writer>, x::errors::Error>
-build_writers(
+/// @returns the writers and the command channels of the enabled endpoints. Returns
+/// CONFIGURATION_ERROR that names the endpoint when it sends no message, when its ICD
+/// does not exist, or when driver::icd::Writer rejects its message. Returns the error
+/// of a failed retrieve as is.
+[[nodiscard]] std::pair<Writers, x::errors::Error> build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 );

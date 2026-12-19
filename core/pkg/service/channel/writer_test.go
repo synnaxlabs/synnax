@@ -2466,6 +2466,75 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("DataTypeChanged", Ordered, func() {
+		var (
+			db      *gorp.DB
+			svc     *channel.Service
+			seen    []telem.DataType
+			hookErr error
+		)
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			dist := testutil.NewNode(ctx)
+			db = dist.DB
+			svc = openService(ctx, dist, channel.ServiceConfig{
+				DataTypeChanged: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					key channel.Key,
+					dt telem.DataType,
+				) error {
+					var ch channel.Channel
+					if err := svc.NewRetrieve().
+						Where(channel.MatchKeys(key)).
+						Entry(&ch).
+						Exec(ctx, tx); err != nil {
+						return err
+					}
+					seen = append(seen, dt, ch.DataType)
+					return hookErr
+				},
+			})
+		})
+		BeforeEach(func() { seen, hookErr = nil, nil })
+		createVirtual := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+
+		It("Should run in the transaction after the data type changes", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
+			})).To(Succeed())
+			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
+		})
+
+		It("Should fail the change when the hook fails", func(ctx SpecContext) {
+			ch := createVirtual(ctx)
+			hookErr = errors.New("hook failed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
+			})).To(MatchError(hookErr))
+			var res channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.DataType).To(Equal(telem.Int64T))
+		})
+	})
+
 	Describe("ChangeDataType", Ordered, func() {
 		var (
 			db  *gorp.DB

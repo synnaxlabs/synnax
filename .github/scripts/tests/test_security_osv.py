@@ -20,7 +20,6 @@ import pytest
 from security_osv import main, queries, query_osv, sarif, tag
 
 MODULE = """
-bazel_dep(name = "boringssl", version = "0.20261105.0")
 bazel_dep(name = "cpp-httplib", version = "0.46.0")
 bazel_dep(
     name = "curl",
@@ -91,7 +90,6 @@ class TestQueries:
         """Should skip Bazel modules OSV has no Git data for, and plain files."""
         found = queries(MODULE, GITLINKS)
         assert [dependency for _, dependency, _ in found] == [
-            "boringssl 0.20261105.0",
             "cpp-httplib 0.46.0",
             "curl 8.22.0",
             "grpc 1.84.0",
@@ -100,12 +98,12 @@ class TestQueries:
             "vendor/open62541/open62541 b1e4008bc461",
         ]
         curl = {"name": "https://github.com/curl/curl.git", "ecosystem": "GIT"}
-        assert found[2][2] == {"package": curl, "version": "curl-8_22_0"}
+        assert found[1][2] == {"package": curl, "version": "curl-8_22_0"}
         openssl = {"name": "https://github.com/openssl/openssl.git", "ecosystem": "GIT"}
-        assert found[4][2] == {"package": openssl, "version": "openssl-3.5.10"}
+        assert found[3][2] == {"package": openssl, "version": "openssl-3.5.10"}
         crate = {"name": "wasmtime", "ecosystem": "crates.io"}
-        assert found[5][2] == {"package": crate, "version": "50.0.3"}
-        assert found[6][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
+        assert found[4][2] == {"package": crate, "version": "50.0.3"}
+        assert found[5][2] == {"commit": "b1e4008bc4611a422a86704a60c29d390fa486a5"}
 
     def test_should_reject_a_module_it_cannot_find(self) -> None:
         """Should fail when a checked Bazel module has no readable version."""
@@ -174,7 +172,6 @@ class TestMain:
         assert main(osv.url) == 0
         results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
         assert [r["message"]["text"] for r in results] == [
-            "boringssl 0.20261105.0: Bad",
             "cpp-httplib 0.46.0: Bad",
             "curl 8.22.0: Bad",
             "grpc 1.84.0: Bad",

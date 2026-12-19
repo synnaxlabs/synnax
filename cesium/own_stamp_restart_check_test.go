@@ -32,9 +32,13 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 			var (
 				fs      xfs.FS
 				db      *cesium.DB
+				stopRun func()
 				mu      sync.Mutex
 				handled []error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { fs, db = nil, nil })
+			})
 			handle := cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -54,12 +58,15 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
 				)
+				stopRun = StartRun(db.Run)
 				createWithIndex(ctx, db, idx, data, telem.Int64T)
 			})
 			reopen := func(ctx SpecContext) {
 				GinkgoHelper()
+				stopRun()
 				Expect(db.Close(ctx)).To(Succeed())
 				db = openDBOnFS(ctx, fs, handle)
+				stopRun = StartRun(db.Run)
 			}
 			read := func(
 				ctx SpecContext,

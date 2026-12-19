@@ -85,10 +85,10 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 				}
 				stampClock(stamps...)
 				var (
-					fired, fast atomic.Bool
-					otherErr    error
-					caller      any
-					finished    = make(chan struct{})
+					fired    atomic.Bool
+					otherErr error
+					caller   any
+					finished = make(chan struct{})
 				)
 				disconnect := db.OnHistoryChange(
 					func(changeCtx context.Context, _ cesium.HistoryChange) {
@@ -117,10 +117,11 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 								return xerrors.Join(err, o.Close(ctx))
 							}()
 						}()
+						// A commit that waits for the close never finishes, so the spec
+						// fails at its timeout.
 						select {
 						case <-finished:
-							fast.Store(true)
-						case <-time.After(2 * time.Second):
+						case <-changeCtx.Done():
 						}
 					},
 				)
@@ -131,7 +132,11 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 				Expect(clock.Close(ctx)).To(Succeed())
 				Expect(fired.Load()).To(BeTrue())
 				Expect(caller).To(Equal("close"))
-				Eventually(finished).Should(BeClosed())
+				Expect(finished).To(
+					BeClosed(),
+					"the commit in the history handler waited for the close of the "+
+						"last holder",
+				)
 				Expect(otherErr).ToNot(HaveOccurred())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 				values := make([]int64, 0, 6)
@@ -139,12 +144,7 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 					values = append(values, s.Unmarshal[int64]()...)
 				}
 				Expect(values).To(Equal([]int64{1, 2, 3, 5, 8, 9}))
-				Expect(fast.Load()).To(
-					BeTrue(),
-					"the commit in the history handler waited for the close of the "+
-						"last holder",
-				)
-			})
+			}, SpecTimeout(time.Minute))
 		})
 	}
 })

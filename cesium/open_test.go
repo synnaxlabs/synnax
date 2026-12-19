@@ -19,6 +19,7 @@ import (
 	"path"
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 )
@@ -127,6 +129,49 @@ var _ = Describe("Options", func() {
 			"a non-positive chunk size",
 			cesium.WithChunkSize(0),
 			"chunk_size: must be positive",
+		),
+		Entry(
+			"a negative part size",
+			cesium.WithPartSize(-1),
+			"part_size: must be greater than or equal to 0",
+		),
+	)
+
+	DescribeTable(
+		"Should move the sealed segment records of a head to a part at a switch only "+
+			"when they pass the part size",
+		func(ctx SpecContext, size telem.Size, moved bool) {
+			mem := fs.NewMem()
+			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			db := MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(mem), heldIdentity(mem),
+				cesium.WithPointerLog(),
+				cesium.WithClock(clock),
+				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithPartSize(size),
+			))
+			stop := StartRun(db.Run)
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      1,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
+				cesium.ChannelKey(1),
+				telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
+			))).To(Succeed())
+			switchTwice(clock, mem)
+			Expect(mem.Exists("0000000000000001.part")).To(Equal(moved))
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		},
+		Entry("a part size of 1 byte", telem.Size(1), true),
+		Entry(
+			"a part size of zero, which keeps the default of 8 MiB",
+			telem.Size(0),
+			false,
 		),
 	)
 })
@@ -712,7 +757,7 @@ var _ = Describe("Open with channels that a restore set aside", func() {
 		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fsys),
+			cesium.WithFS(fsys), heldIdentity(fsys),
 			cesium.WithInstrumentation(ins),
 		))
 		Expect(db.RetrieveChannel(ctx, key)).Error().
@@ -1019,7 +1064,9 @@ var _ = Describe("Open that fails after a channel opens", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(faulty.OpenFiles()).To(BeZero())
 		broken := failExists{FS: faulty, name: channelKeyToPath(second) + "/meta.json"}
-		Expect(cesium.Open(ctx, "", cesium.WithFS(broken))).Error().
+		Expect(
+			cesium.Open(ctx, "", cesium.WithFS(broken), heldIdentity(faulty)),
+		).Error().
 			To(MatchError(ErrFault))
 		Expect(faulty.OpenFiles()).To(BeZero())
 	})

@@ -22,25 +22,33 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
-// in place. The keys of a metadata, a torn, a missing file, a place, and a truncate
-// fault end in the key of the channel.
+// in place. A channel fault key ends in the channel key. A part fault key ends in the
+// part identity.
 const (
-	removeKey   = "storage_fault/remove"
-	cleanKey    = "storage_fault/clean"
-	deletesKey  = "storage_fault/deletes"
-	metadataKey = "storage_fault/metadata"
-	tornKey     = "storage_fault/torn"
-	missingKey  = "storage_fault/missing_file"
-	placeKey    = "storage_fault/place"
-	truncateKey = "storage_fault/truncate"
-	logSyncKey  = "storage_fault/log_sync"
-	otherKey    = "storage_fault/other"
+	removeKey     = "storage_fault/remove"
+	cleanKey      = "storage_fault/clean"
+	deletesKey    = "storage_fault/deletes"
+	metadataKey   = "storage_fault/metadata"
+	tornKey       = "storage_fault/torn"
+	missingKey    = "storage_fault/missing_file"
+	placeKey      = "storage_fault/place"
+	truncateKey   = "storage_fault/truncate"
+	logSyncKey    = "storage_fault/log_sync"
+	checkpointKey = "storage_fault/checkpoint"
+	partKey       = "storage_fault/part"
+	otherKey      = "storage_fault/other"
+	// The keys of the warnings of a conversion.
+	convertedKey  = "storage_fault/converted"
+	unreadKey     = "storage_fault/unread"
+	movedAsideKey = "storage_fault/moved_aside"
 )
 
 // retryInterval is the wait before Run raises again the statuses of a pass whose write
@@ -54,17 +62,20 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, and for each channel of a metadata, torn, missing
-// file, place, or truncate fault. A repeat updates its status in place. It logs each
-// error, and it raises the statuses once Bind gives it the status service. A Reporter
-// is safe for concurrent use.
+// status for each kind of fault, for each channel of a metadata, torn, missing file,
+// place, or truncate fault, and for each part of a part fault. A repeat updates its
+// status in place. Clear deletes the status of a fault that cleared. A Reporter logs
+// each error and raises the statuses once Bind gives it the status service. It is safe
+// for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
 	mu   struct {
 		sync.Mutex
 		// pending holds the latest status of each key that Run has not raised.
-		pending  map[string]status.Status[any]
+		pending map[string]status.Status[any]
+		// cleared holds the keys of the statuses that Run has not deleted.
+		cleared  set.Set[string]
 		db       *gorp.DB
 		statuses *status.Service
 	}
@@ -74,16 +85,43 @@ type Reporter struct {
 func New(cfg Config) *Reporter {
 	r := &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
 	r.mu.pending = make(map[string]status.Status[any])
+	r.mu.cleared = make(set.Set[string])
 	return r
 }
 
 // Handle logs err and queues its status for Run. It never blocks, so it can be the
 // error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
-	r.ins.L.Error("survived a storage fault", zap.Error(err))
 	st := build(err)
+	if st.Variant == status.VariantWarning {
+		r.ins.L.Warn("raised a storage warning", zap.Error(err))
+	} else {
+		r.ins.L.Error("survived a storage fault", zap.Error(err))
+	}
 	r.mu.Lock()
 	r.mu.pending[st.Key] = st
+	r.mu.cleared.Remove(st.Key)
+	r.mu.Unlock()
+	r.signal()
+}
+
+// Clear queues for Run the delete of the status of the kind of fault that marker names,
+// such as cesium.ErrCheckpointFailed, which cleared. It deletes nothing for a marker of
+// no known kind. It never blocks, so it can be the clear handler of the storage layer.
+func (r *Reporter) Clear(marker error) {
+	key := build(marker).Key
+	if key == otherKey {
+		r.ins.L.DPanic("cleared a storage fault of no known kind", zap.Error(marker))
+		return
+	}
+	// The clear at the first checkpoint of a start can come with no fault before it.
+	r.ins.L.Info(
+		"clearing the status of a storage fault, if one is raised",
+		zap.String("status", key),
+	)
+	r.mu.Lock()
+	delete(r.mu.pending, key)
+	r.mu.cleared.Add(key)
 	r.mu.Unlock()
 	r.signal()
 }
@@ -104,12 +142,14 @@ func (r *Reporter) signal() {
 	}
 }
 
-// Run raises the status of each queued error once r is bound, until ctx ends. Storage
-// reports a failed removal, a failed clean, damaged deletes, a skipped channel, a
-// failed place, and a failed truncation again at each open while they last, so in its
-// first pass after Bind, Run also deletes each status of those kinds that this start
-// did not report. A status of any other kind, such as torn domains or a missing file,
-// stays until a person deletes it. A pass whose write fails keeps its statuses and runs
+// Run raises the status of each queued error and deletes each cleared status once r is
+// bound, until ctx ends. Storage reports a failed removal, a failed clean, damaged
+// deletes, a skipped channel, a failed place, a failed truncation, an undo that loses
+// telemetry, and files that an undo moved aside again at each open while they last, so
+// in its first pass after Bind, Run also deletes each status of those kinds that this
+// start did not report. A status of any other kind stays until Clear, as for a failed
+// checkpoint, or until a person deletes it, as for torn domains, a missing file, or old
+// files that a conversion left unread. A pass whose write fails keeps its work and runs
 // again after retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
@@ -126,9 +166,10 @@ func (r *Reporter) Run(ctx context.Context) error {
 		retry = nil
 		r.mu.Lock()
 		db, statuses := r.mu.db, r.mu.statuses
-		pending := r.mu.pending
+		pending, gone := r.mu.pending, r.mu.cleared
 		if statuses != nil {
 			r.mu.pending = make(map[string]status.Status[any], len(pending))
+			r.mu.cleared = make(set.Set[string])
 		}
 		r.mu.Unlock()
 		if statuses == nil {
@@ -138,6 +179,11 @@ func (r *Reporter) Run(ctx context.Context) error {
 			w := statuses.NewWriter(tx)
 			if !cleared {
 				if err := clearStale(ctx, tx, w, pending); err != nil {
+					return err
+				}
+			}
+			if len(gone) > 0 {
+				if err := w.Delete(ctx, gone.Slice()...); err != nil {
 					return err
 				}
 			}
@@ -152,7 +198,7 @@ func (r *Reporter) Run(ctx context.Context) error {
 				"failed to raise the statuses of storage faults",
 				zap.Error(err),
 			)
-			r.requeue(pending)
+			r.requeue(pending, gone)
 			retry = time.After(retryInterval)
 			continue
 		}
@@ -160,14 +206,23 @@ func (r *Reporter) Run(ctx context.Context) error {
 	}
 }
 
-// requeue puts the statuses of a pass whose write failed back for the next pass, under
-// any newer status of the same key.
-func (r *Reporter) requeue(pending map[string]status.Status[any]) {
+// requeue puts the statuses and the cleared keys of a pass whose write failed back for
+// the next pass, under any newer status or clear of the same key.
+func (r *Reporter) requeue(
+	pending map[string]status.Status[any],
+	cleared set.Set[string],
+) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key, st := range pending {
-		if _, newer := r.mu.pending[key]; !newer {
+		_, newer := r.mu.pending[key]
+		if !newer && !r.mu.cleared.Contains(key) {
 			r.mu.pending[key] = st
+		}
+	}
+	for key := range cleared {
+		if _, newer := r.mu.pending[key]; !newer {
+			r.mu.cleared.Add(key)
 		}
 	}
 }
@@ -219,12 +274,39 @@ func build(err error) status.Status[any] {
 		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
+	case errors.Is(err, cesium.ErrCheckpointFailed):
+		st.Key, st.Message = checkpointKey, "Checkpointing stopped"
+		st.Description = fmt.Sprintf(
+			"Storage failed to write a checkpoint of its log. Writes and reads go "+
+				"on, and the logs grow. Once the store holds 16 logs, the log stops "+
+				"switching, and writes fail when that last log fills. Check the free "+
+				"space and the health of the disk that holds the storage directory. "+
+				"A later checkpoint that succeeds clears this status. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrLogSyncFailed):
 		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
 		st.Description = fmt.Sprintf(
 			"Storage failed to sync its log. From then until the next restart of the "+
 				"Core, each write failed. Fix the storage, then restart the Core if it "+
 				"has not restarted since. %s",
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrPartReadFailed):
+		partErr, _ := errors.AsType[cesium.PartError](err)
+		id := strconv.FormatUint(partErr.ID, 10)
+		st.Key = partKey + "/" + id
+		st.Message = "Failed to read a storage part"
+		st.Description = fmt.Sprintf(
+			"The Core works, but storage could not read part %s of its checkpoints, "+
+				"which holds samples from %s to %s. A read of a channel with samples "+
+				"in or around the part can fail, whatever its time range. The samples "+
+				"stay on disk. Each log switch tries the part again, and keeps the "+
+				"deletes of its samples until a read passes. Check the disk. This "+
+				"status stays until you delete it. %s",
+			id,
+			partErr.TimeRange.Start,
+			partErr.TimeRange.End,
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrMetaInvalid):
@@ -276,6 +358,35 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	case errors.Is(err, storage.ErrConverted):
+		st.Key, st.Variant = convertedKey, status.VariantWarning
+		st.Message = "An undo loses the telemetry of the new storage layout"
+		st.Description = "An update converted the telemetry files to a new storage " +
+			"layout. The next undo goes back to the old files, so it loses the " +
+			"telemetry written after that update, and keeps the new files with the " +
+			"suffix .undone. This status clears after the next update."
+	case errors.Is(err, storage.ErrUnread):
+		st.Key, st.Variant = unreadKey, status.VariantWarning
+		st.Message = "Skipped old telemetry files that could not be read"
+		st.Description = fmt.Sprintf(
+			"The conversion could not read some old telemetry files, so their "+
+				"samples are not in the new storage layout. Keep the files to read "+
+				"them with the Core version that wrote them, or delete them by hand "+
+				"once you no longer need that telemetry, then delete this status. %s",
+			err.Error(),
+		)
+	case errors.Is(err, storage.ErrMovedAside):
+		st.Key, st.Variant = movedAsideKey, status.VariantWarning
+		st.Message = "Found telemetry files that an undo moved aside"
+		st.Description = fmt.Sprintf(
+			"An undo of an update that converted the telemetry files moved the files "+
+				"of the new storage layout aside, and no Core reads them. They hold the "+
+				"telemetry written between that update and its undo. Once you no "+
+				"longer need that telemetry, delete them by hand from the Cesium "+
+				"directory and from each channel directory in it. This status clears "+
+				"once they are gone. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrTruncateFailed):
 		key := channelKey(err)
 		st.Key = truncateKey + "/" + key
@@ -297,6 +408,8 @@ func isCondition(key string) bool {
 	return key == removeKey ||
 		key == cleanKey ||
 		key == deletesKey ||
+		key == convertedKey ||
+		key == movedAsideKey ||
 		strings.HasPrefix(key, metadataKey+"/") ||
 		strings.HasPrefix(key, placeKey+"/") ||
 		strings.HasPrefix(key, truncateKey+"/")

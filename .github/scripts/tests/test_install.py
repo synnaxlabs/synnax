@@ -58,7 +58,7 @@ case "$*" in
         echo "$2" > "$FAKE_DIR/parameters"
         echo command-1
         ;;
-    *"--query Status"*) echo Success ;;
+    *"--query [Status, StatusDetails]"*) echo Success ;;
     *) echo "host output" ;;
 esac
 """
@@ -138,3 +138,8 @@ class TestInstall:
             "/usr/local/bin/preview mark 1 none 0",
             "/usr/local/bin/preview down 1",
         ]
+
+    def test_should_restart_the_agent_last_and_later(self, sent: str) -> None:
+        assert sent.splitlines()[-1] == (
+            "systemd-run --on-active=10 systemctl restart amazon-ssm-agent > /dev/null"
+        )

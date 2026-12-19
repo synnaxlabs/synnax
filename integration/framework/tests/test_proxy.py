@@ -153,14 +153,35 @@ class TestSeverableProxy:
             assert target.received == [b"ping"]
 
     def test_should_drop_a_link_whose_target_refuses(self) -> None:
+        # The proxy takes its port before the target port is freed, so the OS cannot
+        # give the proxy the target port. A proxy that dials itself never drops a link.
+        proxy = SeverableProxy(target_host="127.0.0.1", target_port=0)
         with socket.create_server(("127.0.0.1", 0)) as closed:
-            port = int(closed.getsockname()[1])
-        proxy = SeverableProxy(target_host="127.0.0.1", target_port=port)
+            proxy.target_port = int(closed.getsockname()[1])
         try:
             with _connect(proxy) as conn:
                 _expect_closed(conn)
         finally:
             proxy.close()
+
+    def test_should_stop_every_thread_when_closed(self) -> None:
+        """Should leave no thread behind once close returns."""
+        # A listener with no accept thread completes connects from its backlog, so
+        # the proxy is the only code here that starts threads.
+        with socket.create_server(("127.0.0.1", 0)) as target:
+            baseline = threading.active_count()
+            proxy = SeverableProxy(
+                target_host="127.0.0.1", target_port=target.getsockname()[1]
+            )
+            conns = [_connect(proxy) for _ in range(3)]
+            proxy.stall()
+            conns.append(_connect(proxy))
+            for conn in conns:
+                conn.sendall(b"ping")
+            proxy.close()
+            assert threading.active_count() == baseline
+            for conn in conns:
+                conn.close()
 
     def test_should_drop_a_link_held_by_a_stall_when_severed(
         self, proxy: SeverableProxy, target: Target

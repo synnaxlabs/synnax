@@ -32,6 +32,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		idx, d, y, z cesium.ChannelKey
 	)
 	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
+	BeforeEach(func() {
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
 		y, z = GenerateChannelKey(), GenerateChannelKey()
 	})
@@ -116,6 +119,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 
 	Context("Writers of a channel without its index", func() {
 		var a, b *cesium.Writer
+		BeforeEach(func() {
+			DeferCleanup(func() { a, b = nil, nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			db = mustOpenDBOnFS(ctx, fs.NewMem())
 			create(ctx)
@@ -182,6 +188,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			a, b *cesium.Writer
 			errs chan error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { a, b, errs = nil, nil, nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			errs = make(chan error, 4)
 			db = mustOpenDBOnFS(
@@ -404,6 +413,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 
 	Context("Writers that take turns on a channel without its index", func() {
 		var a, b *cesium.Writer
+		BeforeEach(func() {
+			DeferCleanup(func() { a, b = nil, nil })
+		})
 		skipAll := func(cesium.ChannelKey) bool { return true }
 		BeforeEach(func(ctx SpecContext) {
 			db = mustOpenDBOnFS(ctx, fs.NewMem())
