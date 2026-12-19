@@ -37,6 +37,17 @@ synnax::can::bus::Bus bus() {
     return b;
 }
 
+/// @returns a SocketCAN interface named name, with product when it has one.
+Interface socketcan(
+    const std::string &name,
+    const std::optional<std::string> &product = std::nullopt
+) {
+    return Interface{
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = name},
+        .product = product,
+    };
+}
+
 /// @brief Expected is the text of a status, and its state.
 struct Expected {
     std::string state;
@@ -58,7 +69,7 @@ TEST(BusStatus, NamesBus) {
     const auto b = bus();
     for (const auto &s: {
              open_status(b, ErrorState::ACTIVE, std::nullopt, x::errors::NIL),
-             failed_status(b, MISSING_ERROR),
+             failed_status(b, MISSING_ERROR, {}),
              closed_status(b),
          }) {
         EXPECT_EQ(s.name, "engine");
@@ -162,20 +173,48 @@ TEST(BusStatus, DescribesRefusedRestart) {
 }
 
 /// @brief it should warn of an adapter that the host does not have, with the error of
-/// the open.
+/// the open and the interfaces that the backend finds.
 TEST(BusStatus, DescribesMissingAdapter) {
     const x::errors::Error err(MISSING_ERROR, "There is no can0.");
-    const auto s = failed_status(bus(), err);
+    const auto s = failed_status(
+        bus(),
+        err,
+        {{socketcan("can1", "PCAN-USB FD"), socketcan("vcan0")}, x::errors::NIL}
+    );
     expect_status(
         s,
         {
             .state = synnax::can::bus::STATE_ADAPTER_MISSING,
             .variant = synnax::status::VARIANT_WARNING,
             .message = "Adapter not found",
-            .description = "There is no can0.",
+            .description = "There is no can0. The Driver finds these CAN interfaces: "
+                           "can1 (PCAN-USB FD), vcan0.",
         }
     );
     EXPECT_FALSE(s.details.connected);
+}
+
+/// @brief it should say that the Driver finds no interfaces on a host with none.
+TEST(BusStatus, DescribesMissingAdapterOnHostWithNoInterfaces) {
+    const x::errors::Error err(MISSING_ERROR, "There is no can0.");
+    EXPECT_EQ(
+        failed_status(bus(), err, {}).description,
+        "There is no can0. The Driver finds no CAN interfaces."
+    );
+}
+
+/// @brief it should say why the Driver cannot list the interfaces of its host.
+TEST(BusStatus, DescribesMissingAdapterWhenListFails) {
+    const x::errors::Error err(MISSING_ERROR, "There is no can0.");
+    const x::errors::Error list_err(
+        transport::CRITICAL_ERROR,
+        "failed to list the network interfaces: Permission denied"
+    );
+    EXPECT_EQ(
+        failed_status(bus(), err, {{}, list_err}).description,
+        "There is no can0. The Driver cannot list the CAN interfaces of its host: "
+        "failed to list the network interfaces: Permission denied."
+    );
 }
 
 /// @brief it should warn of an adapter that the host has and the Driver cannot open,
@@ -183,7 +222,11 @@ TEST(BusStatus, DescribesMissingAdapter) {
 TEST(BusStatus, DescribesAdapterThatDoesNotOpen) {
     for (const auto &type: {transport::UNREACHABLE_ERROR, transport::CONFIG_ERROR})
         expect_status(
-            failed_status(bus(), x::errors::Error(type, "can0 is down.")),
+            failed_status(
+                bus(),
+                x::errors::Error(type, "can0 is down."),
+                {{socketcan("can0")}, x::errors::NIL}
+            ),
             {
                 .state = synnax::can::bus::STATE_CLOSED,
                 .variant = synnax::status::VARIANT_WARNING,

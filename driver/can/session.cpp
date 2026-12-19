@@ -341,7 +341,9 @@ void Session::failed(const x::errors::Error &err) {
             sub->cv.notify_all();
     }
     this->cv.notify_all();
-    this->describe(failed_status(this->bus, err));
+    std::pair<std::vector<Interface>, x::errors::Error> found;
+    if (err.matches(MISSING_ERROR)) found = this->cfg.backend->list();
+    this->describe(failed_status(this->bus, err, found));
     this->reporter.update(this->status);
 }
 
