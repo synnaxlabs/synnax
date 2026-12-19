@@ -302,6 +302,47 @@ var _ = Describe("Writers timed by a source", func() {
 			}, []int64{1, 2, 3, 4, 5, 6}),
 	)
 
+	It("Should move to the new clock at once, even when an open writer of the old "+
+		"clock can still stamp the gap", func(ctx SpecContext) {
+		s := pending(ctx, true, 10, 11)
+		Expect(s.Sync(ctx)).To(Succeed())
+		writePicked(ctx, 13, 14)
+		w := openTimeOf(ctx, 10, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3), nil))
+		stamp(ctx, s, idx, 12)
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(13) + 1))
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+		Expect(stored[0].TimeRange).To(Equal(sec(10).Range(sec(11) + 1)))
+		Expect(stored[1]).To(MatchSeriesDataV[int64](3))
+		Expect(stored[1].TimeRange).To(Equal(sec(13).Range(sec(13) + 1)))
+		Expect(reports).ToNot(Receive())
+	})
+
+	It("Should hold the samples on a clock that the frame moved to while an open "+
+		"writer of the source there can still stamp the time before its next stretch",
+		func(ctx SpecContext) {
+			writePicked(ctx, 10, 11)
+			s := pending(ctx, true, 12, 13)
+			Expect(s.Sync(ctx)).To(Succeed())
+			writeSource(ctx, 15, 16)
+			w := openTimeOf(ctx, 10, a)
+			MustSucceed2(
+				w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3, 4, 5), nil),
+			)
+			stamp(ctx, s, idx, 14)
+			Expect(s.Close(ctx)).To(Succeed())
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(14) + 1))
+			Expect(w.Close(ctx)).To(Succeed())
+			stored := telem.NewMultiSeries(read(ctx, a))
+			Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
+			Expect(stored.TimeRange()).To(Equal(sec(10).Range(sec(14) + 1)))
+			Expect(reports).ToNot(Receive())
+		})
+
 	DescribeTable("Should commit the samples on the clock that the source leaves in a "+
 		"write that skips each key", func(ctx SpecContext, unstored bool) {
 		writeSource(ctx, 10, 11)

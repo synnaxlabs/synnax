@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -101,38 +100,36 @@ func createClock(
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false, alamos.Instrumentation{}, opts...)
+	return openTestDB(ctx, fsys, false, opts...)
 }
 
 // mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
 func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, true, alamos.Instrumentation{})
+	return openTestDB(ctx, fsys, true)
 }
 
 func openTestDB(
 	ctx context.Context,
 	fsys fs.FS,
 	pointerLog bool,
-	ins alamos.Instrumentation,
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fsys, pointerLog, ins, newTestRelay(10_000), extra...)
+	return openTestDBOn(ctx, fsys, pointerLog, newTestRelay(10_000), extra...)
 }
 
 // mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
 // frames through r, which a spec can hook and stop.
 func mustOpenRelayDB(ctx context.Context, pointerLog bool, r *testRelay) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{}, r)
+	return openTestDBOn(ctx, fs.NewMem(), pointerLog, r)
 }
 
 func openTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
 	pointerLog bool,
-	ins alamos.Instrumentation,
 	r *testRelay,
 	extra ...cesium.Option,
 ) *testDB {
@@ -153,7 +150,6 @@ func openTestDBOn(
 		RelayStopped:      r.stopped,
 		Clock:             xtime.Real,
 		PointerLogEnabled: new(pointerLog),
-		Instrumentation:   ins,
 	}))
 	tdb := &testDB{
 		DB:      db,
