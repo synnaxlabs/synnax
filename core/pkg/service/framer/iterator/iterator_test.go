@@ -289,7 +289,75 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				idxData telem.MultiSeries
 				dataCh1 *channel.Channel
 				dataCh2 *channel.Channel
+				// stretches holds the alignment of each stretch of indexCh.
+				stretches []telem.Alignment
 			)
+			createIndexed := func(
+				ctx SpecContext,
+				indexName, dataName string,
+			) []channel.Key {
+				GinkgoHelper()
+				idx := &channel.Channel{
+					Name:     indexName,
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, idx)
+				data := &channel.Channel{
+					Name:       dataName,
+					DataType:   telem.Float32T,
+					LocalIndex: idx.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, data)
+				return []channel.Key{idx.Key(), data.Key()}
+			}
+			writeSession := func(
+				ctx SpecContext,
+				keys []channel.Key,
+				start telem.TimeStamp,
+				series ...telem.Series,
+			) {
+				GinkgoHelper()
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            start,
+					Keys:             keys,
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			// readStretches reads the index channel idx and returns the alignment of
+			// each of its stretches. Each stretch starts at sample index 0, and its
+			// domain number is above the one of the stretch before it.
+			readStretches := func(
+				ctx SpecContext,
+				idx channel.Key,
+				count int,
+			) []telem.Alignment {
+				GinkgoHelper()
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{idx},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+				series := iter.Value().Get(idx).Series
+				Expect(series).To(HaveLen(count))
+				alignments := make([]telem.Alignment, count)
+				for i, s := range series {
+					Expect(s.Alignment.SampleIndex()).To(BeZero())
+					if i > 0 {
+						Expect(s.Alignment.DomainIndex()).To(
+							BeNumerically(">", alignments[i-1].DomainIndex()),
+						)
+					}
+					alignments[i] = s.Alignment
+				}
+				Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+				Expect(iter.Close()).To(Succeed())
+				return alignments
+			}
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
 				indexCh = &channel.Channel{
@@ -319,7 +387,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}))
 				idxData = telem.MultiSeries{Series: []telem.Series{
 					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
-					telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10),
+					telem.NewSeriesSecondsTSV(8, 9, 10, 11, 12),
 				}}
 				fr := frame.NewMulti(
 					keys,
@@ -332,7 +400,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(w.Write(fr)).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 				w = MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start:            telem.SecondTS * 6,
+					Start:            telem.SecondTS * 8,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
 					ControlSubject:   testSubject,
@@ -347,13 +415,29 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				)
 				Expect(w.Write(fr)).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
+				stretches = readStretches(ctx, indexCh.Key(), 2)
 			})
 
 			It("Should correctly calculate output values", func(ctx SpecContext) {
+				keys := createIndexed(ctx, "continued_time", "continued_sensor")
+				writeSession(
+					ctx,
+					keys,
+					telem.SecondTS,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5),
+				)
+				writeSession(
+					ctx,
+					keys,
+					telem.SecondTS*6,
+					telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10),
+					telem.NewSeriesV[float32](6, 7, 8, 9, 10),
+				)
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "output",
 					DataType:   telem.Float32T,
-					Expression: "return sensor_1",
+					Expression: "return continued_sensor",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   []channel.Key{calculation.Key(), calculation.Index()},
@@ -362,20 +446,66 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				v := iter.Value().Get(calculation.Key())
-				Expect(v.Series).To(HaveLen(2))
-				Expect(v.Series[0]).To(MatchSeriesDataV[float32](1, 2, 3, 4, 5))
-				Expect(v.Series[0].Alignment).To(Equal(telem.NewAlignment(0, 0)))
-				Expect(v.Series[1]).To(MatchSeriesDataV[float32](6, 7, 8, 9, 10))
-				Expect(v.Series[1].Alignment).To(Equal(telem.NewAlignment(1, 0)))
-				v = iter.Value().Get(calculation.Index())
-				Expect(v.Series).To(HaveLen(2))
-				Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
-				Expect(v.Series[0].Alignment).To(Equal(telem.NewAlignment(0, 0)))
-				Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
-				Expect(v.Series[1].Alignment).To(Equal(telem.NewAlignment(1, 0)))
+				Expect(v.Series).To(HaveLen(1))
+				Expect(v.Series[0]).
+					To(MatchSeriesDataV[float32](1, 2, 3, 4, 5, 6, 7, 8, 9, 10))
+				Expect(v.Series[0].Alignment.SampleIndex()).To(BeZero())
+				stamps := iter.Value().Get(calculation.Index())
+				Expect(stamps.Series).To(HaveLen(1))
+				Expect(stamps.Series[0]).To(MatchSeriesData(
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+				))
+				Expect(stamps.Series[0].Alignment).To(Equal(v.Series[0].Alignment))
 				Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 				Expect(iter.Close()).To(Succeed())
 			})
+
+			It(
+				"Should calculate a series for each session when the second session starts "+
+					"1.5 steps or more after the first ends",
+				func(ctx SpecContext) {
+					keys := createIndexed(ctx, "gap_time", "gap_sensor")
+					writeSession(
+						ctx,
+						keys,
+						telem.SecondTS,
+						telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+						telem.NewSeriesV[float32](1, 2, 3, 4, 5),
+					)
+					writeSession(
+						ctx,
+						keys,
+						telem.SecondTS*15/2,
+						telem.NewSeriesV(
+							telem.SecondTS*15/2,
+							telem.SecondTS*17/2,
+							telem.SecondTS*19/2,
+						),
+						telem.NewSeriesV[float32](6, 7, 8),
+					)
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name:       "gap_output",
+							DataType:   telem.Float32T,
+							Expression: "return gap_sensor",
+						}),
+					)
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{calculation.Key()},
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					v := iter.Value().Get(calculation.Key())
+					Expect(v.Series).To(HaveLen(2))
+					Expect(v.Series[0]).To(MatchSeriesDataV[float32](1, 2, 3, 4, 5))
+					Expect(v.Series[1]).To(MatchSeriesDataV[float32](6, 7, 8))
+					Expect(v.Series[1].Alignment.DomainIndex()).
+						To(BeNumerically(">", v.Series[0].Alignment.DomainIndex()))
+					Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+					Expect(iter.Close()).To(Succeed())
+				},
+			)
 
 			DescribeTable(
 				"Should exit on cancel when nothing reads its responses",
@@ -486,24 +616,24 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](12, 14, 16, 18, 20))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(stretches[0]))
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](22, 24, 26, 28, 30))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(stretches[1]))
 
 						v = iter.Value().Get(calcC.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(stretches[0]))
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(stretches[1]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -561,24 +691,24 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](21, 27, 33, 39, 45))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(stretches[0]))
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](51, 57, 63, 69, 75))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(stretches[1]))
 
 						v = iter.Value().Get(calcD.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(stretches[0]))
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(stretches[1]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -642,25 +772,25 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](16, 22, 28, 34, 40))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(stretches[0]))
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](46, 52, 58, 64, 70))
 						// E takes the alignment of its primary input.
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(stretches[1]))
 
 						v = iter.Value().Get(calcE.Index())
 						Expect(v.Series).To(HaveLen(2))
 						Expect(v.Series[0]).To(MatchSeriesData(idxData.Series[0]))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(stretches[0]))
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(stretches[1]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -790,6 +920,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					threeDomainIndexCh *channel.Channel
 					threeDomainDataCh  *channel.Channel
 					threeDomainIdxData telem.MultiSeries
+					// threeDomainStretches holds the alignment of each stretch of
+					// threeDomainIndexCh.
+					threeDomainStretches []telem.Alignment
 				)
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
@@ -866,6 +999,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					)
 					Expect(w.Write(fr)).To(BeTrue())
 					Expect(w.Close()).To(Succeed())
+					threeDomainStretches = readStretches(
+						ctx,
+						threeDomainIndexCh.Key(),
+						3,
+					)
 				})
 
 				It(
@@ -895,32 +1033,32 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(v.Series[0]).To(MatchSeriesDataV[float32](2, 4))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 
 						// Domain 1: sensor = [5, 6], calc = [10, 12]
 						Expect(v.Series[1]).To(MatchSeriesDataV[float32](10, 12))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 
 						// Domain 2: sensor = [10, 11], calc = [20, 22]
 						Expect(v.Series[2]).To(MatchSeriesDataV[float32](20, 22))
 						Expect(
 							v.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						// Verify index alignments match
 						idxV := iter.Value().Get(calc.Index())
 						Expect(idxV.Series).To(HaveLen(3))
 						Expect(
 							idxV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							idxV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							idxV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -964,30 +1102,30 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(v.Series[0]).To(MatchSeriesDataV[float32](12, 14))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 
 						Expect(v.Series[1]).To(MatchSeriesDataV[float32](20, 22))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 
 						Expect(v.Series[2]).To(MatchSeriesDataV[float32](30, 32))
 						Expect(
 							v.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						// Verify index alignments match
 						idxV := iter.Value().Get(calcC.Index())
 						Expect(idxV.Series).To(HaveLen(3))
 						Expect(
 							idxV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							idxV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							idxV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -1040,7 +1178,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(v.Series[0]).To(MatchSeriesDataV[float32](16, 22))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 
 						Expect(v.Series[1]).To(MatchSeriesDataV[float32](40, 46))
 						// Note: Diamond pattern may cause alignment increment
@@ -1087,19 +1225,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](1, 2))
 						Expect(
 							concreteV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							concreteV.Series[1],
 						).To(MatchSeriesDataV[float32](5, 6))
 						Expect(
 							concreteV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							concreteV.Series[2],
 						).To(MatchSeriesDataV[float32](10, 11))
 						Expect(
 							concreteV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						// Verify calculated channel
 						calcV := iter.Value().Get(calcMixed.Key())
@@ -1109,19 +1247,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](3, 6))
 						Expect(
 							calcV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							calcV.Series[1],
 						).To(MatchSeriesDataV[float32](15, 18))
 						Expect(
 							calcV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							calcV.Series[2],
 						).To(MatchSeriesDataV[float32](30, 33))
 						Expect(
 							calcV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -1180,6 +1318,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							},
 						))).To(BeTrue())
 						Expect(w.Close()).To(Succeed())
+						gapStretches := readStretches(ctx, gapIndexCh.Key(), 2)
 
 						calc := MustSucceed(
 							creator.Create(ctx, calctestutil.Calculation{
@@ -1206,7 +1345,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](101, 102, 103))
 						Expect(
 							v.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(gapStretches[0]))
 
 						// Domain 1
 						Expect(
@@ -1214,7 +1353,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](1100, 1101, 1102))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(gapStretches[1]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -1269,19 +1408,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](2, 4))
 						Expect(
 							doubleV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							doubleV.Series[1],
 						).To(MatchSeriesDataV[float32](10, 12))
 						Expect(
 							doubleV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							doubleV.Series[2],
 						).To(MatchSeriesDataV[float32](20, 22))
 						Expect(
 							doubleV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						// Verify calcSquare: sensor * sensor
 						squareV := iter.Value().Get(calcSquare.Key())
@@ -1291,19 +1430,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](1, 4))
 						Expect(
 							squareV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							squareV.Series[1],
 						).To(MatchSeriesDataV[float32](25, 36))
 						Expect(
 							squareV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							squareV.Series[2],
 						).To(MatchSeriesDataV[float32](100, 121))
 						Expect(
 							squareV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						// Verify calcPlusTen: sensor + 10
 						plusTenV := iter.Value().Get(calcPlusTen.Key())
@@ -1313,19 +1452,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(MatchSeriesDataV[float32](11, 12))
 						Expect(
 							plusTenV.Series[0].Alignment,
-						).To(Equal(telem.NewAlignment(0, 0)))
+						).To(Equal(threeDomainStretches[0]))
 						Expect(
 							plusTenV.Series[1],
 						).To(MatchSeriesDataV[float32](15, 16))
 						Expect(
 							plusTenV.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(1, 0)))
+						).To(Equal(threeDomainStretches[1]))
 						Expect(
 							plusTenV.Series[2],
 						).To(MatchSeriesDataV[float32](20, 21))
 						Expect(
 							plusTenV.Series[2].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(threeDomainStretches[2]))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -3033,9 +3172,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
 				keys := []channel.Key{index.Key(), sensor.Key()}
+				// The second half starts 1.75 steps after the first ends, so it
+				// starts a new stretch.
 				stamps := make([]telem.TimeStamp, 100)
 				for i := range stamps {
 					stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					if i >= 50 {
+						stamps[i] += 750 * telem.MillisecondTS
+					}
 				}
 				all := ramp(1)
 				for _, half := range [][2]int{{0, 50}, {50, 100}} {
