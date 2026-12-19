@@ -1203,6 +1203,94 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
+				"Should write every data channel of a stamp when control moves while "+
+					"a writer takes the clock",
+				func(ctx SpecContext) {
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					// More data channels widen the window between the reads of control
+					// of the keys of the clock.
+					extra := make([]channel.Channel, 31)
+					for i := range extra {
+						extra[i] = channel.Channel{
+							Name:       "shared_data_" + strconv.Itoa(i),
+							DataType:   telem.Int64T,
+							LocalIndex: idx.LocalKey,
+						}
+					}
+					keys = append(
+						keys,
+						channel.KeysFromChannels(
+							MustSucceed(host.CreateChannels(ctx, extra)),
+						)...,
+					)
+					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
+					var (
+						mu    sync.Mutex
+						stamp = 10 * telem.SecondTS
+						wg    sync.WaitGroup
+						done  = make(chan struct{})
+					)
+					writeNext := func(w *writer.Writer) {
+						GinkgoHelper()
+						mu.Lock()
+						defer mu.Unlock()
+						stamp += telem.SecondTS
+						series := make([]telem.Series, len(keys))
+						series[0] = telem.NewSeriesV(stamp)
+						for i := 1; i < len(series); i++ {
+							series[i] = telem.NewSeriesV(int64(stamp))
+						}
+						MustSucceed(w.Write(frame.NewMulti(keys, series)))
+						MustSucceed2(w.Commit())
+					}
+					setAuthority := func(authority control.Authority) {
+						GinkgoHelper()
+						Expect(high.SetAuthority(writer.Config{
+							Authorities: []control.Authority{authority},
+						})).To(Succeed())
+					}
+					// low writes until high is done. high gives control to low and
+					// takes it back between its writes, so control moves while low
+					// takes the clock from high.
+					wg.Go(func() {
+						defer GinkgoRecover()
+						for {
+							select {
+							case <-done:
+								return
+							default:
+								writeNext(low)
+							}
+						}
+					})
+					wg.Go(func() {
+						defer GinkgoRecover()
+						defer close(done)
+						for range 200 {
+							writeNext(high)
+							setAuthority(0)
+							setAuthority(3)
+						}
+					})
+					wg.Wait()
+					Expect(high.Close()).To(Succeed())
+					Expect(low.Close()).To(Succeed())
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					fr := iter.Value()
+					Expect(iter.Close()).To(Succeed())
+					n := fr.Get(idx.Key()).Len()
+					Expect(n).To(BeNumerically(">", 0))
+					for _, key := range keys[1:] {
+						Expect(fr.Get(key).Len()).To(Equal(n), "channel %v", key)
+					}
+				},
+			)
+			It(
 				"Should commit the samples of the last holder of a clock first, "+
 					"at the first write of the next holder",
 				func(ctx SpecContext) {
