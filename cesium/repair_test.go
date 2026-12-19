@@ -328,9 +328,9 @@ var _ = Describe("Repair", func() {
 	const extra = 3 * segment.BlockSize / 2
 	dense := func(s ...int64) []int64 {
 		ns := seconds(s...)
-		out := make([]int64, extra/8+1)
-		for i := range out {
-			out[i] = ns[0] + int64(i)*int64(i)
+		out := make([]int64, 0, extra/8+len(ns))
+		for i := range int64(extra/8 + 1) {
+			out = append(out, ns[0]+i*i)
 		}
 		return append(out, ns[1:]...)
 	}
@@ -683,7 +683,7 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Removed).To(HaveLen(1))
 			Expect(rep.Removed[0].Filename()).To(Equal(missing))
-			var names []string
+			names := make([]string, 0, len(rep.Untimed))
 			for _, r := range rep.Untimed {
 				names = append(names, r.Filename())
 				Expect(r.Samples).To(Equal(int64(10)))

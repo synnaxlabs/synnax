@@ -916,23 +916,24 @@ func (rp *repairer) clockStamps(
 
 // checkStamps reads n stamps starting at the raw byte offset start. A copy of the
 // clock can hold progressions, whose encoded length does not bound that offset.
-func (c span) checkStamps(
+func (s span) checkStamps(
 	f io.ReaderAt,
 	com segment.Committed,
 	start, n int64,
 ) (first, last telem.TimeStamp, rising bool, err error) {
 	rd := segment.NewReader(nil)
 	buf := make([]byte, min(n*stampDensity, segment.BlockSize))
-	prev := c.prev
+	prev := s.prev
 	for i := int64(0); i < n; {
 		b := buf[:min(int64(len(buf)), (n-i)*stampDensity)]
 		off := start + i*stampDensity
-		if com.Version == segment.ProgressionVersion {
+		switch {
+		case com.Version == segment.ProgressionVersion:
 			err = rd.Stamps(f, com, b, off/stampDensity)
-		} else if off+int64(len(b)) > com.Length {
+		case off+int64(len(b)) > com.Length:
 			return 0, 0, false, errors.Wrapf(io.ErrUnexpectedEOF,
 				"read of %d bytes at %d, past %d", len(b), off, com.Length)
-		} else {
+		default:
 			err = com.ReadStored(f, b, off)
 		}
 		if err != nil {
@@ -950,7 +951,7 @@ func (c span) checkStamps(
 			i++
 		}
 	}
-	return first, prev, prev < c.next, nil
+	return first, prev, prev < s.next, nil
 }
 
 // endOf returns the end of the first n samples of s.

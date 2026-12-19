@@ -330,13 +330,18 @@ func openRepair(o *options) (*repairer, error) {
 	if err = rp.putBack(snapshot, cfg.Parts); err != nil {
 		return nil, err
 	}
+	return rp, rp.unindex(snapshot)
+}
+
+// unindex gives the repair an owner with no part when a part of snapshot does not
+// read. The state holds the records of each part that reads, so the head of the repair
+// names no part.
+func (rp *repairer) unindex(snapshot *state.Snapshot) error {
 	if len(rp.rep.BadParts) == 0 {
-		return rp, nil
+		return nil
 	}
-	// The state holds the records of each part that reads, so the head of the repair
-	// can name no part.
-	h := checkpoint.Header{Generation: r.head.Generation}
-	return rp, rp.own(checkpoint.NewIndex(h, &state.Snapshot{Limits: snapshot.Limits}))
+	h := checkpoint.Header{Generation: rp.r.head.Generation}
+	return rp.own(checkpoint.NewIndex(h, &state.Snapshot{Limits: snapshot.Limits}))
 }
 
 // own sets the checkpoint owner of rp to one whose last head names parts.
