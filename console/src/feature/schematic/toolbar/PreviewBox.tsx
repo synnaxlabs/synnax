@@ -10,12 +10,10 @@
 import "@/feature/schematic/toolbar/PreviewBox.css";
 
 import {
-  type CSSProperties,
   type PropsWithChildren,
   type ReactElement,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 
 import { CSS } from "@/platform/css";
@@ -33,36 +31,33 @@ const FIT = "--pluto-symbol-fit";
 export const PreviewBox = ({ children }: PropsWithChildren): ReactElement => {
   const boxRef = useRef<HTMLDivElement>(null);
   const drawingRef = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<number | null>(null);
-  // The first measure runs before paint, so a cell never paints with no drawing.
+  // The observer reports every size from the one layout of its frame, before that
+  // frame paints. A read of a size here would force a layout for each cell, and a
+  // list draws hundreds of cells at once.
   useLayoutEffect(() => {
     const box = boxRef.current;
     const drawing = drawingRef.current;
     if (box == null || drawing == null) return;
-    const measure = (): void => {
-      const width = drawing.offsetWidth;
-      const height = drawing.offsetHeight;
-      if (width === 0 || height === 0) return;
-      const room = Math.min(
-        (box.clientWidth - 2 * INSET) / width,
-        (box.clientHeight - 2 * INSET) / height,
+    const sizes = new Map<Element, ResizeObserverSize>();
+    const observer = new ResizeObserver((entries) => {
+      entries.forEach((e) => sizes.set(e.target, e.borderBoxSize[0]));
+      const room = sizes.get(box);
+      const drawn = sizes.get(drawing);
+      if (room == null || drawn == null) return;
+      if (drawn.inlineSize === 0 || drawn.blockSize === 0) return;
+      const fit = Math.min(
+        (room.inlineSize - 2 * INSET) / drawn.inlineSize,
+        (room.blockSize - 2 * INSET) / drawn.blockSize,
       );
-      setFit(Math.max(0, Math.min(room, 1)));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
+      drawing.style.setProperty(FIT, String(Math.max(0, Math.min(fit, 1))));
+    });
     observer.observe(box);
     observer.observe(drawing);
     return () => observer.disconnect();
   }, []);
-  const style = { [FIT]: fit ?? 0 } as CSSProperties;
   return (
     <div ref={boxRef} className={CSS.BE("schematic-preview", "box")}>
-      <div
-        ref={drawingRef}
-        className={CSS.BE("schematic-preview", "drawing")}
-        style={style}
-      >
+      <div ref={drawingRef} className={CSS.BE("schematic-preview", "drawing")}>
         {children}
       </div>
     </div>
