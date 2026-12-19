@@ -362,7 +362,7 @@ var _ = Describe("Cutover", func() {
 			GinkgoHelper()
 			dev := create(ctx, "Modbus", map[string]any{
 				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
-				"read":       map[string]any{"index": 0, "channels": read},
+				"read":       map[string]any{"index": index.Key(), "channels": read},
 				"write":      map[string]any{"channels": write},
 			})
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
@@ -459,6 +459,35 @@ var _ = Describe("Cutover", func() {
 				},
 				Channel: valve.Key(),
 			}))
+		})
+
+		It("Should drop the index that the device properties name", func(
+			ctx SpecContext,
+		) {
+			other := svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			moved := svcchannel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: other.LocalKey,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &moved)
+			})).To(Succeed())
+			s := bind(ctx, map[string]any{
+				"coil-input-1":                     flag.Key(),
+				"holding-register-input-4-float32": moved.Key(),
+			}, nil)
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Channel", flag.Key()),
+				HaveField("Channel", moved.Key()),
+			))
 		})
 
 		It("Should give a key with no data type the data type of its channel", func(
