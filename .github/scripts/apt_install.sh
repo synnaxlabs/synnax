@@ -45,4 +45,4 @@ fi
 sudo apt-get check -qq
 download "the package lists" update
 download "the packages" install -y --download-only "${missing[@]}"
-sudo apt-get install -y "${missing[@]}"
+"$(dirname "$0")/apt_lock_retry.sh" sudo apt-get install -y "${missing[@]}"
