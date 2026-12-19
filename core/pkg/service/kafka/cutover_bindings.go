@@ -32,8 +32,8 @@ type fieldOf struct {
 }
 
 // taskReads returns the reads of the enabled records of the Kafka read tasks, by
-// cluster. A read takes the pointer of its ICD field and no index. It leaves out a
-// binding to no channel and a read of a field that its ICD lacks.
+// cluster. A read takes the pointer of its ICD field. It leaves out a binding to no
+// channel and a read of a field that its ICD lacks.
 func (s *Service) taskReads(
 	ctx context.Context,
 	tx gorp.Tx,
