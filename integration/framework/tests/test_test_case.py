@@ -120,6 +120,8 @@ class _Lifecycle(TestCase):
     """A TestCase that runs its lifecycle with no Core, and whose teardown raises
     teardown_error when set."""
 
+    STATUS_SETTLE_DELAY = sy.TimeSpan(0)
+
     def __init__(self, teardown_error: Exception | None = None) -> None:
         self.name = "case"
         self._status = STATUS.INITIALIZING
