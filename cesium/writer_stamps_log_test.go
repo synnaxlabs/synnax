@@ -188,8 +188,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			for i, run := range runs {
 				Expect(stamps[i].Alignment).To(Equal(run.Alignment))
 				Expect(series[i].Alignment).To(Equal(run.Alignment))
-				Expect(stamps[i].Clock).To(Equal(uint32(idx)))
-				Expect(series[i].Clock).To(Equal(uint32(idx)))
+				Expect(stamps[i].Clock).To(Equal(idx))
+				Expect(series[i].Clock).To(Equal(idx))
 			}
 			Expect(stamps[1].TimeRange).
 				To(Equal((20 * telem.SecondTS).Range(21*telem.SecondTS + 1)))
