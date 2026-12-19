@@ -53,9 +53,12 @@ type options struct {
 	// logDeleteReserve is the delete reserve of each log file of the pointer log
 	// layout.
 	logDeleteReserve int64
-	clock            xtime.Clock
-	random           rand.Source
-	executor         func(f func())
+	// partSize is the size of the sealed segment records in a head at which a switch
+	// moves them to a part, or zero for the default of the checkpoint owner.
+	partSize int64
+	clock    xtime.Clock
+	random   rand.Source
+	executor func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
@@ -170,6 +173,7 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
+	v.GreaterThanEq("part_size", o.partSize, 0)
 	return v.Error()
 }
 
@@ -256,6 +260,12 @@ func WithLogFileSize(size telem.Size) Option {
 // writer of about 2,000 or more channels may not fit in 64 KiB. Defaults to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
 	return func(o *options) { o.logDeleteReserve = int64(size) }
+}
+
+// WithPartSize sets the size of the sealed segment records in a head of the pointer log
+// layout at which a switch of the log moves them to a part. Defaults to 8 MiB.
+func WithPartSize(size telem.Size) Option {
+	return func(o *options) { o.partSize = int64(size) }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one

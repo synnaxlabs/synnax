@@ -22,6 +22,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/api/channel/pb/channel.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {

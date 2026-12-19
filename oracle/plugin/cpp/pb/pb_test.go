@@ -2578,6 +2578,7 @@ var _ = Describe("C++ PB Plugin unions", func() {
 				"inline std::pair<::service::hw::pb::Valve, x::errors::Error> "+
 					"ValveNode::to_proto() const {",
 				"::service::hw::pb::Valve pb;",
+				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
 			)
 		},
 	)

@@ -351,16 +351,23 @@ func withTimeOf(g cesium.Group, source channel.Key) cesium.Group {
 	return g
 }
 
-// timeOfError returns err, an error of the open of the storage of c, with a start that
-// is not a sample of the time_of source as an error of time_of that names the source.
-func (c Config) timeOfError(err error) error {
-	if c.TimeOf == 0 || !errors.Is(err, cesium.ErrNoSampleAtStart) {
+// timeOfError returns err, an error of a writer with the time_of source source, with a
+// start that is not a sample of source as an error of time_of that names source. It
+// returns err when source is zero.
+func timeOfError(source channel.Key, err error) error {
+	if source == 0 || !errors.Is(err, cesium.ErrNoSampleAtStart) {
 		return err
 	}
-	return validate.PathedError(
-		channel.Error{Key: c.TimeOf, Err: cesium.ErrNoSampleAtStart},
-		"time_of",
-	)
+	return validate.PathedError(channel.Error{Key: source, Err: errors.Combine(
+		errors.Mark(
+			invalid(
+				"has no sample at the start. A writer with time_of starts at a "+
+					"sample of that channel",
+			),
+			cesium.ErrNoSampleAtStart,
+		),
+		err,
+	)}, "time_of")
 }
 
 // timeSet is a connected set of the time groups of a writer over shared indexes. Its

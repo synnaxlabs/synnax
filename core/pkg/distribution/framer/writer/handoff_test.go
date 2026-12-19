@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -556,7 +555,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(y))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, pointerLog, alamos.Instrumentation{}, r)
+			db := openTestDBOn(ctx, fs, pointerLog, r)
 			createClock(ctx, db, x, control.ConcurrencyExclusive)
 			createClock(ctx, db, y, control.ConcurrencyExclusive)
 			xy := slices.Concat(x, y)
@@ -596,7 +595,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(y))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, false, alamos.Instrumentation{}, r)
+			db := openTestDBOn(ctx, fs, false, r)
 			createClock(ctx, db, x, control.ConcurrencyShared)
 			createClock(ctx, db, y, control.ConcurrencyShared)
 			xy, yx := slices.Concat(x, y), slices.Concat(y, x)
@@ -630,7 +629,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(m))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, true, alamos.Instrumentation{}, r)
+			db := openTestDBOn(ctx, fs, true, r)
 			createClock(ctx, db, p, control.ConcurrencyExclusive)
 			createClock(ctx, db, m, control.ConcurrencyExclusive)
 			createClock(ctx, db, q, control.ConcurrencyShared)
