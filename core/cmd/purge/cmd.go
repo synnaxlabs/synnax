@@ -185,7 +185,7 @@ func purge(
 	keys []channel.Key,
 ) error {
 	purged := set.New(keys...)
-	empty, err := purgeClocks(ctx, layer, keys, purged)
+	empty, err := purgeKeys(ctx, layer, keys, purged)
 	// Close waits for the removals, so a removal that fails reaches faults first.
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
@@ -211,9 +211,9 @@ func purge(
 	return report(w, other)
 }
 
-// purgeClocks purges keys from layer, and adds to purged each clock that the purge
+// purgeKeys purges keys from layer, and adds to purged each clock that the purge
 // ends with its last key.
-func purgeClocks(
+func purgeKeys(
 	ctx context.Context,
 	layer *storage.Layer,
 	keys []channel.Key,

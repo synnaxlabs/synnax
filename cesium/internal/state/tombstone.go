@@ -12,7 +12,6 @@ package state
 import (
 	"cmp"
 	"fmt"
-	"iter"
 	"slices"
 	"sort"
 	"sync"
@@ -638,35 +637,24 @@ func (s *State) pending(
 	c *keyEntry,
 	start, last telem.TimeStamp,
 ) (*Writer, span, bool) {
-	for w, sp := range c.notDurable() {
-		if sp.first <= last && sp.last >= start {
-			return w, sp, true
+	for _, seg := range c.segs {
+		dur := seg.dur.pointers
+		for i, p := range seg.vis.Pointers.All() {
+			first := p.First
+			if i < dur.Len() {
+				d := dur.At(i)
+				if d.Last >= p.Last {
+					continue
+				}
+				first = d.Last + 1
+			}
+			if first > last || p.Last < start {
+				continue
+			}
+			return seg.holder, span{first: first, last: p.Last}, true
 		}
 	}
 	return nil, span{}, false
-}
-
-// notDurable yields the holder of each visible pointer of c with samples that the
-// durable view does not hold, and the span of those samples.
-func (c *keyEntry) notDurable() iter.Seq2[*Writer, span] {
-	return func(yield func(*Writer, span) bool) {
-		for _, seg := range c.segs {
-			dur := seg.dur.pointers
-			for i, p := range seg.vis.Pointers.All() {
-				first := p.First
-				if i < dur.Len() {
-					d := dur.At(i)
-					if d.Last >= p.Last {
-						continue
-					}
-					first = d.Last + 1
-				}
-				if !yield(seg.holder, span{first: first, last: p.Last}) {
-					return
-				}
-			}
-		}
-	}
 }
 
 // addStamps sets the Stamps of e, when e is not nil. It takes the records of the clock
@@ -1299,9 +1287,7 @@ func (d *Delete) claimAll(ch *keyEntry) {
 func (d *Delete) owns(c *claim) bool { return c.released == d.c.released }
 
 // holds reports whether a claim of d holds ch.
-func (d *Delete) holds(
-	ch *keyEntry,
-) bool {
+func (d *Delete) holds(ch *keyEntry) bool {
 	return slices.ContainsFunc(ch.claims, d.owns)
 }
 
@@ -1427,18 +1413,18 @@ var errBusy = errors.New("delete in flight on a clock")
 // entry. A clock stays in use while a writer claims it, or while a key with no intent
 // has a segment on it in memory or a live record on it in the parts that the begin
 // loaded. LogIntents leaves such a clock out, and refuses none. It ends d: it returns
-// once the state applied the entry, or with the
-// error of the log that refused it. It loads no parts and waits for no other delete:
-// when parts changed or a delete began on a clock since the begin, it logs nothing and
-// returns an error that wraps ErrStale, and the caller begins again. Until the entry is
-// durable, a writer open whose claim reaches a clock of the entry waits.
+// once the state applied the entry, or with the error of the log that refused it. It
+// loads no parts and waits for no other delete: when parts changed or a delete began on
+// a clock since the begin, it logs nothing and returns an error that wraps ErrStale,
+// and the caller begins again. Until the entry is durable, a writer open whose claim
+// reaches a clock of the entry waits.
 func (d *Delete) LogIntents() error {
 	if err := d.s.enqueue(&logDeleteRequest{d: d}); err != nil {
 		return err
 	}
 	err := wait(d.s, d.done)
 	if errors.Is(err, errMissing) || errors.Is(err, errBusy) {
-		return errors.Wrapf(ErrStale, "%s", err.Error())
+		return errors.Wrap(ErrStale, err.Error())
 	}
 	return err
 }

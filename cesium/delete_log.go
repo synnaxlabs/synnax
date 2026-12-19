@@ -502,24 +502,29 @@ func (db *DB) clocksLog(
 }
 
 // unused returns each of clocks that no key outside gone uses in snap or in the parts
-// of the state.
+// of the state. The caller holds a registered count.
 func (e *engine) unused(
 	snap *state.Snapshot,
 	clocks []ChannelKey,
 	gone set.Set[ChannelKey],
 ) ([]ChannelKey, error) {
+	users := clockUsers(snap)
+	kills := lo.GroupBy(snap.Kills, func(k state.Kill) ChannelKey { return k.Key })
+	held := func(key ChannelKey) ([]state.Kill, bool) {
+		return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
+	}
 	var ended []ChannelKey
 	for _, clock := range clocks {
-		users, err := e.liveUsers(snap, clock)
+		if !users[clock].IsSubsetOf(gone) {
+			continue
+		}
+		// Load waits out a request of the state that drops parts.
+		e.state.Load(nil, nil)
+		used, err := e.ckpt.Cache().Used(clock, e.state.Parts(), held)
 		if err != nil {
 			return nil, err
 		}
-		if !slices.ContainsFunc(
-			slices.Collect(maps.Keys(users)),
-			func(u ChannelKey) bool {
-				return u != clock && !gone.Contains(u)
-			},
-		) {
+		if !used {
 			ended = append(ended, clock)
 		}
 	}
@@ -555,41 +560,6 @@ func (e *engine) clocksOf(
 		clocks.Add(inParts...)
 	}
 	return clocks, nil
-}
-
-// liveUsers returns the keys other than clock with a segment on clock in snap, or with
-// a live record on it in the parts of the state.
-func (e *engine) liveUsers(
-	snap *state.Snapshot,
-	clock ChannelKey,
-) (set.Set[ChannelKey], error) {
-	users := clockUsers(snap)[clock]
-	if users == nil {
-		users = set.New[ChannelKey]()
-	}
-	// Load waits out a request of the state that drops parts.
-	e.state.Load(nil, nil)
-	records, _, err := e.ckpt.Cache().Users(
-		clock,
-		e.state.Parts(),
-		telem.TimeStampMin,
-		telem.TimeStampMax,
-		nil,
-		false,
-	)
-	if err != nil {
-		return nil, err
-	}
-	for _, u := range records {
-		ch, part := e.state.Channel(u.Key), u.Segment.Part
-		if ch != nil && ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest &&
-			!slices.ContainsFunc(ch.Kills, func(k state.Kill) bool {
-				return k.Segment == u.Segment.ID
-			}) {
-			users.Add(u.Key)
-		}
-	}
-	return users, nil
 }
 
 // reaches reports whether a pointer of ptrs holds a stamp in tr.
