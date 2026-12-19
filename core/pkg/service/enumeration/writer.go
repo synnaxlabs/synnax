@@ -104,7 +104,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err = check(next); err != nil {
+			if err := check(next); err != nil {
 				return nil, err
 			}
 			return &next, nil

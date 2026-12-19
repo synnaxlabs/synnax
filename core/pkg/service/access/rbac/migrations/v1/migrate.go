@@ -75,7 +75,7 @@ func migrateUsers(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) error {
 		return err
 	}
 	var users []user.User
-	if err = cfg.User.NewRetrieve().Entries(&users).Exec(ctx, tx); err != nil {
+	if err := cfg.User.NewRetrieve().Entries(&users).Exec(ctx, tx); err != nil {
 		return err
 	}
 	byRole := make(map[role.Key][]user.Key)
@@ -90,7 +90,7 @@ func migrateUsers(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) error {
 		byRole[r] = append(byRole[r], u.Key)
 	}
 	if _, ok := byRole[noAccessKey]; ok {
-		if err = cfg.Role.NewWriter(tx, false).Create(ctx, &role.Role{
+		if err := cfg.Role.NewWriter(tx, false).Create(ctx, &role.Role{
 			Key:  noAccessKey,
 			Name: "No access",
 			Description: "Grants no permissions. Holds the users that had no role " +
@@ -101,7 +101,7 @@ func migrateUsers(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) error {
 	}
 	w := cfg.User.NewWriter(tx)
 	for r, keys := range byRole {
-		if err = w.SetRole(ctx, r, keys...); err != nil {
+		if err := w.SetRole(ctx, r, keys...); err != nil {
 			return err
 		}
 	}

@@ -160,10 +160,10 @@ func (w Writer) apply(
 	if err != nil {
 		return nil, err
 	}
-	if err = w.checkGroup(ctx, prev, next); err != nil {
+	if err := w.checkGroup(ctx, prev, next); err != nil {
 		return nil, err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	if err = validateDescription(next); err != nil {
@@ -189,12 +189,12 @@ func (w Writer) apply(
 				return nil, err
 			}
 			if len(gone) > 0 {
-				if err = w.deleteMany(ctx, gone, false); err != nil {
+				if err := w.deleteMany(ctx, gone, false); err != nil {
 					return nil, err
 				}
 			}
 		}
-		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
+		if err := w.SetGroup(ctx, next.Group, next.Index()); err != nil {
 			return nil, err
 		}
 	}
@@ -492,7 +492,11 @@ func (w Writer) create(
 			return err
 		}
 	}
-	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
+	if err := checkCreatedNames(
+		channels,
+		stored,
+		*w.svc.cfg.ValidateNames,
+	); err != nil {
 		return err
 	}
 	if err = validateLeasedVirtual(channels, stored); err != nil {
@@ -838,7 +842,7 @@ func (w Writer) linkStoredIndexes(
 		if !exists {
 			continue
 		}
-		if err = w.svc.table.NewUpdate().
+		if err := w.svc.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, *Channel](ch.Key())).
 			Change(func(_ gorp.Context, c *Channel) *Channel {
 				c.LocalIndex = ch.LocalIndex

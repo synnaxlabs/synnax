@@ -217,11 +217,11 @@ func (w Writer) update(
 			) {
 				updated.Group, left = nil, true
 			}
-			if err = refuseModelChange(d.Model, updated.Model); err != nil {
+			if err := refuseModelChange(d.Model, updated.Model); err != nil {
 				return nil, err
 			}
 			updated.Key = key
-			if err = validateDevice(updated); err != nil {
+			if err := validateDevice(updated); err != nil {
 				return nil, err
 			}
 			next = updated

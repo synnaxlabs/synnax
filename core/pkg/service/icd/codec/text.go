@@ -94,7 +94,7 @@ func NewText(messages []TextMessage) (*Text, error) {
 		if t.messages[i], err = newTextMessage(m); err != nil {
 			return nil, errors.Wrapf(err, "message %s", m.Name)
 		}
-		if err = t.route(m.Name, m.Payload.Prefix, i); err != nil {
+		if err := t.route(m.Name, m.Payload.Prefix, i); err != nil {
 			return nil, err
 		}
 	}

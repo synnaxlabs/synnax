@@ -115,7 +115,7 @@ func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation)
 	for i := range groups {
 		g.placeGroup(&groups[i], ins)
 	}
-	if err = gorp.WrapWriter[Key, *Group](
+	if err := gorp.WrapWriter[Key, *Group](
 		tx,
 	).Set(ctx, lo.ToSlicePtr(groups)...); err != nil {
 		return err
@@ -124,7 +124,7 @@ func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation)
 	converted := slices.DeleteFunc(into, func(e ontology.Relationship) bool {
 		return g.underRanges(e.To.Key, set.New[string]())
 	})
-	if err = ontology.DeleteRelationships(
+	if err := ontology.DeleteRelationships(
 		ctx,
 		tx,
 		append(converted, overruled...)...,
@@ -457,7 +457,7 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	var groups []Group
-	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -467,7 +467,7 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 	}
 	memberGroups, removals := memberGroupsOf(edges, byKey, cfg.Type, ins)
 	var members []E
-	if err = gorp.NewRetrieve[K, E]().
+	if err := gorp.NewRetrieve[K, E]().
 		Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
 			_, ok := memberGroups[gorp.FormatKey(e.GorpKey())]
 			return ok, nil
@@ -477,13 +477,13 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	owners := setMemberGroups(members, memberGroups, byKey, cfg)
-	if err = gorp.WrapWriter[K, E](tx).Set(ctx, members...); err != nil {
+	if err := gorp.WrapWriter[K, E](tx).Set(ctx, members...); err != nil {
 		return err
 	}
-	if err = ontology.DeleteRelationships(ctx, tx, edges...); err != nil {
+	if err := ontology.DeleteRelationships(ctx, tx, edges...); err != nil {
 		return err
 	}
-	if err = StageRemovals(ctx, tx, removals...); err != nil {
+	if err := StageRemovals(ctx, tx, removals...); err != nil {
 		return err
 	}
 	return gorp.WrapWriter[string, *ontology.Relationship](

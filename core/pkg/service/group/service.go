@@ -277,7 +277,7 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 		if g.Scope == "" {
 			g.Scope = scope
 		}
-		if err = checkScope(*g, scope); err != nil {
+		if err := checkScope(*g, scope); err != nil {
 			return err
 		}
 	}
@@ -320,12 +320,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
-				if err = w.checkName(&next); err != nil {
+				if err := w.checkName(&next); err != nil {
 					return nil, err
 				}
 			}
 			stored = next.Name
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
@@ -341,7 +341,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			if next.Parent != nil {
-				if err = checkScope(next, scope); err != nil {
+				if err := checkScope(next, scope); err != nil {
 					return nil, err
 				}
 			}

@@ -271,7 +271,7 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 		if err != nil {
 			return rowErrorf(row, columnID, "invalid id %q", s)
 		}
-		if err = m.id.merge(columnID, row, id); err != nil {
+		if err := m.id.merge(columnID, row, id); err != nil {
 			return err
 		}
 	}
@@ -280,7 +280,7 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 		if err != nil {
 			return err
 		}
-		if err = m.extended.merge(columnExtended, row, v); err != nil {
+		if err := m.extended.merge(columnExtended, row, v); err != nil {
 			return err
 		}
 	}
@@ -289,7 +289,7 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 		if err != nil {
 			return rowErrorf(row, columnLength, "invalid length %q", s)
 		}
-		if err = m.length.merge(columnLength, row, uint16(v)); err != nil {
+		if err := m.length.merge(columnLength, row, uint16(v)); err != nil {
 			return err
 		}
 	}

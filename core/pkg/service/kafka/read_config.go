@@ -155,7 +155,7 @@ func check(
 		return read.Checker{}, err
 	}
 	for _, rd := range reads {
-		if err = c.Read(rd, keep); err != nil {
+		if err := c.Read(rd, keep); err != nil {
 			return read.Checker{}, err
 		}
 	}

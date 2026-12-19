@@ -90,7 +90,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if err = s.createBuiltins(ctx, cfg.DB); err != nil {
+	if err := s.createBuiltins(ctx, cfg.DB); err != nil {
 		return nil, err
 	}
 	return s, nil
