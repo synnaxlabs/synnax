@@ -44,6 +44,16 @@ func owners(dir string) map[string]uint32 {
 	return found
 }
 
+// createConverted returns the data directory of createKept once a purge that lists the
+// data converted its root to the pointer log, as the conversion writes into the
+// directory of each channel.
+func createConverted(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := createKept(ctx)
+	MustSucceed(runPurge(dir))
+	return dir
+}
+
 var _ = Describe("Purge on Linux", func() {
 	It("Should finish a purge whose removal failed when the operator runs it again",
 		func(ctx SpecContext) {
@@ -52,7 +62,7 @@ var _ = Describe("Purge on Linux", func() {
 					"root removes the files of a directory that gives it no write access",
 				)
 			}
-			dir := createKept(ctx)
+			dir := createConverted(ctx)
 			channelDir := filepath.Join(dir, "cesium", "12")
 			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 			Expect(runPurge(dir, "12")).Error().To(Satisfy(func(err error) bool {
@@ -72,7 +82,7 @@ var _ = Describe("Purge on Linux", func() {
 					"root removes the files of a directory that gives it no write access",
 				)
 			}
-			dir := createKept(ctx)
+			dir := createConverted(ctx)
 			channelDir := filepath.Join(dir, "cesium", "12")
 			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 			DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
@@ -187,7 +197,7 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() == 0 {
 			Skip("root removes the files of a directory that gives it no write access")
 		}
-		dir := createKept(ctx)
+		dir := createConverted(ctx)
 		channelDir := filepath.Join(dir, "cesium", "12")
 		Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 		DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
