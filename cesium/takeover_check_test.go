@@ -714,7 +714,20 @@ var _ = Describe("Takeover check", func() {
 			Expect(e.payload(ctx, last.ID)).To(Equal(last.Payload))
 			mu.Lock()
 			defer mu.Unlock()
-			Expect(handled).To(HaveLen(1))
+			// The close of the failed session takes back its commit, which readers may
+			// have seen, and reports it once beside the report of the takeover.
+			taken, others := lo.FilterReject(handled, func(err error, _ int) bool {
+				return errors.Is(err, cesium.ErrSamplesTakenBack)
+			})
+			Expect(others).To(HaveLen(1))
+			Expect(taken).To(HaveLen(1))
+			Expect(errors.Is(taken[0], syscall.EIO)).To(BeTrue(), "%v", taken[0])
+			Expect(taken[0].Error()).To(ContainSubstring("took back the samples from"))
+			for _, key := range takeoverKeys {
+				Expect(
+					taken[0].Error(),
+				).To(ContainSubstring(fmt.Sprintf("channel <%d>", key)))
+			}
 		})
 
 		It("Should take the samples of a segment that a commit rolls out of view "+
