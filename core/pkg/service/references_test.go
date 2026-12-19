@@ -522,7 +522,6 @@ var _ = Describe("References", Ordered, func() {
 								}},
 							},
 						},
-						Index:   b.idx,
 						Channel: b.state,
 					}},
 					Writes: []modbus.Write{{
