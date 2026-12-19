@@ -1936,7 +1936,6 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
-			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
