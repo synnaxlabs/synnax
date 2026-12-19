@@ -671,6 +671,26 @@ var _ = Describe("Picked clocks", func() {
 			Entry("after the DB opens again", true, false),
 		)
 
+		It("Should not offer an index channel that parts hold as the clock of a key",
+			func(ctx SpecContext) {
+				shut(ctx)
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				start(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(20, 21), d1)
+				switchTwice(now, fs)
+				Expect(fs.Exists(partFile)).To(BeTrue())
+				opening, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				w := MustSucceed(db.OpenWriter(opening, cesium.WriterConfig{
+					Groups: []cesium.Group{group(d1, d2)},
+					Start:  30 * telem.SecondTS,
+				}))
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
 		It("Should appear as a clock in the stored keys", func(ctx SpecContext) {
 			beClock := SatisfyAll(
 				HaveField("Key", clock),

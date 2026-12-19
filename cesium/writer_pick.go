@@ -149,7 +149,7 @@ func (db *DB) continuedClocks(
 		clocks, err := db.engine.state.PickClocks(
 			ctx,
 			keys,
-			db.takenClocks(groups, keys),
+			db.takenClocks(groups, keys, offers),
 			offers,
 			pick[0].cfg.Start,
 			pick[0].cfg.Idle,
@@ -208,7 +208,11 @@ func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
 
 // takenClocks returns the clocks that no group with the channels of keys may continue
 // in an open of groups.
-func (db *DB) takenClocks(groups []logGroup, keys [][]ChannelKey) []ChannelKey {
+func (db *DB) takenClocks(
+	groups []logGroup,
+	keys [][]ChannelKey,
+	offers []state.Offer,
+) []ChannelKey {
 	taken := set.New[ChannelKey]()
 	for _, g := range groups {
 		if g.cfg.Clock != 0 {
@@ -217,19 +221,23 @@ func (db *DB) takenClocks(groups []logGroup, keys [][]ChannelKey) []ChannelKey {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
+	take := func(clock ChannelKey) {
+		_, named := db.mu.channels[clock]
+		if named || db.mu.skippedDirs.Contains(clock) {
+			taken.Add(clock)
+		}
+	}
 	for _, group := range keys {
 		for _, key := range group {
-			ch := db.engine.state.Channel(key)
-			if ch == nil {
-				continue
-			}
-			for _, clock := range ch.Clocks() {
-				_, named := db.mu.channels[clock]
-				if named || db.mu.skippedDirs.Contains(clock) {
-					taken.Add(clock)
+			if ch := db.engine.state.Channel(key); ch != nil {
+				for _, clock := range ch.Clocks() {
+					take(clock)
 				}
 			}
 		}
+	}
+	for _, o := range offers {
+		take(o.Clock)
 	}
 	return lo.Keys(taken)
 }
