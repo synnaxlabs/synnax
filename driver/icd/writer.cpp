@@ -308,10 +308,7 @@ bool Writer::apply(const std::size_t row, Result &result) {
     bool good = false;
     for (std::size_t b = 0; b < this->channels.size(); b++) {
         if (const auto cmd = this->command(b, row); cmd.has_value()) {
-            const auto err = std::visit(
-                [&](auto &e) { return e.check(b, *cmd->series, cmd->index); },
-                this->encoder
-            );
+            const auto err = this->check(b, *cmd->series, cmd->index);
             if (!err) {
                 set_last(this->last[b], *cmd->series, cmd->index);
                 this->updated[b] = true;
@@ -352,10 +349,27 @@ void Writer::take_back(const x::telem::Frame &fr, x::telem::Frame *taken) {
     this->drop_waiting(fr, taken);
 }
 
+x::errors::Error Writer::check(
+    const std::size_t binding,
+    const x::telem::Series &s,
+    const std::size_t i
+) {
+    return std::visit([&](auto &e) { return e.check(binding, s, i); }, this->encoder);
+}
+
+bool Writer::has_good_command(const x::telem::Frame &fr, const std::size_t binding) {
+    for (const auto &[key, s]: fr)
+        if (key == this->channels[binding])
+            for (std::size_t i = 0; i < s.size(); i++)
+                if (!this->check(binding, s, i)) return true;
+    return false;
+}
+
 void Writer::drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken) {
     for (auto &[b, before]: this->waiting) {
         const auto channel = this->channels[b];
-        if (taken != nullptr && !fr.contains(channel) && !taken->contains(channel))
+        if (taken != nullptr && !taken->contains(channel) &&
+            !this->has_good_command(fr, b))
             taken->emplace(channel, this->last[b].deep_copy());
         this->last[b] = std::move(before);
         this->updated[b] = true;

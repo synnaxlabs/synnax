@@ -200,11 +200,14 @@ x::telem::Frame frame(
 
 /// @brief returns a sender of two targets with no period. The fields of the first take
 /// channels 2 and 3 and have no default, so that it waits for a command of each. The
-/// field of the other takes channel 4. When waiting_last is true, the first target goes
-/// last.
+/// field of channel 2 has a max of 10. The field of the other takes channel 4. When
+/// waiting_last is true, the first target goes last.
 std::pair<Sender, x::errors::Error> waiting_and_other(const bool waiting_last = false) {
     Config waiting;
-    waiting.bind_text(0, 2);
+    synnax::icd::DelimitedTextField a;
+    a.name = "a";
+    a.max = 10;
+    waiting.bind<synnax::icd::TextPayload>(a, 2);
     waiting.bind_text(1, 3);
     Config other;
     other.bind_text(0, 4);
@@ -428,6 +431,28 @@ TEST(Sender, GivesBackWaitingCommandOfSkippedTarget) {
     t.err = x::errors::NIL;
     ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(6.0))));
     EXPECT_TRUE(t.writes.empty());
+}
+
+/// @brief it should give back a command that waits for the first command of another
+/// field when the message of another target fails and the write holds only a refused
+/// command of its field, so that a write of the frame and the given back command sends
+/// it later.
+TEST(Sender, GivesBackWaitingCommandOfRefusedField) {
+    auto s = ASSERT_NIL_P(waiting_and_other());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    t.err = CLOSED;
+    auto fr = frame(2, 99, 4, 7);
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(s.write(open(t), fr, &taken), transport::UNREACHABLE_ERROR);
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    for (const auto &[channel, command]: taken)
+        fr.emplace(channel, std::move(command));
+    t.err = x::errors::NIL;
+    ASSERT_NIL_P(s.write(open(t), fr));
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(5.0))));
+    EXPECT_EQ(t.writes, (Writes{"7\n", "1,5\n"}));
 }
 
 /// @brief it should keep a command that waits for the first command of another field

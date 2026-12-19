@@ -467,6 +467,30 @@ TEST(Writer, GiveBackNoCommandOfFrame) {
     );
 }
 
+/// @brief it should give back a command that waited for a failed payload when the frame
+/// holds only a refused command of its field, since a write of the frame again does not
+/// hold it.
+TEST(Writer, GiveBackWaitingCommandOfRefusedField) {
+    auto c = message();
+    auto a = at("a", 0);
+    a.min = 0;
+    a.max = 10;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    const auto fr = frame(2, x::telem::Series(99.0), 3, x::telem::Series(5.0));
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS(w.write(fr, fail, &taken).error, x::errors::VALIDATION);
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(6.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0))),
+        (std::vector<std::string>{"2,6"})
+    );
+}
+
 /// @brief it should drop each command that waits for the first command of another
 /// field, give back the ones of channels with no command in the frame, and keep the
 /// commands that a payload held.

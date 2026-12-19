@@ -116,7 +116,7 @@ public:
     /// transport::Connection::Guard::transport returns them. A closed transport sends
     /// nothing, and a target with no period then keeps no command of fr.
     /// @param taken when not null, gets each command that the write dropped when it
-    /// failed, of a channel with no command in fr: one that waited for the first
+    /// failed, of a field with no good command in fr: one that waited for the first
     /// command of another field and went out in no message before.
     /// @returns a warning about the first command that a field refused, and the error
     /// that closes t, after which the write sends nothing more, or else the first error

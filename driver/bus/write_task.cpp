@@ -63,7 +63,7 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     x::telem::Frame taken;
     auto [warning, err] = this->sender.write(t, frame, &taken);
     // frame stands for the message that failed, so it holds each command that the
-    // write dropped with that message.
+    // write dropped with that message, after any refused command of its channel.
     for (const auto &[channel, command]: taken)
         frame.emplace(channel, std::move(command));
     if (!t.second && transport::closes(err)) guard.fail(err);
