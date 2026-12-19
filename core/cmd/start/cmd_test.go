@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
@@ -36,6 +37,17 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("NewCmd", func() {
+	It("Should name the flags that set the data folder and listen address", func() {
+		cmd := start.NewCmd(start.Options{})
+		Expect(cmd.Use).To(Equal("start"))
+		Expect(cmd.Short).To(Equal("Start the Core"))
+		Expect(cmd.Long).To(ContainSubstring("--data"))
+		Expect(cmd.Long).To(ContainSubstring("--listen"))
+		Expect(cmd.Flags().Lookup(start.FlagIdempotencyTTL)).ToNot(BeNil())
+	})
+})
+
 var _ = Describe("AddFlags", func() {
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
@@ -43,6 +55,14 @@ var _ = Describe("AddFlags", func() {
 		flag := cmd.Flags().Lookup(start.FlagIdempotencyTTL)
 		Expect(flag).ToNot(BeNil())
 		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
+	})
+
+	It("Should name the profiling routes and Driver logs in the debug help", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		usage := cmd.Flags().Lookup(instrumentation.FlagDebug).Usage
+		Expect(usage).To(ContainSubstring("profiling routes"))
+		Expect(usage).To(ContainSubstring("embedded Driver"))
 	})
 })
 

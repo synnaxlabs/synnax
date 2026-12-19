@@ -55,9 +55,10 @@ func (o Options) coreConfig() CoreConfig {
 // NewCmd returns the command that starts a Synnax Core.
 func NewCmd(opts Options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "start",
-		Short:   "Starts a Synnax Core",
-		Long:    "Starts a Synnax Core using the data directory specified by the --data flag, and listening on the address specified by the --listen flag.",
+		Use:   "start",
+		Short: "Start the Core",
+		Long: "Starts the Core. It keeps its data in the folder that --data names, " +
+			"and listens for clients at the address that --listen names.",
 		Example: "synnax start --listen localhost:9091 --data /mnt/ssd1 --insecure",
 		Args:    cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {

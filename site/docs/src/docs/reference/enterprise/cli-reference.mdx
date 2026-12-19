@@ -106,9 +106,10 @@ Prints the help message for the `start` command.
 <Field.Item name="--config" short="-c" type="path" default='"/usr/local/synnax/config.yaml"'>
 
 A JSON, YAML, or TOML file that sets the Core's configuration in place of flags or
-environment variables. See [Configuration files](#configuration-files). The Core stops
-with exit code 78 when the file cannot be read or does not parse. A missing file at the
-default path is ignored, but a missing file passed with `--config` stops the Core.
+environment variables. Every command takes this flag. See
+[Configuration files](#configuration-files). The Core stops with exit code 78 when the
+file cannot be read or does not parse. A missing file at the default path is ignored,
+but a missing file passed with `--config` stops the Core.
 
 </Field.Item>
 
@@ -229,8 +230,9 @@ The folder that holds the file secrets of the Core and its embedded Driver.
 
 <Field.Item name="--debug" env="SYNNAX_DEBUG">
 
-Serves a metrics page and profiling routes to every network with no login, and turns on
-development logging. Do not use it in production. For debug logs, use `--verbose`.
+Serves profiling routes under `/debug/pprof/` to every network with no login, turns on
+development logging, and turns on debug logs in the embedded Driver. Do not use it in
+production. For debug logs from the Core, use `--verbose`.
 
 </Field.Item>
 
