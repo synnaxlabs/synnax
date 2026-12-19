@@ -177,13 +177,10 @@ describe("useModal", () => {
     const id = user.resourceID(subject.key);
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
-    const before = TimeStamp.now();
     await createKey(uniqueName("key"));
     await screen.findByText(/^syk_/);
     const [created] = await client.auth.apiKeys.retrieve([id]);
-    const lifetime = before.span(created.expires);
-    expect(lifetime.days).toBeGreaterThanOrEqual(90);
-    expect(lifetime.days).toBeLessThan(90 + TimeSpan.MINUTE.days);
+    expect(created.expires.equals(created.created.add(TimeSpan.days(90)))).toBe(true);
     fireEvent.click(findButton("Done"));
     await screen.findByText("in 90 days");
   });

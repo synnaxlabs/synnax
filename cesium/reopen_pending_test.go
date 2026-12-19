@@ -165,6 +165,11 @@ var _ = Describe("Pending pointer log recovery", func() {
 		cfg     = cesium.WriterConfig{Clock: 1, Channels: keys}
 		tr      = telem.TimeRange{Start: 1, End: 100}
 	)
+	BeforeEach(func() {
+		DeferCleanup(
+			func() { root, dir, fault, timers, notices = nil, nil, nil, nil, nil },
+		)
+	})
 	run := func(ctx context.Context, db *cesium.DB) chan error {
 		done := make(chan error, 1)
 		go func() { done <- db.Run(ctx) }()

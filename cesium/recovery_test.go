@@ -35,6 +35,9 @@ import (
 
 var _ = Describe("Recovery", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs = nil }) })
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx context.Context) (*cesium.DB, error) {

@@ -118,6 +118,33 @@ var _ = Describe("Head", func() {
 		Expect(b[intents : intents+8]).To(Equal(le32(2, 6)))
 	})
 
+	It("Should write the check flag of a segment beside its sealed flag", func() {
+		ptr := state.Pointer{
+			First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0), Length: 24,
+			Samples: 3,
+		}
+		s := &state.Snapshot{
+			Sequence: 1,
+			Limits:   state.Limits{Segments: 9, Alignments: 9},
+			Channels: []*state.Channel{state.NewChannel(5,
+				state.Segment{
+					ID: 2, Clock: 5, DataType: 7, Sealed: true, Checked: true,
+					Length: 24, Pointers: state.NewPointers(ptr),
+				},
+				state.Segment{
+					ID: 3, Clock: 5, DataType: 7, Sealed: true, Length: 24,
+					Pointers: state.NewPointers(ptr),
+				},
+			)},
+		}
+		b := MustSucceed(encode(db, generation, s))
+		segs, _ := section(b, 5)
+		Expect(b[segs+27]).To(Equal(uint8(0b11)))
+		Expect(b[segs+32+27]).To(Equal(uint8(0b01)))
+		_, got := MustSucceed2(decode(b))
+		Expect(*got.Channels[0]).To(Equal(*s.Channels[0]))
+	})
+
 	It("Should encode the segments and pointers of a snapshot to fixed bytes", func() {
 		b := MustSucceed(encode(db, generation, sample(3)))
 		segments := strings.Join([]string{

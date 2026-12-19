@@ -442,22 +442,18 @@ var _ = Describe("Forgotten segments", func() {
 		}),
 	)
 
-	It("Should keep the directory of a deleted channel while a read uses its samples",
-		func(ctx SpecContext) {
-			iter := MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{2},
-			}))
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			deleteKeys(r.db, 2)
-			Consistently(func() (bool, error) { return r.Exists("2") }).Should(BeTrue())
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(2).Series).To(ConsistOf(
-				MatchSeriesDataV[int64](10, 11, 12),
-			))
-			Expect(iter.Close()).To(Succeed())
-			Eventually(func() (bool, error) { return r.Exists("2") }).Should(BeFalse())
-		})
+	It("Should remove the directory of a deleted channel while an idle read of it "+
+		"stays open, and fail the next call of the read", func(ctx SpecContext) {
+		iter := MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{2},
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		deleteKeys(r.db, 2)
+		Eventually(func() (bool, error) { return r.Exists("2") }).Should(BeFalse())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+	})
 
 	It("Should count their bytes after a switch, a reopen, and a delete", func(
 		ctx SpecContext,

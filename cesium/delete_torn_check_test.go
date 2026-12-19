@@ -210,9 +210,14 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
-		Expect(mem.Exists(dir)).To(BeTrue())
+		// The call holds the files of the key, so their removal comes after the key
+		// leaves Keys.
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
+			Expect(mem.Exists(dir)).To(BeTrue())
+			return nil
+		})).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(errRootSync),

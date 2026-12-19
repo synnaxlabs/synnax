@@ -38,7 +38,8 @@ var logFile = regexp.MustCompile(
 // undoneSuffix matches the suffix that a move aside gives a file.
 var undoneSuffix = regexp.MustCompile(`\.[0-9a-f]{16}\.undone$`)
 
-// treeOf returns the bytes of each file under dir by its path from dir.
+// treeOf returns the bytes of each file under dir by its path from dir, with "/" as the
+// separator on every OS, as Cesium names its files.
 func treeOf(dir string) map[string]string {
 	GinkgoHelper()
 	files := make(map[string]string)
@@ -48,7 +49,7 @@ func treeOf(dir string) map[string]string {
 			return err
 		}
 		b, err := fs.ReadFile(root, p)
-		files[filepath.FromSlash(p)] = string(b)
+		files[p] = string(b)
 		return err
 	})).To(Succeed())
 	return files

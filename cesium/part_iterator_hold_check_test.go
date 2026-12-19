@@ -68,8 +68,8 @@ func partIterParts(files []string) []string {
 type partIterResult struct {
 	// read holds the values that the iterator read.
 	read []float64
-	// open holds the files of the disk while the iterator is open, after the switches.
-	open []string
+	// steps holds, for each Next after the first, whether it read data.
+	steps []bool
 	// final holds the files of the disk once the DB closes.
 	final []string
 }
@@ -184,18 +184,21 @@ func (wl *partWorkload) barrier(ctx context.Context) {
 }
 
 // partIterRun opens the workload, deletes cut from it, and moves partIterSwitches
-// switches past the delete. When held is true, an iterator reads the first commit
-// before the delete and the rest after the switches, and closes before the DB.
+// switches past the delete. When twin holds the final files of a run with no iterator,
+// an iterator reads the first commit before the delete. While it is idle after the
+// switches, it waits until the disk holds no part that twin lacks, then reads a step
+// for each later commit and closes before the DB.
 func partIterRun(
 	ctx context.Context,
 	sizeCap telem.Size,
 	cut telem.TimeRange,
-	held bool,
+	twin []string,
 ) partIterResult {
 	GinkgoHelper()
 	var res partIterResult
 	wl := openPartWorkload(ctx, sizeCap)
 	keys := []cesium.ChannelKey{partDelIndex, partDelData}
+	held := twin != nil
 	var iter *cesium.Iterator
 	readNext := func() bool {
 		GinkgoHelper()
@@ -222,15 +225,16 @@ func partIterRun(
 	wl.barrier(ctx)
 	Expect(partDelRead(ctx, wl.db)).To(Equal(partDelValues(cut)))
 	if held {
-		res.open = MustSucceed(partIterFiles(wl.disk))
-		steps := 0
-		for readNext() {
-			steps++
+		Eventually(func() ([]string, error) {
+			files, err := partIterFiles(wl.disk)
+			return slices.DeleteFunc(partIterParts(files), func(p string) bool {
+				return slices.Contains(twin, p)
+			}), err
+		}).Should(BeEmpty(), "parts that only the idle iterator keeps")
+		for range partDelCommits - 1 {
+			res.steps = append(res.steps, readNext())
 		}
 		Expect(iter.Error()).To(Succeed())
-		Expect(
-			steps,
-		).To(Equal(partDelCommits-1), "a step for each commit after the first")
 		Expect(iter.Close()).To(Succeed())
 	}
 	wl.close(ctx)
@@ -240,19 +244,20 @@ func partIterRun(
 
 var _ = Describe("Check: an iterator over parted segments across a delete", func() {
 	DescribeTable(
-		"Should read its view to the end, and leave the files of a DB that no iterator "+
-			"held once it closes",
+		"Should read the state of the delete at each step after it, keep no part "+
+			"while idle, and leave the files of a DB that no iterator read once it closes",
 		func(ctx SpecContext, sizeCap telem.Size) {
 			// The delete trims the tail of commit 1 and the head of commit 4, and takes
 			// out commits 2 and 3.
 			cut := telem.NewRangeSeconds(205, 505)
-			twin := partIterRun(ctx, sizeCap, cut, false)
-			res := partIterRun(ctx, sizeCap, cut, true)
-			kept := slices.DeleteFunc(partIterParts(res.open), func(p string) bool {
-				return slices.Contains(twin.final, p)
-			})
-			Expect(kept).ToNot(BeEmpty(), "parts that only the iterator keeps")
-			Expect(res.read).To(Equal(partDelValues(telem.TimeRange{})))
+			twin := partIterRun(ctx, sizeCap, cut, nil)
+			res := partIterRun(ctx, sizeCap, cut, twin.final)
+			Expect(res.read).To(Equal(partDelValues(cut)))
+			Expect(res.steps).To(
+				Equal([]bool{true, false, false, true, true}),
+				"a step for each commit after the first, with data where the delete "+
+					"left some",
+			)
 			Expect(res.final).To(Equal(twin.final))
 		},
 		Entry("segments of three commits", 200*telem.Byte),

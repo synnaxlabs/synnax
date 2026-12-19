@@ -226,6 +226,7 @@ void register_benchmarks() {
             );
     for (const auto &[fields, samples]:
          std::vector<std::pair<std::size_t, std::size_t>>{
+             {10, 1},
              {1, 100},
              {10, 10},
              {100, 10}

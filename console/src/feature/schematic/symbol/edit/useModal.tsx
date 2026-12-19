@@ -46,6 +46,7 @@ import { StateInspector } from "@/feature/schematic/symbol/edit/StateInspector";
 import { StateStrip } from "@/feature/schematic/symbol/edit/StateStrip";
 import { useConfirmSave } from "@/feature/schematic/symbol/edit/useConfirmSave";
 import { Spec } from "@/feature/schematic/symbol/spec";
+import { useImport } from "@/feature/schematic/symbol/useImport";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -97,6 +98,7 @@ const Editor = ({
   });
   Modals.useBusy(variant === "loading");
   const dismiss = Modals.useDismiss();
+  const importSymbols = useImport();
   const stored = Schematic.Symbol.useResult(
     symbolKey == null ? null : { key: symbolKey, includeUses: true },
   );
@@ -270,6 +272,10 @@ const Editor = ({
       return;
     save();
   };
+  // A kept edit keeps the editor open, so the import waits for the close.
+  const handleImport = async (into: group.Key) => {
+    if (await dismiss()) importSymbols(into);
+  };
   const useCount = stored.data?.uses?.length;
 
   return (
@@ -360,6 +366,14 @@ const Editor = ({
           )}
         </Flex.Box>
         <Modal.Footer bordered className={CSS.BE("symbol-editor", "footer")}>
+          {isCreate && group != null && (
+            <Nav.Bar.Start>
+              <Button.Button variant="text" onClick={() => void handleImport(group)}>
+                <Icon.Import />
+                Import symbol
+              </Button.Button>
+            </Nav.Bar.Start>
+          )}
           {useCount != null && (
             <Nav.Bar.Start>
               <Text.Text level="small" color={9}>
@@ -370,7 +384,7 @@ const Editor = ({
             </Nav.Bar.Start>
           )}
           <Nav.Bar.End gap="small">
-            <Button.Button variant="outlined" onClick={dismiss}>
+            <Button.Button variant="outlined" onClick={() => void dismiss()}>
               Cancel
             </Button.Button>
             <Button.Button

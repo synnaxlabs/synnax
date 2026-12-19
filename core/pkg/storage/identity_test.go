@@ -123,7 +123,7 @@ func (h *handled) all() []error {
 }
 
 // unsteadyFS gives a file whose reads at the path name never agree: each read of it
-// flips its bytes by another mask.
+// flips its bytes by another mask. The name uses "/" as the separator on every OS.
 type unsteadyFS struct {
 	xfs.FS
 	name string
@@ -134,10 +134,13 @@ func (f unsteadyFS) Sub(dir string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	if path.Clean(dir) == "." {
+	// The storage layer joins its OS path with the Cesium directory, so dir holds "\"
+	// on Windows.
+	dir = path.Clean(filepath.ToSlash(dir))
+	if dir == "." {
 		return unsteadyFS{FS: sub, name: f.name}, nil
 	}
-	name, ok := strings.CutPrefix(f.name, path.Clean(dir)+"/")
+	name, ok := strings.CutPrefix(f.name, dir+"/")
 	if !ok {
 		return sub, nil
 	}

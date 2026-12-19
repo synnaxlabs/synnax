@@ -293,6 +293,7 @@ var _ = Describe("Segment", func() {
 			"File",
 			"DataType",
 			"Sealed",
+			"Checked",
 			"Length",
 			"TailCRC",
 			"Pointers",

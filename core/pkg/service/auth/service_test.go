@@ -419,10 +419,12 @@ var _ = Describe("Service", func() {
 					DB:    db,
 					Clock: clock,
 				}))
-				expires := telem.NewTimeStamp(clock.Now().Add(idle))
+				expiry := apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.TimeSpan(idle)},
+				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					k, token, err := keys.NewWriter(tx).
-						Create(ctx, alice, "ci", expires)
+						Create(ctx, alice, "ci", expiry)
 					key, keyToken = k.Key, token
 					return err
 				})).To(Succeed())
@@ -640,11 +642,13 @@ var _ = Describe("Service", func() {
 				authenticators.APIKey = keys
 			})
 			It("Should end its sessions once the key expires", func(ctx SpecContext) {
-				expires := telem.NewTimeStamp(clock.Now().Add(idle / 2))
+				expiry := apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.TimeSpan(idle / 2)},
+				}
 				var token string
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					_, token, err = keys.NewWriter(tx).
-						Create(ctx, alice, "expiring", expires)
+						Create(ctx, alice, "expiring", expiry)
 					return err
 				})).To(Succeed())
 				session, sessionToken := MustSucceed2(svc.LogIn(ctx, auth.Proof{
