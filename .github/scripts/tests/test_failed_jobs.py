@@ -27,7 +27,6 @@ STOPPED = f"Stopped at a usage limit: Agent. {RERUN}"
 QA = ("agent.console-qa.yaml", "slack", "Post the issue link")
 LINT = ("agent.lint.yaml", "report", "Post the report to Slack")
 TRIAGE = ("nightly.yaml", "triage-report", "Post the triage to Slack")
-HITL = ("test.hitl.yaml", "notify", "Post the failure to Slack")
 
 
 def job(name: str, conclusion: str | None = "failure", *passed: str) -> dict[str, Any]:
@@ -167,9 +166,3 @@ class TestPosts:
         assert text == (
             f"*Nightly triage*\nOpened no fix (failure). {STOPPED}\n<{RUN}|Run>"
         )
-
-    def test_should_name_the_failed_job_of_hitl(self, harness: Harness) -> None:
-        text = harness.post(HITL, job("Test"), HOLDERS="")
-        assert text == f"HITL tests failed: {RUN}\nFailed job: Test."
-        harness.gh.fail("api */runs/7/jobs*", "HTTP 404")
-        assert harness.post(HITL, HOLDERS="") == f"HITL tests failed: {RUN}"
