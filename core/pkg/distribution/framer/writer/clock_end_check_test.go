@@ -27,8 +27,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// clockEndHold holds the first Stat in the directory dir once armed, until release
-// closes.
+// clockEndHold holds the first Sync of a file in the directory dir once armed, until
+// release closes.
 type clockEndHold struct {
 	dir     string
 	armed   atomic.Bool
@@ -39,8 +39,8 @@ type clockEndHold struct {
 
 func (h *clockEndHold) Free() { h.free.Do(func() { close(h.release) }) }
 
-// clockEndFS calls its hold on each Stat. Sub wraps the sub FS, since Cesium reaches
-// every file through one.
+// clockEndFS calls its hold on each Sync of a file. Sub wraps the sub FS, since Cesium
+// reaches every file through one.
 type clockEndFS struct {
 	fs.FS
 	dir  string
@@ -55,14 +55,32 @@ func (f clockEndFS) Sub(name string) (fs.FS, error) {
 	return clockEndFS{FS: sub, dir: path.Join(f.dir, name), hold: f.hold}, nil
 }
 
-func (f clockEndFS) Stat(name string) (fs.FileInfo, error) {
+func (f clockEndFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return clockEndFile{
+		File: file,
+		dir:  path.Join(f.dir, path.Dir(name)),
+		hold: f.hold,
+	}, nil
+}
+
+type clockEndFile struct {
+	fs.File
+	dir  string
+	hold *clockEndHold
+}
+
+func (f clockEndFile) Sync() error {
 	h := f.hold
 	if slices.Contains(strings.Split(f.dir, "/"), h.dir) &&
 		h.armed.CompareAndSwap(true, false) {
 		close(h.held)
 		<-h.release
 	}
-	return f.FS.Stat(name)
+	return f.File.Sync()
 }
 
 var _ = Describe("Clock end check", func() {
@@ -177,8 +195,9 @@ var _ = Describe("Clock end check", func() {
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{100},
 		})
+		// The end of domain commits the write first, and the hold catches the sync of
+		// that commit.
 		MustSucceed(last.Write(ctx, frameAt(10)))
-		MustSucceed(last.Commit(ctx))
 		hold.dir = strconv.FormatUint(uint64(d1), 10)
 		hold.armed.Store(true)
 		ended := make(chan struct{})
@@ -253,7 +272,8 @@ var _ = Describe("Clock end check", func() {
 			telem.NewSeriesSecondsTSV(10),
 			telem.NewSeriesV[int64](1),
 		})))
-		MustSucceed(last.Commit(ctx))
+		// The end of domain commits the write first, and the hold catches the sync of
+		// that commit.
 		hold.dir = strconv.FormatUint(uint64(d1), 10)
 		hold.armed.Store(true)
 		var (

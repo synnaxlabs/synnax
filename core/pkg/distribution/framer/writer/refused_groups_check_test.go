@@ -371,8 +371,11 @@ var _ = Describe("Refused writes across index groups", func() {
 			a, b := hold(ctx, group1, group1)
 			Expect(b.Write(write(12, group1))).To(BeTrue())
 			MustSucceed2(b.Commit())
-			Expect(domainFiles(fs, data1)).To(ContainElement("2.domain"))
 			Expect(b.Write(write(14, group1))).To(BeTrue())
+			Expect(domainFiles(fs, data1)).To(
+				ContainElements(HaveSuffix(".seg"), HaveSuffix(".seg")),
+				"the file did not roll over",
+			)
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
 			regain(a)
 			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
