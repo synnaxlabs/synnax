@@ -272,6 +272,10 @@ const Editor = ({
       return;
     save();
   };
+  // A kept edit keeps the editor open, so the import waits for the close.
+  const handleImport = async (into: group.Key) => {
+    if (await dismiss()) importSymbols(into);
+  };
   const useCount = stored.data?.uses?.length;
 
   return (
@@ -364,13 +368,7 @@ const Editor = ({
         <Modal.Footer bordered className={CSS.BE("symbol-editor", "footer")}>
           {isCreate && group != null && (
             <Nav.Bar.Start>
-              <Button.Button
-                variant="text"
-                onClick={() => {
-                  dismiss();
-                  importSymbols(group);
-                }}
-              >
+              <Button.Button variant="text" onClick={() => void handleImport(group)}>
                 <Icon.Import />
                 Import symbol
               </Button.Button>
@@ -386,7 +384,7 @@ const Editor = ({
             </Nav.Bar.Start>
           )}
           <Nav.Bar.End gap="small">
-            <Button.Button variant="outlined" onClick={dismiss}>
+            <Button.Button variant="outlined" onClick={() => void dismiss()}>
               Cancel
             </Button.Button>
             <Button.Button
