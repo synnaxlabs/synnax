@@ -36,6 +36,9 @@ var _ = Describe("Delete", func() {
 				fs      fs.FS
 				closeDB func()
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, fs, closeDB = nil, nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				fs = openFS()
 				db = DeferCloseContext(openDBOnFS(ctx, fs))

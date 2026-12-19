@@ -27,6 +27,9 @@ var _ = Describe("History handlers that call the DB", func() {
 		db         *cesium.DB
 		key, other cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		key, other = GenerateChannelKey(), GenerateChannelKey()

@@ -28,6 +28,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		idx, d, y, z cesium.ChannelKey
 	)
 	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
+	BeforeEach(func() {
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
 		y, z = GenerateChannelKey(), GenerateChannelKey()
 	})

@@ -861,7 +861,7 @@ func (b *encoderBuilder) processOptional(
 		return errors.Newf("cannot resolve type %q (field=%s)", f.Type.Name, f.Name)
 	}
 
-	actual := b.unwrapType(resolved)
+	actual := typemap.UnwrapType(resolved, b.table)
 
 	// Optional arrays/maps. A fixed-size array is a value, so it takes a pointer.
 	_, fixed := resolution.ArraySize(f.Type, b.table)
@@ -1304,7 +1304,11 @@ func (b *encoderBuilder) jsonLeaf(ind, valPath, setPath string) {
 func (b *encoderBuilder) processLeaf(
 	typ resolution.Type, getPath, setPath string,
 ) error {
-	primName, goTypeCast, err := b.resolveLeaf(typ)
+	primName, goTypeCast, err := typemap.ResolveLeafPrimitive(
+		typ,
+		b.table,
+		b.goTypeName,
+	)
 	if err != nil {
 		return err
 	}
@@ -1414,22 +1418,12 @@ func (b *encoderBuilder) canResolve(ref resolution.TypeRef) bool {
 	return ok
 }
 
-func (b *encoderBuilder) unwrapType(typ resolution.Type) resolution.Type {
-	return typemap.UnwrapType(typ, b.table)
-}
-
 // takeNonNil reports whether the value about to be encoded is known non-nil, and clears
 // the flag so the value's elements write their own presence bits.
 func (b *encoderBuilder) takeNonNil() bool {
 	known := b.skipNilCheck
 	b.skipNilCheck = false
 	return known
-}
-
-func (b *encoderBuilder) resolveLeaf(
-	typ resolution.Type,
-) (primName, goTypeCast string, err error) {
-	return typemap.ResolveLeafPrimitive(typ, b.table, b.goTypeName)
 }
 
 // recordGoType returns the Go type of a `record` nested in a generic container, and

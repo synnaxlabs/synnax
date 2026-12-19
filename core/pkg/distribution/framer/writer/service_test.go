@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -38,7 +37,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, xfs.NewMem(), pointerLog, alamos.Instrumentation{})
+		db = openTestDB(ctx, xfs.NewMem(), pointerLog)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
@@ -276,6 +275,46 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		It("Should return nil for nil", func() {
 			Expect(db.svc.NameHolder(nil)).To(Succeed())
 		})
+	})
+
+	It("Should close a session while a delete of one of its channels races it", func(
+		ctx SpecContext,
+	) {
+		for i := range 20 {
+			d := GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			start := telem.TimeStamp(10*(i+1)) * telem.SecondTS
+			w := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: live,
+				Channels:       []cesium.ChannelKey{idx, d},
+				Start:          start,
+				Mode:           writer.ModePersistStream,
+			}))
+			MustSucceed(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, d},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(
+						start/telem.SecondTS,
+						start/telem.SecondTS+1,
+					),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			)))
+			closed := make(chan error, 1)
+			go func() { closed <- w.Close() }()
+			Eventually(ctx, func() error {
+				release, err := db.svc.ClaimDelete(channel.Keys{channel.Key(d)})
+				if err != nil {
+					return err
+				}
+				defer release()
+				return db.Delete([]cesium.ChannelKey{d})
+			}).Should(Succeed())
+			Eventually(ctx, closed).Should(Receive(BeNil()))
+		}
 	})
 },
 	Entry("on the old layout", false),

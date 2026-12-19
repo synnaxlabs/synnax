@@ -70,6 +70,7 @@ func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
 			ctl:     ctl,
 			members: make(map[string]*clockMember),
 			own:     make(map[*clockMember]*cesium.Writer),
+			syncing: make(set.Set[*cesium.Writer]),
 			ins:     cs.ins,
 		}
 	}
@@ -320,6 +321,12 @@ func (g *gates) join(index cesium.Channel, transfers []transfer) ([]transfer, er
 		grp.written = true
 	}
 	return transfers, err
+}
+
+// leads reports whether the session leads the control of key, or holds no gate of key.
+func (g *gates) leads(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return !ok || gt.Leads()
 }
 
 // lacks reports whether the session lacks control of key. It takes only the read lock

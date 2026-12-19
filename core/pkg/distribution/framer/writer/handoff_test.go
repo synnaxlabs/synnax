@@ -19,7 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -96,14 +97,7 @@ var _ = Describe("Writes across a handoff", func() {
 		auth control.Authority,
 		keys channel.Keys,
 	) (*writer.Writer, error) {
-		return db.svc.Open(ctx, writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{auth},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		})
+		return db.svc.Open(ctx, controlConfig(name, auth, keys...))
 	}
 	// frameOf returns a frame of keys that writes value to each data channel at second
 	// s of its index. keys holds one virtual channel, or pairs of an index and its data
@@ -554,7 +548,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(y))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, pointerLog, alamos.Instrumentation{}, r)
+			db := openTestDBOn(ctx, fs, pointerLog, r)
 			createClock(ctx, db, x, control.ConcurrencyExclusive)
 			createClock(ctx, db, y, control.ConcurrencyExclusive)
 			xy := slices.Concat(x, y)
@@ -594,7 +588,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(y))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, true, alamos.Instrumentation{}, r)
+			db := openTestDBOn(ctx, fs, true, r)
 			createClock(ctx, db, x, control.ConcurrencyShared)
 			createClock(ctx, db, y, control.ConcurrencyShared)
 			xy, yx := slices.Concat(x, y), slices.Concat(y, x)
@@ -628,7 +622,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(m))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, true, alamos.Instrumentation{}, r)
+			db := openTestDBOn(ctx, fs, true, r)
 			createClock(ctx, db, p, control.ConcurrencyExclusive)
 			createClock(ctx, db, m, control.ConcurrencyExclusive)
 			createClock(ctx, db, q, control.ConcurrencyShared)
@@ -658,6 +652,94 @@ var _ = Describe("Writes across a handoff", func() {
 				Expect(storedValues(ctx, db, key)).To(Equal(values))
 			}
 		},
+	)
+
+	It("Should make durable at its close the samples of the last holder of a clock "+
+		"that a commit refused before a handoff", func(ctx SpecContext) {
+		fsys := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenLogDBOnFS(ctx, fsys)
+		keys := clockKeys()
+		createClock(ctx, db, keys, control.ConcurrencyExclusive)
+		last := MustSucceed(open(ctx, db, "last", 1, keys))
+		for s := telem.TimeStamp(10); s <= 13; s++ {
+			Expect(last.Write(frameOf(keys, s, int64(s)))).To(BeTrue())
+		}
+		next := MustSucceed(open(ctx, db, "next", 2, keys))
+		Expect(last.Commit()).To(BeZero())
+		Expect(next.Write(frameOf(keys, 14, 14))).To(BeTrue())
+		Expect(last.Close()).To(Succeed())
+		image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
+		Expect(next.Close()).To(Succeed())
+		reopened := mustOpenLogDBOnFS(ctx, image)
+		Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10, 11, 12, 13}))
+	})
+
+	DescribeTable(
+		"Should leave the clock with its holder, and make the holder's samples durable "+
+			"at its sync, when another session takes a data channel and not the clock",
+		func(
+			ctx SpecContext,
+			concurrency control.Concurrency,
+			auths []control.Authority,
+			takerFrame func(channel.Keys) frame.Frame,
+			takerErr types.GomegaMatcher,
+		) {
+			fsys := MustSucceed(fault.New(fault.Config{}))
+			db := mustOpenLogDBOnFS(ctx, fsys)
+			keys := clockKeys()
+			createClock(ctx, db, keys, concurrency)
+			holder := DeferClose(MustSucceed(open(ctx, db, "holder", 2, keys)))
+			Expect(holder.Write(frameOf(keys, 10, 10))).To(BeTrue())
+			taker := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:   control.Subject{Key: "taker", Name: "taker"},
+				Keys:             keys,
+				Start:            10 * telem.SecondTS,
+				Authorities:      auths,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+			DeferCleanup(func() { Expect(taker.Close()).To(takerErr) })
+			Expect(taker.Write(takerFrame(keys))).Error().To(takerErr)
+			MustSucceed2(holder.Commit())
+			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
+			reopened := mustOpenLogDBOnFS(ctx, image)
+			Expect(storedValues(ctx, reopened, keys[1])).To(Equal([]int64{10}))
+			// A move of the clock to the taker and back would start a new stretch.
+			MustSucceed(holder.Write(frameOf(keys, 12, 12)))
+			MustSucceed2(holder.Commit())
+			index := cesium.ChannelKey(keys[0])
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, index)).Get(index).
+				Series).To(HaveLen(1))
+		},
+		Entry(
+			"that lacks control of the clock",
+			control.ConcurrencyExclusive,
+			[]control.Authority{1, 3},
+			func(keys channel.Keys) frame.Frame { return frameOf(keys, 11, 11) },
+			Succeed(),
+		),
+		Entry(
+			"that does not lead the clock that it shares",
+			control.ConcurrencyShared,
+			[]control.Authority{2, 3},
+			func(keys channel.Keys) frame.Frame { return frameOf(keys, 11, 11) },
+			Succeed(),
+		),
+		Entry(
+			"whose frame holds only the data channel",
+			control.ConcurrencyExclusive,
+			[]control.Authority{3, 3},
+			func(keys channel.Keys) frame.Frame {
+				return frame.NewMulti(
+					keys[1:],
+					[]telem.Series{telem.NewSeriesV[int64](11)},
+				)
+			},
+			SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("received no data for index channel")),
+			),
+		),
 	)
 
 	It(
@@ -724,11 +806,10 @@ var _ = Describe("Writes across a handoff", func() {
 	)
 
 	It(
-		"Should report the loss of the last holder's samples when a handoff refuses "+
-			"its start and then fails to sync the writer it closes",
+		"Should refuse the write of a session that takes a key at a start inside its "+
+			"stored data, and leave the key with its holder",
 		func(ctx SpecContext) {
-			fs := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
-			db := mustOpenLogDBOnFS(ctx, fs)
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			createClock(ctx, db, keys, control.ConcurrencyExclusive)
 			stored := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
@@ -758,21 +839,19 @@ var _ = Describe("Writes across a handoff", func() {
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			}))
-			fs.failing.Store(true)
-			// The first write of second hands the writer on at the start of second,
-			// inside the stored data, so the handoff closes the writer.
-			Expect(second.Write(frameOf(keys, 102, 2))).Error().To(SatisfyAll(
-				MatchError(ContainSubstring("inside its stored data")),
-				MatchError(errSegmentSyncFault),
-			))
-			fs.failing.Store(false)
-			Expect(second.Close()).To(SatisfyAll(
-				MatchError(ContainSubstring("inside its stored data")),
-				MatchError(errSegmentSyncFault),
-			))
-			Expect(first.Close()).To(MatchError(errSegmentSyncFault))
+			// The handoff commits the samples of first, and the claim of second would
+			// start inside the stored data, so the keys stay with first.
+			inside := MatchError(ContainSubstring("inside its stored data"))
+			Expect(second.Write(frameOf(keys, 102, 2))).Error().To(inside)
+			Expect(second.Close()).To(inside)
+			Eventually(
+				ctx,
+				write(first, frameOf(keys, 11, 3)),
+			).Should(Receive(BeTrue()))
+			Expect(MustCommit(first)).To(Equal(11*telem.SecondTS + 1))
+			Expect(first.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, channel.Key(data))).
-				To(Equal([]int64{100, 101}))
+				To(Equal([]int64{1, 3, 100, 101}))
 		},
 	)
 })

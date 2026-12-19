@@ -211,4 +211,22 @@ var _ = Describe("Typed series literals", func() {
 		Entry("literal", "y series u8 := [200]\nreturn y[0]", uint8(200)),
 		Entry("arithmetic", "y series u8 := [100 + 100]\nreturn y[0]", uint8(200)),
 	)
+
+	DescribeTable("Should compare a bool series for equality",
+		func(ctx SpecContext, body string, expected int64) {
+			got := first(ctx, types.I64(), telem.Int64T, `
+			y series bool := [true, false, true]
+			r := `+body+`
+			n i64 := 0
+			for b := r {
+				if b { n += 1 }
+			}
+			return n`)
+			Expect(got.Unmarshal[int64]()[0]).To(Equal(expected))
+		},
+		Entry("equal to a scalar", "y == true", int64(2)),
+		Entry("not equal to a scalar", "y != true", int64(1)),
+		Entry("equal to a series", "y == [true, true, false]", int64(1)),
+		Entry("not equal to a series", "y != [true, true, false]", int64(2)),
+	)
 })

@@ -185,7 +185,7 @@ var _ = Describe("Handoff sync check", func() {
 	})
 	DescribeTable("Should make the samples that the first write of the next holder "+
 		"commits durable at the next commit of the last holder, with no error of the "+
-		"writer of the next holder", func(ctx SpecContext, other, failSyncs bool) {
+		"writer of the next holder", func(ctx SpecContext, other bool) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		failing := &atomic.Bool{}
 		channels := &handoffChannels{}
@@ -205,11 +205,9 @@ var _ = Describe("Handoff sync check", func() {
 		taker := MustSucceed(e.openOn(ctx, "taker", 200, start, keys))
 		Expect(write(taker, e.frameOn(keys, start+takerAt, []byte{0xA5}))).
 			To(Succeed())
-		failing.Store(failSyncs)
 		_, authorized := MustSucceed2(holder.Commit())
 		Expect(authorized).To(BeTrue())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-		failing.Store(false)
 		Expect(storedStamps(ctx, e)).To(Equal(held))
 		Expect(taker.Close()).To(Succeed())
 		Expect(holder.Close()).To(Succeed())
@@ -220,18 +218,47 @@ var _ = Describe("Handoff sync check", func() {
 		Expect(storedStamps(ctx, r)).To(Equal(held))
 		Expect(recovered.Close(ctx)).To(Succeed())
 	},
-		Entry("when the next holder writes the same keys", false, false),
-		Entry(
-			"when the next holder writes other keys, and each later segment sync fails",
-			true,
-			true,
-		),
+		Entry("when the next holder writes the same keys", false),
 	)
+	// The commit of the last holder syncs the group of the clock in the writer of the
+	// next holder, which holds the moved samples.
+	It("Should give a failed sync of the writer of the next holder to the commit of "+
+		"the last holder, and keep no sample of that sync", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		failing := &atomic.Bool{}
+		channels := &handoffChannels{}
+		engine := MustSucceed(
+			openHandoffEngine(channels)(ctx, segmentSyncFS{FS: disk, failing: failing}),
+		)
+		e, ok := engine.(*handoffEngine)
+		Expect(ok).To(BeTrue())
+		start := 10 * telem.SecondTS
+		holder := MustSucceed(e.open(ctx, "holder", 100, start))
+		Expect(write(holder, e.frame(start, []byte{1, 2, 3, 4}))).To(Succeed())
+		keys := channels.keys()[:2]
+		taker := MustSucceed(e.openOn(ctx, "taker", 200, start, keys))
+		Expect(write(taker, e.frameOn(keys, start+takerAt, []byte{0xA5}))).
+			To(Succeed())
+		failing.Store(true)
+		Expect(holder.Commit()).Error().To(MatchError(syscall.EIO))
+		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		failing.Store(false)
+		Expect(storedStamps(ctx, e)).ToNot(ContainElement(start))
+		Expect(taker.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
+		Expect(holder.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
+		Expect(storedStamps(ctx, e)).ToNot(ContainElement(start))
+		Expect(e.Close(ctx)).To(Succeed())
+		recovered := MustSucceed(openHandoffEngine(channels)(ctx, image))
+		r, ok := recovered.(*handoffEngine)
+		Expect(ok).To(BeTrue())
+		Expect(storedStamps(ctx, r)).ToNot(ContainElement(start))
+		Expect(recovered.Close(ctx)).To(Succeed())
+	})
 	DescribeTable("Should refuse or fail the next commit of the last holder when a "+
 		"failed sync took back the samples that the handoff committed for it", func(
 		ctx SpecContext,
 		stamps []telem.TimeStamp,
-		other, atWrite bool,
+		other bool,
 	) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		failing := &atomic.Bool{}
@@ -253,13 +280,12 @@ var _ = Describe("Handoff sync check", func() {
 			keys = keys[:2]
 		}
 		taker := MustSucceed(e.openOn(ctx, "taker", 200, start, keys))
-		failing.Store(atWrite)
+		// A move of the whole clock syncs nothing, so the first write of the next
+		// holder goes on while each sync fails, and its commit gets the fault.
+		failing.Store(true)
 		at := stamps[len(stamps)-1] + takerAt
 		Expect(write(taker, e.frameOn(keys, at, []byte{0xA5}))).To(Succeed())
-		if !atWrite {
-			failing.Store(true)
-			Expect(taker.Commit()).Error().To(MatchError(syscall.EIO))
-		}
+		Expect(taker.Commit()).Error().To(MatchError(syscall.EIO))
 		failing.Store(false)
 		Expect(storedStamps(ctx, e)).ToNot(ContainElement(stamps[0]))
 		expectLost(holder)
@@ -267,27 +293,23 @@ var _ = Describe("Handoff sync check", func() {
 		Expect(holder.Close()).To(Or(Succeed(), MatchError(syscall.EIO)))
 		Expect(e.Close(ctx)).To(Succeed())
 	},
-		// The samples span the 7 day bound of a segment, so the commit at the handoff
-		// syncs to seal the segment.
+		// The samples span the 7 day bound of a segment.
 		Entry(
-			"when the sync of the commit at the handoff fails",
+			"when the first sync of the next holder fails after a sealed segment",
 			[]telem.TimeStamp{
 				10 * telem.SecondTS,
 				10*telem.SecondTS + telem.TimeStamp(7*telem.Day),
 			},
 			false,
-			true,
 		),
 		Entry(
 			"when the first sync of the next holder fails",
 			stampsFrom(10*telem.SecondTS, 4),
 			false,
-			false,
 		),
 		Entry(
-			"when the close of the writer at a handoff to other keys fails",
+			"when the first sync of the next holder of other keys fails",
 			stampsFrom(10*telem.SecondTS, 4),
-			true,
 			true,
 		),
 	)

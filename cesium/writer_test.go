@@ -4921,6 +4921,9 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		// write order.
 		streamed []telem.AlignmentBounds
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	setup := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
@@ -5226,6 +5229,9 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		// reports receives the errors that the writers of db report.
 		reports chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, reports = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		reports = make(chan error, 64)
 		db = mustOpenDBOnFS(
