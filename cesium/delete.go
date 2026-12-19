@@ -37,8 +37,11 @@ type GCConfig struct {
 	// MaxGoroutine is the maximum number of Goroutines that can be launched for each
 	// try of garbage collection.
 	MaxGoroutine uint
-	// TryInterval is the interval of time between two tries of garbage collection are
-	// started.
+	// TryInterval is the time between the starts of two tries of garbage collection on
+	// the old layout. On the pointer log layout, it is the time that the check of the
+	// converted segments waits before it tries again a cut that a claim held back.
+	//
+	// [OPTIONAL] Default: 30 seconds
 	TryInterval time.Duration
 	// Threshold is the minimum tombstone proportion of the Filesize to trigger a GC.
 	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
@@ -46,7 +49,8 @@ type GCConfig struct {
 	// [OPTIONAL] Default: 0.2
 	Threshold float32
 	// Rate is the most bytes a second that the background reads of the pointer log
-	// layout take together, such as the rewrites of the segments that pass Threshold.
+	// layout take together: the rewrites of the segments that pass Threshold, and the
+	// check of the converted segments.
 	//
 	// [OPTIONAL] Default: 16 MiB
 	Rate telem.Size
@@ -535,6 +539,19 @@ func indexInUse(index, dependent ChannelKey, tr telem.TimeRange) error {
 	return channel.Wrap(index, errors.Wrapf(
 		channel.Wrap(dependent, errors.New("depends on the index")),
 		"cannot delete the index on the time range %s",
+		tr,
+	))
+}
+
+// uncheckedFall returns the refusal of a delete of tr from key, which would cut a
+// pointer at a stamp above its last one, where converted stamps fall that no check
+// cut yet.
+func uncheckedFall(key ChannelKey, tr telem.TimeRange) error {
+	return channel.Wrap(key, errors.Wrapf(
+		validate.ErrValidation,
+		"cannot delete the time range %s yet, since the stamps of the converted data "+
+			"fall at one of its ends; the delete works once the check has checked "+
+			"those samples",
 		tr,
 	))
 }

@@ -60,7 +60,9 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		keys      []cesium.ChannelKey
 		logs      *observer.ObservedLogs
 	)
-	BeforeEach(func() { DeferCleanup(func() { mem, db = nil, nil }) })
+	BeforeEach(
+		func() { DeferCleanup(func() { mem, db, ran, logs = nil, nil, nil, nil }) },
+	)
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		ins, observed := alamostestutil.ObservedInstrumentation(zapcore.ErrorLevel)
@@ -301,6 +303,9 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	Context("On a disk that loses power after a session found no room for its samples",
 		func() {
 			var disk *fault.FS
+			BeforeEach(func() {
+				DeferCleanup(func() { disk = nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				Expect(shut(ctx)).To(Succeed())
 				disk = MustSucceed(fault.New(fault.Config{}))

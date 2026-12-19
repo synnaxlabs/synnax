@@ -148,6 +148,10 @@ type DB struct {
 	guard skipGuard
 	// engine is the pointer log layout of the DB, and nil on the old layout.
 	engine *engine
+	// deletes counts the channel deletes of the pointer log layout. It grows after the
+	// delete takes the channels out of mu, so a read can skip its check of mu while it
+	// holds.
+	deletes atomic.Uint64
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool

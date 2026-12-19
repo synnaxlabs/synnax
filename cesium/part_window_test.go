@@ -25,7 +25,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -532,6 +531,14 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		Expect(values).To(Equal(old.Get(data1).Series[0].Unmarshal[int64]()))
 		Expect(stamps).To(Equal(old.Get(clock2).Series[0].Unmarshal[telem.TimeStamp]()))
 	}
+	expectNone := func(ctx context.Context, iter *cesium.Iterator) {
+		GinkgoHelper()
+		values, stamps := readOld(ctx, iter)
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+		Expect(values).To(BeEmpty())
+		Expect(stamps).To(BeEmpty())
+	}
 
 	It(
 		"Should read an old part on a clock that the bounds did not reach before",
@@ -548,23 +555,6 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 			expectOld(ctx, iter)
 		})
 
-	It("Should read an old part on such a clock after deletes cut both clocks in turn",
-		func(ctx SpecContext) {
-			iter := open(ctx)
-			cutClock(ctx)
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			cutSlot(ctx, clock2, 0)
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			expectOld(ctx, iter)
-		})
-
-	It("Should read an old part of a key that a Delete dropped", func(ctx SpecContext) {
-		iter := open(ctx)
-		deleteKeys(db.DB, data1)
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		expectOld(ctx, iter)
-	})
-
 	// switchAway switches the log twice, so the heads after it hold no record that a
 	// delete before it took.
 	switchAway := func(ctx context.Context) {
@@ -575,49 +565,57 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		db.switchHead()
 	}
 
-	It("Should read the history outside its bounds after a delete took its part",
-		func(ctx SpecContext) {
-			iter := open(ctx)
-			cutClock(ctx)
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			cutSlot(ctx, clock2, 0)
+	DescribeTable("Should read no sample of an old part that deletes cut from both "+
+		"clocks between the calls of a read", func(ctx SpecContext, away bool) {
+		iter := open(ctx)
+		cutClock(ctx)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		cutSlot(ctx, clock2, 0)
+		if away {
 			switchAway(ctx)
-			expectOld(ctx, iter)
-		})
-
-	DescribeTable("Should freeze and read on after a delete during the read",
-		func(ctx SpecContext, remove func(context.Context)) {
-			iter := open(ctx)
-			remove(ctx)
-			switchAway(ctx)
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			expectOld(ctx, iter)
-		},
-		Entry("a range delete", func(ctx context.Context) {
-			GinkgoHelper()
-			cutSlot(ctx, clock1, 2)
-		}),
-		Entry("a channel delete", func(context.Context) {
-			GinkgoHelper()
-			deleteKeys(db.DB, data1)
-		}),
+		}
+		expectNone(ctx, iter)
+	},
+		Entry("before a switch", false),
+		Entry("after two switches", true),
 	)
+
+	It("Should read an old part on such a clock after a range delete between two "+
+		"calls empties the bounds", func(ctx SpecContext) {
+		iter := open(ctx)
+		cutSlot(ctx, clock1, 2)
+		switchAway(ctx)
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Error()).To(Succeed())
+		expectOld(ctx, iter)
+	})
 
 	It(
-		"Should fail on an old part whose clock got other stamps before the read loaded it",
+		"Should fail each call after a Delete of its key, also as the bounds move to an "+
+			"old part",
 		func(ctx SpecContext) {
 			iter := open(ctx)
-			cutSlot(ctx, clock2, 0)
-			other := slotFrame(rand.New(rand.NewPCG(2, 7724)), 0, 20, clock2)
-			Expect(write(ctx, db.DB, slot(0), other)).To(Succeed())
-			cutClock(ctx)
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			_, stamps := readOld(ctx, iter)
+			deleteKeys(db.DB, data1)
+			switchAway(ctx)
+			Expect(iter.SeekFirst(ctx)).To(BeFalse())
+			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
+			values, stamps := readOld(ctx, iter)
+			Expect(values).To(BeEmpty())
 			Expect(stamps).To(BeEmpty())
-			Expect(iter.Error()).To(MatchError(index.ErrDiscontinuous))
-			Expect(iter.Close()).To(MatchError(index.ErrDiscontinuous))
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		},
 	)
+
+	It("Should read no sample of an old part whose clock got other stamps between two "+
+		"calls", func(ctx SpecContext) {
+		iter := open(ctx)
+		cutSlot(ctx, clock2, 0)
+		other := slotFrame(rand.New(rand.NewPCG(2, 7724)), 0, 20, clock2)
+		Expect(write(ctx, db.DB, slot(0), other)).To(Succeed())
+		cutClock(ctx)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		expectNone(ctx, iter)
+	})
 })
 
 var _ = Describe("The parts that a read takes", func() {
@@ -834,26 +832,40 @@ var _ = Describe("The parts that a read takes", func() {
 		Entry("at its end", 390),
 	)
 
-	It("Should read a range that the bounds cut when its key drops as the bounds move",
-		func(ctx SpecContext) {
-			writeSplit(ctx)
-			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Channels: []cesium.ChannelKey{data1},
-				Bounds:   stamp(2000).Range(stamp(2020)),
-			}))
-			Expect(values(ctx, iter)).To(Equal(samples(2000, 20)))
-			deleteKeys(db.DB, data1)
-			iter.SetBounds(stamp(350).Range(stamp(360)))
-			Expect(values(ctx, iter)).To(Equal(samples(350, 10)))
-		})
+	It("Should read a range that the bounds cut when its key drops during a call, and "+
+		"fail the next call", func(ctx SpecContext) {
+		writeSplit(ctx)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data1},
+			Bounds:   stamp(350).Range(stamp(360)),
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		var (
+			out     []uint8
+			dropped bool
+		)
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(fr cesium.Frame) error {
+			for _, s := range fr.Get(data1).Series {
+				out = append(out, s.Unmarshal[uint8]()...)
+			}
+			if !dropped {
+				dropped = true
+				deleteKeys(db.DB, data1)
+			}
+			return nil
+		})).To(BeTrue())
+		Expect(out).To(Equal(samples(350, 10)))
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+	})
 })
 
 // The samples of data1 and data2 in slots 0 and 1 are in old parts on clock2, and those
 // in the later slots on clock1.
 var _ = Describe("Reads of two keys over parts on an old clock", func() {
 	DescribeTable(
-		"Should give a key its stamps or an error when the other one drops after a "+
-			"delete cut the old clock",
+		"Should give a key the stamps of the old clock at the next call after a delete "+
+			"cut the clock and another key on it drops",
 		func(ctx SpecContext, cut int, rewritten, apart bool) {
 			db := openPartedDB(ctx, true)
 			// The other key has the old clock too, or never had it when apart is set.
@@ -894,7 +906,7 @@ var _ = Describe("Reads of two keys over parts on an old clock", func() {
 			db.reopen(ctx)
 
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Channels: []cesium.ChannelKey{data1, data2},
+				Channels: []cesium.ChannelKey{data2},
 				Timed:    []cesium.ChannelKey{data2},
 				Bounds:   slot(3).Range(slot(4)),
 			}))
@@ -925,16 +937,13 @@ var _ = Describe("Reads of two keys over parts on an old clock", func() {
 					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}
 			}
-			// A key that never had the old clock takes no stamp of it, so its drop
-			// keeps
-			// the clock of the other key live.
-			if iter.Error() != nil && !apart {
+			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Close()).To(Succeed())
+			if cut == 0 {
+				Expect(values).To(BeEmpty())
 				Expect(stamps).To(BeEmpty())
-				Expect(iter.Error()).To(MatchError(index.ErrDiscontinuous))
-				Expect(iter.Close()).To(MatchError(index.ErrDiscontinuous))
 				return
 			}
-			Expect(iter.Close()).To(Succeed())
 			Expect(values).To(Equal(old.Get(data2).Series[0].Unmarshal[int64]()))
 			Expect(stamps).
 				To(Equal(old.Get(clock2).Series[0].Unmarshal[telem.TimeStamp]()))

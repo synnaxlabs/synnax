@@ -33,11 +33,17 @@ import (
 
 var _ = Describe("Repair of damaged segment tails", func() {
 	var stop func()
+	BeforeEach(func() {
+		DeferCleanup(func() { stop = nil })
+	})
 	var (
 		fs              *xfs.MemFS
 		db              *cesium.DB
 		idx, data, text cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		db = DeferCloseContext(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
@@ -904,8 +910,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			w := MustSucceed(re.OpenWriter(ctx, cfg))
 			Expect(w.Close(ctx)).To(Succeed())
 			expectSamples(ctx, re, idx, 0, 0)
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(idx).Len()).To(Equal(int64(3)))
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 			Expect(iter.Error()).To(Succeed())
 			clock.Advance(time.Second)
 			Expect(reported).ToNot(Receive())

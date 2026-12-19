@@ -574,7 +574,8 @@ func (f *flat) partableSize() int {
 
 func sameSegment(a, b state.Segment) bool {
 	if a.Length != b.Length || a.TailCRC != b.TailCRC || a.Sealed != b.Sealed ||
-		a.Kept != b.Kept || a.Pointers.Len() != b.Pointers.Len() {
+		a.Checked != b.Checked || a.Kept != b.Kept ||
+		a.Pointers.Len() != b.Pointers.Len() {
 		return false
 	}
 	for i, p := range a.Pointers.All() {

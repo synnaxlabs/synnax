@@ -97,7 +97,9 @@ type Iterator struct {
 	internal cursor
 	idx      *index.Domain
 	resolver *offsetResolver
-	Channel  channel.Channel
+	// reads is the Reads that opened the iterator, and nil on the old layout.
+	reads   *Reads
+	Channel channel.Channel
 	// track holds the series that the iterator read.
 	track
 	// time holds the stamps of the series of track when the iterator is timed. It keeps
@@ -132,10 +134,11 @@ type Iterator struct {
 
 // sought holds the positions that a seek looked up in a domain, so a later read does
 // not look them up again: start is the first sample of the domain at or after at.Start,
-// and end the first at or after at.End. They hold while the cuts of the resolver equal
-// cuts. A zero domain holds no positions.
+// and end the first at or after at.End. They hold while the domain is at loc and the
+// cuts of the resolver equal cuts. A zero domain holds no positions.
 type sought struct {
 	domain, at telem.TimeRange
+	loc        domain.Location
 	start, end int64
 	cuts       uint64
 }
@@ -401,9 +404,11 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 	if err != nil || start >= end {
 		return false, err
 	}
+	loc, _ := i.internal.Location()
 	i.sought = sought{
 		domain: domainTR,
 		at:     tr.BoundBy(i.internal.ReadRange()),
+		loc:    loc,
 		start:  start,
 		end:    end,
 		cuts:   cuts,
@@ -960,6 +965,10 @@ func (i *Iterator) failure() error {
 	}
 	return i.internal.Error()
 }
+
+// Reads returns the Reads that opened the iterator, and nil for an iterator that a DB
+// of the old layout opened.
+func (i *Iterator) Reads() *Reads { return i.reads }
 
 // Valid checks if an iterator has accumulated no errors and has at least one series in
 // its current frame.
@@ -2075,7 +2084,9 @@ func (i *Iterator) samples(
 		at       = tr.BoundBy(i.internal.ReadRange())
 		approx   index.DistanceApproximation
 	)
-	kept := i.sought.domain == domainTR && i.sought.cuts == i.resolver.cuts.Load()
+	loc, _ := i.internal.Location()
+	kept := i.sought.domain == domainTR && i.sought.loc == loc &&
+		i.sought.cuts == i.resolver.cuts.Load()
 	start, end = i.sought.start, i.sought.end
 	if !kept || at.Start != i.sought.at.Start {
 		if approx, err = i.approximateStart(ctx, tr); err != nil {
