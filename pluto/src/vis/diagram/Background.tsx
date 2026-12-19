@@ -7,19 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ReactElement, useEffect } from "react";
+import type { ReactElement } from "react";
 
 import { Aether } from "@/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { useContext } from "@/vis/diagram/Context";
 
 const Grid = ({ snap }: diagram.GridState): null => {
-  const { setState } = Aether.useLifecycle({
+  Aether.useUnidirectional({
     type: diagram.Grid.TYPE,
     schema: diagram.Grid.z,
-    initialState: { snap },
+    state: { snap },
   });
-  useEffect(() => setState({ snap }), [snap, setState]);
   return null;
 };
 

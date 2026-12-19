@@ -86,8 +86,13 @@ export const Live = ({
     if (pattern === Flow.DATA && path.current != null)
       length.current = path.current.getTotalLength();
   }, [d, pattern]);
-  useLayoutEffect(() => () => ctx?.loop.delete(motion), [ctx, motion]);
-  useLayoutEffect(() => () => ctx?.loop.delete(fade), [ctx, fade]);
+  useLayoutEffect(
+    () => () => {
+      ctx?.loop.delete(motion);
+      ctx?.loop.delete(fade);
+    },
+    [ctx, motion, fade],
+  );
   useLayoutEffect(() => {
     if (tints.current == null) return;
     if (fade.update(tints.current, tint, ctx?.reduced ?? true)) ctx?.loop.add(fade);

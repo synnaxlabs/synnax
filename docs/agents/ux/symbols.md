@@ -78,7 +78,7 @@
 - A vessel shows its medium. A tank or cylinder with no fill color tints its inside in
   the wall color at 10%, over an opaque ground, as a pipe at rest does. With its level
   color on Auto, a tank's level fills at 65% of the wall color, opaque. A color that a
-  person picks draws as picked.
+  person picks draws as picked, and a picked fill draws under a live level.
 
 ## Live lines
 

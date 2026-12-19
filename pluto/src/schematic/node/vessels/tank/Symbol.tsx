@@ -111,7 +111,8 @@ const Body = ({
       {deleted && <Deleted.Item />}
       <Drawing
         strokeColor={resolve(strokeColor)}
-        fillColor={resolve(fillColor)}
+        // The canvas paints the fill under a live level, which the DOM would cover.
+        fillColor={showsLevel ? undefined : resolve(fillColor)}
         geometry={geometry}
         live={showsLevel}
         tint={fillColor == null && !showsLevel ? Flow.TINT.rest : undefined}
@@ -150,7 +151,9 @@ const Filled = (props: VesselProps): ReactElement => {
     color: autoLevel ? color.over(wall, ground, Flow.TINT.level) : vis.color,
     surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
     backgroundColor:
-      config.fillColor == null ? color.over(wall, ground, Flow.TINT.rest) : undefined,
+      config.fillColor == null
+        ? color.over(wall, ground, Flow.TINT.rest)
+        : resolve(config.fillColor),
     telem,
     aetherKey: nodeKey,
     box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {

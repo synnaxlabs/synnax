@@ -122,7 +122,7 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
 
 /**
  * @returns the value that state draws at value. A driven valve whose channel has no
- * data draws as shut, in its color and its looks. Any other state draws its match.
+ * data draws as shut, in the looks of its shut entry. Any other state draws its match.
  */
 export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
   const shut =

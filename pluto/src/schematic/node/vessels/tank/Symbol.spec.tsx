@@ -10,6 +10,7 @@
 import { type channel, color, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { border, color as xcolor, uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -24,6 +25,7 @@ import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
+import { Flow } from "@/schematic/flow";
 import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -32,6 +34,7 @@ const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose
 
 const updated = vi.fn();
 const surfaced = vi.fn();
+const colored = vi.fn();
 
 interface RenderResult extends Omit<RTLRenderResult, "rerender"> {
   rerender: (channel: channel.Key) => void;
@@ -45,6 +48,8 @@ class StubScale extends aether.Leaf<typeof state> {
   override afterUpdate(): void {
     updated(this.state.outline);
     surfaced(this.state.showSurface);
+    const { color, surfaceColor, backgroundColor } = this.state;
+    colored({ color, surfaceColor, backgroundColor });
   }
 }
 
@@ -53,7 +58,7 @@ const renderTank = async (
   borderRadius?: schematic.TankNodeConfig["borderRadius"],
   outline: Pick<
     Partial<schematic.TankNodeConfig>,
-    "shape" | "heads" | "dimensions"
+    "shape" | "heads" | "dimensions" | "fillColor" | "levelColor"
   > = {},
 ): Promise<RenderResult> => {
   const [workerSide, mainSide] = aether.createMockPair();
@@ -90,6 +95,38 @@ describe("Tank.Symbol", () => {
   beforeEach(() => {
     updated.mockClear();
     surfaced.mockClear();
+    colored.mockClear();
+  });
+
+  it("should fill an Auto level and the empty part in the color of the wall", async () => {
+    await renderTank(7);
+    // The default theme is light, and an unset stroke is the theme's l11 gray.
+    const t = theme.themeZ.parse(theme.SYNNAX_LIGHT);
+    const wall = theme.legible(t.colors.gray.l11, t);
+    await waitFor(() =>
+      expect(colored).toHaveBeenLastCalledWith({
+        color: xcolor.over(wall, t.colors.gray.l0, Flow.TINT.level),
+        surfaceColor: xcolor.setOpacity(wall, 1),
+        backgroundColor: xcolor.over(wall, t.colors.gray.l0, Flow.TINT.rest),
+      }),
+    );
+  });
+
+  it("should paint a picked fill on the canvas under a live level, as picked", async () => {
+    const fill = xcolor.construct("#336699");
+    const level = xcolor.construct("#ff0000");
+    const { container } = await renderTank(7, undefined, {
+      fillColor: { type: "fixed", value: fill },
+      levelColor: { type: "fixed", value: level },
+    });
+    await waitFor(() =>
+      expect(colored).toHaveBeenLastCalledWith({
+        color: level,
+        surfaceColor: undefined,
+        backgroundColor: fill,
+      }),
+    );
+    expect(container.querySelector(".pluto-tank__body")).toBeNull();
   });
 
   it("should draw no fill when the tank reads no channel", async () => {
