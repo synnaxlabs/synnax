@@ -459,10 +459,7 @@ TEST_F(DrainerTest, DrainsInterleavedSegmentsInTimeOrderAfterARestart) {
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
-    // Each frame the Core stored drops as an overlap when it comes again.
-    this->write_segment({at(0), at(1), at(2), at(3), at(4), at(5)});
-    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
-    ASSERT_EQ(drainer->lost().frames, 6);
+    ASSERT_EQ(this->stored(this->data, {at(0), at(6)}), std::vector<float>(6, 1.5f));
 }
 
 /// @brief it should hold back a segment at the next frame of a segment that a live
@@ -520,10 +517,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
     ASSERT_NIL(holder.close());
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
-    // Each frame the Core stored drops as an overlap when it comes again.
-    this->write_segment({at(0), at(1), at(2), at(3), at(4), at(5)});
-    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
-    ASSERT_EQ(drainer->lost().frames, 6);
+    ASSERT_EQ(this->stored(this->data, {at(0), at(6)}), std::vector<float>(6, 1.5f));
 }
 
 /// @brief it should hold back the newer frames of a stopped task until a forwarder
