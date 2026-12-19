@@ -1263,7 +1263,7 @@ create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
     );
     fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
     EXPECT_NIL(writer.write(fr));
-    EXPECT_NIL(writer.commit().second);
+    ASSERT_NIL_P(writer.commit());
     EXPECT_NIL(writer.close());
     return {data, source};
 }
