@@ -9,10 +9,7 @@
 
 package role
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of roles.
 func (s *Service) Resources() *resource.TableProvider[Key, *Role] {
@@ -28,17 +25,6 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Role] {
 // ResourceID constructs a unique resource.ID for the Role with the given key.
 func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeRole, Key: k.String()}
-}
-
-// ResourceIDs constructs a slice of unique resource.IDs for the Roles with the given
-// keys.
-func ResourceIDs(keys []Key) []resource.ID {
-	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
-}
-
-// ResourceIDsFromRoles constructs a slice of unique resource.IDs for the given Roles.
-func ResourceIDsFromRoles(roles []Role) []resource.ID {
-	return lo.Map(roles, func(r Role, _ int) resource.ID { return r.ResourceID() })
 }
 
 // KeyFromResourceID parses the role key from the given resource.ID.

@@ -551,7 +551,9 @@ type panelsResponse struct {
 var _ bind.Returns = panelsResponse{}
 
 func (r panelsResponse) Returned() []resource.ID {
-	return panel.ResourceIDsFromPanels(r.Panels)
+	return lo.Map(r.Panels, func(p panel.Panel, _ int) resource.ID {
+		return p.ResourceID()
+	})
 }
 
 var _ = Describe("Create of an owned record", func() {

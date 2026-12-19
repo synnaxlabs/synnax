@@ -47,8 +47,3 @@ func ResourceID(key Key) resource.ID {
 func ResourceIDs(keys []Key) []resource.ID {
 	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
 }
-
-// ResourceIDsFromSecrets returns the resource IDs of the given secrets.
-func ResourceIDsFromSecrets(secrets []Secret) []resource.ID {
-	return lo.Map(secrets, func(s Secret, _ int) resource.ID { return s.ResourceID() })
-}

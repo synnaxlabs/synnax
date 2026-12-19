@@ -1328,7 +1328,7 @@ var _ = Describe("HTTP", func() {
 					"/api/v1/auth/api-key/create",
 					rootToken,
 					apiapikey.CreateRequest{
-						Subject: rack.ResourceIDs([]rack.Key{r.Key})[0],
+						Subject: r.Key.ResourceID(),
 						Name:    "rack",
 					},
 					&created,

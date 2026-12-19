@@ -100,17 +100,6 @@ var _ = Describe("Resource", func() {
 			Expect(u.ResourceID()).To(Equal(u.ResourceID()))
 		})
 	})
-	Describe("ResourceIDsFromUsers", func() {
-		It("Should map a slice of users to a slice of resource IDs", func() {
-			a := user.User{Key: uuid.New(), Name: "a"}
-			b := user.User{Key: uuid.New(), Name: "b"}
-			ids := user.ResourceIDsFromUsers([]user.User{a, b})
-			Expect(ids).To(ConsistOf(a.ResourceID(), b.ResourceID()))
-		})
-		It("Should return an empty slice when given no users", func() {
-			Expect(user.ResourceIDsFromUsers(nil)).To(BeEmpty())
-		})
-	})
 	Describe("KeyFromResourceID", func() {
 		It("Should round-trip a key through ResourceID", func() {
 			key := uuid.New()

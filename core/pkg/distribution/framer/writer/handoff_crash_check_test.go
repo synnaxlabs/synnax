@@ -74,7 +74,7 @@ func (h *handoffChannels) Resolve(
 }
 
 func (h *handoffChannels) keys() channel.Keys {
-	return channel.KeysFromChannels(h.channels)
+	return testutil.ChannelKeys(h.channels)
 }
 
 // handoffEngine runs each record as a handoff of one clock between two sessions of a

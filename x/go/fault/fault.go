@@ -19,6 +19,7 @@ package fault
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -65,6 +66,20 @@ func (g Guard) Check(recovered any) {
 		debug.PrintStack()
 	}
 	g.exit()
+}
+
+// Handler returns a handler that serves with handler and calls Check on each panic of
+// handler, then panics again with the same value.
+func (g Guard) Handler(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil {
+				g.Check(p)
+				panic(p)
+			}
+		}()
+		handler.ServeHTTP(w, r)
+	})
 }
 
 func (g Guard) os() string {

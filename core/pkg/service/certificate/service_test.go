@@ -687,10 +687,6 @@ var _ = Describe("Service", func() {
 			Expect(certificate.ResourceID(key)).To(Equal(c.ResourceID()))
 			Expect(certificate.ResourceIDs([]certificate.Key{key})).
 				To(Equal([]resource.ID{c.ResourceID()}))
-			Expect(
-				certificate.ResourceIDsFromCertificates([]certificate.Certificate{c}),
-			).
-				To(Equal([]resource.ID{c.ResourceID()}))
 		})
 	})
 

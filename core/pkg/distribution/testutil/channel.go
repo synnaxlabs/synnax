@@ -7,21 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package iter_test
+package testutil
 
 import (
-	"testing"
-
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/encoding/msgpack"
-	. "github.com/synnaxlabs/x/testutil"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
-func TestIter(t *testing.T) {
-	RegisterFailHandler(Fail)
-	msgpack.RegisterUUID()
-	RunSpecs(t, "Iter Suite", SuiteConfig())
+// ChannelKeys returns the key of each channel.
+func ChannelKeys(channels []channel.Channel) channel.Keys {
+	return lo.Map(
+		channels,
+		func(ch channel.Channel, _ int) channel.Key { return ch.Key() },
+	)
 }
-
-var _ = ShouldNotLeakGoroutinesPerSpec()

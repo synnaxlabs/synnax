@@ -56,7 +56,7 @@ func openStreamData(
 		channels[:1],
 		xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels[1:]))...,
 	)
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	start := telem.SecondTS
 	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), writer.Config{
 		Keys:           keys,

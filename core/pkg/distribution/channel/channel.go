@@ -60,11 +60,6 @@ func (k Key) String() string { return strconv.FormatUint(uint64(k), 10) }
 // Keys extends []Key with a few convenience methods.
 type Keys []Key
 
-// KeysFromChannels returns a slice of Keys from a slice of Channel(s).
-func KeysFromChannels(channels []Channel) Keys {
-	return lo.Map(channels, func(ch Channel, _ int) Key { return ch.Key() })
-}
-
 // KeysFromUint32 reinterprets a slice of uint32 as Keys without a copy.
 func KeysFromUint32(keys []uint32) Keys {
 	return unsafe.ReinterpretSlice[uint32, Key](keys)

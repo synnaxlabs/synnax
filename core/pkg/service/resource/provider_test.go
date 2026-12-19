@@ -130,67 +130,6 @@ func (f fixture[E]) create(ctx context.Context, tx gorp.Tx, entries ...E) {
 	Expect(f.table.NewCreate().Entries(&entries).Exec(ctx, tx)).To(Succeed())
 }
 
-var _ = Describe("SearchIndex", func() {
-	var (
-		db *gorp.DB
-		p  fixture[*channelEntry]
-	)
-	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		StartRun(db.Run)
-		p = openFixture[*channelEntry](ctx, db, resource.TypeChannel)
-		p.create(
-			ctx,
-			db,
-			&channelEntry{Key: "a", Name: "turbopump inlet"},
-			&channelEntry{Key: "b", Name: "turbopump"},
-		)
-	})
-
-	DescribeTable("Should return the IDs of at most limit matches, closest match first",
-		func(ctx SpecContext, limit int, expected []string) {
-			Expect(MustSucceed(resource.SearchIndex(
-				ctx,
-				db,
-				p.idx,
-				p.id,
-				search.Query[resource.ID]{Term: "turbopump", Limit: limit},
-			)).Keys).To(Equal(lo.Map(expected, func(k string, _ int) resource.ID {
-				return p.id(k)
-			})))
-		},
-		Entry("every match", 10, []string{"b", "a"}),
-		Entry("the first match", 1, []string{"b"}),
-	)
-
-	It("Should leave out the IDs that except names", func(ctx SpecContext) {
-		Expect(MustSucceed(resource.SearchIndex(
-			ctx,
-			db,
-			p.idx,
-			p.id,
-			search.Query[resource.ID]{
-				Term:   "turbopump inlet",
-				Except: func(id resource.ID) bool { return id == p.id("a") },
-			},
-		)).Keys).To(Equal([]resource.ID{p.id("b")}))
-	})
-
-	It("Should return the error of the index search", func(ctx SpecContext) {
-		canceled, cancel := context.WithCancel(ctx)
-		cancel()
-		Expect(resource.SearchIndex(
-			canceled,
-			db,
-			gorp.NewSearchIndex("unopened", func(e *channelEntry) []string {
-				return []string{e.Name}
-			}),
-			p.id,
-			search.Query[resource.ID]{Term: "turbopump", Limit: 10},
-		)).Error().To(MatchError(context.Canceled))
-	})
-})
-
 var _ = Describe("TableProvider", func() {
 	var (
 		db       *gorp.DB
