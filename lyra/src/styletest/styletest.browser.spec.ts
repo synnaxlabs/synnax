@@ -7,21 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 // A Response read of a Blob is the read that WebKit most often settles outside a
 // script. Without the frame callback of setupBrowser, this many reads report a loop in
 // most WebKit runs.
 const READS = 1000;
 
+const LOOP_MESSAGE = "ResizeObserver loop";
+
+const isLoopError = (value: unknown): boolean =>
+  value instanceof Error && value.message.startsWith(LOOP_MESSAGE);
+
+/** @returns the ResizeObserver loop errors that the window reports. */
+const watchLoops = (): string[] => {
+  const loops: string[] = [];
+  const handleError = ({ message }: ErrorEvent): void => {
+    if (message.startsWith(LOOP_MESSAGE)) loops.push(message);
+  };
+  window.addEventListener("error", handleError);
+  onTestFinished(() => window.removeEventListener("error", handleError));
+  return loops;
+};
+
 describe("setupBrowser", () => {
   it("should run the reactions of a settled read before the observers of a frame", async () => {
-    const loops: string[] = [];
-    const handleError = ({ message }: ErrorEvent): void => {
-      if (message.startsWith("ResizeObserver loop")) loops.push(message);
-    };
-    window.addEventListener("error", handleError);
-    onTestFinished(() => window.removeEventListener("error", handleError));
+    const loops = watchLoops();
     // A timer, not a frame callback, resizes the element, so the observer step of each
     // frame can be the first script that the frame runs.
     const resized = document.createElement("div");
@@ -49,5 +60,29 @@ describe("setupBrowser", () => {
       changed.style.height = changed.style.height === "10px" ? "12px" : "10px";
     }
     expect(loops).toEqual([]);
+  });
+
+  it("should still report a loop that an observer callback makes", async () => {
+    // Vitest logs each loop error, which this spec makes on purpose.
+    const record = console.error;
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        if (!isLoopError(args[0])) record(...args);
+      });
+    onTestFinished(() => error.mockRestore());
+    const loops = watchLoops();
+    const grower = document.createElement("div");
+    grower.style.height = "10px";
+    document.body.append(grower);
+    const observer = new ResizeObserver(() => {
+      grower.style.height = `${grower.offsetHeight + 1}px`;
+    });
+    observer.observe(grower);
+    onTestFinished(() => {
+      observer.disconnect();
+      grower.remove();
+    });
+    await expect.poll(() => loops.length).toBeGreaterThan(0);
   });
 });
