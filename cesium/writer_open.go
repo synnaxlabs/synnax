@@ -102,8 +102,8 @@ type WriterConfig struct {
 	// Inheriting opens the writer to take channels from another writer through
 	// DB.Handoff. On the pointer log layout, the writer then takes no claim on a
 	// channel that another writer that is not Bounded claims. Its writes of that
-	// channel fail until a Handoff moves the channel to it, and fail for its whole life
-	// when no Handoff does. Without Inheriting, the open fails on such a channel.
+	// channel fail until a Handoff moves the channel to it, or until that writer
+	// closes. Without Inheriting, the open fails on such a channel.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Inheriting bool
@@ -216,7 +216,7 @@ func (db *DB) OpenWriter(
 			return nil, err
 		}
 		w := assembleWriter(cfg, nil, &db.guard)
-		w.groups = groups
+		w.groups, w.lock, w.order = groups, groups[0].lock, db.writers.Add(1)
 		return w, nil
 	}
 	if len(cfg.Groups) > 0 {
@@ -264,6 +264,7 @@ func (db *DB) checkStart(cfg WriterConfig) error {
 // layout.
 func assembleWriter(cfg WriterConfig, idx *idxWriter, guard *skipGuard) *Writer {
 	w := &Writer{
+		lock:       new(writerLock),
 		idx:        idx,
 		autoCommit: *cfg.EnableAutoCommit,
 		guard:      guard,
