@@ -673,7 +673,9 @@ type RecentSymbols = List.FrameProps<string, StaticItem | schematic.symbol.Symbo
  */
 const useRecentSymbols = (): RecentSymbols => {
   const keys = useRecentKeys();
-  const custom = keys.filter((k) => z.validate(schematic.symbol.keyZ, k));
+  // The list cache keys a query by the order of its keys, so a sorted query reads
+  // nothing again when a placement only moves a symbol up the list.
+  const custom = keys.filter((k) => z.validate(schematic.symbol.keyZ, k)).toSorted();
   const remote = Schematic.Symbol.useList({
     query: custom.length === 0 ? null : { key: custom },
     eager: true,
