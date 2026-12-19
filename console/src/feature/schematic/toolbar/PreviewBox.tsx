@@ -13,7 +13,7 @@ import {
   type CSSProperties,
   type PropsWithChildren,
   type ReactElement,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -34,7 +34,8 @@ export const PreviewBox = ({ children }: PropsWithChildren): ReactElement => {
   const boxRef = useRef<HTMLDivElement>(null);
   const drawingRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<number | null>(null);
-  useEffect(() => {
+  // The first measure runs before paint, so a cell never paints with no drawing.
+  useLayoutEffect(() => {
     const box = boxRef.current;
     const drawing = drawingRef.current;
     if (box == null || drawing == null) return;
@@ -46,7 +47,7 @@ export const PreviewBox = ({ children }: PropsWithChildren): ReactElement => {
         (box.clientWidth - 2 * INSET) / width,
         (box.clientHeight - 2 * INSET) / height,
       );
-      setFit(Math.min(room, 1));
+      setFit(Math.max(0, Math.min(room, 1)));
     };
     measure();
     const observer = new ResizeObserver(measure);
