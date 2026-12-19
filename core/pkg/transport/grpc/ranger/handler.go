@@ -22,7 +22,6 @@ import (
 	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -142,12 +141,9 @@ func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	r ranger.DispatchRequest,
 ) (*DispatchRequest, error) {
-	acts := make([][]byte, len(r.Actions))
-	for i, a := range r.Actions {
-		var err error
-		if acts[i], err = json.Codec.Encode(a); err != nil {
-			return nil, err
-		}
+	acts, err := common.EncodeActions(r.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchRequest{
 		Key:         r.Key.String(),
