@@ -1395,75 +1395,61 @@ since a lost record can be all that named it.
    one, more than 1,024 lost Reserves hold, since a Reserve of the bad frame is gone,
    and a fresh number comes from above them. A record that names a segment that the
    state does not hold takes the segment from its place check (the table above). Repair
-   places only such a named orphan (a segment file that the state does not hold) and the
-   copy of a lost rewrite (below). Every other orphan is set aside (step 4), unless it
-   is empty, as a spare is (§5.8), or a record that the replay applied deletes its
-   segment or key: the next open removes that file, and repair lists nothing for it. A
-   Tombstone or a data Commit against stored stamps that names a rebuilt range takes its
-   cuts or its alignment again from its time range or its first stamp. A record that
-   still breaks a rule of §5.2 only because a record of the bad frame is gone is skipped
-   and listed. A Commit is taken slot by slot, as a rebuilt commit is: a slot that
-   breaks a rule is left out, and so is every slot when the clock's slot breaks one.
-   When a Commit names a segment that the state does not hold and no segment of its
-   clock, the unknown segment can be the clock's, so the other slots apply only when
-   pointers of the clock hold the alignment of the Commit for all its samples. A slot
-   left out still moves its open segment to its length and tail checksum, with no
-   pointer, so the next Commit takes none of its bytes, and those bytes are listed
-   unplaced. A Commit after the damage shows a lost delete, since the state refuses a
-   Commit that overlaps a live pointer before it is logged: before it applies, the older
-   live pointers of each of its keys lose the samples in its time range, and for a clock
-   each key that it times loses its samples at those alignments. This holds also when
-   the Commit cannot be placed, and a slot of an unknown key cuts nothing. A range that
-   repair rebuilt gives way the same way and gets shorter, with no delete listed. A cut
-   needs the stamps of the older clock segment, so an older sample whose stamp does not
-   read, between the last good stamp before the cut and the first good one after it,
-   leaves with the samples that have no stamp. A Tombstone of a clock after the damage
-   lies on no live sample of data, since a delete of a clock is refused while another
-   key has data there. So each data sample at an alignment that it takes out of the
-   clock leaves before it, judged by alignment, and is listed as deleted. A segment
-   whose file is gone has no stamps to show a cut: it is listed as removed when such a
-   delete takes each sample that the state holds of it, and else as a missing file
-   (below). The copies of lost rewrites are matched first, since a compaction removes a
-   file too. A valid Replace whose old segment has no file takes that segment out of the
-   state. Its copy takes the pointers that the Replace states when they pass the checks
-   of a Commit's pointers: the blocks pass, the pointers rise inside the copy's length,
-   and none overlaps a live pointer of the key. If not, the copy's bytes are listed
-   unplaced. Any other segment whose file is gone, sealed or open, leaves the state and
-   is listed: the bad frame can hold the records that sealed it and then replaced or
-   deleted it. A missing segment file never fails a repair, as it never fails an open
-   (§6, row 4). Once each rebuilt range and each copy has its place, a data sample whose
-   alignment no clock pointer holds leaves the state too, since nothing can read it. It
-   is listed with the samples that have no stamp, never as a delete, and its file is set
-   aside when none of its samples keeps a place. With both heads bad, the records of a
-   log older than a part's switch are skipped for that part's segments, which already
-   hold them. A part's live segments were live at its switch, and a commit never
-   overlaps a live pointer (§5.8). So when a pointer of one overlaps a pointer of an
-   older segment of its key in time, the older segment had left the state or lost that
-   range. Only pointers count, never the span of a segment, so a backfill into a gap
-   overlaps nothing. When the older segment holds each sample of the newer one at the
-   same alignment, the newer one is a rewrite, and the older one leaves the state, as it
-   does when its file is gone. When the newer one lacks some of those samples, nothing
-   shows if a delete took them, so the older segment is set aside. Else the record of a
-   delete is lost, and repair makes that delete again: the older segments of the key
-   lose their samples in the time range of the newer pointer, and each key that a clock
-   times loses its samples at the same alignments. For a clock, no overlap is needed to
-   show such a delete: when an older part holds a sample that the newer records of the
-   clock lack, each key that the clock times loses its sample at that alignment, since a
-   delete of a clock is refused while another key has data there. An orphan whose
-   rewrite entry passes (§5.6) is the copy of a rewrite, and the entry names its old
-   segment. When the state holds that segment and its file is gone, repair makes the
-   rewrite again, by the rule of a valid Replace whose old file is gone (above). A copy
-   with fewer samples than the old segment shows that a delete before the rewrite was
-   lost too, and the pointers of the copy stand. When the file of the old segment is
-   there, the copy is set aside as the output of a lost rewrite. When the state does not
-   hold the old segment, as after two rewrites of one segment in the lost frames, the
-   old one is the segment of the same key and clock whose file is gone and that holds
-   each alignment of the copy. A copy that names its old segment goes first, and of two
-   copies that match one segment by alignment only, the one with the higher identity
-   wins, since it is the later view. Every other copy is set aside and listed with the
-   time range of its entry. An open that passes cuts each file to its committed length,
-   which removes the entry. So a frame that goes bad after such an open leaves a copy
-   with no entry, and it is set aside.
+   places only such a named orphan (a segment file that the state does not hold). Every
+   other orphan is set aside (step 4), unless it is empty, as a spare is (§5.8), or a
+   record that the replay applied deletes its segment or key: the next open removes that
+   file, and repair lists nothing for it. A Tombstone or a data Commit against stored
+   stamps that names a rebuilt range takes its cuts or its alignment again from its time
+   range or its first stamp. A record that still breaks a rule of §5.2 only because a
+   record of the bad frame is gone is skipped and listed. A Commit is taken slot by
+   slot, as a rebuilt commit is: a slot that breaks a rule is left out, and so is every
+   slot when the clock's slot breaks one. When a Commit names a segment that the state
+   does not hold and no segment of its clock, the unknown segment can be the clock's, so
+   the other slots apply only when pointers of the clock hold the alignment of the
+   Commit for all its samples. A slot left out still moves its open segment to its
+   length and tail checksum, with no pointer, so the next Commit takes none of its
+   bytes, and those bytes are listed unplaced. A Commit after the damage shows a lost
+   delete, since the state refuses a Commit that overlaps a live pointer before it is
+   logged: before it applies, the older live pointers of each of its keys lose the
+   samples in its time range, and for a clock each key that it times loses its samples
+   at those alignments. This holds also when the Commit cannot be placed, and a slot of
+   an unknown key cuts nothing. A range that repair rebuilt gives way the same way and
+   gets shorter, with no delete listed. A cut needs the stamps of the older clock
+   segment, so an older sample whose stamp does not read, between the last good stamp
+   before the cut and the first good one after it, leaves with the samples that have no
+   stamp. A Tombstone of a clock after the damage lies on no live sample of data, since
+   a delete of a clock is refused while another key has data there. So each data sample
+   at an alignment that it takes out of the clock leaves before it, judged by alignment,
+   and is listed as deleted. A segment whose file is gone has no stamps to show a cut:
+   it is listed as removed when such a delete takes each sample that the state holds of
+   it, and else as a missing file (below). The copies of lost rewrites are matched
+   first, since a compaction removes a file too. A valid Replace whose old segment has
+   no file takes that segment out of the state. Its copy takes the pointers that the
+   Replace states when they pass the checks of a Commit's pointers: the blocks pass, the
+   pointers rise inside the copy's length, and none overlaps a live pointer of the key.
+   If not, the copy's bytes are listed unplaced. Any other segment whose file is gone,
+   sealed or open, leaves the state and is listed: the bad frame can hold the records
+   that sealed it and then replaced or deleted it. A missing segment file never fails a
+   repair, as it never fails an open (§6, row 4). Once each rebuilt range and each copy
+   has its place, a data sample whose alignment no clock pointer holds leaves the state
+   too, since nothing can read it. It is listed with the samples that have no stamp,
+   never as a delete, and its file is set aside when none of its samples keeps a place.
+   With both heads bad, the records of a log older than a part's switch are skipped for
+   that part's segments, which already hold them. A part's live segments were live at
+   its switch, and a commit never overlaps a live pointer (§5.8). So when a pointer of
+   one overlaps a pointer of an older segment of its key in time, the older segment had
+   left the state or lost that range. Only pointers count, never the span of a segment,
+   so a backfill into a gap overlaps nothing. When the older segment holds each sample
+   of the newer one at the same alignment, the newer one is a rewrite, and the older one
+   leaves the state, as it does when its file is gone. When the newer one lacks some of
+   those samples, nothing shows if a delete took them, so the older segment is set
+   aside. Else the record of a delete is lost, and repair makes that delete again: the
+   older segments of the key lose their samples in the time range of the newer pointer,
+   and each key that a clock times loses its samples at the same alignments. For a
+   clock, no overlap is needed to show such a delete: when an older part holds a sample
+   that the newer records of the clock lack, each key that the clock times loses its
+   sample at that alignment, since a delete of a clock is refused while another key has
+   data there.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
    names the segment, skipped or not, are one range, from the full blocks that pass
