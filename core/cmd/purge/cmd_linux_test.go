@@ -201,7 +201,7 @@ var _ = Describe("Purge on Linux", func() {
 		channelDir := filepath.Join(dir, "cesium", "12")
 		Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 		DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		out, err := runPurge(dir, "12")
 		Expect(err).To(SatisfyAll(
 			Satisfy(func(err error) bool {
