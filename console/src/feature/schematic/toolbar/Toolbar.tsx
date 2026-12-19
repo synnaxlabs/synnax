@@ -170,6 +170,9 @@ const Internal = (): ReactElement => {
   const openEditor = Symbol.Edit.useModal();
   const handleError = Status.useErrorHandler();
   const [symbolSearch, setSymbolSearch] = useState("");
+  const searchShown = isCurrentlyEditable && activeTab === "symbols";
+  // The search starts empty each time the Symbols tab shows.
+  if (!searchShown && symbolSearch !== "") setSymbolSearch("");
   const setChanging = (changing: boolean) =>
     dispatch(Session.Schematic.setChanging({ key, changing }));
   const singleSelectedConfig = Schematic.useElementConfig({
@@ -225,7 +228,7 @@ const Internal = (): ReactElement => {
                 </Breadcrumb.Segment>
               )}
             </Breadcrumb.Breadcrumb>
-            {isCurrentlyEditable && activeTab === "symbols" && (
+            {searchShown && (
               <SymbolSearch value={symbolSearch} onChange={setSymbolSearch} />
             )}
             {isCurrentlyEditable && changeable.size > 0 && (

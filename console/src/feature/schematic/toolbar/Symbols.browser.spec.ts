@@ -33,6 +33,7 @@ import {
   createLegacySymbolFile,
   createSymbolPayload,
   createValveNode,
+  findToolbarTab,
   getPane,
   preloadTab,
   renderSchematic,
@@ -308,6 +309,21 @@ describe("Schematic toolbar Symbols", () => {
     fireEvent.click(screen.getByText(grp.name));
     await waitFor(() => expect(search.value).toBe(""));
     expect(await screen.findByText(name)).toBeDefined();
+  });
+
+  it("should start with an empty search each time the Symbols tab shows", async () => {
+    await renderSymbolsToolbar();
+    await screen.findByText("Gauge");
+    fireEvent.change(screen.getByPlaceholderText(SEARCH), {
+      target: { value: "tank" },
+    });
+    await screen.findByText("Tank");
+    fireEvent.click(await findToolbarTab("Properties"));
+    await waitFor(() => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull());
+    fireEvent.click(await findToolbarTab("Symbols"));
+    const search = await screen.findByPlaceholderText<HTMLInputElement>(SEARCH);
+    expect(search.value).toBe("");
+    expect(await screen.findByText("Gauge")).toBeDefined();
   });
 
   it("adds a built-in symbol as a symbol node", async () => {
