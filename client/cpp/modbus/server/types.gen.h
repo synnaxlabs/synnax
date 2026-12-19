@@ -32,8 +32,44 @@
 #include "x/cpp/telem/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
-#include "core/pkg/service/modbus/server/pb/modbus_server.pb.h"
+namespace api::modbus_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::modbus_server::pb {
+class BaseConnection;
+class BaseLocation;
+class Connection;
+class ConnectionRtuPayload;
+class ConnectionTcpPayload;
+class Location;
+class LocationCoilPayload;
+class LocationDiscreteInputPayload;
+class LocationHoldingRegisterPayload;
+class LocationInputRegisterPayload;
+class Number;
+class Read;
+class RegisterBit;
+class RequestPolicy;
+class Server;
+class Stats;
+class StatusDetails;
+class Value;
+class ValueBitPayload;
+class ValueStringPayload;
+class ValueWholePayload;
+class Where;
+class Write;
+class WriteLocation;
+class WriteLocationCoilPayload;
+class WriteLocationHoldingRegisterPayload;
+class WriteValue;
+class WriteValueBitPayload;
+class WriteValueWholePayload;
+}
 
 namespace synnax::modbus::server {
 

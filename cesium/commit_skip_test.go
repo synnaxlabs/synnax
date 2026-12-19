@@ -514,6 +514,9 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		index, data cesium.ChannelKey
 		w           *cesium.Writer
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, w = nil, nil })
+	})
 	frameAt := func(second telem.TimeStamp) cesium.Frame {
 		return telem.MultiFrame([]cesium.ChannelKey{index, data}, []telem.Series{
 			telem.NewSeriesSecondsTSV(second),
@@ -682,6 +685,9 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 				index cesium.ChannelKey
 				keys  []cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, w = nil, nil })
+			})
 			frame := func(values ...int64) cesium.Frame {
 				return telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesV(values...),
@@ -799,6 +805,9 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 				w    *cesium.Writer
 				keys []cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, w = nil, nil })
+			})
 			frame := func(values ...int64) cesium.Frame {
 				return telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesV(values...),
@@ -905,6 +914,9 @@ var _ = Describe("Writer Write with a skip", func() {
 		index, data cesium.ChannelKey
 		skipAll     = func(cesium.ChannelKey) bool { return true }
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { w = nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
@@ -1008,6 +1020,9 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		db                 *cesium.DB
 		index, data, other cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	skipData := func(k cesium.ChannelKey) bool { return k == data }
 	skipIndex := func(k cesium.ChannelKey) bool { return k == index }
 	BeforeEach(func(ctx SpecContext) {

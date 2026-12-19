@@ -36,6 +36,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/task/status_cache.h"
 
 namespace driver::task {

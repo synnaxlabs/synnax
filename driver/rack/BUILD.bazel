@@ -203,7 +203,8 @@ cc_test(
         "//client/cpp:synnax",
         "//client/cpp/connection",
         "//client/cpp/status",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//core/pkg/transport/grpc:connectivity_grpc",
+        "//core/pkg/transport/grpc:status_grpc",
         "//driver/bypass",
         "//driver/journal",
         "//driver/outbox",
@@ -232,6 +233,7 @@ cc_test(
     ],
     deps = [
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/common:testutil",
         "//driver/http",
         "//driver/journal",
