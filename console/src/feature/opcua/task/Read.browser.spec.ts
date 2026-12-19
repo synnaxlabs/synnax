@@ -136,6 +136,59 @@ const retrieveCreatedIndex = async (server: string) =>
 const retrieveReads = async (server: string) =>
   (await OPCUA.Device.retrieveTarget(client, server)).bindings.reads;
 
+// A user who can deploy a read task and create channels, and retrieve only the
+// channels at keys.
+const createDeployer = async (keys: channel.Key[]) => {
+  const command = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
+  const restricted = await createTestClientWithPolicy(client, [
+    {
+      name: "opcua deploy",
+      objects: [
+        task.TYPE_RESOURCE_ID,
+        rack.TYPE_RESOURCE_ID,
+        opcua.server.TYPE_RESOURCE_ID,
+        panel.TYPE_RESOURCE_ID,
+        project.TYPE_RESOURCE_ID,
+        status.TYPE_RESOURCE_ID,
+      ],
+      actions: ["retrieve", "create", "update"],
+    },
+    {
+      name: "opcua task command",
+      objects: [framer.TYPE_RESOURCE_ID, channel.resourceID(command.key)],
+      actions: ["retrieve", "create", "update"],
+    },
+    {
+      name: "opcua new channels",
+      objects: [channel.TYPE_RESOURCE_ID],
+      actions: ["create"],
+    },
+    ...(keys.length === 0
+      ? []
+      : [
+          {
+            name: "opcua own channels",
+            objects: keys.map((key) => channel.resourceID(key)),
+            actions: ["retrieve" as const],
+          },
+        ]),
+  ]);
+  onTestFinished(async () => await restricted.close());
+  return restricted;
+};
+
+// The channels that client.channels.create made since spy began.
+const createdChannels = async (spy: {
+  mock: { results: { value: unknown }[] };
+}): Promise<channel.Channel[]> =>
+  (
+    await Promise.all(
+      spy.mock.results.map(
+        ({ value }) => value as Promise<channel.Channel | channel.Channel[]>,
+      ),
+    )
+  ).flat();
+
 const toTimeNode = ({ nodeId, nodeName, field }: OPCUA.Task.ReadChannel) => ({
   nodeId,
   nodeName,
@@ -401,32 +454,7 @@ describe("Read", () => {
     OPCUA.Device.bindRead(bound, other, hidden.key);
     await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const command = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
-    const restricted = await createTestClientWithPolicy(client, [
-      {
-        name: "opcua deploy",
-        objects: [
-          task.TYPE_RESOURCE_ID,
-          rack.TYPE_RESOURCE_ID,
-          opcua.server.TYPE_RESOURCE_ID,
-          panel.TYPE_RESOURCE_ID,
-          project.TYPE_RESOURCE_ID,
-          status.TYPE_RESOURCE_ID,
-        ],
-        actions: ["retrieve", "create", "update"],
-      },
-      {
-        name: "opcua task command",
-        objects: [framer.TYPE_RESOURCE_ID, channel.resourceID(command.key)],
-        actions: ["retrieve", "create", "update"],
-      },
-      {
-        name: "opcua own channels",
-        objects: [channel.resourceID(held.key), channel.resourceID(index.key)],
-        actions: ["retrieve"],
-      },
-    ]);
-    onTestFinished(async () => await restricted.close());
+    const restricted = await createDeployer([held.key, index.key]);
     const { container } = await renderRead({ client: restricted, taskKey: draft.key });
     await screen.findAllByText(held.name);
     const { config } = await deployAndAwaitTask(
@@ -441,6 +469,48 @@ describe("Read", () => {
         expect.objectContaining({ node: other.nodeId, channel: hidden.key }),
       ]),
     );
+  });
+
+  it("should refuse at the node when the server binds it to a channel the caller cannot retrieve", async () => {
+    const dev = await createOPCServer(client);
+    const index = await client.channels.create({
+      name: uniqueName("opcua_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const hidden = await client.channels.create({
+      name: uniqueName("hidden"),
+      dataType: "float32",
+      index: index.key,
+    });
+    const ch = createReadChannel();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    const bound = deep.copy(bindings);
+    OPCUA.Device.bindRead(bound, ch, hidden.key);
+    await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
+    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+    const restricted = await createDeployer([]);
+    const create = vi.spyOn(restricted.channels, "create");
+    const { container } = await renderRead({ client: restricted, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    await clickFailedDeploy(container);
+    expect(await retrieveReads(dev.key)).toEqual([
+      expect.objectContaining({ node: ch.nodeId, channel: hidden.key }),
+    ]);
+    expect(create).not.toHaveBeenCalled();
+    const refusal =
+      `A channel that you cannot see reads ${ch.nodeName} (${ch.nodeId}). A user ` +
+      "who can see that channel must unbind it from the node or deploy this task.";
+    const footer = (await screen.findAllByText(refusal)).length;
+    const [item] = screen.getAllByRole("option");
+    fireEvent.pointerOver(within(item).getByText(new RegExp(ch.nodeName)), {
+      pointerType: "mouse",
+    });
+    await waitFor(() =>
+      expect(screen.getAllByText(refusal).length).toBeGreaterThan(footer),
+    );
+    expect(document.body.textContent).not.toContain(hidden.name);
+    expect((await retrieveConfig(draft.key)).channels[0].channel).toBe(0);
   });
 
   it("should keep a virtual channel that the server binds to its node", async () => {
@@ -518,7 +588,7 @@ describe("Read", () => {
     expect(created.index).toBe(index.key);
   });
 
-  it("should name the index and leave it alone when another channel holds its name", async () => {
+  it("should number the index and leave alone the channel that holds its name", async () => {
     const dev = await createOPCServer(client);
     const name = createIndexName(dev.name);
     const taken = await client.channels.create({
@@ -530,16 +600,80 @@ describe("Read", () => {
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     const { container } = await renderRead({ client, taskKey: draft.key });
     await screen.findByText(new RegExp(ch.nodeName));
-    await clickFailedDeploy(container);
-    expect(
-      await screen.findByText(
-        new RegExp(`A channel named ${name} already exists. Rename or delete it`),
-      ),
-    ).toBeTruthy();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const [index] = await client.channels.retrieve({ name: [`${name}_2`] });
+    expect(index.isIndex).toBe(true);
+    const created = await client.channels.retrieve(config.channels[0].channel);
+    expect(created.index).toBe(index.key);
     expect(await client.channels.retrieve({ name: [name] })).toEqual([
       expect.objectContaining({ key: taken.key }),
     ]);
-    expect(await retrieveReads(dev.key)).toEqual([]);
+  });
+
+  it("should delete the channels it created and keep those it found when the bindings write fails", async () => {
+    const dev = await createOPCServer(client);
+    const index = await client.channels.create({
+      name: uniqueName("opcua_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const found = await client.channels.create({
+      name: uniqueName("found"),
+      dataType: "float32",
+      index: index.key,
+    });
+    const mapped = createReadChannel();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    const bound = deep.copy(bindings);
+    OPCUA.Device.bindRead(bound, mapped, found.key);
+    await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
+    const ch = createReadChannel();
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [{ ...mapped, channel: found.key }, ch]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    const create = vi.spyOn(client.channels, "create");
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
+      new Error("dispatch failed"),
+    );
+    await clickFailedDeploy(container);
+    const created = await createdChannels(create);
+    expect(created.map(({ index }) => index)).toEqual([index.key]);
+    expect(
+      await client.channels.retrieve({
+        where: { key: { in: created.map((c) => c.key) } },
+      }),
+    ).toEqual([]);
+    expect(await client.channels.retrieve([index.key, found.key])).toHaveLength(2);
+    expect(await retrieveReads(dev.key)).toEqual([
+      expect.objectContaining({ node: mapped.nodeId, channel: found.key }),
+    ]);
+  });
+
+  it("should delete the data channels before the index it created", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel();
+    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    const create = vi.spyOn(client.channels, "create");
+    const del = vi.spyOn(client.channels, "delete");
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
+      new Error("dispatch failed"),
+    );
+    await clickFailedDeploy(container);
+    const [index, data] = await createdChannels(create);
+    expect(index.isIndex).toBe(true);
+    expect(data.index).toBe(index.key);
+    expect(del.mock.calls).toEqual([[[data.key, index.key]]]);
+    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
   });
 
   it("should show the deploy error when the cleanup fails", async () => {
@@ -554,10 +688,13 @@ describe("Read", () => {
     vi.spyOn(client.channels, "delete").mockRejectedValueOnce(
       new Error("delete failed"),
     );
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await clickFailedDeploy(container);
     expect(await screen.findByText(/dispatch failed/)).toBeTruthy();
     expect(screen.queryByText(/delete failed/)).toBeNull();
+    expect(logged).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "delete failed" }),
+    );
   });
 
   it("should leave an error on a node to its item on Start", async () => {

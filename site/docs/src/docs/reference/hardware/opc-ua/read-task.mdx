@@ -62,7 +62,7 @@ The Console creates a channel for each node, named from the browse name of the n
 choose a name, edit the name of the channel before you start. The new channels use the
 index channel of the first channel that the server already maps. When there is none, the
 Console creates an index channel named `<server>_time_for_<task>`. If another channel
-has that name, the deploy fails: rename or delete that channel, then deploy again.
+has that name, the new index channel gets a number, such as `_2`.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
 
@@ -450,6 +450,20 @@ Another task already reads the node into that channel.
 <Problem.Fix>
 
 Move the channels to one task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"A channel that you cannot see reads ..."}>
+<Problem.Cause>
+
+The server reads the node into a channel that your account cannot see, such as a channel
+of another task. The deploy does not take the node from that channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Ask a user who can see the channel to unbind it from the node or to deploy the task.
 
 </Problem.Fix>
 </Problem.Item>

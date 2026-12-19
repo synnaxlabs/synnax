@@ -9,7 +9,13 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, type opcua, PathError, type Synnax } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  channel,
+  NotFoundError,
+  type opcua,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -239,6 +245,8 @@ interface ReadPlan {
   keeps: Map<string, channel.Key>;
   /** The name of the channel that deploying creates for each other entry, by key. */
   creates: Map<string, string>;
+  /** The name of the index that deploying creates, when index is 0 and it creates. */
+  indexName?: string;
   /** An entry that keeps a channel of another index, with that channel. */
   conflict?: { entry: ReadChannel; channel: channel.Channel };
 }
@@ -253,8 +261,9 @@ interface ReadPlan {
 // so it counts as gone.
 const planReads = (
   planner: Task.Planner,
-  { bindings }: Device.Target,
+  { bindings, name: server }: Device.Target,
   channels: ReadChannel[],
+  taskName: string,
 ): ReadPlan => {
   const enabled = channels.filter(({ disabled }) => !disabled);
   const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
@@ -301,34 +310,50 @@ const planReads = (
     if (plan.conflict == null && !ch.virtual && ch.index !== index)
       plan.conflict = { entry: c, channel: ch };
   }
+  if (index === 0 && plan.creates.size > 0)
+    plan.indexName = planner.claim(
+      `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`,
+    );
   return plan;
 };
 
 // A channel that holds the name could be the index of another task, so the task does
 // not take it.
-const createIndex = async (
+const nodeLabel = ({ nodeName, nodeId }: ReadChannel): string =>
+  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
+
+// The plan treats a bound channel that the caller cannot retrieve as gone, and a new
+// channel would take its node from another task. The Core denies a caller with access
+// to only some channels both a hidden and a deleted channel, so such a caller is
+// refused for a deleted one too.
+const refuseHiddenReads = async (
   client: Synnax,
-  target: Device.Target,
-  taskName: string,
-): Promise<channel.Key> => {
-  const name = `${channel.escapeInvalidName(target.name)}_time_for_${channel.escapeInvalidName(taskName)}`;
-  try {
-    const created = await client.channels.create({
-      name,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    return created.key;
-  } catch (e) {
-    if (!PathError.matches(e)) throw errors.fromUnknown(e);
-    const taken = await client.channels.retrieve({ name: [name] });
-    if (taken.length === 0) throw errors.fromUnknown(e);
-    throw new Error(
-      `A channel named ${name} already exists. Rename or delete it, or give the ` +
-        "task a channel that it indexes, then deploy again.",
-      { cause: e },
-    );
-  }
+  { bindings }: Device.Target,
+  channels: ReadChannel[],
+  plan: ReadPlan,
+): Promise<void> => {
+  const hidden = await Promise.all(
+    channels.map(async (c) => {
+      if (c.disabled || !plan.creates.has(c.key)) return false;
+      const key = Device.readChannel(bindings, c);
+      if (!primitive.isNonZero(key) || key === c.channel) return false;
+      try {
+        await client.channels.retrieve(key);
+        return false;
+      } catch (e) {
+        if (AccessDeniedError.matches(e)) return true;
+        if (NotFoundError.matches(e)) return false;
+        throw errors.fromUnknown(e);
+      }
+    }),
+  );
+  const i = hidden.indexOf(true);
+  if (i === -1) return;
+  throw new Task.ConfigFieldError(
+    `channels.${i}.nodeId`,
+    `A channel that you cannot see reads ${nodeLabel(channels[i])}. A user who can ` +
+      "see that channel must unbind it from the node or deploy this task.",
+  );
 };
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
@@ -340,8 +365,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   const target = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(target.bindings);
   const plan = await Task.planChannels(client, (planner) =>
-    planReads(planner, target, config.channels),
+    planReads(planner, target, config.channels, name),
   );
+  await refuseHiddenReads(client, target, config.channels, plan);
   if (plan.conflict != null) {
     const { entry, channel: ch } = plan.conflict;
     throw new Error(
@@ -352,11 +378,17 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
     (c) => !c.disabled && plan.creates.has(c.key),
   );
   let { index } = plan;
-  const createdKeys: channel.Key[] = [];
-  if (toCreate.length > 0 && index === 0) {
-    index = await createIndex(client, target, name);
-    createdKeys.push(index);
+  let createdIndex: channel.Key | undefined;
+  if (toCreate.length > 0 && plan.indexName != null) {
+    const created = await client.channels.create({
+      name: plan.indexName,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    index = created.key;
+    createdIndex = index;
   }
+  const createdKeys: channel.Key[] = [];
   const keys = new Map(plan.keeps);
   try {
     if (toCreate.length > 0) {
@@ -378,8 +410,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
     );
     await Device.writeBindings(client, target.key, before, target.bindings);
   } catch (e) {
-    // Left in place, the new channels would take their names from a retry. A found
-    // index is never in createdKeys.
+    // The channel batch and the bindings are each one Core write, so neither landed.
+    // Left in place, the new channels would take their names from a retry. The index
+    // goes last, as the Core keeps an index while a channel uses it.
+    if (createdIndex != null) createdKeys.push(createdIndex);
     if (createdKeys.length > 0)
       await client.channels.delete(createdKeys).catch(console.error);
     throw errors.fromUnknown(e);
