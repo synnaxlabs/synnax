@@ -988,11 +988,18 @@ export const clickRedeploy = async (): Promise<void> => {
   fireEvent.click(button);
 };
 
-/** Hovers Redeploy once it shows, then waits for its tooltip to read text. */
-export const expectRedeployTooltip = async (text: string): Promise<void> => {
-  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }));
+/** Hovers the button named name, then waits for its tooltip to read text. */
+export const expectButtonTooltip = async (
+  name: string,
+  text: string,
+): Promise<void> => {
+  const button = await waitFor(() => screen.getByRole("button", { name }));
   fireEvent.pointerOver(button, { pointerType: "mouse" });
   await waitFor(async () =>
     expect((await screen.findByRole("tooltip")).textContent).toBe(text),
   );
 };
+
+/** Hovers Redeploy once it shows, then waits for its tooltip to read text. */
+export const expectRedeployTooltip = async (text: string): Promise<void> =>
+  await expectButtonTooltip("Redeploy", text);

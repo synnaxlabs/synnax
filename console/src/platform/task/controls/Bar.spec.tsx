@@ -282,7 +282,7 @@ describe("Controls.Bar", () => {
         <Task.Controls.Bar
           status={createTaskStatus()}
           running={false}
-          disabled
+          disabledReason="Configuring task"
           onDeploy={onDeploy}
         />,
       );

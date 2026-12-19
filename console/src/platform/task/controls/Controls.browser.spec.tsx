@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { rack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
@@ -15,10 +17,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
 import {
+  createRegistry,
   createTaskStatus,
+  expectButtonTooltip,
   expectRedeployTooltip,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
+import { renderWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
@@ -72,5 +77,71 @@ describe("Controls.Controls redeploy", () => {
     await expectRedeployTooltip(
       "Configuration changed since deploy. Redeploy to apply.",
     );
+  });
+});
+
+describe("Controls disabled reason", () => {
+  it("should name the action in the tooltip of an enabled Start", async () => {
+    await renderWithConsole(
+      <Task.Controls.Bar status={createTaskStatus()} running={false} />,
+    );
+    await expectButtonTooltip("Start", "Start");
+  });
+
+  it("should show the reason in the tooltip of a disabled Start", async () => {
+    const reason =
+      "No running Driver has Acme enabled. Start a Driver with Acme enabled.";
+    await renderWithConsole(
+      <Task.Controls.Bar
+        status={createTaskStatus()}
+        running={false}
+        disabledReason={reason}
+      />,
+    );
+    await expectButtonTooltip("Start", reason);
+  });
+
+  it("should show the reason in the tooltip of a drifted, disabled Redeploy", async () => {
+    const reason = "No Driver selected. Select a Driver to run the automation.";
+    await renderWithConsole(
+      <Task.Controls.Bar
+        status={createTaskStatus()}
+        running
+        drifted
+        redeployTooltip="Configuration changed since deploy. Redeploy to apply."
+        disabledReason={reason}
+      />,
+    );
+    await expectRedeployTooltip(reason);
+  });
+
+  it("should join the message and description of a block on every rack", async () => {
+    // A fake integration, so that no rack on the shared Core can run it.
+    const acme: Task.Integration = {
+      prefix: "acme" as rack.Integration,
+      name: "Acme",
+      icon: <Icon.Task />,
+      selectables: [],
+    };
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
+      {
+        client,
+        values: { key: "1", type: "acme_read" },
+        registry: createRegistry({ integrations: [acme] }),
+      },
+    );
+    await expectButtonTooltip(
+      "Start",
+      "No running Driver has Acme enabled. Start a Driver with Acme enabled.",
+    );
+  });
+
+  it("should say that a stopped task configures while it deploys", async () => {
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls configuring onDeploy={vi.fn()} onStop={vi.fn()} />,
+      { client, values: { key: "1" } },
+    );
+    await expectButtonTooltip("Deploy and start", "Configuring task");
   });
 });
