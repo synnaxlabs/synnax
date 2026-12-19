@@ -8,9 +8,10 @@
 # included in the file licenses/APL.txt.
 
 # Requeues the pull request of a merge group for which GitHub started no workflow, so
-# the queue does not wait 120 minutes for checks that never come. Then removes the first
-# entry that cannot merge, and comments why, so no person must find and pull it, or
-# reruns its CI run when only an infrastructure job failed.
+# the queue does not wait 120 minutes for checks that never come, or reruns a failed
+# Relay - Merge group run, which leaves its group with no Review gate. Then removes the
+# first entry that cannot merge, and comments why, so no person must find and pull it,
+# or reruns its CI run when only an infrastructure job failed.
 # requeue_stalled.py and pull_unmergeable.py hold the rules. It runs apart from Relay -
 # Sweep, which runs only every 15 minutes.
 
@@ -55,11 +56,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Requeue the first stalled merge group
+      - name: Requeue a stalled merge group or rerun a failed relay
         # An explicit bash sets pipefail, so tee keeps the script's exit code.
         shell: bash
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          RERUN_TOKEN: ${{ github.token }}
         run: python3 -I .github/scripts/requeue_stalled.py | tee "$RUNNER_TEMP/line.txt"
 
       # A removal by the App token starts Cancel - Merge group, which frees the runners

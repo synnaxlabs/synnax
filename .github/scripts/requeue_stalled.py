@@ -7,7 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Requeues the pull request of a merge group for which GitHub started no workflow.
+"""Requeues the pull request of a merge group for which GitHub started no workflow, or
+reruns its relay when it failed.
 
     python3 requeue_stalled.py
 
@@ -23,11 +24,17 @@ asynchronous merge API. It skips a stacked pull request, one whose base is not m
 The API removes the lowest layer of a stack, but the pull requests stacked on it leave
 the queue with it, and it can refuse a higher layer.
 
+When no group stalled, it looks for the first entry that waits for checks, has no
+Review gate status, and whose Relay - Merge group run failed. A network fault can fail
+the relay, and then the gate never runs. It reruns the relay up to attempt
+MAX_ATTEMPTS. A rerun is safe: a second gate run posts the same status. When the last
+attempt failed less than STALL ago, it prints a line that a person must act on.
+
 It prints one line when it requeues a pull request. It retries a failed add; when the
 pull request may be out of the queue, it prints a line that names it and exits with
 status 1. Any other failed request also exits with status 1. The token must be an App
-token: a queue add by GITHUB_TOKEN starts no workflow. Environment: GH_TOKEN and
-GITHUB_REPOSITORY.
+token: a queue add by GITHUB_TOKEN starts no workflow. Environment: GH_TOKEN,
+RERUN_TOKEN (a token that can rerun jobs), and GITHUB_REPOSITORY.
 """
 
 import json
@@ -45,6 +52,8 @@ from typing import Any
 STALL = timedelta(minutes=20)
 ADD_ATTEMPTS = 3
 ADD_DELAY = 10
+MAX_ATTEMPTS = 3
+FAILED = ("failure", "timed_out")
 # 15368 is the id of the GitHub Actions app. The query reads no app of a check suite:
 # the app of an organization with an IP allow list fails the whole query.
 QUERY = """query($owner: String!, $name: String!) {
@@ -58,6 +67,7 @@ QUERY = """query($owner: String!, $name: String!) {
           headCommit {
             oid
             checkSuites(first: 50) { nodes { createdAt } }
+            status { context(name: "Review gate") { state } }
             actions: checkSuites(filterBy: {appId: 15368}) { totalCount }
           }
         }
@@ -80,6 +90,7 @@ ENQUEUE = """mutation($id: ID!, $jump: Boolean!) {
 # Calls `gh api` with its arguments and returns the output.
 Api = Callable[..., str]
 Entry = dict[str, Any]
+Run = dict[str, Any]
 
 
 def stalled(entries: list[Entry], now: datetime) -> Entry | None:
@@ -99,6 +110,56 @@ def stalled(entries: list[Entry], now: datetime) -> Entry | None:
         created = min(datetime.fromisoformat(s["createdAt"]) for s in suites)
         if created <= now - STALL:
             return entry
+    return None
+
+
+def ungated(entries: list[Entry]) -> list[Entry]:
+    """Returns the entries, lowest position first, whose merge group waits for checks
+    and has no Review gate status."""
+    return [
+        e
+        for e in sorted(entries, key=lambda e: e["position"])
+        if e["state"] == "AWAITING_CHECKS"
+        and e["headCommit"] is not None
+        and ((e["headCommit"].get("status") or {}).get("context")) is None
+    ]
+
+
+def _relay_run(read: Api, repo: str, sha: str) -> Run | None:
+    out = read(
+        f"repos/{repo}/actions/workflows/relay.merge-group.yaml/runs?head_sha={sha}"
+        "&event=merge_group&per_page=1",
+        *("--jq", ".workflow_runs[0]"),
+    )
+    run: Run | None = json.loads(out) if out.strip() not in ("", "null") else None
+    return run
+
+
+def rerun_relay(
+    read: Api, rerun: Api, repo: str, entries: list[Entry], now: datetime
+) -> tuple[str, bool] | None:
+    """Reruns the failed Relay - Merge group run of the first entry in ungated, below
+    attempt MAX_ATTEMPTS. Returns a line and whether a person must act on it, or None
+    when no relay run failed."""
+    for entry in ungated(entries):
+        run = _relay_run(read, repo, entry["headCommit"]["oid"])
+        if run is None or run["status"] != "completed":
+            continue
+        if run["conclusion"] not in FAILED:
+            continue
+        number = entry["pullRequest"]["number"]
+        if run["run_attempt"] < MAX_ATTEMPTS:
+            rerun(
+                f"repos/{repo}/actions/runs/{run['id']}/rerun-failed-jobs", "-X", "POST"
+            )
+            return f"Reran the failed relay of #{number}. {run['html_url']}", False
+        if datetime.fromisoformat(run["updated_at"]) <= now - STALL:
+            continue
+        return (
+            f"The relay of #{number} failed {MAX_ATTEMPTS} times, so its Review gate "
+            f"never ran. Fix it or remove the pull request. {run['html_url']}",
+            True,
+        )
     return None
 
 
@@ -198,26 +259,33 @@ def requeue(
 def sweep(
     read: Api,
     write: Api,
+    rerun: Api,
     repo: str,
     now: datetime,
     sleep: Callable[[float], None] = time.sleep,
-) -> str | None:
-    """Requeues the first stalled merge queue entry. Returns the line from requeue, or
-    None when no entry stalled. Read calls may be retried; write calls must not be,
-    because a write that fails can still land."""
-    entry = stalled(_queue(read, repo), now)
-    return None if entry is None else requeue(read, write, repo, entry, sleep)
+) -> tuple[str, bool] | None:
+    """Requeues the first stalled merge queue entry, or else reruns the first failed
+    relay. Returns a line and whether a person must act on it, or None when it did
+    nothing. Read calls may be retried; write and rerun calls must not be, because a
+    write that fails can still land."""
+    entries = _queue(read, repo)
+    entry = stalled(entries, now)
+    if entry is not None:
+        return requeue(read, write, repo, entry, sleep), True
+    return rerun_relay(read, rerun, repo, entries, now)
 
 
-def _gh(*args: str, retry: bool) -> str:
+def _gh(*args: str, retry: bool, token: str | None = None) -> str:
     cmd = [str(Path(__file__).parent / "gh_api.sh")] if retry else ["gh", "api"]
+    env = {**os.environ, "GH_TOKEN": token} if token else None
     return subprocess.run(
-        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True
+        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True, env=env
     ).stdout
 
 
 def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
+    rerun_token = os.environ["RERUN_TOKEN"]
 
     def read(*args: str) -> str:
         return _gh(*args, retry=True)
@@ -225,8 +293,11 @@ def main() -> None:
     def write(*args: str) -> str:
         return _gh(*args, retry=False)
 
+    def rerun(*args: str) -> str:
+        return _gh(*args, retry=False, token=rerun_token)
+
     try:
-        line = sweep(read, write, repo, datetime.now(UTC))
+        result = sweep(read, write, rerun, repo, datetime.now(UTC))
     except Lost as e:
         print(
             f"Could not requeue #{e.args[0]}: it may be out of the merge queue. "
@@ -234,8 +305,9 @@ def main() -> None:
             f"{e.args[0]}"
         )
         sys.exit(1)
-    if line is not None:
-        print(line)
+    if result is not None:
+        line, act = result
+        print(line, file=sys.stdout if act else sys.stderr)
 
 
 if __name__ == "__main__":
