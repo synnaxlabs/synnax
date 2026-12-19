@@ -547,9 +547,9 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	Expect(m.reports[0]).To(MatchError(cesium.ErrSamplesDropped))
 	// The report holds one error for each channel that lost samples, or that error
 	// alone when one channel lost samples.
-	members := []error{m.reports[0]}
-	if joined, ok := m.reports[0].(interface{ Unwrap() []error }); ok {
-		members = joined.Unwrap()
+	members := errors.UnwrapMulti(m.reports[0])
+	if members == nil {
+		members = []error{m.reports[0]}
 	}
 	reported := map[cesium.ChannelKey]int{}
 	for _, member := range members {
