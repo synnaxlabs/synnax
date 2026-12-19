@@ -227,6 +227,31 @@ func load(t *testing.T, s *state.Snapshot) {
 	}
 }
 
+// addRecords adds a root with one record for each sample. Sector edges split records
+// 19, 39, and 59 of each key after 18, 10, and 2 of their bytes.
+func addRecords(f *testing.F) {
+	f.Helper()
+	const n = 60
+	var (
+		ticks, texts = make([]byte, 0, 8*n), make([]byte, 0, 5*n)
+		fixed, words = make([]old, 0, n), make([]old, 0, n)
+	)
+	for i := range n {
+		s := telem.TimeStamp(10 * (i + 1))
+		fixed = append(fixed, old{s, s + 1, 1, uint32(8 * i), 8})
+		words = append(words, old{s, s + 1, 1, uint32(5 * i), 5})
+		ticks, texts = append(ticks, stamps(s)...), append(texts, strs("a")...)
+	}
+	f.Add(
+		encodePointers(fixed...),
+		ticks,
+		encodePointers(fixed...),
+		ticks,
+		encodePointers(words...),
+		texts,
+	)
+}
+
 // FuzzRead checks that Read never panics on an old root, and that each root it converts
 // loads, and holds segments within the seal bound and pointers whose stamps are the
 // stamps of their index.
@@ -266,6 +291,7 @@ func FuzzRead(f *testing.F) {
 		encodePointers(old{2, 6, 1, 3, 100}),
 		ss,
 	)
+	addRecords(f)
 	f.Fuzz(func(t *testing.T, ip, ib, dp, db, sp, sb []byte) {
 		fs := fuzzRoot(t, [3][]byte{ip, dp, sp}, [3][]byte{ib, db, sb})
 		p, err := convert.Read(convert.Config{
