@@ -69,13 +69,15 @@ func readIdentity(db kv.DB) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	var id uint64
-	if len(b) == 8 {
-		id = binary.LittleEndian.Uint64(b)
-	} else {
+	if len(b) != 8 {
 		err = errors.Newf("the Cesium identity has %d bytes, not 8", len(b))
+		return 0, errors.Combine(err, closer.Close())
 	}
-	return id, errors.Combine(err, closer.Close())
+	id := binary.LittleEndian.Uint64(b)
+	if err = closer.Close(); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // writeIdentity stores id as the Cesium database identity in db.
@@ -109,7 +111,10 @@ func storedIdentity(
 		return 0, errors.Wrapf(err, "failed to open the metadata store in %s", dir)
 	}
 	id, err := readIdentity(pebblekv.Wrap(db, pebblekv.Config{Logger: logger}))
-	return id, errors.Combine(err, db.Close())
+	if err = errors.Combine(err, db.Close()); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // unlockedFS takes no lock file. A Restore copies each file of the store of a backup,
