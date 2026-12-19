@@ -49,6 +49,12 @@ var _ = Describe("Common", func() {
 			Expect(actions).To(BeEmpty())
 		})
 
+		It("Should decode the actions that EncodeActions encodes", func() {
+			in := []action{{Name: "start"}, {Name: "stop"}}
+			raw := MustSucceed(common.EncodeActions(in))
+			Expect(MustSucceed(common.DecodeActions[action](raw))).To(Equal(in))
+		})
+
 		It("Should return a validation error at the path of a bad action", func() {
 			actions, err := common.DecodeActions[action]([][]byte{
 				[]byte(`{"name":"start"}`),
