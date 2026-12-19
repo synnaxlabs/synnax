@@ -52,24 +52,7 @@ export interface ReadConfig extends opcua.ReadConfig {}
 
 const readConfigZ = opcua.readConfigZ;
 
-const validateIndexChannels = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<ReadChannel[]>) => {
-  const indexChannelIndexes = channels
-    .map(({ isIndex }, i) => (isIndex ? i : -1))
-    .filter((i) => i !== -1);
-  if (indexChannelIndexes.length <= 1) return;
-  indexChannelIndexes.forEach((i) => {
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Only one channel can be marked as an index channel",
-      path: [i, "isIndex"],
-      input: channels,
-    });
-  });
-};
+const STRUCTURE_FIELD_ERROR = "Array sampling cannot read structure fields";
 
 const ARRAY_SIZE_ERROR = "Array size must be a positive integer";
 
@@ -89,23 +72,30 @@ export const deployReadConfigZ = opcua.readConfigZ
       .array()
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
-      .check(validateNodeIDs)
-      .check(validateIndexChannels),
+      .check(validateNodeIDs),
   })
   .check((ctx) => {
     const { value, issues } = ctx;
-    const { sampling, channels, sampleRate, streamRate } = value;
+    const { sampling, channels, sampleRate, streamRate, time } = value;
     if (sampling.type === "array") {
       channels.forEach(({ disabled, field }, i) => {
         if (disabled || field === "") return;
         issues.push({
           continue: true,
           code: "custom",
-          message: "Array sampling cannot read structure fields",
+          message: STRUCTURE_FIELD_ERROR,
           path: ["channels", i, "nodeId"],
           input: value,
         });
       });
+      if (time != null && time.field !== "")
+        issues.push({
+          continue: true,
+          code: "custom",
+          message: STRUCTURE_FIELD_ERROR,
+          path: ["time"],
+          input: value,
+        });
       if (sampleRate < sampling.size)
         issues.push({
           continue: true,

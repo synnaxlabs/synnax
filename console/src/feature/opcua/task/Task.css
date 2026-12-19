@@ -43,3 +43,9 @@
     width: 115px;
     flex-shrink: 0;
 }
+
+/* As tall as the inputs beside it, so the text lines up with theirs. */
+.console-opc-time-field__value {
+    height: var(--pluto-height-medium);
+    max-width: 40rem;
+}

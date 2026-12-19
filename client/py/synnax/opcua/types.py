@@ -17,6 +17,7 @@ from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
     Sampling,
+    TimeNode,
     UnarySampling,
     WriteChannel,
     WriteConfig,
@@ -56,7 +57,9 @@ class ReadTask(
     :param channels: The OPC UA nodes to read from and the Synnax channels to write
         their data to.
     :param nan_fill_enabled: Whether to write NaN for a bad value of a float channel.
-        When False, a bad value skips the sample for every channel on its index.
+        When False, a bad value skips the sample for every channel of the task.
+    :param time: The node whose value gives the time of each read. When None, the
+        Driver times each read by its own clock.
     """
 
     TYPE = "opc_read"
@@ -75,6 +78,7 @@ class ReadTask(
         sampling: Sampling | None = None,
         channels: Sequence[ReadChannel] | None = None,
         nan_fill_enabled: bool = False,
+        time: TimeNode | None = None,
     ) -> None:
         if self._wrap(internal, name, ReadConfig):
             return
@@ -87,6 +91,7 @@ class ReadTask(
             sampling=sampling if sampling is not None else UnarySampling(),
             channels=list(channels) if channels is not None else [],
             nan_fill_enabled=nan_fill_enabled,
+            time=time,
         )
         task.assign_keys(self.config.channels)
 

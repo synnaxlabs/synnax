@@ -32,7 +32,7 @@ import { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
 import { Controls } from "@/platform/task/controls";
 import { Rack } from "@/platform/task/Rack";
-import { fieldErrorsZ, formPath } from "@/platform/task/types";
+import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
 
@@ -163,19 +163,30 @@ const Header = () => (
   </div>
 );
 
+interface FieldErrors {
+  /** Clears the errors that the form shows. */
+  clear: () => void;
+  /** Shows the message on the field at a camelCase path under the config. */
+  show: (path: string, message: string) => void;
+}
+
 /**
  * Shows each field error of the task status on its config field. Each new status
  * replaces the errors of the last one, and leaves a status that replaced one alone. The
  * Driver names a field by its snake_case config path, with list indexes.
- *
- * @returns a function that clears the errors.
  */
 const useFieldErrors = <Z extends z.ZodType>(
   form: PForm.ContextValue<Z>,
   configZ: z.ZodType,
-): (() => void) => {
+): FieldErrors => {
   const status = useStatus(form);
   const shown = useRef<{ target: deep.Target<unknown>; message: string }[]>([]);
+  const show = (path: string, message: string) => {
+    const raw = [String(formPath.config), path].join(deep.SEPARATOR);
+    const target = deep.target(deep.resolvePath(raw, form.value()));
+    form.setStatus(target, { variant: "error", message });
+    shown.current.push({ target, message });
+  };
   const clear = () => {
     shown.current.forEach(({ target, message }) => {
       const state = form.get(target, { optional: true });
@@ -187,18 +198,14 @@ const useFieldErrors = <Z extends z.ZodType>(
     clear();
     const data = status?.details.data;
     if (!narrow.isObject(data) || !("errors" in data)) return;
-    const values = form.value();
     fieldErrorsZ.parse(data).errors.forEach(({ path, message }) => {
       const converted = caseconv.snakeToCamelPath(path.split(deep.SEPARATOR), {
         schema: configZ,
       });
-      const raw = [String(formPath.config), ...converted.path].join(deep.SEPARATOR);
-      const target = deep.target(deep.resolvePath(raw, values));
-      form.setStatus(target, { variant: "error", message });
-      shown.current.push({ target, message });
+      show(converted.path.join(deep.SEPARATOR), message);
     });
-  }, [status, form, configZ, clear]);
-  return clear;
+  }, [status, form, configZ, clear, show]);
+  return { clear, show };
 };
 
 export const wrapForm = <S extends task.Schemas = task.Schemas>({
@@ -227,7 +234,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
-    const clearFieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
+    const fieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -263,6 +270,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           name,
           message: running ? "Failed to deploy changes" : "Failed to start task",
         };
+        if (e instanceof ConfigFieldError) fieldErrors.show(e.path, e.message);
         const failed = status.fromException(e, heading);
         if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
         void toastUnlessShown(e, heading);
@@ -274,7 +282,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const deploy = async () => {
       if (client == null) throw new DisconnectedError();
       // A start replaces the field errors of the last one.
-      clearFieldErrors();
+      fieldErrors.clear();
       if (canEdit) {
         const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
         if (!flushed.every(Boolean)) return;
