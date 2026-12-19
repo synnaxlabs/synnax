@@ -14,6 +14,7 @@ import { Schematic as Base } from "@synnaxlabs/pluto";
 import { ContextMenu } from "@/feature/schematic/ContextMenu";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
 const tree = Group.createPanelTree({
   type: "schematic",
@@ -23,6 +24,10 @@ const tree = Group.createPanelTree({
   useUpdate: Base.useRename,
   ContextMenu,
   retriever: (client) => client.schematics,
+  delete: async ({ client, store, keys }) => {
+    store.dispatch(Session.Schematic.remove({ keys }));
+    await client.schematics.delete(keys);
+  },
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

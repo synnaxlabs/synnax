@@ -13,10 +13,13 @@ import {
   ethercat,
   group,
   label,
+  log,
   ni,
+  NotFoundError,
   opcua,
   rack,
   type resource,
+  schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
@@ -26,9 +29,11 @@ import { describe, expect, it } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
+import { Tree } from "@/platform/tree";
 import {
   createResource,
   createScopeTree,
+  findModalButton,
   getTreeRow,
   renderLiveTree,
   renderTreeContextMenu,
@@ -82,6 +87,12 @@ describe("Group.SelectionContextMenu", () => {
     await setupMixedSelection();
     await screen.findByText("Group selection");
     await screen.findByText("Reload Console");
+  });
+
+  it("should withhold delete from a selection with a type that has no delete", async () => {
+    await setupMixedSelection();
+    await screen.findByText("Reload Console");
+    expect(screen.queryByText("Delete")).toBeNull();
   });
 
   it("should group the mixed selection under a new group when the group item is clicked", async () => {
@@ -159,5 +170,128 @@ describe("Group.SelectionContextMenu with typed devices", () => {
     await renderMenu([ni.device.resourceID("d"), opcua.server.resourceID("s")]);
     await screen.findByText("Reload Console");
     await expectAlways(() => expect(screen.queryByText("Group selection")).toBeNull());
+  });
+});
+
+describe("Group.SelectionContextMenu delete", () => {
+  interface Report {
+    error: unknown;
+    heading: unknown;
+  }
+
+  const ITEMS: Tree.Items = {
+    schematic: Tree.createItem({
+      typeName: "Schematic",
+      delete: async ({ client, keys }) => await client.schematics.delete(keys),
+    }),
+    log: Tree.createItem({
+      typeName: "Log",
+      delete: async ({ client, keys }) => await client.logs.delete(keys),
+    }),
+  };
+
+  const createVisualizations = async () => {
+    const proj = await client.projects.create({ name: uniqueName("project") });
+    const schem = await client.schematics.create({
+      project: proj.key,
+      name: uniqueName("schematic"),
+    });
+    const lg = await client.logs.create({ project: proj.key, name: uniqueName("log") });
+    return { schem, lg };
+  };
+
+  const renderMenu = async (items: Tree.Items, as: Client = client) => {
+    const { schem, lg } = await createVisualizations();
+    const reports: Report[] = [];
+    const { mixed } = Group.TREE_CONTEXT_MENUS;
+    assertDefined(mixed);
+    await renderTreeContextMenu(mixed, {
+      client: as,
+      resources: [
+        createResource(schematic.resourceID(schem.key), schem.name),
+        createResource(log.resourceID(lg.key), lg.name),
+      ],
+      items,
+      baseOverrides: {
+        handleError: (error, heading) => {
+          if (typeof error === "function") void error();
+          else reports.push({ error, heading });
+        },
+      },
+    });
+    return { schem, lg, reports };
+  };
+
+  const confirmDelete = async (): Promise<void> => {
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText("Are you sure you want to delete 2 resources?");
+    await screen.findByText("1 schematic, 1 log. This action cannot be undone.");
+    await act(async () => {
+      fireEvent.click(findModalButton("Delete"));
+    });
+  };
+
+  it("should delete each resource of a mixed-type selection after one prompt", async () => {
+    const { schem, lg } = await renderMenu(ITEMS);
+    await confirmDelete();
+    await waitFor(async () => {
+      await expect(client.schematics.retrieve(schem.key)).rejects.toThrow(
+        NotFoundError,
+      );
+      await expect(client.logs.retrieve(lg.key)).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  it("should report the types that failed to delete as one status", async () => {
+    const { schem, reports } = await renderMenu({
+      ...ITEMS,
+      log: Tree.createItem({
+        typeName: "Log",
+        delete: async () => {
+          throw new Error("refused");
+        },
+      }),
+    });
+    await confirmDelete();
+    await waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0].heading).toBe("Failed to delete 1 log");
+    expect(reports[0].error).toEqual(new Error("refused"));
+    await expect(client.schematics.retrieve(schem.key)).rejects.toThrow(NotFoundError);
+  });
+
+  it("should list each failed type in one status when several fail", async () => {
+    const refuse = (typeName: string, message: string) =>
+      Tree.createItem({
+        typeName,
+        delete: async () => {
+          throw new Error(message);
+        },
+      });
+    const { reports } = await renderMenu({
+      schematic: refuse("Schematic", "locked"),
+      log: refuse("Log", "refused"),
+    });
+    await confirmDelete();
+    await waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0].heading).toBe("Failed to delete 1 schematic, 1 log");
+    const { message, cause } = reports[0].error as Error;
+    expect(message).toBe("1 schematic: locked\n1 log: refused");
+    expect(cause).toEqual([new Error("locked"), new Error("refused")]);
+  });
+
+  it("should keep the resources when the prompt is cancelled", async () => {
+    const { schem } = await renderMenu(ITEMS);
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText("Are you sure you want to delete 2 resources?");
+    await act(async () => {
+      fireEvent.click(findModalButton("Cancel"));
+    });
+    expect((await client.schematics.retrieve(schem.key)).key).toBe(schem.key);
+  });
+
+  it("should withhold delete from a viewer", async () => {
+    await renderMenu(ITEMS, await roles.get("Viewer"));
+    await screen.findByText("Reload Console");
+    await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
   });
 });
