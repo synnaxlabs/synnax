@@ -157,14 +157,15 @@ jobs:
           - shard: ${{ inputs.shards < 3 && 3 }}
           - shard: ${{ inputs.shards < 4 && 4 }}
     steps:
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
+
+      # Lint reports only issues since the merge base with origin/main, so it needs
+      # the history back to that commit.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
