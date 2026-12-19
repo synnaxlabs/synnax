@@ -457,6 +457,79 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
+// Time returns the times of the samples of the series at raw position i, as a
+// timestamp series whose sample j is the time of sample j. It can cover only the first
+// samples of the series: its length gives how many. A series that is its own clock
+// gives its own values. Time returns false when the series has no clock, when the
+// frame holds no series of its clock that covers its first sample, or when a sample
+// stands for a group of stored samples.
+//
+// Of the clock series with the same alignment bounds as the series, the n-th is the
+// clock of the n-th series of the same key with those bounds. Else the first clock
+// series that holds the first sample is the clock.
+func (f Frame[K]) Time(i int) (Series, bool) {
+	s, key := f.series[i], f.keys[i]
+	if s.Clock == 0 || s.Multiple() > 1 {
+		return Series{}, false
+	}
+	if uint32(key) == s.Clock {
+		return timesOf(s, 0, s.Len())
+	}
+	b := s.AlignmentBounds()
+	nth := 0
+	for j := range i {
+		if f.keys[j] == key && !f.ShouldExcludeRaw(j) &&
+			f.series[j].AlignmentBounds() == b {
+			nth++
+		}
+	}
+	held := -1
+	for j, k := range f.keys {
+		c := f.series[j]
+		if uint32(k) != s.Clock || f.ShouldExcludeRaw(j) || c.Multiple() > 1 {
+			continue
+		}
+		cb := c.AlignmentBounds()
+		if cb == b {
+			if nth == 0 {
+				return timesOf(c, 0, s.Len())
+			}
+			nth--
+		}
+		if held < 0 && cb.Lower <= b.Lower && b.Lower < cb.Upper {
+			held = j
+		}
+	}
+	if held < 0 {
+		return Series{}, false
+	}
+	c := f.series[held]
+	return timesOf(c, int64(b.Lower-c.Alignment), s.Len())
+}
+
+// timesOf returns at most n samples of clock from offset as a timestamp series, or
+// false when clock does not hold 64-bit times.
+func timesOf(clock Series, offset, n int64) (Series, bool) {
+	if clock.DataType != TimestampT && clock.DataType != Int64T {
+		return Series{}, false
+	}
+	n = min(n, clock.Len()-offset)
+	lo, hi := offset*8, (offset+n)*8
+	t := Series{
+		DataType:  TimestampT,
+		Data:      clock.Data[lo:hi:hi],
+		Alignment: clock.Alignment.AddSamples(uint32(offset)),
+		Clock:     clock.Clock,
+	}
+	if n > 0 {
+		t.TimeRange = TimeRange{
+			Start: t.ValueAt[TimeStamp](0),
+			End:   t.ValueAt[TimeStamp](-1) + 1,
+		}
+	}
+	return t, true
+}
+
 // clockSetSize is the count of clocks past which KeepTimed finds them in a set. A scan
 // of a few clocks costs less than a hash.
 const clockSetSize = 8
