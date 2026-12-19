@@ -1252,10 +1252,11 @@ func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 	}
 	funcName := enclosingScope.Name
 	var expectedReturnType types.Type
-	if enclosingScope.Kind == symbol.KindFunction {
-		if param, ok := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam); ok {
-			expectedReturnType = param.Type
-		}
+	// A function with named outputs writes them and returns no value.
+	outputs := enclosingScope.Type.Outputs
+	if enclosingScope.Kind == symbol.KindFunction && len(outputs) == 1 &&
+		outputs[0].Name == ir.DefaultOutputParam {
+		expectedReturnType = outputs[0].Type
 	}
 	returnExpr := ctx.AST.Expression()
 	if returnExpr != nil {

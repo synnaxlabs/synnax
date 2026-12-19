@@ -268,38 +268,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
-			b := createSlave(ctx, func(s *slave.Slave) { s.Name = "b" })
-			a := createSlave(ctx, func(s *slave.Slave) { s.Name = "a" })
-			grantRetrieve(ctx)
-			byName := func(descending bool, after *apislave.Cursor) []slave.Key {
-				GinkgoHelper()
-				res := MustSucceed(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apislave.RetrieveRequest{
-						Where: &slave.Where{
-							Key: &filter.Set[slave.Key]{In: []slave.Key{a.Key, b.Key}},
-						},
-						After: after,
-						Order: &apislave.Order{
-							Field:      apislave.OrderFieldName,
-							Descending: descending,
-						},
-					},
-				))
-				return lo.Map(
-					res.Slaves,
-					func(e slave.Slave, _ int) slave.Key { return e.Key },
-				)
-			}
-			Expect(byName(false, nil)).To(Equal([]slave.Key{a.Key, b.Key}))
-			Expect(byName(true, nil)).To(Equal([]slave.Key{b.Key, a.Key}))
-			pastA := &apislave.Cursor{Key: a.Key, Name: &a.Name}
-			Expect(byName(false, pastA)).To(Equal([]slave.Key{b.Key}))
-			pastB := &apislave.Cursor{Key: b.Key, Name: &b.Name}
-			Expect(byName(true, pastB)).To(Equal([]slave.Key{a.Key}))
-		})
-
 		testutil.DescribeNameOrder(func() testutil.NameOrder[slave.Key] {
 			return testutil.NameOrder[slave.Key]{
 				Create: func(ctx SpecContext, name string) slave.Key {

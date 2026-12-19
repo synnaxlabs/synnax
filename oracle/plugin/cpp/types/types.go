@@ -1615,12 +1615,9 @@ func (p *Plugin) extractResource(
 }
 
 var templateFuncs = template.FuncMap{
-	"join":         strings.Join,
-	"toUpper":      strings.ToUpper,
 	"enumConstant": cppnaming.EnumConstant,
 	"enumValues":   cppnaming.EnumValues,
 	"enumIs":       cppnaming.EnumIs,
-	"toSnakeCase":  casing.FieldSnake,
 	"formatDoc":    doc.FormatCpp,
 }
 

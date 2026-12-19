@@ -168,88 +168,7 @@ func (db *DB) calculateStartOffset(
 	domainStart telem.TimeStamp,
 	ts telem.TimeStamp,
 ) (telem.Size, telem.TimeStamp, error) {
-	approxDist, err := db.index().Distance(
-		ctx,
-		telem.TimeRange{Start: domainStart, End: ts},
-		index.MustBeContinuous,
-	)
-	if err != nil {
-		return 0, 0, err
-	}
-	sampleOffset := approxDist.Upper
-	if !approxDist.Exact() {
-		if sampleOffset, ts, err = db.snapStart(
-			ctx,
-			domainStart,
-			ts,
-			approxDist,
-		); err != nil {
-			return 0, 0, err
-		}
-	}
-	byteOff, err := db.resolveByteOffset(ctx, domainStart, sampleOffset)
-	if err != nil {
-		return 0, 0, err
-	}
-	return byteOff, ts, nil
-}
-
-// snapStart resolves the inexact distance approxDist from domainStart to ts for
-// calculateStartOffset. It returns the sample offset of the first deleted sample and
-// ts snapped to the last kept sample + 1.
-func (db *DB) snapStart(
-	ctx context.Context,
-	domainStart telem.TimeStamp,
-	ts telem.TimeStamp,
-	approxDist index.DistanceApproximation,
-) (int64, telem.TimeStamp, error) {
-	switch {
-	case !approxDist.StartExact && !approxDist.EndExact:
-		// If both start and end are inexact, sampleOffset is in between the two. The
-		// start is only inexact because of domain cutoff.
-		sampleOffset := (approxDist.Lower + approxDist.Upper) / 2
-		// We stamp to sampleOffset - 1 here since if we are approximating the start
-		// sampleOffset, we want to stamp the last written sample.
-		if sampleOffset == 0 {
-			return sampleOffset, ts, nil
-		}
-		approxStamp, err := db.index().Stamp(
-			ctx,
-			domainStart,
-			sampleOffset-1,
-			index.MustBeContinuous,
-		)
-		if err != nil {
-			return 0, 0, err
-		}
-		return sampleOffset, approxStamp.Upper + 1, nil
-	case !approxDist.StartExact:
-		// If start is inexact, we must use the lower approximation. The start is only
-		// inexact because of domain cutoff.
-		sampleOffset := approxDist.Lower
-		approxStamp, err := db.index().Stamp(
-			ctx,
-			domainStart,
-			sampleOffset-1,
-			index.MustBeContinuous,
-		)
-		if err != nil {
-			return 0, 0, err
-		}
-		return sampleOffset, approxStamp.Upper + 1, nil
-	default:
-		sampleOffset := approxDist.Upper
-		approxStamp, err := db.index().Stamp(
-			ctx,
-			domainStart,
-			sampleOffset-1,
-			index.MustBeContinuous,
-		)
-		if err != nil {
-			return 0, 0, err
-		}
-		return sampleOffset, approxStamp.Upper + 1, nil
-	}
+	return db.calculateOffset(ctx, domainStart, ts, db.snapStart)
 }
 
 // calculateEndOffset calculates the distance from a domain's start to the given time
@@ -264,6 +183,22 @@ func (db *DB) calculateEndOffset(
 	domainStart telem.TimeStamp,
 	ts telem.TimeStamp,
 ) (telem.Size, telem.TimeStamp, error) {
+	return db.calculateOffset(ctx, domainStart, ts, db.snapEnd)
+}
+
+// calculateOffset returns the byte offset from domainStart to ts and ts, snapped by
+// snap when the distance to ts is inexact.
+func (db *DB) calculateOffset(
+	ctx context.Context,
+	domainStart telem.TimeStamp,
+	ts telem.TimeStamp,
+	snap func(
+		ctx context.Context,
+		domainStart telem.TimeStamp,
+		ts telem.TimeStamp,
+		approxDist index.DistanceApproximation,
+	) (int64, telem.TimeStamp, error),
+) (telem.Size, telem.TimeStamp, error) {
 	approxDist, err := db.index().Distance(
 		ctx,
 		telem.TimeRange{Start: domainStart, End: ts},
@@ -274,11 +209,7 @@ func (db *DB) calculateEndOffset(
 	}
 	sampleOffset := approxDist.Upper
 	if !approxDist.Exact() {
-		if sampleOffset, ts, err = db.snapEnd(
-			ctx,
-			domainStart,
-			approxDist,
-		); err != nil {
+		if sampleOffset, ts, err = snap(ctx, domainStart, ts, approxDist); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -289,54 +220,66 @@ func (db *DB) calculateEndOffset(
 	return byteOff, ts, nil
 }
 
+// approxOffset returns the sample offset of the inexact distance approxDist. The start
+// is only inexact because of domain cutoff, so an inexact start takes the lower
+// approximation, or the midpoint when the end is also inexact.
+func approxOffset(approxDist index.DistanceApproximation) int64 {
+	switch {
+	case !approxDist.StartExact && !approxDist.EndExact:
+		return (approxDist.Lower + approxDist.Upper) / 2
+	case !approxDist.StartExact:
+		return approxDist.Lower
+	default:
+		return approxDist.Upper
+	}
+}
+
+// snapStart resolves the inexact distance approxDist from domainStart to ts for
+// calculateStartOffset. It returns the sample offset of the first deleted sample and
+// ts snapped to the last kept sample + 1.
+func (db *DB) snapStart(
+	ctx context.Context,
+	domainStart telem.TimeStamp,
+	ts telem.TimeStamp,
+	approxDist index.DistanceApproximation,
+) (int64, telem.TimeStamp, error) {
+	sampleOffset := approxOffset(approxDist)
+	if sampleOffset == 0 && !approxDist.StartExact && !approxDist.EndExact {
+		return sampleOffset, ts, nil
+	}
+	approxStamp, err := db.index().Stamp(
+		ctx,
+		domainStart,
+		sampleOffset-1,
+		index.MustBeContinuous,
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+	return sampleOffset, approxStamp.Upper + 1, nil
+}
+
 // snapEnd resolves the inexact distance approxDist from domainStart for
 // calculateEndOffset. It returns the sample offset of the first kept sample and that
 // sample's time stamp.
 func (db *DB) snapEnd(
 	ctx context.Context,
 	domainStart telem.TimeStamp,
+	_ telem.TimeStamp,
 	approxDist index.DistanceApproximation,
 ) (int64, telem.TimeStamp, error) {
-	switch {
-	case !approxDist.StartExact && !approxDist.EndExact:
-		// If both start and end are inexact, sampleOffset is in between the two. The
-		// start is only inexact because of domain cutoff.
-		sampleOffset := (approxDist.Lower + approxDist.Upper) / 2
-		approxStamp, err := db.index().Stamp(
-			ctx,
-			domainStart,
-			sampleOffset,
-			index.MustBeContinuous,
-		)
-		if err != nil {
-			return 0, 0, err
-		}
-		return sampleOffset, approxStamp.Upper, nil
-	case !approxDist.StartExact:
-		// If start is inexact, we must use the lower approximation. The start is only
-		// inexact because of domain cutoff.
-		sampleOffset := approxDist.Lower
-		approxStamp, err := db.index().Stamp(
-			ctx,
-			domainStart,
-			sampleOffset,
-			index.MustBeContinuous,
-		)
-		if err != nil {
-			return 0, 0, err
-		}
-		return sampleOffset, approxStamp.Upper, nil
-	default:
-		sampleOffset := approxDist.Upper
-		approxStamp, err := db.index().Stamp(
-			ctx,
-			domainStart,
-			sampleOffset,
-			index.MustBeContinuous,
-		)
-		if err != nil {
-			return 0, 0, err
-		}
+	sampleOffset := approxOffset(approxDist)
+	approxStamp, err := db.index().Stamp(
+		ctx,
+		domainStart,
+		sampleOffset,
+		index.MustBeContinuous,
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+	if approxDist.StartExact {
 		return sampleOffset, approxStamp.Lower, nil
 	}
+	return sampleOffset, approxStamp.Upper, nil
 }

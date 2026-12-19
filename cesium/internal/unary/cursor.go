@@ -67,6 +67,11 @@ func (c *cursor) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 	return c.load(ctx, clock, data, c.Cursor.SeekGE(ctx, stamp))
 }
 
+// stepsInLoad reports whether Next and Prev move in the state that the last seek
+// loaded, as on the pointer log, so they miss a domain that a commit added or grew
+// since. A cursor of a *domain.DB steps in the live index.
+func (c *cursor) stepsInLoad() bool { return c.data == nil }
+
 // Next moves to the next domain.
 func (c *cursor) Next(ctx context.Context) bool {
 	clock, data := c.counts()

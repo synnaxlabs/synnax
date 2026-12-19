@@ -821,16 +821,16 @@ describe("Aether Main", () => {
     });
   });
   describe("useUnidirectional", () => {
+    const UnidirectionalLeaf = ({ x }: { x: number }) => {
+      Aether.useUnidirectional({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        state: { x },
+      });
+      return null;
+    };
     it("should update worker when state prop changes", async () => {
       const [Provider, root] = await newProvider();
-      const UnidirectionalLeaf = ({ x }: { x: number }) => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x },
-        });
-        return null;
-      };
       const { rerender } = render(
         <Provider>
           <UnidirectionalLeaf x={1} />
@@ -848,14 +848,6 @@ describe("Aether Main", () => {
     });
     it("should not re-send when state is deeply equal", async () => {
       const [Provider, root] = await newProvider();
-      const UnidirectionalLeaf = ({ x }: { x: number }) => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x },
-        });
-        return null;
-      };
       const { rerender } = render(
         <Provider>
           <UnidirectionalLeaf x={5} />
@@ -875,17 +867,9 @@ describe("Aether Main", () => {
     });
     it("should send the state prop as the initial worker state on first render", async () => {
       const [Provider, root] = await newProvider();
-      const C = () => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x: 123 },
-        });
-        return null;
-      };
       render(
         <Provider>
-          <C />
+          <UnidirectionalLeaf x={123} />
         </Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(1));
@@ -940,14 +924,6 @@ describe("Aether Main", () => {
     });
     it("should propagate rapid state-prop changes to the worker", async () => {
       const [Provider, root] = await newProvider();
-      const UnidirectionalLeaf = ({ x }: { x: number }) => {
-        Aether.useUnidirectional({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          state: { x },
-        });
-        return null;
-      };
       const { rerender } = render(
         <Provider>
           <UnidirectionalLeaf x={0} />

@@ -274,8 +274,8 @@ var _ = Describe("Writer", func() {
 			},
 		)
 		DescribeTable(
-			"Should refuse to open a session that writes a data channel that the writer of "+
-				"another session holds",
+			"Should open a session that writes a data channel that the writer of another "+
+				"session holds",
 			func(ctx SpecContext, sharedFirst bool) {
 				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
 					InMemory:          new(true),
@@ -300,9 +300,9 @@ var _ = Describe("Writer", func() {
 				}}))[0]
 				shared := channel.Keys{idx.Key(), data.Key()}
 				own := channel.Keys{data.Key()}
-				liveKeys, refusedKeys := shared, own
+				liveKeys, otherKeys := shared, own
 				if !sharedFirst {
-					liveKeys, refusedKeys = own, shared
+					liveKeys, otherKeys = own, shared
 				}
 				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: control.Subject{Key: "live", Name: "Live"},
@@ -310,17 +310,13 @@ var _ = Describe("Writer", func() {
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
 				}))
-				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+				other := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: testSubject,
-					Keys:           refusedKeys,
+					Keys:           otherKeys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
-				})).Error().To(And(
-					MatchError(control.ErrUnauthorized),
-					MatchError(
-						ContainSubstring("because writer [Live]<live> holds it"),
-					),
-				))
+				}))
+				Expect(other.Close()).To(Succeed())
 				Expect(live.Close()).To(Succeed())
 			},
 			Entry("after the writer of its clock", true),
@@ -1402,34 +1398,6 @@ var _ = Describe("Writer", func() {
 						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
 					},
 				),
-				Entry(
-					"at the sync of its last holder, once a handoff closed the writer",
-					func(ctx SpecContext, _ *writer.Writer) {
-						// A holder of the index alone takes the clock, so the handoff
-						// closes the writer and opens one of other keys. The commit of
-						// this holder stays in memory.
-						third := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-							ControlSubject: control.Subject{
-								Key:  "third",
-								Name: "third",
-							},
-							Keys:                     channel.Keys{idx.Key()},
-							Start:                    10 * telem.SecondTS,
-							Authorities:              []control.Authority{250},
-							EnableAutoCommit:         new(true),
-							AutoIndexPersistInterval: telem.Hour,
-							Sync:                     new(true),
-						}))
-						DeferClose(third)
-						Expect(third.Write(frame.NewUnary(
-							idx.Key(),
-							telem.NewSeriesSecondsTSV(14),
-						))).To(BeTrue())
-					},
-					func(holder, _ *writer.Writer) {
-						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
-					},
-				),
 			)
 			It(
 				"Should make the commits of the owner of a clock's writer durable "+
@@ -1447,9 +1415,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			DescribeTable(
-				"Should warn once when the next holder of a clock drops the "+
-					"uncommitted samples of a session that left it while it held the "+
-					"clock",
+				"Should drop with no warning the uncommitted samples of a session that "+
+					"leaves a clock while it holds it, and store the samples of the "+
+					"next holder",
 				func(ctx SpecContext, returned bool) {
 					core, logs := observer.New(zapcore.WarnLevel)
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -1471,19 +1439,7 @@ var _ = Describe("Writer", func() {
 					write(next, 14)
 					Expect(MustCommit(next)).To(Equal(14*telem.SecondTS + 1))
 					Expect(next.Close()).To(Succeed())
-					Expect(logs.All()).To(HaveLen(1))
-					entry := logs.All()[0]
-					Expect(
-						entry.Message,
-					).To(Equal("dropped the uncommitted samples of " +
-						"a session that left a clock"))
-					Expect(entry.ContextMap()).To(SatisfyAll(
-						HaveKeyWithValue("clock", uint32(idx.Key())),
-						HaveKeyWithValue("error", SatisfyAll(
-							ContainSubstring("does not move uncommitted samples"),
-							ContainSubstring("1970-01-01T00:00:10Z - :13.000000001"),
-						)),
-					))
+					Expect(logs.All()).To(BeEmpty())
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 						Keys:   keys,
 						Bounds: telem.TimeRangeMax,

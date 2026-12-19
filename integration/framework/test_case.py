@@ -681,10 +681,8 @@ class TestCase(ABC):
             # in a finally of their own.
             try:
                 phase_started = sy.Timestamp.now()
-                try:
+                with self._try_to("tear down"):
                     self.teardown()
-                except Exception as teardown_error:
-                    self.log(f"Teardown error: {teardown_error}")
                 log_phase("teardown")
                 if self._notifications is not None:
                     self._notifications.close()
