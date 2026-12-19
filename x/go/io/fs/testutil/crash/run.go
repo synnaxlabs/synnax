@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -84,8 +85,8 @@ type run struct {
 // Exhaustive. It returns the counts of what it checked, and a *Violation for the first
 // rule that the engine breaks, an error that matches validate.ErrValidation for a bad
 // cfg, an error when no fault of the profile fired after the open, so the run checked
-// nothing that the profile names, an error that wraps the cause of ctx when ctx ends
-// before the last check, or nil when the engine holds.
+// nothing that the profile names, an error that holds the stack of a check that
+// panicked before the run found a violation, or nil when the engine holds.
 func Run(ctx context.Context, cfg Config) (Result, error) {
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
@@ -112,20 +113,10 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			cfg.Profile == NewCorruption || cfg.Profile == RepeatedReadFaults,
 	}
 	r.pending = r.snapshot(0)
-	// A panic on the goroutine of the checker ends the process with no report, and an
-	// engine can panic once its ctx ends. So checks run on a ctx that does not end,
-	// and no check starts after ctx ends.
-	checkCtx := context.WithoutCancel(ctx)
-	abortIfEnded := func() {
-		if ctx.Err() != nil {
-			r.abort(context.Cause(ctx))
-		}
-	}
 	var checker sync.WaitGroup
 	checker.Go(func() {
 		for c := range r.checks {
-			abortIfEnded()
-			r.check(checkCtx, c.snapshot, c.attempts)
+			r.checkRecovered(ctx, c.snapshot, c.attempts)
 			close(c.done)
 		}
 	})
@@ -136,8 +127,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		}()
 		r.work(workCtx, disk)
 	}()
-	abortIfEnded()
-	r.finish(checkCtx)
+	r.finish(ctx)
 	return r.outcome()
 }
 
@@ -613,6 +603,30 @@ func (r *run) abort(err error) {
 	if r.err == nil {
 		r.err = err
 	}
+}
+
+// checkRecovered runs the check of s on the goroutine of the checker. A panic there
+// ends the process with no report, such as the panic of an engine that starts a GoRun
+// after ctx ends, so a panic ends the run with an error that holds its stack.
+func (r *run) checkRecovered(ctx context.Context, s *snapshot, attempts []attempt) {
+	defer func() {
+		if p := recover(); p != nil {
+			r.panicked(p, debug.Stack())
+		}
+	}()
+	r.check(ctx, s, attempts)
+}
+
+// panicked ends the run with the panic p of a check and its stack, unless the run
+// already found a violation, which stays its error.
+func (r *run) panicked(p any, stack []byte) {
+	err := errors.Newf("crash: a check panicked: %v\n%s", p, stack)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err == nil && r.broken == nil {
+		r.err = err
+	}
+	r.stop(err)
 }
 
 // recover opens the engine on image and returns the commits that it holds, the read

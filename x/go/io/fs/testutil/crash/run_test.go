@@ -250,8 +250,8 @@ var _ = Describe("Run", func() {
 	})
 
 	Describe("End of the context", func() {
-		It("Should fail the run with the end of its context when the context ends "+
-			"while a recovery opens the engine", func(ctx SpecContext) {
+		It("Should fail the run with the panic of a recovery whose engine sees the "+
+			"context end", func(ctx SpecContext) {
 			runCtx, cancel := context.WithCancelCause(ctx)
 			DeferCleanup(func() { cancel(nil) })
 			ended := errors.New("ended")
@@ -272,8 +272,43 @@ var _ = Describe("Run", func() {
 				Commits: 4,
 				Stride:  1,
 				Profile: crash.Strict,
-			})).To(MatchError(ended))
+			})).To(SatisfyAll(
+				MatchError(ContainSubstring("crash: a check panicked")),
+				MatchError(ContainSubstring("context ended with ended")),
+			))
 		})
+
+		It("Should keep the violation that the run found before a check panicked",
+			func(ctx SpecContext) {
+				var opens atomic.Int32
+				calls := 0
+				err := violation(ctx, crash.Config{
+					Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+						// The second open is the first recovery, whose audit breaks a
+						// rule, and the third panics.
+						n := opens.Add(1)
+						if n == 3 {
+							panic("taco")
+						}
+						e, err := openPlainLog(plainOpts{})(ctx, fs)
+						if err != nil || n == 1 {
+							return e, err
+						}
+						return audited{
+							Engine: e,
+							err:    errors.New("taco"),
+							fails:  always,
+							calls:  &calls,
+						}, nil
+					},
+					Commits:    4,
+					Stride:     1,
+					Profile:    crash.Strict,
+					Exhaustive: true,
+				})
+				Expect(broke(err)).ToNot(BeZero())
+				Expect(err).ToNot(MatchError(ContainSubstring("panicked")))
+			})
 	})
 
 	Describe("Exhaustive", func() {
