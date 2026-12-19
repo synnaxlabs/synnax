@@ -709,8 +709,13 @@ var _ = Describe("Recovery", func() {
 			// them, and opens and runs the copy.
 			crash := func() {
 				GinkgoHelper()
-				cp := xfs.NewMem()
-				Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
+				// The log removes log 2 after each open of it that the full disk fails,
+				// so a copy can find log 2 gone after it lists it, and tries again.
+				var cp xfs.FS
+				Eventually(func() error {
+					cp = xfs.NewMem()
+					return xfs.CopyDir(fs, cp, "")
+				}).Should(Succeed())
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				fs = cp

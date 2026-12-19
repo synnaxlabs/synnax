@@ -318,6 +318,9 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		before map[string]int64
 		all    = []int{0, 1, 2}
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { w, before = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) { w, before = openWaiting(ctx) })
 
 	It("Should drop a copy that a delete made stale, rewrite the segment again, and "+

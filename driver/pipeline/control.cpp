@@ -12,6 +12,8 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/synnax.h"
+
 #include "driver/errors/errors.h"
 #include "driver/pipeline/control.h"
 
