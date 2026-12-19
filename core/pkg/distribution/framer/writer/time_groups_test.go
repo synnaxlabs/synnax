@@ -702,12 +702,15 @@ var _ = Describe("Time groups", func() {
 			writeSource(ctx, 10, 11)
 			Expect(openTimeOf(ctx, 20)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(cesium.ErrNoSampleAtStart),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
 					return MustBeOk(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
-					"time_of: channel <%d>: start is not a sample of the source",
+					"time_of: channel <%d>: has no sample at the start. A writer "+
+						"with time_of starts at a sample of that channel",
 					src,
 				))),
 			))
@@ -761,8 +764,9 @@ var _ = Describe("Time groups", func() {
 			Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
 		})
 
-		It("Should fail the commit of samples written ahead of the source once no "+
-			"writer of the source can write their start", func(ctx SpecContext) {
+		DescribeTable("Should fail the wait for samples written ahead of the source "+
+			"once no writer of the source can write their start, with an error of "+
+			"time_of that names the source", func(ctx SpecContext, commits bool) {
 			s := MustSucceed(open(ctx, writer.Config{
 				Keys:  channel.Keys{idx, src},
 				Start: sec(5),
@@ -775,13 +779,27 @@ var _ = Describe("Time groups", func() {
 			Expect(s.Close()).To(Succeed())
 			unsampled := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(cesium.ErrNoSampleAtStart),
-				MatchError(ContainSubstring(text("channel <%d>", src))),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
+				WithTransform(func(err error) []string {
+					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"time_of"})),
+				MatchError(ContainSubstring(text(
+					"time_of: channel <%d>: has no sample at the start. A writer "+
+						"with time_of starts at a sample of that channel",
+					src,
+				))),
 			)
-			Expect(w.Commit()).Error().To(unsampled)
+			if commits {
+				Expect(w.Commit()).Error().To(unsampled)
+			}
 			Expect(w.Close()).To(unsampled)
 			Expect(read(ctx)).To(BeEmpty())
-		})
+		},
+			Entry("at the next commit", true),
+			Entry("at the close", false),
+		)
 
 		It("Should fail the next commit after a delete of the source with a not "+
 			"found error that names the source", func(ctx SpecContext) {

@@ -438,12 +438,15 @@ var _ = Describe("Writer time groups", func() {
 			}, []channel.Channel{b}, c, i2)
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(cesium.ErrNoSampleAtStart),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
 					return MustBeOk(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(
-					"time_of: channel %q: start is not a sample of the source",
+					"time_of: channel %q: has no sample at the start. A writer with "+
+						"time_of starts at a sample of that channel",
 					c.Name,
 				)),
 			)))
