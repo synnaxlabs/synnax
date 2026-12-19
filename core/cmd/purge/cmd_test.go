@@ -201,8 +201,10 @@ var _ = Describe("Purge", func() {
 			ContainSubstring("CHANNEL  BYTES"),
 			MatchRegexp(`(?m)^12 +\d+$`),
 		))
+		Expect(filepath.Join(dir, "cesium", "12")).To(BeADirectory())
 		Expect(MustSucceed(runPurge(dir, "12"))).
 			To(Equal("Removed the data of channel 12.\n"))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 		Expect(MustSucceed(runPurge(dir))).
 			To(Equal("No channel holds data without a channel record.\n"))
 	})
