@@ -183,6 +183,34 @@ var _ = Describe("Reporter", func() {
 			Should(MatchError(query.ErrNotFound))
 	})
 
+	It("Should raise one status for each channel of a drop that takes samples from "+
+		"several channels", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Join(samplesDropped(7, 3), samplesDropped(9, 5)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_dropped/7").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("count 3"),
+				Not(ContainSubstring("count 5")),
+			)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_dropped/9").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 9"),
+				ContainSubstring("count 5"),
+				Not(ContainSubstring("count 3")),
+			)))
+	})
+
+	It("Should raise one status for a join with a member that is not a channel error",
+		func(ctx SpecContext) {
+			reporter.Bind(store.db, store.statuses)
+			reporter.Handle(
+				errors.Join(samplesDropped(7, 3), errors.New("disk failed")),
+			)
+			Eventually(raised).WithArguments(ctx, "storage_fault/samples_dropped/7").
+				Should(HaveField("Description", ContainSubstring("disk failed")))
+		})
+
 	It("Should delete the status of a fault that cleared, and raise it again at a "+
 		"later fault", func(ctx SpecContext) {
 		reporter.Bind(store.db, store.statuses)
@@ -326,6 +354,16 @@ var _ = Describe("Reporter", func() {
 			SatisfyAll(
 				ContainSubstring("channel 7 without the data"),
 				ContainSubstring("dropped 1 of 2 domain pointers"),
+			),
+		),
+		Entry(
+			"samples that the index has no stamps for",
+			samplesDropped(7, 3),
+			"storage_fault/samples_dropped/7",
+			"Dropped samples that have no timestamps",
+			SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("count 3"),
 			),
 		),
 		Entry(
@@ -553,4 +591,12 @@ func (t failingTx) Commit(ctx context.Context, opts ...any) error {
 		return errors.New("commit failed")
 	}
 	return t.Tx.Commit(ctx, opts...)
+}
+
+// samplesDropped returns the error of a drop of count samples of the channel with key.
+func samplesDropped(key cesium.ChannelKey, count int) error {
+	return cesium.ChannelError{
+		Key: key,
+		Err: errors.Wrapf(cesium.ErrSamplesDropped, "count %d", count),
+	}
 }

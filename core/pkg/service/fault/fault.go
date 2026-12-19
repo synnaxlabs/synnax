@@ -38,6 +38,7 @@ const (
 	deletesKey    = "storage_fault/deletes"
 	metadataKey   = "storage_fault/metadata"
 	tornKey       = "storage_fault/torn"
+	droppedKey    = "storage_fault/samples_dropped"
 	missingKey    = "storage_fault/missing_file"
 	placeKey      = "storage_fault/place"
 	truncateKey   = "storage_fault/truncate"
@@ -62,11 +63,11 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, for each channel of a metadata, torn, missing file,
-// place, or truncate fault, and for each part of a part fault. A repeat updates its
-// status in place. Clear deletes the status of a fault that cleared. A Reporter logs
-// each error and raises the statuses once Bind gives it the status service. It is safe
-// for concurrent use.
+// status for each kind of fault, for each channel of a metadata, torn, dropped samples,
+// missing file, place, or truncate fault, and for each part of a part fault. A repeat
+// updates its status in place. Clear deletes the status of a fault that cleared. A
+// Reporter logs each error and raises the statuses once Bind gives it the status
+// service. It is safe for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -89,20 +90,43 @@ func New(cfg Config) *Reporter {
 	return r
 }
 
-// Handle logs err and queues its status for Run. It never blocks, so it can be the
-// error handler of the storage layer.
+// Handle logs err and queues its status for Run, with one status for each member of a
+// join of channel errors, such as the samples that one drop takes from several
+// channels. It never blocks, so it can be the error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
-	st := build(err)
-	if st.Variant == status.VariantWarning {
+	members := channelMembers(err)
+	statuses := make([]status.Status[any], len(members))
+	for i, member := range members {
+		statuses[i] = build(member)
+	}
+	if statuses[0].Variant == status.VariantWarning {
 		r.ins.L.Warn("raised a storage warning", zap.Error(err))
 	} else {
 		r.ins.L.Error("survived a storage fault", zap.Error(err))
 	}
 	r.mu.Lock()
-	r.mu.pending[st.Key] = st
-	r.mu.cleared.Remove(st.Key)
+	for _, st := range statuses {
+		r.mu.pending[st.Key] = st
+		r.mu.cleared.Remove(st.Key)
+	}
 	r.mu.Unlock()
 	r.signal()
+}
+
+// channelMembers returns the members of err when err is a join whose every member is a
+// channel error, and err alone otherwise.
+func channelMembers(err error) []error {
+	var join interface{ Unwrap() []error }
+	if !errors.As(err, &join) {
+		return []error{err}
+	}
+	members := join.Unwrap()
+	for _, member := range members {
+		if _, ok := member.(cesium.ChannelError); !ok {
+			return []error{err}
+		}
+	}
+	return members
 }
 
 // Clear queues for Run the delete of the status of the kind of fault that marker names,
@@ -148,9 +172,9 @@ func (r *Reporter) signal() {
 // telemetry, and files that an undo moved aside again at each open while they last, so
 // in its first pass after Bind, Run also deletes each status of those kinds that this
 // start did not report. A status of any other kind stays until Clear, as for a failed
-// checkpoint, or until a person deletes it, as for torn domains, a missing file, or old
-// files that a conversion left unread. A pass whose write fails keeps its work and runs
-// again after retryInterval. It returns nil when ctx ends.
+// checkpoint, or until a person deletes it, as for torn domains, dropped samples, a
+// missing file, or old files that a conversion left unread. A pass whose write fails
+// keeps its work and runs again after retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -328,6 +352,19 @@ func build(err error) status.Status[any] {
 		st.Description = fmt.Sprintf(
 			"Storage opened channel %s without the data of the writes that a crash "+
 				"left incomplete. %s",
+			key,
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrSamplesDropped):
+		key := channelKey(err)
+		st.Key = droppedKey + "/" + key
+		st.Message = "Dropped samples that have no timestamps"
+		st.Description = fmt.Sprintf(
+			"A writer committed samples of channel %s that its index channel has no "+
+				"timestamps for, so storage did not keep them. A writer that closes, "+
+				"hands off the channel, or takes the index before the index writes "+
+				"those timestamps drops them. Writes go on. Check the writers of the "+
+				"channel and its index, then delete this status. %s",
 			key,
 			err.Error(),
 		)
