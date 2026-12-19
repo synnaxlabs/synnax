@@ -8,16 +8,34 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { Badge } from "@synnaxlabs/lyra/badge";
+import { type xy } from "@synnaxlabs/x";
+import { EdgeLabelRenderer } from "@xyflow/react";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
 import type { Line } from "@/schematic/edge/common/lines/layout";
 import { Flow } from "@/schematic/flow";
+import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { bind } from "@/schematic/node/symbol/bind";
 import { SymbolNode } from "@/vis/symbolNode";
 
-const WALL = "var(--pluto-gray-l7)";
+// middleOf returns the point halfway along the polyline through points.
+const middleOf = (points: xy.XY[]): xy.XY => {
+  const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
+  let left = lengths.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < lengths.length; i++) {
+    if (left <= lengths[i]) {
+      const t = lengths[i] === 0 ? 0 : left / lengths[i];
+      const [a, b] = [points[i], points[i + 1]];
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    left -= lengths[i];
+  }
+  return points[0];
+};
 
 export interface LiveProps {
   id: string;
@@ -67,10 +85,11 @@ export const Live = ({
   const empty = contents === 0;
   const hidden = missing || empty;
   const fraction = hidden || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
-  const muted =
-    missing || (empty && line.variant === "capillary") || (!line.tubular && rate === 0);
   const tint = missing ? 0 : (Flow.lineTint(contents, Flow.speed(fraction) !== 0) ?? 0);
-  const color = muted ? WALL : ink;
+  const color = ink;
+  const unknown = !deleted && missing;
+  const badged = deleted || unknown || stale;
+  const middle = badged ? middleOf(line.points) : undefined;
   const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
   const pattern =
     line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
@@ -156,6 +175,20 @@ export const Live = ({
           ))
         )}
       </g>
+      {middle != null && (
+        <EdgeLabelRenderer>
+          <div
+            className={CSS.BE("lines", "badge")}
+            style={{ transform: `translate(-50%, -50%) translate(${middle.x}px, ${middle.y}px)` }}
+          >
+            {deleted ? (
+              <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
+            ) : (
+              <Indicator.Badges stale={stale} unknown={unknown} />
+            )}
+          </div>
+        </EdgeLabelRenderer>
+      )}
     </>
   );
 };

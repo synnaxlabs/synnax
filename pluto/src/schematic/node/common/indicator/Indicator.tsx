@@ -20,7 +20,7 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Staleness } from "@/vis/staleness";
 
 /** Unknown shows that a state of a symbol has no data, or names no entry. */
-const Unknown = (): ReactElement => (
+export const Unknown = (): ReactElement => (
   <Badge.Badge
     status="warning"
     className={CSS.B("unknown-badge")}
@@ -38,15 +38,20 @@ export interface SlotProps {
   unknown?: boolean;
 }
 
+/** Badges shows the stale and unknown badges side by side. */
+export const Badges = ({ stale, unknown = false }: SlotProps): ReactElement => (
+  <Flex.Box x align="center" gap="tiny">
+    {stale && <Staleness.Badge />}
+    {unknown && <Unknown />}
+  </Flex.Box>
+);
+
 /** Slot shows the indicators of a symbol side by side below it, or nothing. */
 export const Slot = Grid.createItem(({ stale, unknown = false }: SlotProps) => {
   if (!stale && !unknown) return null;
   return (
     <Grid.Item itemKey="indicator" location="bottom">
-      <Flex.Box x align="center" gap="tiny">
-        {stale && <Staleness.Badge />}
-        {unknown && <Unknown />}
-      </Flex.Box>
+      <Badges stale={stale} unknown={unknown} />
     </Grid.Item>
   );
 });

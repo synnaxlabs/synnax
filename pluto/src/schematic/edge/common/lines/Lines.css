@@ -59,3 +59,8 @@
 .pluto-lines--drawing .react-flow__node {
     cursor: crosshair;
 }
+
+.pluto-lines__badge {
+    position: absolute;
+    pointer-events: none;
+}

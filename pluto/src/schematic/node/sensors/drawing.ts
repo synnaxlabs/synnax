@@ -56,8 +56,8 @@ const CONTACT = "pluto-sensor__contact";
 const OPEN = "pluto-sensor__open";
 /** CLOSED marks the blade of a switch's contact while the contact is closed. */
 const CLOSED = "pluto-sensor__closed";
-/** LIGHT marks the light of a position switch, which is lit while the switch is
- * made. */
+/** LIGHT marks the light of a position switch, an outline in the color of its state
+ * that fills while the switch is made. */
 const LIGHT = "pluto-sensor__light";
 
 const { round: n, part, front: F, dot: ring } = Sketch;
@@ -288,7 +288,8 @@ const proximity = (): Sketch.Sketch => {
       Sketch.stroke(threads, Sketch.STEEL.edge, 0.8, { cap: "butt" }) +
       Sketch.fill(Sketch.rounded(1.6, 0, 3.2, h - 1, 1), GRILLE) +
       F(Sketch.plate(13, -5.2, 3, 10.4, 0.6), Sketch.plate(24, -5.2, 3, 10.4, 0.6)) +
-      Sketch.fill(Sketch.rounded(31.6, 0, 2.4, 5, 0.8), Sketch.QUIET, LIGHT),
+      `<path class="${LIGHT}" d="${Sketch.rounded(31.6, 0, 2.4, 5, 0.8)}" fill="none" ` +
+        `stroke="${Sketch.COLOR}" stroke-width="0.6" />`,
     x0: -46.5,
     x1: 33,
     y0: -18.5,
@@ -826,7 +827,10 @@ const looksOf = (
   }
   if (has(LIGHT)) {
     parts.push(part("light", "Light", LIGHT));
-    looks.push({ key: "light", part: "light", when: when(1), fill: Custom.ENTRY });
+    looks.push(
+      { key: "light-edge", part: "light", stroke: Custom.ENTRY },
+      { key: "light", part: "light", when: when(1), fill: Custom.ENTRY },
+    );
   }
   return { parts, looks };
 };
