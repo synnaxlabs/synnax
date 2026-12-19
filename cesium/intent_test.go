@@ -24,6 +24,22 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// oldIntentBatch returns the batch of the delete intents of the old layout at off that
+// deletes keys: the count of its records, then a CRC32C of off and its records, then
+// each key with zero flags.
+func oldIntentBatch(off int, keys ...cesium.ChannelKey) []byte {
+	records := make([]byte, 0, 8*len(keys))
+	for _, k := range keys {
+		records = binary.LittleEndian.AppendUint32(records, uint32(k))
+		records = binary.LittleEndian.AppendUint32(records, 0)
+	}
+	table := crc32.MakeTable(crc32.Castagnoli)
+	sum := crc32.Update(0, table, binary.LittleEndian.AppendUint64(nil, uint64(off)))
+	b := binary.LittleEndian.AppendUint32(nil, uint32(len(keys)))
+	b = binary.LittleEndian.AppendUint32(b, crc32.Update(sum, table, records))
+	return append(b, records...)
+}
+
 var _ = Describe("Delete intents of a converted old root", func() {
 	var (
 		disk fs.FS
@@ -33,25 +49,6 @@ var _ = Describe("Delete intents of a converted old root", func() {
 		disk = fs.NewMem()
 		errs = make(chan error, 10)
 	})
-	// batch returns the batch of the delete intents of the old layout at off that
-	// deletes keys: the count of its records, then a CRC32C of off and its records,
-	// then each key with zero flags.
-	batch := func(off int, keys ...cesium.ChannelKey) []byte {
-		records := make([]byte, 0, 8*len(keys))
-		for _, k := range keys {
-			records = binary.LittleEndian.AppendUint32(records, uint32(k))
-			records = binary.LittleEndian.AppendUint32(records, 0)
-		}
-		table := crc32.MakeTable(crc32.Castagnoli)
-		sum := crc32.Update(
-			0,
-			table,
-			binary.LittleEndian.AppendUint64(nil, uint64(off)),
-		)
-		b := binary.LittleEndian.AppendUint32(nil, uint32(len(keys)))
-		b = binary.LittleEndian.AppendUint32(b, crc32.Update(sum, table, records))
-		return append(b, records...)
-	}
 	// root writes an old root to disk with an empty index channel for each of keys,
 	// and intents as its delete intents.
 	root := func(intents []byte, keys ...cesium.ChannelKey) {
@@ -80,7 +77,7 @@ var _ = Describe("Delete intents of a converted old root", func() {
 
 	It("Should keep the intents before a torn last batch", func(ctx SpecContext) {
 		deleted, kept := GenerateChannelKey(), GenerateChannelKey()
-		root(append(batch(0, deleted), 9, 9, 9), deleted, kept)
+		root(append(oldIntentBatch(0, deleted), 9, 9, 9), deleted, kept)
 		db := open(ctx, disk)
 		Expect(db.RetrieveChannel(ctx, deleted)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
@@ -95,7 +92,7 @@ var _ = Describe("Delete intents of a converted old root", func() {
 		ctx SpecContext,
 	) {
 		gone, kept := GenerateChannelKey(), GenerateChannelKey()
-		root(batch(0, gone), kept)
+		root(oldIntentBatch(0, gone), kept)
 		db := open(ctx, disk)
 		Expect(db.RetrieveChannel(ctx, gone)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
@@ -106,9 +103,9 @@ var _ = Describe("Delete intents of a converted old root", func() {
 	DescribeTable("Should report a batch whose count is damaged before an intact one, "+
 		"and keep the intents after it", func(ctx SpecContext, count []byte) {
 		damaged, intact := GenerateChannelKey(), GenerateChannelKey()
-		first := batch(0, damaged)
+		first := oldIntentBatch(0, damaged)
 		copy(first, count)
-		root(append(first, batch(len(first), intact)...), damaged, intact)
+		root(append(first, oldIntentBatch(len(first), intact)...), damaged, intact)
 		db := open(ctx, disk)
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(cesium.ErrDeletesDamaged),
@@ -130,8 +127,8 @@ var _ = Describe("Delete intents of a converted old root", func() {
 	It("Should read the intents again after a bad read, so the read loses none",
 		func(ctx SpecContext) {
 			first, second := GenerateChannelKey(), GenerateChannelKey()
-			b := batch(0, first)
-			root(append(b, batch(len(b), second)...), first, second)
+			b := oldIntentBatch(0, first)
+			root(append(b, oldIntentBatch(len(b), second)...), first, second)
 			flip := &flipFS{FS: disk}
 			flip.arm("delete-intents", 1)
 			db := open(ctx, flip)

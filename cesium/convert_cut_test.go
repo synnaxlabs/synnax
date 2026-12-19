@@ -25,6 +25,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -228,14 +229,6 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		// Small files roll each key over at its own commits.
-		db := openDBOnFS(ctx, disk, cesium.WithFileSizeCap(48*telem.Byte))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: i32, Index: idx, DataType: telem.Int32T},
-			cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
 		stamps, ints, strs = make([]telem.TimeStamp, n), make([]int32, n), make(
 			[]string,
 			n,
@@ -245,21 +238,43 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 			ints[i] = int32(i + 1)
 			strs[i] = strings.Repeat("x", i%7+1)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    stamps[0],
-		}))
-		for c := 0; c < n; c += 5 {
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeries(stamps[c : c+5]),
-				telem.NewSeries(ints[c : c+5]),
-				telem.NewSeries(strs[c : c+5]),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
+		// Each commit of 5 samples has its own pointer and data file, as small files
+		// of the old layout roll each key over at its own commits.
+		oldKey := func(ch oldlayout.Channel, data func(c int) telem.Series) oldlayout.Key {
+			ch.Version = 3
+			k := oldlayout.Key{Channel: ch, Files: map[uint16][]byte{}}
+			for c := 0; c < n; c += 5 {
+				file, b := uint16(c/5+1), data(c).Data
+				k.Files[file] = b
+				k.Pointers = append(k.Pointers, oldlayout.Pointer{
+					TimeRange: stamps[c].Range(stamps[c+4] + 1),
+					File:      file,
+					Size:      uint32(len(b)),
+				})
+				k.Counter = uint32(file)
+			}
+			return k
 		}
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.Close(ctx)).To(Succeed())
+		Expect(oldlayout.Write(
+			disk,
+			oldKey(
+				oldlayout.Channel{
+					Key:      idx,
+					Index:    idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				func(c int) telem.Series { return telem.NewSeries(stamps[c : c+5]) },
+			),
+			oldKey(
+				oldlayout.Channel{Key: i32, Index: idx, DataType: telem.Int32T},
+				func(c int) telem.Series { return telem.NewSeries(ints[c : c+5]) },
+			),
+			oldKey(
+				oldlayout.Channel{Key: str, Index: idx, DataType: telem.StringT},
+				func(c int) telem.Series { return telem.NewSeries(strs[c : c+5]) },
+			),
+		)).To(Succeed())
 		// The cuts below need more stamps and samples in each newest pointer than they
 		// cut.
 		Expect(newestPointer(disk, idx).size / 8).To(BeNumerically(">", 2))
@@ -412,33 +427,25 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 
 	Describe("With a channel delete that a crash cut short", func() {
 		// crashed returns the disk of a crash after the old layout deleted each of
-		// deleted, and before it removed any of their files.
-		crashed := func(ctx SpecContext, deleted ...cesium.ChannelKey) *fault.FS {
+		// deleted, one batch of its delete intents each, and before it removed any of
+		// their files.
+		crashed := func(deleted ...cesium.ChannelKey) *fault.FS {
 			GinkgoHelper()
+			var intents []byte
+			for _, key := range deleted {
+				intents = append(intents, oldIntentBatch(len(intents), key)...)
+			}
+			f := MustSucceed(disk.Open("delete-intents", os.O_CREATE|os.O_RDWR))
+			MustSucceed(f.Write(intents))
+			Expect(f.Close()).To(Succeed())
 			disk.Writeback()
-			db := openDBOnFS(ctx, disk)
-			stop := StartRun(db.Run)
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: deleted,
-			}))
-			for _, key := range deleted {
-				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-			}
-			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-			for _, key := range deleted {
-				Expect(image.Exists(channelKeyToPath(key))).To(BeTrue())
-			}
-			Expect(iter.Close()).To(Succeed())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-			return image
+			return disk
 		}
 
 		It("Should finish the delete and keep the other channels", func(
 			ctx SpecContext,
 		) {
-			image := crashed(ctx, i32)
+			image := crashed(i32)
 			db, _ := openConverted(ctx, image)
 			Expect(db.RetrieveChannel(ctx, i32)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
@@ -451,7 +458,7 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 
 		It("Should report a damaged delete, keep its channel, and finish the one "+
 			"after it", func(ctx SpecContext) {
-			image := crashed(ctx, str, i32)
+			image := crashed(str, i32)
 			// The checksum of the first delete is bytes 4 to 7 of the file.
 			zero(image, "delete-intents", 4, 4)
 			errs := make(chan error, 10)
