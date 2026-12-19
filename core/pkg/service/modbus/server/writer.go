@@ -31,40 +31,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// locationKey is a comparable form of a Location.
-type locationKey struct {
-	typ      LocationType
-	address  uint16
-	value    ValueType
-	dataType telem.NumericDataType
-	bit      uint8
-	length   uint16
-}
-
-func keyOf(l Location) locationKey {
-	var k locationKey
-	var value Value
-	switch v := l.Variant.(type) {
-	case CoilLocation:
-		k.typ, k.address = CoilLocationType, v.Address
-	case DiscreteInputLocation:
-		k.typ, k.address = DiscreteInputLocationType, v.Address
-	case HoldingRegisterLocation:
-		k.typ, k.address, value = HoldingRegisterLocationType, v.Address, v.Value
-	case InputRegisterLocation:
-		k.typ, k.address, value = InputRegisterLocationType, v.Address, v.Value
-	}
-	switch v := value.Variant.(type) {
-	case WholeValue:
-		k.value, k.dataType = WholeValueType, v.DataType
-	case BitValue:
-		k.value, k.bit = BitValueType, v.Bit
-	case StringValue:
-		k.value, k.length = StringValueType, v.Length
-	}
-	return k
-}
-
 // hostLabel matches one label of a hostname. It allows underscores, which Docker
 // service names and some Windows machine names hold and which getaddrinfo resolves.
 var hostLabel = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$`)
