@@ -81,7 +81,11 @@ func archiveHolds(fsys xfs.FS, name, dir string) (held bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer func() { err = errors.Combine(err, f.Close()) }()
+	defer func() {
+		if err = errors.Combine(err, f.Close()); err != nil {
+			held = false
+		}
+	}()
 	tr := tar.NewReader(f)
 	for {
 		hdr, err := tr.Next()
