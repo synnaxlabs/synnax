@@ -109,6 +109,15 @@ export interface Delete {
   (props: DeleteProps): Promise<void>;
 }
 
+export interface ContentsProps extends Pick<BaseProps, "client"> {
+  keys: string[];
+}
+
+/** Returns the resources inside resources of one type, at any depth. */
+export interface Contents {
+  (props: ContentsProps): Promise<resource.ID[]>;
+}
+
 /**
  * Item renders one resource in the resource tree. The component carries the static
  * behavior of its resource type (children, order, drag, context menu) as properties,
@@ -131,6 +140,11 @@ export interface Item extends FC<ItemProps> {
    * offers Delete only when each of its types has one.
    */
   delete?: Delete;
+  /**
+   * Returns the resources inside resources of this type. A delete of a resource also
+   * deletes its contents first, and keeps the resource when one of them fails.
+   */
+  contents?: Contents;
   /** A deep link opens a resource of this type. */
   linkable: boolean;
   /** The name of the resource type, such as "Task", when the item gives one. */
@@ -208,6 +222,8 @@ export interface CreateItemParams {
   ContextMenu?: ContextMenu;
   /** Deletes resources of this type without a prompt. */
   delete?: Delete;
+  /** Returns the resources inside resources of this type, at any depth. */
+  contents?: Contents;
   /** A deep link opens a resource of this type. */
   linkable?: boolean;
   Content?: Content;
@@ -228,6 +244,7 @@ export const createItem = ({
   haulPreview,
   ContextMenu,
   delete: deleteResources,
+  contents,
   linkable = false,
   Content: ContentComp,
 }: CreateItemParams): Item => {
@@ -279,6 +296,7 @@ export const createItem = ({
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
   item.delete = deleteResources;
+  item.contents = contents;
   item.linkable = linkable;
   item.typeName = typeName;
   item.selectable = useOnSelect != null;

@@ -92,7 +92,7 @@ describe("Group.SelectionContextMenu", () => {
   it("should withhold delete from a selection with a type that has no delete", async () => {
     await setupMixedSelection();
     await screen.findByText("Reload Console");
-    expect(screen.queryByText("Delete")).toBeNull();
+    await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
   });
 
   it("should group the mixed selection under a new group when the group item is clicked", async () => {
