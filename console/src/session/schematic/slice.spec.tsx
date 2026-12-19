@@ -464,6 +464,36 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("recordSymbolUse", () => {
+    const record = (...symbols: string[]) =>
+      symbols.forEach((symbol) =>
+        store.dispatch(Schematic.recordSymbolUse({ symbol })),
+      );
+
+    it("should list the symbols placed last, newest first, for every window", () => {
+      record("tank", "ball_valve");
+      const { result } = renderHook(Schematic.useSelectRecentSymbols, { wrapper });
+      expect(result.current).toEqual(["ball_valve", "tank"]);
+      expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
+    });
+
+    it("should move a symbol placed again to the front", () => {
+      record("tank", "ball_valve", "tank");
+      expect(store.getState()[Schematic.SLICE_NAME].recentSymbols).toEqual([
+        "tank",
+        "ball_valve",
+      ]);
+    });
+
+    it("should keep the 20 symbols placed last", () => {
+      record(...Array.from({ length: 25 }, (_, i) => `s${i}`));
+      const recent = store.getState()[Schematic.SLICE_NAME].recentSymbols;
+      expect(recent).toHaveLength(20);
+      expect(recent[0]).toBe("s24");
+      expect(recent.at(-1)).toBe("s5");
+    });
+  });
+
   describe("zero state", () => {
     it("should hold the defaults for a new schematic", () => {
       const zero = Schematic.ZERO_STATE;
@@ -495,11 +525,13 @@ describe("persistence", () => {
         version: 1 as const,
         windows: inWindow(structuredClone(documents)),
         copied: schematic.elementConfigZ.parse({ variant: "pipe" }),
+        recentSymbols: ["tank", "ball_valve"],
       },
     };
     Schematic.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
     const purged = (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
-    return Object.assign(purged, { copied: stored[Schematic.SLICE_NAME].copied });
+    const { copied, recentSymbols } = stored[Schematic.SLICE_NAME];
+    return Object.assign(purged, { copied, recentSymbols });
   };
 
   it("should release control on every schematic", () => {
@@ -539,6 +571,10 @@ describe("persistence", () => {
   // Copied properties wait for a paste in the session that copied them.
   it("should clear the copied properties", () => {
     expect(persist({}).copied).toBeNull();
+  });
+
+  it("should clear the recent symbols", () => {
+    expect(persist({}).recentSymbols).toEqual([]);
   });
 });
 
@@ -638,6 +674,7 @@ describe("sliceStateZ", () => {
       version: 1,
       windows: {},
       copied: null,
+      recentSymbols: [],
     });
   });
 });

@@ -138,7 +138,7 @@ describe("Schematic toolbar Symbols", () => {
         document.querySelectorAll(".console-schematic-symbols__button > small"),
         (el) => el.textContent,
       );
-      expect(names.slice(0, 2)).toEqual(["Ball", "Gauge"]);
+      expect(names).toEqual(["Ball", "Gauge"]);
     });
   });
 

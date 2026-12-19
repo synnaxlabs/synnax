@@ -29,7 +29,6 @@ import {
   use,
   useEffect,
   useState,
-  useSyncExternalStore,
 } from "react";
 import * as z from "zod";
 
@@ -642,31 +641,15 @@ const RECENT_KEY = "recent";
 const MAX_RECENT = 20;
 const STATIC_KEYS = new Set(STATIC_ITEMS.map(({ key }) => key));
 
-// The symbols placed in this browser session, newest first, across every schematic.
-let sessionRecent: string[] = [];
-const recentListeners = new Set<() => void>();
-const subscribeRecent = (l: () => void): (() => void) => {
-  recentListeners.add(l);
-  return () => {
-    recentListeners.delete(l);
-  };
-};
-const getRecent = (): string[] => sessionRecent;
-
-const recordUse = (key: string): void => {
-  sessionRecent = [key, ...sessionRecent.filter((k) => k !== key)].slice(0, MAX_RECENT);
-  recentListeners.forEach((l) => l());
-};
-
 const isListed = (key: string): boolean =>
   STATIC_KEYS.has(key) || z.validate(schematic.symbol.keyZ, key);
 
 /**
- * useRecent returns the symbols placed in this browser session, newest first, then the
- * symbols that the schematic already holds, last placed first.
+ * useRecent returns the symbols placed this session, newest first, then the symbols
+ * that the schematic already holds, last placed first.
  */
 const useRecent = (): string[] => {
-  const session = useSyncExternalStore(subscribeRecent, getRecent);
+  const session = Session.Schematic.useSelectRecentSymbols();
   const configs = Schematic.useAllConfigs();
   const placed: string[] = [];
   Object.values(configs).forEach((config) => {
@@ -684,10 +667,11 @@ const useRecent = (): string[] => {
 
 const BUTTON_SELECTOR = `.${CSS.BE("schematic-symbols", "button")}`;
 
-const recordTarget = (target: EventTarget): void => {
-  if (!(target instanceof Element)) return;
+// A list item carries its key as its id, so one handler on the tab sees every use.
+const symbolOf = (target: EventTarget): string | undefined => {
+  if (!(target instanceof Element)) return undefined;
   const key = target.closest(BUTTON_SELECTOR)?.id;
-  if (key != null && key.length > 0) recordUse(key);
+  return key == null || key.length === 0 ? undefined : key;
 };
 
 interface RecentSymbolListProps {
@@ -700,16 +684,12 @@ const RecentSymbolList = ({
   keys,
   onSelectGroup,
 }: RecentSymbolListProps): ReactElement => {
-  const remote = Schematic.Symbol.useList();
+  const remote = Schematic.Symbol.useList({ eager: true });
   const staticData = List.useStaticData<string, StaticItem>({ data: STATIC_ITEMS });
   const { data, getItem, subscribe } = List.useCombinedData<
     string,
     StaticItem | schematic.symbol.Symbol
   >({ first: staticData, second: remote });
-  const { search: searchRemote } = remote;
-  useEffect(() => {
-    searchRemote("");
-  }, [searchRemote]);
   const listed = new Set(data);
   const recent = keys.filter((k) => listed.has(k));
   const menuProps = Menu.useContextMenu();
@@ -951,6 +931,10 @@ export const Symbols = ({
       const created = await createGroup({ offerImport: true });
       if (created != null) handleSelect(created);
     }, "Failed to create group");
+  const recordUse = (target: EventTarget) => {
+    const symbol = symbolOf(target);
+    if (symbol != null) dispatch(Session.Schematic.recordSymbolUse({ symbol }));
+  };
   let list: ReactElement;
   if (searching)
     list = (
@@ -977,8 +961,8 @@ export const Symbols = ({
           CSS.BE("schematic", "symbols"),
           change != null && CSS.M("changing"),
         )}
-        onClickCapture={(e) => recordTarget(e.target)}
-        onDragStartCapture={(e) => recordTarget(e.target)}
+        onClickCapture={(e) => recordUse(e.target)}
+        onDragStartCapture={(e) => recordUse(e.target)}
       >
         <Flex.Box y empty className={CSS.BE("schematic", "symbols", "groups")}>
           <Menu.ContextMenu
