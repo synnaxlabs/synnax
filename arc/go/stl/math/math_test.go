@@ -1903,6 +1903,7 @@ var _ = Describe("Construction validation", func() {
 		Entry("min", "min"),
 		Entry("max", "max"),
 		Entry("derivative", "derivative"),
+		Entry("moving_avg", "moving_avg"),
 	)
 	createWith := func(
 		ctx SpecContext,
@@ -1937,6 +1938,7 @@ var _ = Describe("Construction validation", func() {
 		Entry("avg", "avg"),
 		Entry("min", "min"),
 		Entry("max", "max"),
+		Entry("moving_avg", "moving_avg"),
 	)
 	DescribeTable("Should not take the derivative of a series it cannot hold",
 		func(ctx SpecContext, input types.Param) {

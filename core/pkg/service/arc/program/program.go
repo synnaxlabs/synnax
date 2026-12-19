@@ -12,6 +12,7 @@
 package program
 
 import (
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
@@ -73,7 +74,11 @@ func NewSymbols() []*symbol.Symbol {
 
 const exitVariantIndex = 1
 
-func analyzeExitArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {
+func analyzeExitArguments(
+	diags *diagnostics.Diagnostics,
+	_ antlr.ParserRuleContext,
+	args []symbol.Argument,
+) {
 	for _, arg := range args {
 		if arg.Name != "variant" && (arg.Name != "" || arg.Index != exitVariantIndex) {
 			continue

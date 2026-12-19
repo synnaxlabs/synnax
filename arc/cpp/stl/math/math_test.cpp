@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -215,6 +216,8 @@ TEST(MathModuleTest, HandlesMathTypes) {
     EXPECT_TRUE(module.handles("min"));
     EXPECT_TRUE(module.handles("max"));
     EXPECT_TRUE(module.handles("derivative"));
+    EXPECT_TRUE(module.handles("moving_avg"));
+    EXPECT_FALSE(module.handles_bare("moving_avg"));
     EXPECT_FALSE(module.handles("other"));
 }
 
@@ -2066,5 +2069,322 @@ TEST(MathIntPowTest, HandlesALargeExponent) {
     EXPECT_EQ(int_pow<uint64_t>(1, std::numeric_limits<uint64_t>::max()), 1);
     EXPECT_EQ(int_pow<int64_t>(-1, std::numeric_limits<int64_t>::max()), -1);
     EXPECT_EQ(int_pow<uint32_t>(2, std::numeric_limits<uint32_t>::max()), 0);
+}
+
+// The MovingAvg specs use the input and output vectors of the Go specs.
+namespace {
+types::Param window_param(const std::string &name, const int64_t value) {
+    types::Param p;
+    p.name = name;
+    p.type = types::Type{.kind = types::Kind::I64};
+    p.value = value;
+    return p;
+}
+
+void expect_avg(TestSetup &setup, const std::vector<double> &want) {
+    auto checker = setup.make_target_node();
+    ASSERT_EQ(checker.output(0)->size(), want.size());
+    for (size_t i = 0; i < want.size(); i++) {
+        const auto got = checker.output(0)->at<double>(static_cast<int>(i));
+        if (std::isnan(want[i]))
+            EXPECT_TRUE(std::isnan(got)) << "sample " << i << " is " << got;
+        else if (std::isinf(want[i]))
+            EXPECT_EQ(got, want[i]) << "sample " << i;
+        else
+            EXPECT_NEAR(got, want[i], 1e-9) << "sample " << i;
+    }
+}
+}
+
+/// @brief it should average the last count samples across batches.
+TEST(MathMovingAvgTest, AveragesTheLastCountSamplesAcrossBatches) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 3)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1, 2, 3, 4}, {sec, 2 * sec, 3 * sec, 4 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {1, 1.5, 2, 3});
+    auto checker = setup.make_target_node();
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(3), 4 * sec);
+    write_source_f64(source, {10}, {5 * sec});
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {17.0 / 3});
+}
+
+/// @brief it should average the samples in the last duration with uneven stamps.
+TEST(MathMovingAvgTest, AveragesTheSamplesInTheLastDuration) {
+    const auto sec = x::telem::SECOND.nanoseconds();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("duration", 2 * sec)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {1, 2, 3, 4, 5},
+        {sec, 1500 * ms, 3 * sec, 3200 * ms, 6 * sec}
+    );
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {1, 1.5, 2.5, 3, 5});
+}
+
+/// @brief it should give f64 for an integer input.
+TEST(MathMovingAvgTest, GivesF64ForAnIntegerInput) {
+    TestSetup setup(
+        types::Kind::I32,
+        "moving_avg",
+        {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_i32(source, {1, 2, 4}, {sec, 2 * sec, 3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {1, 1.5, 3});
+}
+
+/// @brief it should give NaN while a NaN is in the window.
+TEST(MathMovingAvgTest, GivesNaNWhileANaNIsInTheWindow) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1, nan, 3, 5}, {sec, 2 * sec, 3 * sec, 4 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {1, nan, nan, 4});
+}
+
+/// @brief it should give infinity while an infinity is in the window.
+TEST(MathMovingAvgTest, GivesInfinityWhileAnInfinityIsInTheWindow) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    const auto inf = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {inf, 1, -inf, inf, 2, 4},
+        {sec, 2 * sec, 3 * sec, 4 * sec, 5 * sec, 6 * sec}
+    );
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {inf, inf, -inf, nan, inf, 3});
+}
+
+/// @brief it should not drift over many samples.
+TEST(MathMovingAvgTest, DoesNotDriftOverManySamples) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 4)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    std::vector<double> values(100000);
+    for (size_t i = 0; i < values.size(); i++)
+        values[i] = i % 100 == 0 ? 1e15 : 1e9 + static_cast<double>(i % 7) * 0.1;
+    for (const double v: {1.0, 2.0, 3.0, 4.0})
+        values.push_back(v);
+    std::vector<int64_t> stamps(values.size());
+    for (size_t i = 0; i < stamps.size(); i++)
+        stamps[i] = static_cast<int64_t>(i + 1);
+    auto source = setup.make_source_node();
+    write_source_f64(source, values, stamps);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    auto checker = setup.make_target_node();
+    EXPECT_NEAR(checker.output(0)->at<double>(-1), 2.5, 1e-9);
+}
+
+/// @brief it should empty the window on a reset.
+TEST(MathMovingAvgTest, EmptiesTheWindowOnAReset) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 3)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1, 2, 3}, {sec, 2 * sec, 3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    node->reset(ctx);
+    write_source_f64(source, {10}, {4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {10});
+}
+
+/// @brief it should refuse a window that is not exactly one of count or duration.
+TEST(MathMovingAvgTest, RefusesAWindowThatIsNotExactlyOneOfCountOrDuration) {
+    const std::vector<std::vector<types::Param>> cases = {
+        {},
+        {window_param("count", 3),
+         window_param("duration", x::telem::SECOND.nanoseconds())},
+        {window_param("count", 0)},
+    };
+    for (const auto &params: cases) {
+        TestSetup
+            setup(types::Kind::F64, "moving_avg", params, false, types::Kind::F64);
+        Module module;
+        ASSERT_OCCURRED_AS_P(
+            module.create(
+                runtime::node::Config(
+                    setup.ir,
+                    setup.ir.nodes[1],
+                    setup.make_target_node()
+                )
+            ),
+            x::errors::VALIDATION
+        );
+    }
+}
+
+/// @brief it should report an invalid live window once and again after it recovers.
+TEST(MathMovingAvgTest, ReportsAnInvalidLiveWindowOnce) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {var_param("count", types::Kind::I64)},
+        false,
+        types::Kind::F64,
+        {var_node(types::Kind::I64)}
+    );
+    auto node = setup.create_node();
+    std::vector<x::errors::Error> errors;
+    bool changed = false;
+    auto ctx = make_context();
+    ctx.mark_changed = [&](size_t) { changed = true; };
+    ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {1}, {sec});
+    ASSERT_NIL(node->next(ctx));
+    write_source_f64(source, {2}, {2 * sec});
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_MATCHES(errors[0], x::errors::VALIDATION);
+    EXPECT_FALSE(changed);
+
+    const auto w = ASSERT_NIL_P(setup.state->node("w"));
+    *w.output(0) = x::telem::Series(std::vector<int64_t>{2});
+    write_source_f64(source, {3, 5}, {3 * sec, 4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_TRUE(changed);
+    expect_avg(setup, {3, 4});
+
+    *w.output(0) = x::telem::Series(std::vector<int64_t>{0});
+    write_source_f64(source, {7}, {5 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(errors.size(), 2);
+}
+
+/// @brief it should stamp the cycle when the input is a literal.
+TEST(MathMovingAvgTest, StampsTheCycleWhenTheInputIsALiteral) {
+    auto prog = build_literal_input_ir("moving_avg");
+    prog.nodes[0].inputs.push_back(window_param("count", 2));
+    const auto state = testutil::open_state(prog);
+    Module module;
+    auto target = ASSERT_NIL_P(state->node("target"));
+    auto node = ASSERT_NIL_P(
+        module.create(runtime::node::Config(prog, prog.nodes[0], std::move(target)))
+    );
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto ctx = make_context();
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
+    ASSERT_NIL(node->next(ctx));
+    auto checker = ASSERT_NIL_P(state->node("target"));
+    ASSERT_EQ(checker.output_time(0)->size(), 1);
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 1234 * sec);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 5);
+}
+
+template<typename T>
+void expect_moving_avg_of(const types::Kind kind) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    TestSetup
+        setup(kind, "moving_avg", {window_param("count", 2)}, false, types::Kind::F64);
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<T>{1, 2, 4}
+    );
+    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{sec, 2 * sec, 3 * sec}
+    );
+    source.mark_fresh(0);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    expect_avg(setup, {1, 1.5, 3});
+}
+
+/// @brief it should average each numeric input type as f64.
+TEST(MathMovingAvgTest, AveragesEachNumericType) {
+    expect_moving_avg_of<double>(types::Kind::F64);
+    expect_moving_avg_of<float>(types::Kind::F32);
+    expect_moving_avg_of<int64_t>(types::Kind::I64);
+    expect_moving_avg_of<int32_t>(types::Kind::I32);
+    expect_moving_avg_of<int16_t>(types::Kind::I16);
+    expect_moving_avg_of<int8_t>(types::Kind::I8);
+    expect_moving_avg_of<uint64_t>(types::Kind::U64);
+    expect_moving_avg_of<uint32_t>(types::Kind::U32);
+    expect_moving_avg_of<uint16_t>(types::Kind::U16);
+    expect_moving_avg_of<uint8_t>(types::Kind::U8);
+}
+
+/// @brief it should emit nothing for an empty or stale input.
+TEST(MathMovingAvgTest, EmitsNothingForAnEmptyOrStaleInput) {
+    TestSetup setup(
+        types::Kind::F64,
+        "moving_avg",
+        {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    auto node = setup.create_node();
+    bool changed = false;
+    auto ctx = make_context();
+    ctx.mark_changed = [&](size_t) { changed = true; };
+    auto source = setup.make_source_node();
+    write_source_f64(source, {}, {});
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_FALSE(changed);
 }
 }

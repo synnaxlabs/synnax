@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -224,7 +225,11 @@ const variantIndex = 2
 
 // analyzeStatusSetArguments validates the variant argument across both call forms: it
 // binds by name ("variant") or, when positional, by index.
-func analyzeStatusSetArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {
+func analyzeStatusSetArguments(
+	diags *diagnostics.Diagnostics,
+	_ antlr.ParserRuleContext,
+	args []symbol.Argument,
+) {
 	for _, arg := range args {
 		if arg.Name == "variant" || (arg.Name == "" && arg.Index == variantIndex) {
 			CheckVariantLiteral(diags, arg.Expr)

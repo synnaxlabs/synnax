@@ -58,7 +58,7 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 		}
 	}
 	if hook != nil {
-		hook(ctx.Diagnostics, args)
+		hook(ctx.Diagnostics, site, args)
 	}
 }
 

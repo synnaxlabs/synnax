@@ -29,8 +29,13 @@ type Argument struct {
 }
 
 // ArgumentsHook runs optional symbol-specific argument validation, reporting any
-// findings to the analyzer's diagnostics sink.
-type ArgumentsHook func(diags *diagnostics.Diagnostics, args []Argument)
+// findings to the analyzer's diagnostics sink. site is the call, for a finding that no
+// single argument holds.
+type ArgumentsHook func(
+	diags *diagnostics.Diagnostics,
+	site antlr.ParserRuleContext,
+	args []Argument,
+)
 
 // CallArguments returns the named or positional arguments of a call in an expression.
 func CallArguments(call parser.IFunctionCallSuffixContext) []Argument {

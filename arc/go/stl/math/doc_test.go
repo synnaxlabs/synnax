@@ -79,6 +79,7 @@ var _ = Describe("Hover examples", func() {
 			"math.min",
 			"math.max",
 			"math.derivative",
+			"math.moving_avg",
 			"math.abs",
 			"math.is_nan",
 			"math.is_infinite",

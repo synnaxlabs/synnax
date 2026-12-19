@@ -1,8 +1,8 @@
 ---
 title: "`math`"
 description:
-  "Look up math.abs, math.avg, math.min, math.max, math.derivative, the float checks,
-  and the float constants of the Arc math module."
+  "Look up math.abs, math.avg, math.min, math.max, math.moving_avg, math.derivative, the
+  float checks, and the float constants of the Arc math module."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -12,8 +12,8 @@ export const components = mdxOverrides;
 
 The `math` module gives running statistics and rates of change of a numeric value, the
 absolute value of a number, and checks and constants for NaN and infinity. Import it
-with `import math`. `avg`, `min`, `max`, and `derivative` are flow functions: a function
-body cannot call them.
+with `import math`. `avg`, `min`, `max`, `moving_avg`, and `derivative` are flow
+functions: a function body cannot call them.
 
 `avg`, `min`, and `max` share these parameters:
 
@@ -134,6 +134,45 @@ import math
 
 tank_pt -> math.min(count=1000) -> tank_pt_min
 ```
+
+<Divider.Divider x />
+
+## `moving_avg`
+
+Gives the average of the last trigger values: a sliding window.
+
+- Trigger -> a numeric value.
+- Output -> one `f64` value for each trigger value, with the same timestamp.
+- Runs -> on each new trigger. Its window empties when its stage starts.
+
+Set exactly one of these parameters. The compiler rejects a call with both or neither.
+
+<Field.List>
+
+<Field.Item name="count" type="i64">
+
+Average the last `count` values. Until `count` values arrive, the output is the average
+of the values so far.
+
+</Field.Item>
+
+<Field.Item name="duration" type="i64 ns">
+
+Average the values with a timestamp later than the timestamp of the current value minus
+`duration`. The timestamps can have uneven gaps.
+
+</Field.Item>
+
+</Field.List>
+
+```arc channels="tank_pt, tank_pt_smooth"
+import math
+
+tank_pt -> math.moving_avg(count=10) -> tank_pt_smooth
+```
+
+A NaN value makes the output NaN until the NaN leaves the window. An infinite value does
+the same with infinity. The Core and the Driver give the same values.
 
 <Divider.Divider x />
 

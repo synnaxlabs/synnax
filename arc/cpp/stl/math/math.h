@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -464,6 +465,171 @@ private:
     }
 };
 
+inline constexpr const char
+    *WINDOW_ERROR = "moving_avg needs exactly one positive count or duration";
+
+/// @brief MovingSum is a running sum that samples join and leave. It keeps a Neumaier
+/// compensation term, so the sum does not drift as samples leave. It counts NaN and
+/// infinite samples apart from the sum, so the mean recovers once they leave.
+class MovingSum {
+    double sum = 0;
+    double compensation = 0;
+    int64_t nan = 0;
+    int64_t pos_inf = 0;
+    int64_t neg_inf = 0;
+
+    void update(double v, const int64_t sign) {
+        if (std::isnan(v))
+            this->nan += sign;
+        else if (std::isinf(v))
+            (v > 0 ? this->pos_inf : this->neg_inf) += sign;
+        else {
+            if (sign < 0) v = -v;
+            const double t = this->sum + v;
+            if (std::abs(this->sum) >= std::abs(v))
+                this->compensation += (this->sum - t) + v;
+            else
+                this->compensation += (v - t) + this->sum;
+            this->sum = t;
+        }
+    }
+
+public:
+    void add(const double v) { this->update(v, 1); }
+
+    void remove(const double v) { this->update(v, -1); }
+
+    [[nodiscard]] double mean(const size_t n) const {
+        if (this->nan > 0 || (this->pos_inf > 0 && this->neg_inf > 0))
+            return std::numeric_limits<double>::quiet_NaN();
+        if (this->pos_inf > 0) return std::numeric_limits<double>::infinity();
+        if (this->neg_inf > 0) return -std::numeric_limits<double>::infinity();
+        return (this->sum + this->compensation) / static_cast<double>(n);
+    }
+};
+
+/// @brief returns whether count and duration set exactly one window.
+inline bool valid_window(const int64_t count, const x::telem::TimeSpan duration) {
+    return (count > 0) != (duration > x::telem::TimeSpan(0));
+}
+
+/// @brief MovingAvg averages the last count samples, or the samples in the last
+/// duration, and outputs one f64 for each input sample.
+class MovingAvg : public runtime::node::Node {
+    struct Sample {
+        double value;
+        int64_t stamp;
+    };
+
+    runtime::state::Node state;
+    types::Kind kind;
+    size_t input_idx;
+    /// @brief the samples of the average, oldest first.
+    std::deque<Sample> window;
+    MovingSum sum;
+    /// @brief true once next reported an invalid live window, so it reports once.
+    bool reported = false;
+
+public:
+    MovingAvg(runtime::state::Node &&state, types::Kind kind, size_t input_idx):
+        state(std::move(state)), kind(kind), input_idx(input_idx) {}
+
+    x::errors::Error next(runtime::node::Context &ctx) override {
+        if (!this->state.refresh_inputs() || this->state.input_stale(this->input_idx))
+            return x::errors::NIL;
+        const auto count = this->state.numeric_input<int64_t>("count");
+        const auto duration = x::telem::TimeSpan(
+            this->state.numeric_input<int64_t>("duration")
+        );
+        if (!valid_window(count, duration)) {
+            if (!this->reported)
+                ctx.report_error(x::errors::Error(x::errors::VALIDATION, WINDOW_ERROR));
+            this->reported = true;
+            return x::errors::NIL;
+        }
+        this->reported = false;
+        const auto &input_data = this->state.input(this->input_idx);
+        const auto &input_time = this->state.input_time(this->input_idx);
+        const auto n = input_data->size();
+        if (n == 0) return x::errors::NIL;
+        const bool timed = this->state.has_time(this->input_idx);
+        auto &output = this->state.output(0);
+        auto &output_time = this->state.output_time(0);
+        output->resize(n);
+        output_time->resize(n);
+        for (size_t i = 0; i < n; i++) {
+            const auto idx = static_cast<int>(i);
+            const int64_t stamp = timed ? input_time->at<int64_t>(idx)
+                                        : ctx.cycle.now.nanoseconds();
+            this->evict(count, duration, stamp);
+            const double value = this->sample_at(input_data, idx);
+            this->window.push_back({value, stamp});
+            this->sum.add(value);
+            output->set(idx, this->sum.mean(this->window.size()));
+            output_time->set(idx, stamp);
+        }
+        output->alignment = input_data->alignment;
+        output->time_range = input_data->time_range;
+        output_time->alignment = input_data->alignment;
+        output_time->time_range = input_data->time_range;
+        this->state.emit(ctx.mark_changed, 0);
+        return x::errors::NIL;
+    }
+
+    void reset(runtime::node::Context &) override {
+        this->state.reset();
+        this->window.clear();
+        this->sum = MovingSum();
+        this->reported = false;
+    }
+
+    [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
+        return this->state.is_output_truthy(output_idx);
+    }
+
+private:
+    /// @brief drops the samples that leave the window when a sample stamped stamp
+    /// joins it.
+    void evict(const int64_t count, const x::telem::TimeSpan duration, int64_t stamp) {
+        while (!this->window.empty() &&
+               (count > 0
+                    ? std::cmp_greater_equal(this->window.size(), count)
+                    : stamp - this->window.front().stamp >= duration.nanoseconds())) {
+            this->sum.remove(this->window.front().value);
+            this->window.pop_front();
+        }
+        if (this->window.empty()) this->sum = MovingSum();
+    }
+
+    [[nodiscard]] double
+    sample_at(const runtime::state::Series &data, const int i) const {
+        switch (this->kind) {
+            case types::Kind::F64:
+                return data->at<double>(i);
+            case types::Kind::F32:
+                return static_cast<double>(data->at<float>(i));
+            case types::Kind::I64:
+                return static_cast<double>(data->at<int64_t>(i));
+            case types::Kind::I32:
+                return static_cast<double>(data->at<int32_t>(i));
+            case types::Kind::I16:
+                return static_cast<double>(data->at<int16_t>(i));
+            case types::Kind::I8:
+                return static_cast<double>(data->at<int8_t>(i));
+            case types::Kind::U64:
+                return static_cast<double>(data->at<uint64_t>(i));
+            case types::Kind::U32:
+                return static_cast<double>(data->at<uint32_t>(i));
+            case types::Kind::U16:
+                return static_cast<double>(data->at<uint16_t>(i));
+            case types::Kind::U8:
+                return static_cast<double>(data->at<uint8_t>(i));
+            default:
+                return 0;
+        }
+    }
+};
+
 /// @brief ArithmeticBinary applies a binary arithmetic operation (add, subtract,
 /// multiply, divide, mod) element-wise to two input series.
 class ArithmeticBinary : public runtime::node::Node {
@@ -716,14 +882,15 @@ public:
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return node_type == "avg" || node_type == "min" || node_type == "max" ||
-               node_type == "derivative" || node_type == "add" ||
-               node_type == "subtract" || node_type == "multiply" ||
-               node_type == "divide" || node_type == "mod" || node_type == "neg";
+               node_type == "derivative" || node_type == "moving_avg" ||
+               node_type == "add" || node_type == "subtract" ||
+               node_type == "multiply" || node_type == "divide" || node_type == "mod" ||
+               node_type == "neg";
     }
 
     /// @brief handles the operators and the deprecated bare reductions.
     [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
-        return this->handles(node_type);
+        return node_type != "moving_avg" && this->handles(node_type);
     }
 
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
@@ -736,6 +903,27 @@ public:
             const auto kind = cfg.node.inputs[input_idx].type.kind;
             return {
                 std::make_unique<Derivative>(std::move(cfg.state), kind, input_idx),
+                x::errors::NIL
+            };
+        }
+
+        if (cfg.node.type == "moving_avg") {
+            auto [input_idx, err] = cfg.node.resolve_input(ir::default_input_param);
+            if (err) return {nullptr, err};
+            const auto kind = cfg.node.inputs[input_idx].type.kind;
+            bool var_bound = false;
+            for (const auto &p: cfg.node.inputs)
+                if ((p.name == "count" || p.name == "duration") &&
+                    p.type.kind == types::Kind::VarRef)
+                    var_bound = true;
+            if (!var_bound &&
+                !valid_window(
+                    cfg.state.numeric_input<int64_t>("count"),
+                    x::telem::TimeSpan(cfg.state.numeric_input<int64_t>("duration"))
+                ))
+                return {nullptr, x::errors::Error(x::errors::VALIDATION, WINDOW_ERROR)};
+            return {
+                std::make_unique<MovingAvg>(std::move(cfg.state), kind, input_idx),
                 x::errors::NIL
             };
         }
