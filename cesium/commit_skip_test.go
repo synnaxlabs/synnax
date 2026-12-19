@@ -286,6 +286,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			mustWrite(ctx, w, frame(3))
 			_, skipped = MustSucceed2(w.Write(ctx, frame(4), set.New(keys...).Contains))
 			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
 			Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
 			for _, key := range keys {
 				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
@@ -477,12 +478,13 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
 	})
 	It(
-		"Should commit the samples before a write that skipped the index at the next "+
-			"commit",
+		"Should commit nothing, then commit the samples on the next commit",
 		func(ctx SpecContext) {
 			mustWrite(ctx, w, frameAt(11))
 			_, skipped := MustSucceed2(w.Write(ctx, frameAt(12), skipIndex))
 			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(1)))
 			Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
 			Expect(stored(ctx)).To(Equal(int64(2)))
 		},
@@ -495,14 +497,15 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		Expect(stored(ctx)).To(Equal(int64(2)))
 	})
 	It(
-		"Should commit the stamps of an index only group before a write that skipped "+
-			"the index at the next commit",
+		"Should commit nothing in an index only group, then commit its stamps on the "+
+			"next commit",
 		func(ctx SpecContext) {
 			Expect(w.Close(ctx)).To(Succeed())
 			iw := openIndex(ctx, 11)
 			mustWrite(ctx, iw, stamps(11))
 			_, skipped := MustSucceed2(iw.Write(ctx, stamps(12), skipIndex))
 			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, iw)).To(Equal(11 * telem.SecondTS))
 			Expect(mustCommit(ctx, iw)).To(Equal(11*telem.SecondTS + 1))
 		},
 	)
@@ -564,6 +567,7 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					w.Write(ctx, frame(3), set.New(keys...).Contains),
 				)
 				Expect(skipped).To(BeTrue())
+				Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 			})
 			It(
 				"Should store the samples before the write at the next commit with "+
@@ -670,6 +674,7 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 						return key == keys[1]
 					}, 4)
 					writeSkip(ctx, skipBoth, 5)
+					Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 					Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
 					Expect(w.Close(ctx)).To(Succeed())
 					s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[0])).
@@ -917,6 +922,8 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, values, valuesFrame(100))
 			_, skipped := MustSucceed2(values.Write(ctx, valuesFrame(110), skipData))
 			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, values)).To(Equal(10 * telem.SecondTS))
+			Expect(stored(ctx, data)).To(BeEmpty())
 			Expect(mustCommit(ctx, values)).To(Equal(10*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{100}))
 		},
@@ -1007,7 +1014,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 					clock.Write(ctx, clockFrame(12, data), skipIndex),
 				)
 				Expect(skipped).To(BeTrue())
-				Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+				Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
 			},
 		),
 		Entry(
