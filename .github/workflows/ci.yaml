@@ -145,6 +145,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      core_reference: ${{ steps.filter.outputs.core_reference }}
       cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
       dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
       dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
@@ -636,6 +637,7 @@ jobs:
     needs: changes
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
+      needs.changes.outputs.core_reference == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
     permissions:
       actions: write

@@ -861,6 +861,20 @@ synnax version
 
 <Divider.Divider x />
 
+## Completion
+
+The `completion` command prints a script that completes `synnax` commands and flags in a
+shell. It has one subcommand for each shell: `bash`, `zsh`, `fish`, and `powershell`. To
+see how to load the script, run `synnax completion <shell> --help`:
+
+```bash
+synnax completion zsh --help
+```
+
+- `--no-descriptions` -> leaves the descriptions out of the completions.
+
+<Divider.Divider x />
+
 ## Service
 
 The `service` commands run the Core as a service on Linux and Windows. Run them as root
