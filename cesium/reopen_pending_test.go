@@ -437,6 +437,29 @@ var _ = Describe("Pending pointer log recovery", func() {
 		},
 	)
 
+	DescribeTable(
+		"refuses a writer of a group with a source before it finds the clock of the "+
+			"source",
+		func(ctx SpecContext, unstored bool) {
+			db := MustSucceed(cesium.Open(ctx, "db", opts...))
+			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: 2, Index: 1, DataType: telem.Int64T,
+			})).To(Succeed())
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: 3, Index: 1, DataType: telem.Int64T,
+			})).To(Succeed())
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups:   []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
+				Start:    telem.SecondTS,
+				Unstored: unstored,
+			})).Error().To(MatchError(syscall.ENOSPC))
+			Expect(db.Close(ctx)).To(Succeed())
+		},
+		Entry("stored", false, SpecTimeout(30*time.Second)),
+		Entry("unstored", true, SpecTimeout(30*time.Second)),
+	)
+
 	It(
 		"refuses stored mutations before Run and closes without a mark",
 		func(ctx SpecContext) {
