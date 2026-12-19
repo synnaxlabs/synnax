@@ -95,6 +95,48 @@ func writeOld(
 	Expect(oldlayout.Write(fs, written...)).To(Succeed())
 }
 
+// endedClock is the clock of channel 13 in the data directory that createClocked makes.
+const endedClock cesium.ChannelKey = 50
+
+// createClocked makes a data directory in a new temporary directory, on the pointer
+// log, that holds channel 13 with data stamped by endedClock, and no channel records,
+// and returns it. A purge of 13 ends endedClock.
+func createClocked(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+	DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname: dir,
+		Version: "0.0.0",
+		ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+			return []cesium.ChannelKey{endedClock}, nil
+		},
+	}))
+	Expect(l.TS.CreateChannel(
+		ctx,
+		cesium.Channel{Key: 12, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
+	)).To(Succeed())
+	stop := StartRun(l.Run)
+	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{13}}},
+		Start:  telem.SecondTS,
+	}))
+	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{endedClock}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(
+		[]cesium.ChannelKey{endedClock, 13},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV(1.0, 2.0, 3.0),
+		},
+	), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
+	stop()
+	Expect(l.Close(ctx)).To(Succeed())
+	return dir
+}
+
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel
 // delete whose storage delete has not finished leaves it.
 func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
@@ -212,38 +254,7 @@ var _ = Describe("Purge", func() {
 
 	It("Should remove the files of the clock that a purge ends with its last key "+
 		"before it returns", func(ctx SpecContext) {
-		dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
-		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
-		const clock cesium.ChannelKey = 50
-		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: dir,
-			Version: "0.0.0",
-			ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
-				return []cesium.ChannelKey{clock}, nil
-			},
-		}))
-		Expect(l.TS.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 12, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
-		)).To(Succeed())
-		stop := StartRun(l.Run)
-		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{13}}},
-			Start:  telem.SecondTS,
-		}))
-		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{clock, 13},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				telem.NewSeriesV(1.0, 2.0, 3.0),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		stop()
-		Expect(l.Close(ctx)).To(Succeed())
+		dir := createClocked(ctx)
 		clockDir := filepath.Join(dir, "cesium", "50")
 		Expect(clockDir).To(BeADirectory())
 		Expect(MustSucceed(runPurge(dir, "13"))).

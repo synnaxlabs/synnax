@@ -207,4 +207,25 @@ var _ = Describe("Purge on Linux", func() {
 		))
 		Expect(strings.Count(err.Error(), "permission denied")).To(Equal(1))
 	})
+
+	It("Should fail a purge whose removal of the clock that it ends fails, with no "+
+		"success line", func(ctx SpecContext) {
+		if os.Geteuid() == 0 {
+			Skip("root removes the files of a directory that gives it no write access")
+		}
+		dir := createClocked(ctx)
+		clockDir := filepath.Join(dir, "cesium", "50")
+		Expect(os.Chmod(clockDir, 0o500)).To(Succeed())
+		DeferCleanup(func() { Expect(os.Chmod(clockDir, 0o700)).To(Succeed()) })
+		out, err := runPurge(dir, "13")
+		Expect(err).To(SatisfyAll(
+			Satisfy(func(err error) bool {
+				chErr, ok := errors.AsType[cesium.ChannelError](err)
+				return ok && chErr.Key == endedClock &&
+					errors.Is(err, cesium.ErrRemoveFailed)
+			}),
+			MatchError(ContainSubstring("permission denied")),
+		))
+		Expect(out).ToNot(ContainSubstring("Removed"))
+	})
 })
