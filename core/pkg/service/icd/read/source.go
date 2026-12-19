@@ -36,8 +36,9 @@ type Group struct {
 	Message string
 	// Index is the index channel of the group, or zero for a virtual channel.
 	Index channel.Key
-	// Stamped is true when the index field of the read gives the timestamps of Index.
-	// Else they are the arrival time of each document.
+	// Stamped is true when a field of the read gives the timestamps of Index: the field
+	// that writes Index, or else the time field of the read when it writes no index
+	// channel. Else they are the arrival time of each document.
 	Stamped bool
 	// Channels are the data channels of the group, in binding order.
 	Channels channel.Keys
@@ -59,15 +60,17 @@ func (g Group) Keys() channel.Keys {
 type Sample struct {
 	// Group is the position of the group in Groups.
 	Group int
-	// Stamp is the timestamp of the index field, or zero when the group is not stamped.
+	// Stamp is the timestamp of the field that times the group, or zero when the group
+	// is not stamped.
 	Stamp telem.TimeStamp
 	// Data holds one sample for each channel of the group.
 	Data [][]byte
 }
 
 // Source decodes the payloads of one source, such as an MQTT topic, as reads of ICD
-// messages of one format. A field that does not decode drops only its group, and the
-// other groups of the payload still write. Source is not safe for concurrent use.
+// messages of one format. A field that does not decode drops only its group and each
+// group that it times, and the other groups of the payload still write. Source is not
+// safe for concurrent use.
 type Source struct {
 	format  payload.Format
 	decoder decoder
@@ -106,7 +109,8 @@ func (t text) Decode(
 
 type group struct {
 	Group
-	// stamp is the position in the bindings of the index field, or -1.
+	// stamp is the position in the codec bindings of the field that times the group, or
+	// -1.
 	stamp int
 	// bindings holds the position in the bindings of each channel of the group.
 	bindings []int
@@ -114,7 +118,8 @@ type group struct {
 }
 
 type sourceRead struct {
-	// groups holds the position in Source.groups of the group of each binding.
+	// groups holds the position in Source.groups of the group of each codec binding, or
+	// -1 for the binding of a time field that writes no channel.
 	groups []int
 	// first and end bound the positions in Source.groups of the groups of the read.
 	first, end int
@@ -123,7 +128,9 @@ type sourceRead struct {
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
 // holds the channels of the bindings, and enumerations the enumerations that the fields
 // of ic link. A field on an index channel and the fields on its data channels make one
-// group. Each field on a virtual channel is a group of its own.
+// group, which the field on the index channel times. The time field of a read that
+// writes no index channel times each other group on an index channel. Each field on a
+// virtual channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -173,7 +180,7 @@ func newSource(
 		default:
 			panic(errors.Newf("read: unknown payload %T", p))
 		}
-		s.samples[r] = make([][]byte, len(rm.Bindings))
+		s.samples[r] = make([][]byte, len(bindings))
 	}
 	most := 0
 	for _, rd := range s.reads {
@@ -206,9 +213,10 @@ func newSource(
 	return s, nil
 }
 
-// add groups the bindings of rm, read r of msg, and returns the codec binding of each.
-// It returns a validation error at the path of a binding that has no channel, or whose
-// channel does not exist.
+// add groups the bindings of rm, read r of msg, and returns the codec binding of each,
+// and one more for a time field that times a group but writes no channel. It returns a
+// validation error at the path of a binding that has no channel, or whose channel does
+// not exist.
 func (s *Source) add(
 	r int,
 	rm icd.ReadMessage,
@@ -217,6 +225,13 @@ func (s *Source) add(
 ) ([]codec.Binding, error) {
 	rd := sourceRead{groups: make([]int, len(rm.Bindings)), first: len(s.groups)}
 	bindings := make([]codec.Binding, len(rm.Bindings))
+	var (
+		// timeAt is the position of the first binding of the time field, or -1.
+		timeAt = -1
+		// timeIndexed is true when a binding of the time field writes an index
+		// channel, so the time field times only that group.
+		timeIndexed bool
+	)
 	for i, b := range rm.Bindings {
 		at := []string{"bindings", strconv.Itoa(i), "channel"}
 		if b.Channel == 0 {
@@ -232,9 +247,14 @@ func (s *Source) add(
 			)
 		}
 		bindings[i] = codec.Binding{Field: b.Field, DataType: ch.DataType}
-		isIndexField := rm.Index != nil && *rm.Index == b.Field
+		if rm.Time != nil && *rm.Time == b.Field {
+			timeIndexed = timeIndexed || ch.Index
+			if timeAt < 0 {
+				timeAt = i
+			}
+		}
 		index := ch.IndexKey
-		if isIndexField {
+		if ch.Index {
 			index = b.Channel
 		}
 		g := -1
@@ -254,7 +274,7 @@ func (s *Source) add(
 		}
 		rd.groups[i] = g
 		grp := &s.groups[g]
-		if isIndexField {
+		if ch.Index {
 			grp.Stamped, grp.stamp = true, i
 			continue
 		}
@@ -263,6 +283,23 @@ func (s *Source) add(
 		grp.bindings = append(grp.bindings, i)
 	}
 	rd.end = len(s.groups)
+	if rm.Time != nil && !timeIndexed {
+		for g := rd.first; g < rd.end; g++ {
+			grp := &s.groups[g]
+			if grp.Index == 0 || grp.Stamped {
+				continue
+			}
+			if timeAt < 0 {
+				timeAt = len(bindings)
+				bindings = append(
+					bindings,
+					codec.Binding{Field: *rm.Time, DataType: telem.TimestampT},
+				)
+				rd.groups = append(rd.groups, -1)
+			}
+			grp.Stamped, grp.stamp = true, timeAt
+		}
+	}
 	for g := rd.first; g < rd.end; g++ {
 		s.groups[g].data = make([][]byte, len(s.groups[g].bindings))
 	}
@@ -296,7 +333,14 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 	dropped := s.dropped[:rd.end-rd.first]
 	clear(dropped)
 	for _, f := range failures {
-		dropped[rd.groups[f.Binding]-rd.first] = true
+		if g := rd.groups[f.Binding]; g >= 0 {
+			dropped[g-rd.first] = true
+		}
+		for g := rd.first; g < rd.end; g++ {
+			if s.groups[g].stamp == f.Binding {
+				dropped[g-rd.first] = true
+			}
+		}
 	}
 	s.out = s.out[:0]
 	for g := rd.first; g < rd.end; g++ {

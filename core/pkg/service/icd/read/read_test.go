@@ -54,6 +54,12 @@ var (
 		"/ts",
 		icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
 	)
+	// sent is a second timestamp field.
+	sent = jsonField(
+		"sent",
+		"/sent",
+		icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
+	)
 	temp  = jsonField("temp", "/temp", icd.FloatJSONField{})
 	state = jsonField("state", "/state", icd.StringJSONField{})
 	raw   = jsonField("raw", "", icd.BytesJSONField{})
@@ -75,7 +81,7 @@ var (
 			Variant: icd.ConstantTimestampDefault{Value: stamp},
 		},
 	})
-	status  = jsonMessage("Status", ts, temp, state, raw, flat, ticks)
+	status  = jsonMessage("Status", ts, temp, state, raw, flat, ticks, sent)
 	stamped = jsonMessage("Stamped", defaulted)
 	frame   = icd.Message{
 		Key:  uuid.New(),
@@ -130,10 +136,13 @@ const (
 	valueKey channel.Key = 2
 	stampKey channel.Key = 3
 	levelKey channel.Key = 4
-	// pressureKey is a data channel on an index channel other than timeKey.
+	// pressureKey is a data channel on clockKey, an index channel other than timeKey.
 	pressureKey channel.Key = 5
+	clockKey    channel.Key = 6
 	totalKey    channel.Key = 7
 	smallKey    channel.Key = 8
+	// atKey is a timestamp data channel on timeKey.
+	atKey channel.Key = 9
 )
 
 // held holds the channels that the channel lookup of the specs finds.
@@ -147,9 +156,16 @@ var held = map[channel.Key]icdv0.Channel{
 	valueKey:    {Name: "value", DataType: telem.Float64T, IndexKey: timeKey},
 	stampKey:    {Name: "stamp", DataType: telem.TimestampT},
 	levelKey:    {Name: "level", DataType: telem.Float64T, IndexKey: timeKey},
-	pressureKey: {Name: "pressure", DataType: telem.Float64T, IndexKey: 6},
-	totalKey:    {Name: "total", DataType: telem.Int64T, IndexKey: timeKey},
-	smallKey:    {Name: "small", DataType: telem.Int8T, IndexKey: timeKey},
+	pressureKey: {Name: "pressure", DataType: telem.Float64T, IndexKey: clockKey},
+	clockKey: {
+		Name:     "clock",
+		DataType: telem.TimestampT,
+		Index:    true,
+		IndexKey: clockKey,
+	},
+	atKey:    {Name: "at", DataType: telem.TimestampT, IndexKey: timeKey},
+	totalKey: {Name: "total", DataType: telem.Int64T, IndexKey: timeKey},
+	smallKey: {Name: "small", DataType: telem.Int8T, IndexKey: timeKey},
 }
 
 func bind(f icd.JSONField, key channel.Key) icd.ReadBinding {
@@ -166,9 +182,10 @@ func readOf(m icd.Message, bindings ...icd.ReadBinding) icd.ReadMessage {
 	return icd.ReadMessage{Message: m.Key, Bindings: bindings}
 }
 
-func indexed(f icd.JSONField, rm icd.ReadMessage) icd.ReadMessage {
+// timed returns rm with f as its time field.
+func timed(f icd.JSONField, rm icd.ReadMessage) icd.ReadMessage {
 	key := f.Base().Key
-	rm.Index = &key
+	rm.Time = &key
 	return rm
 }
 
@@ -337,6 +354,53 @@ var _ = Describe("Read", func() {
 				"reads.1.messages.0: channel 1 is also written by reads.0.messages.0",
 			))
 		})
+
+		// onTwo returns a read of status whose field temp writes a channel on each of
+		// the index channels time and clock, after the bindings of extra.
+		onTwo := func(extra ...icd.ReadBinding) icd.ReadMessage {
+			return readOf(status, append(
+				extra, bind(temp, valueKey), bind(temp, pressureKey),
+			)...)
+		}
+
+		DescribeTable("Should accept and bind each line of the time rule",
+			func(ctx SpecContext, rm icd.ReadMessage) {
+				rd := readAt(0, plant.Key, rm)
+				Expect(resolver.Check(ctx, db, []read.Read{rd}, icds, nil, nil)).
+					To(Succeed())
+				MustSucceed(MustSucceed(checker(ctx, rd)).Bind(rd))
+			},
+			Entry("no time field", onTwo()),
+			Entry("a time field on an index channel",
+				timed(ts, onTwo(bind(ts, timeKey))),
+			),
+			Entry("a time field on one index channel and a field on the other",
+				timed(ts, onTwo(bind(ts, timeKey), bind(sent, clockKey))),
+			),
+			Entry("a time field on a data channel",
+				timed(ts, onTwo(bind(ts, atKey))),
+			),
+			Entry("a time field that writes no channel", timed(ts, onTwo())),
+			Entry("a time field on a data channel and a field on an index channel",
+				timed(ts, onTwo(bind(ts, atKey), bind(sent, timeKey))),
+			),
+			Entry("no time field and a field on an index channel",
+				onTwo(bind(sent, timeKey)),
+			),
+		)
+
+		It("Should reject two fields of a message on one index channel", func(
+			ctx SpecContext,
+		) {
+			rm := timed(ts, readOf(status, bind(ts, timeKey), bind(sent, timeKey)))
+			Expect(resolver.Check(
+				ctx, db, []read.Read{readAt(0, plant.Key, rm)}, icds, nil, nil,
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("reads.0.messages.0.bindings.1.channel: channel 1 is also "+
+					"written by reads.0.messages.0.bindings.0.channel"),
+			))
+		})
 	})
 
 	Describe("Checker", func() {
@@ -344,7 +408,7 @@ var _ = Describe("Read", func() {
 			It("Should accept a read whose fields suit their channels", func(
 				ctx SpecContext,
 			) {
-				rm := indexed(
+				rm := timed(
 					ts,
 					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 				)
@@ -359,7 +423,7 @@ var _ = Describe("Read", func() {
 				grown.Key = status.Key
 				next := plant
 				next.Messages = []icd.Message{grown, stamped, frame, line}
-				rd := readAt(0, plant.Key, indexed(
+				rd := readAt(0, plant.Key, timed(
 					ts,
 					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 				))
@@ -370,7 +434,7 @@ var _ = Describe("Read", func() {
 				Expect(c.Read(rd, nil)).To(Succeed())
 			})
 
-			It("Should accept a message with no index field on one index channel", func(
+			It("Should accept a message with no time field on one index channel", func(
 				ctx SpecContext,
 			) {
 				rm := readOf(status, bind(temp, valueKey), bind(temp, levelKey))
@@ -588,14 +652,14 @@ var _ = Describe("Read", func() {
 					"field volts of kind float cannot read into channel total of "+
 						"data type int64",
 				),
-				Entry("a binary index field",
+				Entry("a binary time field",
 					icd.ReadMessage{
 						Message:  frame.Key,
-						Index:    new(count.Base().Key),
+						Time:     new(count.Base().Key),
 						Bindings: []icd.ReadBinding{{Field: count.Base().Key}},
 					},
-					"reads.0.messages.0.index",
-					"the index field count must be a timestamp field",
+					"reads.0.messages.0.time",
+					"the time field count must be a timestamp field",
 				),
 			)
 
@@ -671,35 +735,37 @@ var _ = Describe("Read", func() {
 					"scaled field ticks of kind integer cannot read into channel total "+
 						"of data type int64",
 				),
-				Entry("an index field that is not a timestamp",
-					indexed(temp, readOf(status, bind(temp, valueKey))),
-					"reads.0.messages.0.index",
-					"the index field temp must be a timestamp field",
+				Entry("a time field that is not a timestamp",
+					timed(temp, readOf(status, bind(temp, valueKey))),
+					"reads.0.messages.0.time",
+					"the time field temp must be a timestamp field",
 				),
-				Entry("an index field with a constant default",
-					indexed(defaulted, readOf(stamped, bind(defaulted, timeKey))),
-					"reads.0.messages.0.index",
-					"the index field ts cannot take a constant default",
+				Entry("a time field with a constant default",
+					timed(defaulted, readOf(stamped, bind(defaulted, stampKey))),
+					"reads.0.messages.0.time",
+					"the time field ts cannot take a constant default",
 				),
-				Entry("an index field with no binding",
-					indexed(ts, readOf(status, bind(temp, valueKey))),
-					"reads.0.messages.0.index", "the index field ts has no binding",
+				Entry("an unbound time field with a constant default",
+					timed(defaulted, readOf(stamped)),
+					"reads.0.messages.0.time",
+					"the time field ts cannot take a constant default",
 				),
-				Entry("an index that names no field",
-					indexed(jsonField("gone", "/gone", icd.TimestampJSONField{}),
+				Entry("a time field that names no field",
+					timed(jsonField("gone", "/gone", icd.TimestampJSONField{}),
 						readOf(status, bind(temp, valueKey))),
-					"reads.0.messages.0.index", "does not exist in message Status",
+					"reads.0.messages.0.time", "does not exist in message Status",
 				),
-				Entry("an index field on a data channel",
-					indexed(ts, readOf(status, bind(ts, stampKey))),
+				Entry("a field with a constant default on an index channel",
+					readOf(stamped, bind(defaulted, timeKey)),
 					"reads.0.messages.0.bindings.0.channel",
-					"the index field ts must write to an index channel",
+					"field ts cannot write to index channel time, because it takes "+
+						"a constant default",
 				),
-				Entry("a data field on an index channel",
-					readOf(status, bind(ts, timeKey)),
+				Entry("a field that is not a timestamp on an index channel",
+					readOf(status, bind(temp, timeKey)),
 					"reads.0.messages.0.bindings.0.channel",
-					"field ts cannot write to index channel time, because only the "+
-						"index field can. Bind field ts to a data channel",
+					"field temp of kind float cannot read into channel time of data "+
+						"type timestamp",
 				),
 			)
 
@@ -731,7 +797,7 @@ var _ = Describe("Read", func() {
 			}
 
 			It("Should return the Source of the read", func(ctx SpecContext) {
-				rd := readAt(0, plant.Key, indexed(
+				rd := readAt(0, plant.Key, timed(
 					ts,
 					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 				))
@@ -797,10 +863,10 @@ var _ = Describe("Read", func() {
 				),
 			)
 
-			It("Should take an index channel that the index field binds", func(
+			It("Should take an index channel that the time field binds", func(
 				ctx SpecContext,
 			) {
-				rm := indexed(
+				rm := timed(
 					ts,
 					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 				)
@@ -820,7 +886,7 @@ var _ = Describe("Read", func() {
 				rd := readAt(
 					0,
 					plant.Key,
-					indexed(
+					timed(
 						ts,
 						readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 					),
@@ -843,13 +909,13 @@ var _ = Describe("Read", func() {
 						"reads.1.messages.0: channel 1 is also written by " + other,
 					))
 				},
-				Entry("when neither has an index field",
+				Entry("when neither has a time field",
 					readOf(status, bind(temp, valueKey)),
 					"reads.0.messages.0",
 				),
 				Entry(
-					"when the other binds an index field to it",
-					indexed(
+					"when the other binds its time field to it",
+					timed(
 						ts,
 						readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 					),
