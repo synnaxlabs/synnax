@@ -793,7 +793,7 @@ func analyzeNamedPrimary(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
-	if !isCallee(ctx.AST) && rejectNonValue(ctx, n, resolved) {
+	if !n.Callee && rejectNonValue(ctx, n, resolved) {
 		return
 	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
@@ -809,16 +809,6 @@ func analyzeNamedPrimary(
 		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
-}
-
-// isCallee reports whether primary is the name of a function that a call follows.
-func isCallee(primary parser.IPrimaryExpressionContext) bool {
-	postfix, ok := primary.GetParent().(parser.IPostfixExpressionContext)
-	if !ok || postfix.GetChildCount() < 2 {
-		return false
-	}
-	_, ok = postfix.GetChild(1).(parser.IFunctionCallSuffixContext)
-	return ok
 }
 
 // rejectNonValue reports the name n of a function or a module that is read as a value,
