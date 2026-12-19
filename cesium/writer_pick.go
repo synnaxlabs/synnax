@@ -204,7 +204,7 @@ func (db *DB) anyChannel(keys []ChannelKey) bool {
 func (db *DB) hiddenClock(key ChannelKey) bool {
 	_, named := db.mu.channels[key]
 	return !named && !db.mu.deleting.Contains(key) &&
-		!db.mu.skippedDirs.Contains(key) && db.engine.storesOwnStamps(key)
+		!db.mu.skippedDirs.Contains(key) && db.engine.isClock(key)
 }
 
 // makeClockDir makes the directory of key, a new clock with no channel, and syncs the
@@ -218,22 +218,33 @@ func (e *engine) makeClockDir(key ChannelKey) error {
 
 // storesOwnStamps reports whether key is a clock by its newest segment, which then
 // holds the stamps of key itself. When parts hold every record of key, it reports
-// whether one of them names key as its clock. A failed read of a part goes to the
-// error handler and counts as a clock, so that key keeps its directory.
-func (e *engine) storesOwnStamps(key ChannelKey) bool {
+// whether one of them names key as its clock, and returns the error of a part that it
+// cannot read.
+func (e *engine) storesOwnStamps(key ChannelKey) (bool, error) {
 	ch := e.state.Channel(key)
 	if clock, ok := ch.NewestClock(); ok {
-		return clock == key
+		return clock == key, nil
 	}
 	if ch == nil || ch.Oldest == 0 {
-		return false
+		return false, nil
 	}
 	count := e.register()
 	defer e.unregister(count)
 	clocks, err := e.ckpt.Cache().Clocks(e.loadChannel(key))
 	if err != nil {
+		return false, err
+	}
+	return slices.Contains(clocks, key), nil
+}
+
+// isClock reports whether key stores its own stamps. A part that it cannot read goes
+// to the error handler, and key then counts as a clock, so that it keeps its
+// directory.
+func (e *engine) isClock(key ChannelKey) bool {
+	clock, err := e.storesOwnStamps(key)
+	if err != nil {
 		e.errorHandler(err)
 		return true
 	}
-	return slices.Contains(clocks, key)
+	return clock
 }

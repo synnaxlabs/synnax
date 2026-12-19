@@ -45,13 +45,20 @@ func (db *DB) timeOfClock(
 		return 0, refuse(err)
 	}
 	db.mu.RUnlock()
+	timesItself := ch.Index == source
+	if !timesItself && !ch.IsIndex {
+		var err error
+		if timesItself, err = db.engine.storesOwnStamps(source); err != nil {
+			return 0, err
+		}
+	}
 	switch {
 	case ch.IsIndex:
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group is a clock",
 		)))
-	case ch.Index == source || db.engine.storesOwnStamps(source):
+	case timesItself:
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group times itself",
