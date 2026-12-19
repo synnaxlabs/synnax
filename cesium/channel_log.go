@@ -196,7 +196,7 @@ func (db *DB) skipChannel(key ChannelKey) {
 // segment of key holds its own stamps.
 func (db *DB) clockDir(key ChannelKey) (bool, error) {
 	exists, err := db.fs.Exists(path.Join(keyToDirName(key), channelFile))
-	return err == nil && !exists && db.engine.storesOwnStamps(key), err
+	return err == nil && !exists && db.engine.isClock(key), err
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no

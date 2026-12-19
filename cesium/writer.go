@@ -11,6 +11,8 @@ package cesium
 
 import (
 	"context"
+	"slices"
+	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -26,6 +28,11 @@ import (
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
 // break it.
 type Writer struct {
+	// lock guards the writer against a Handoff and a SyncClock of another session on
+	// the pointer log layout. The groups share it.
+	lock *writerLock
+	// order is the place of the writer in the lock order of a Handoff.
+	order uint64
 	// idx writes the clock of the writer and the channels it times.
 	idx *idxWriter
 	// autoCommit commits each Write right after it writes.
@@ -48,19 +55,37 @@ type Writer struct {
 	groups []*logWriter
 }
 
+// writerLock is the lock of one Writer.
+type writerLock struct {
+	sync.Mutex
+	// waits counts the releases for a wait. The lock guards it.
+	waits int
+}
+
+// release calls f with the lock released. The caller holds the lock, and reads what the
+// lock guards again after it.
+func (l *writerLock) release(f func()) {
+	l.waits++
+	l.Unlock()
+	defer l.Lock()
+	f()
+}
+
 // ErrWriterClosed is returned by a call to a Writer that is closed.
 var ErrWriterClosed = resource.NewClosedError("cesium.writer")
 
 // Clocks returns the clock of each group of the writer, in the order of its config, or
 // the one clock of a writer with no groups. A clock that the open picked has no
-// channel.
+// channel. The clock of a group with TimeOf is that of the source at the start, also
+// after the source moves to another clock. Handoff, SyncClock, and EndDomain name each
+// group by the clock that Clocks returns for it.
 func (w *Writer) Clocks() []ChannelKey {
 	if len(w.groups) == 0 {
 		return []ChannelKey{w.idx.idx.ch.Key}
 	}
 	clocks := make([]ChannelKey, len(w.groups))
 	for i, g := range w.groups {
-		clocks[i] = g.clock
+		clocks[i] = g.named()
 	}
 	return clocks
 }
@@ -94,6 +119,8 @@ func (w *Writer) fail(err error) error {
 // persists the index of each channel that the writer stores, and syncs no file.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if err := w.check(); err != nil {
 		return err
 	}
@@ -113,6 +140,39 @@ func (w *Writer) Sync(ctx context.Context) error {
 		return w.fail(errors.Join(failed, ended))
 	}
 	return ended
+}
+
+// SyncClock makes the commits of the writer on clock durable, as Sync does for every
+// clock. Another session can call it while the session of the writer uses the writer,
+// as the SyncClock of a Group that writes data against the stamps of clock. It syncs
+// nothing when the writer has no group of clock. An error other than the end of ctx
+// breaks the writer, and the next call of its session then returns it.
+func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
+	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
+	if err := w.check(); err != nil {
+		return err
+	}
+	g := w.group(clock)
+	if g == nil {
+		return nil
+	}
+	err := g.sync(ctx)
+	if waitEnded(err) {
+		return err
+	}
+	return w.fail(err)
+}
+
+// group returns the group of clock, or nil.
+func (w *Writer) group(clock ChannelKey) *logWriter {
+	for _, g := range w.groups {
+		if g.named() == clock {
+			return g
+		}
+	}
+	return nil
 }
 
 // eachGroup calls f for each group. A group whose wait for stamps ends at the end of
@@ -171,6 +231,8 @@ func (w *idxWriter) persist() error {
 // returns the same error. Close calls SyncClock and reports its history changes on ctx.
 func (w *Writer) Close(ctx context.Context) error {
 	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if w.closed {
 		return w.err
 	}
@@ -198,9 +260,11 @@ func (w *Writer) Close(ctx context.Context) error {
 // that commit skips. Write validates the series of the channels of the writer, and
 // returns the series of other channels unwritten. On the pointer log layout, a Write of
 // a frame with a series of a channel that another writer claims, and that skip does not
-// skip, fails with that claim's HeldError, writes nothing, and leaves the writer as it
-// was. Write asks skip once for such a channel. A writer of channels without their
-// clock takes its clock at the first write that holds a series of it, unless skip
+// skip, fails with that claim's HeldError, writes nothing, and leaves the writer open.
+// DB.Handoff moves the channel to the writer. Write claims such a channel itself once
+// its holder closed, and goes on with the open segment that the holder left. Write asks
+// skip once for a channel that another writer claims. A writer of channels without
+// their clock takes its clock at the first write that holds a series of it, unless skip
 // returns true for the clock. The take commits the samples that the writer wrote
 // before, of every channel and with no skip, then claims the clock. It fails where that
 // commit fails, or where an open of the clock at the write's first stamp fails. When
@@ -220,6 +284,8 @@ func (w *Writer) Write(
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
 	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if err := w.check(); err != nil {
 		return Frame{}, false, err
 	}
@@ -250,21 +316,16 @@ func (w *Writer) writeGroups(
 	fr Frame,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	for _, g := range w.groups {
-		if err := g.skipHeld(fr, skip); err != nil {
+	// A settle or a plan that waits for stamps releases the lock, and a handoff can
+	// then take a key of the frame, so the checks start again. The next settle has no
+	// commit left, and the next plan does not wait again.
+	for waits := -1; waits != w.lock.waits; {
+		waits = w.lock.waits
+		if err := w.prepareGroups(ctx, fr, skip); err != nil {
+			for _, g := range w.groups {
+				g.dropPlan()
+			}
 			return Frame{}, false, err
-		}
-	}
-	for _, g := range w.groups {
-		if err := g.check(fr); err != nil {
-			return Frame{}, false, w.fail(err)
-		}
-	}
-	for _, g := range w.groups {
-		if err := g.settle(ctx); waitEnded(err) {
-			return Frame{}, false, err
-		} else if err != nil {
-			return Frame{}, false, w.fail(err)
 		}
 	}
 	for _, g := range w.groups {
@@ -288,6 +349,42 @@ func (w *Writer) writeGroups(
 		return Frame{}, false, err
 	}
 	return fr, partial || skipped, err
+}
+
+// prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
+// the moves of each group with a source.
+func (w *Writer) prepareGroups(
+	ctx context.Context,
+	fr Frame,
+	skip func(ChannelKey) bool,
+) error {
+	for _, g := range w.groups {
+		if err := g.skipHeld(ctx, fr, skip); errors.Is(err, errTakeOver) {
+			return w.fail(err)
+		} else if err != nil {
+			return err
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.check(fr); err != nil {
+			return w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.settle(ctx); waitEnded(err) {
+			return err
+		} else if err != nil {
+			return w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.planMoves(ctx); waitEnded(err) {
+			return err
+		} else if err != nil {
+			return w.fail(err)
+		}
+	}
+	return nil
 }
 
 // commitGroups commits each group, and returns the latest end of their commits.
@@ -356,6 +453,8 @@ func (w *Writer) Commit(
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if err := w.check(); err != nil {
 		return 0, false, err
 	}
@@ -391,12 +490,17 @@ func (w *Writer) Commit(
 // channel of that clock ends. A skip on one clock does not stop the other clocks. It
 // returns true when any clock keeps its domain for skip. A nil skip skips nothing. When
 // ctx ends in the wait for the stamps of a clock, that clock's commit stays visible,
-// the other clocks still end, and EndDomain returns the error as Sync does.
+// the other clocks still end, and EndDomain returns the error as Sync does. On the
+// pointer log layout, clocks limit the end to the groups of those clocks, and the other
+// groups neither commit nor end.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
+	clocks ...ChannelKey,
 ) (bool, error) {
 	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if err := w.check(); err != nil {
 		return false, err
 	}
@@ -404,6 +508,9 @@ func (w *Writer) EndDomain(
 	if len(w.groups) > 0 {
 		var partial bool
 		if err := w.eachGroup(func(g *logWriter) error {
+			if len(clocks) > 0 && !slices.Contains(clocks, g.named()) {
+				return nil
+			}
 			kept, err := g.endStretch(ctx, skip)
 			partial = partial || kept
 			return err
@@ -438,6 +545,8 @@ func (w *Writer) EndDomain(
 // the pointer log layout, CommitHeld commits nothing.
 func (w *Writer) CommitHeld(ctx context.Context, keys []ChannelKey) error {
 	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
 	if err := w.check(); err != nil {
 		return err
 	}

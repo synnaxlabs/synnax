@@ -15,7 +15,6 @@ import {
   type CrudeTimeStamp,
   DataType,
   deep,
-  filter,
   type MultiSeries,
   scheduler,
   TimeSpan,
@@ -272,10 +271,7 @@ export class Channel {
 /** Selects the channels to retrieve. */
 export type RetrieveMultipleParams = RetrieveRequest;
 
-const retrieveParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),

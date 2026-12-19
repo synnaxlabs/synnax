@@ -2825,6 +2825,25 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						ToContain("type Wrapper[T any]")
 				},
 			)
+
+			It("Should pass the type arguments of a reference to it", func() {
+				source := `
+					@go output "core/wrapper"
+
+					Base struct<T> {
+						value T
+					}
+
+					Wrapper<T> Base<T>
+
+					Holder struct {
+						wrapped Wrapper<int32>
+					}
+				`
+				resp := MustGenerate(source, "wrapper", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").
+					ToContain("Wrapped Wrapper[int32]")
+			})
 		})
 
 		Context("generic alias types", func() {
