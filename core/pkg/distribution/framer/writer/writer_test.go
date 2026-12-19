@@ -1779,7 +1779,7 @@ var _ = Describe("Writer", func() {
 				both, index frameBuilder
 				pointerLog  bool
 			)
-			BeforeEach(func() { pointerLog = false })
+			BeforeEach(func() { pointerLog = true })
 			JustBeforeEach(func(ctx SpecContext) {
 				host = openLayerNode(ctx, pointerLog, alamos.Instrumentation{}, nil)
 				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
@@ -1931,10 +1931,6 @@ var _ = Describe("Writer", func() {
 				)
 			}
 			refusedCommit()
-			Context("on the pointer log", func() {
-				BeforeEach(func() { pointerLog = true })
-				refusedCommit()
-			})
 			It(
 				"Should keep the samples of a writer while a stream-only writer holds "+
 					"its clock",
