@@ -219,6 +219,12 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}
+      {ch.calculated && (
+        <Tooltip.Dialog location="left">
+          <Text.Text level="small">Calculated</Text.Text>
+          <Icon.Calculation color={9} aria-label="Calculated" className={ICON_CLASS} />
+        </Tooltip.Dialog>
+      )}
       {ch.virtual && (
         <Tooltip.Dialog location="left">
           <Text.Text level="small">Virtual</Text.Text>

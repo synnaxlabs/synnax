@@ -20,7 +20,6 @@ import {
   newVirtualChannel,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -55,7 +54,7 @@ const useTreeItem = (key: channel.Key) => {
     calc == null ? null : { key: calc },
   );
   const { data: kind } = Channel.useResultKind({ key });
-  return { calc, status, icon: kind?.icon };
+  return { calc, status, calculated: kind?.calculated };
 };
 
 const live = async (client: Client) => {
@@ -71,7 +70,7 @@ describe("Check: calculation queries", () => {
       const wrapper = await live(createTestClient());
       const { result } = renderHook(() => useTreeItem(calc.output), { wrapper });
       await waitFor(() => expect(result.current.calc).toEqual(calc.key));
-      expect(result.current.icon).toBe(Icon.Calculation);
+      expect(result.current.calculated).toBe(true);
       await setStatus(calc.key, "first");
       await waitFor(() => expect(result.current.status?.description).toEqual("first"));
       expect(result.current.status?.message).toEqual("Failed to compute");
@@ -79,7 +78,7 @@ describe("Check: calculation queries", () => {
       await waitFor(() => expect(result.current.status?.description).toEqual("second"));
     });
 
-    it("should show the icon and no status to a reader without it", async () => {
+    it("should mark it calculated but hide the status from a reader", async () => {
       const src = await newVirtualChannel(root);
       const calc = await createCalculation(`return ${src.name} * 2`);
       await setStatus(calc.key, "hidden");
@@ -90,7 +89,7 @@ describe("Check: calculation queries", () => {
       });
       const wrapper = await live(reader);
       const { result } = renderHook(() => useTreeItem(calc.output), { wrapper });
-      await waitFor(() => expect(result.current.icon).toBe(Icon.Calculation));
+      await waitFor(() => expect(result.current.calculated).toBe(true));
       expect(result.current.calc).toBeUndefined();
       expect(result.current.status).toBeUndefined();
     });

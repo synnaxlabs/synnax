@@ -176,15 +176,21 @@ export const useResultDataType = createResultSelector(
 );
 
 /**
- * The icon of the channel, and whether it is built-in or virtual. Compared by value.
+ * The data type icon of the channel, and whether it is built-in, virtual, or
+ * calculated. Compared by value.
  */
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),
     builtin: ch.builtin,
     virtual: ch.virtual,
+    calculated: ch.calculated,
   }),
-  (a, b) => a.icon === b.icon && a.builtin === b.builtin && a.virtual === b.virtual,
+  (a, b) =>
+    a.icon === b.icon &&
+    a.builtin === b.builtin &&
+    a.virtual === b.virtual &&
+    a.calculated === b.calculated,
 );
 
 export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<

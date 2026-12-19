@@ -522,6 +522,7 @@ describe("queries", () => {
           icon: Channel.resolveIcon(ch.payload),
           builtin: false,
           virtual: true,
+          calculated: false,
         }),
       );
       const before = result.current.kind.data;

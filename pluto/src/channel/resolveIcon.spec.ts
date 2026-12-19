@@ -23,7 +23,7 @@ describe("resolveIcon", () => {
     expect(Channel.resolveIcon(undefined)).toBe(Icon.Channel);
   });
 
-  it("should return Icon.Calculation for a calculated channel", () => {
+  it("should return the data type icon for a calculated channel", () => {
     const ch: channel.Payload = channel.payloadZ.parse({
       key: 1,
       name: "calc",
@@ -32,7 +32,7 @@ describe("resolveIcon", () => {
       calculated: true,
       virtual: true,
     });
-    expect(Channel.resolveIcon(ch)).toBe(Icon.Calculation);
+    expect(Channel.resolveIcon(ch)).toBe(Icon.Decimal);
   });
 
   it("should return Icon.Decimal for a float channel", () => {
