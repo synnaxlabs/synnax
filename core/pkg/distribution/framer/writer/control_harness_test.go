@@ -104,7 +104,7 @@ func createClock(
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false, alamos.Instrumentation{}, opts...)
+	return openTestDB(ctx, fsys, true, alamos.Instrumentation{}, opts...)
 }
 
 // mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
