@@ -54,6 +54,9 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
 
+/** The lazily loaded canvas of a schematic tab. */
+export const TabContent = TAB.Content;
+
 /**
  * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
  * the cold load runs while the file imports, which no timeout bounds.
@@ -544,7 +547,7 @@ export const pickSymbol = async (name: string): Promise<void> => {
     assertDefined(el);
     return el;
   });
-  fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+  fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));

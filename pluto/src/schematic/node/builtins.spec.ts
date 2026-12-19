@@ -141,6 +141,14 @@ describe("Schematic.Node.BUILTINS", () => {
     ).toEqual([]);
   });
 
+  it.each(Node.symbolSetZ.options)(
+    "should list each symbol in one group of the %s set at most",
+    (set) => {
+      const grouped = Node.SET_GROUPS[set].flatMap((g) => g.symbols);
+      expect(grouped.filter((name, i) => grouped.indexOf(name) !== i)).toEqual([]);
+    },
+  );
+
   it("should list no outline in a group of the symbols toolbar", () => {
     const grouped = Node.GROUPS.flatMap((g) => g.symbols);
     expect(grouped.filter((name) => Node.GroupBox.isOutline(name))).toEqual([]);

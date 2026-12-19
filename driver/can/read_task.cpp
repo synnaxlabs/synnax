@@ -170,9 +170,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [sessions, props = dev.props, selected = std::move(selected)]()
+                    [sessions,
+                     props = dev.props,
+                     report = report_status(ctx),
+                     selected = std::move(selected)]()
                         -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
-                        auto [session, err] = sessions->acquire(props);
+                        auto [session, err] = sessions->acquire(props, report);
                         if (err) return {nullptr, err};
                         return {session->subscribe(selected), x::errors::NIL};
                     },

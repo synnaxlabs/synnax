@@ -28,6 +28,7 @@
 #include "driver/bus/device.h"
 #include "driver/can/frame.h"
 #include "driver/can/session.h"
+#include "driver/can/status.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/icd/reader.h"
@@ -35,6 +36,10 @@
 #include "driver/transport/connection.h"
 
 namespace driver::can {
+/// @brief returns the report that sets the status of a CAN bus through ctx, for the
+/// next flush of its device statuses.
+Report report_status(std::shared_ptr<task::Context> ctx);
+
 /// @brief Subscribe subscribes a read task to the session of its bus.
 /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus cannot
 /// open with its settings, as Sessions::acquire does.
@@ -85,12 +90,12 @@ public:
 
     /// @brief reads into fr the messages of up to bus::BATCH frames: the frames that
     /// arrive within bus::READ_TIMEOUT, and then the frames that the subscription
-    /// holds. A frame takes the time at which the host received it, or 1 ns after the
-    /// last frame when that is later. A frame that matches no message adds nothing. A
+    /// holds. A frame takes the time that the session gives it, or 1 ns after the last
+    /// frame when that is later. A frame that matches no message adds nothing. A
     /// read after frames were dropped warns that the task or the host dropped frames.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
-    /// bus-off, with the command that fixes it. A read returns the frames that
-    /// arrived before the port failed, and the next read returns the error.
+    /// bus-off, with what to check or the command that fixes it. A read returns the
+    /// frames that arrived before the port failed, and the next read returns the error.
     common::ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override;
 };
 
