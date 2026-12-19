@@ -700,9 +700,9 @@ public:
     /// run once no run follows. Does nothing after a run that stop() ended.
     void close();
 
-    /// @returns true once a stop left a stuck worker running. The worker still uses
-    /// this Manager, so the Manager must not be freed.
-    [[nodiscard]] bool worker_detached() const { return this->detached; }
+    /// @returns true while a worker that a stop detached still runs. The worker uses
+    /// this Manager, so the Manager must not be freed until it returns.
+    [[nodiscard]] bool detached_worker_running() const;
 
 private:
     /// @brief the rack this manager belongs to.
@@ -787,8 +787,10 @@ private:
     std::vector<Worker> workers;
     /// @brief thread that checks the step limits of running operations.
     std::thread monitor_thread;
-    /// @brief true once stop_workers detached a worker that did not finish.
-    std::atomic<bool> detached{false};
+    /// @brief guards detached.
+    mutable std::mutex detached_mu;
+    /// @brief the completion flag of each worker that stop_workers detached.
+    std::vector<std::shared_ptr<std::atomic<bool>>> detached;
     /// @brief controls worker and monitor thread lifecycle.
     x::breaker::Breaker breaker{x::breaker::Config{.name = "task.manager"}};
     /// @brief the number of runs started, which names the current run.
