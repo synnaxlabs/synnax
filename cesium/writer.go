@@ -397,6 +397,7 @@ func (w *Writer) commitGroups(
 	var end telem.TimeStamp
 	var partial bool
 	err := w.eachGroup(func(g *logWriter) error {
+		g.ask(skip)
 		if g.writeSkipped {
 			g.writeSkipped = false
 			end = max(end, g.lastCommit)
@@ -520,6 +521,7 @@ func (w *Writer) EndDomain(
 			}
 			// A key with no samples to commit can lose control during the call, so
 			// skip decides again for each key before the end.
+			g.ask(skip)
 			kept, err := g.endStretch(ctx, skip, skip)
 			partial = partial || kept
 			return err

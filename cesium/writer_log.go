@@ -194,6 +194,9 @@ type logKey struct {
 	// dropped counts the samples of the key that a commit asked to store and that a
 	// drop took out once none of them could store, for the report at Close.
 	dropped uint32
+	// unplaced counts the samples of the key that the writer wrote before its first
+	// sample had a place and that a commit asked to store.
+	unplaced uint32
 	// whole counts the first ranges that the commit in progress stores whole, and split
 	// the stored samples of the next range. When those samples end before the written
 	// bytes of the segment, cut is true and point is their end.
@@ -1081,9 +1084,6 @@ func (w *logWriter) commitVisible(
 		return true, nil
 	}
 	held := w.fillBatch(clock, skip)
-	if w.stamps != nil {
-		w.stamps.asked = w.stamps.unplaced
-	}
 	if len(w.batch) == 0 {
 		return held, nil
 	}
@@ -2066,6 +2066,20 @@ func (w *logWriter) dropFinal() {
 	}
 }
 
+// ask records that a commit of the caller asks to store the samples of each key that
+// skip does not hold, which counts the samples that w wrote before its first sample had
+// a place.
+func (w *logWriter) ask(skip func(ChannelKey) bool) {
+	if w.stamps == nil {
+		return
+	}
+	for _, lk := range w.keys {
+		if skip == nil || !skip(lk.ch.Key) {
+			lk.unplaced = w.stamps.unplaced
+		}
+	}
+}
+
 // askedSamples returns the samples of lk that commits asked to store and that no commit
 // stored: those that a drop took out, those that lk holds, and, for a key that w wrote,
 // those that w wrote before its first sample had a place.
@@ -2075,7 +2089,7 @@ func (w *logWriter) askedSamples(lk *logKey) uint32 {
 		n += r.samples
 	}
 	if lk.frame > 0 {
-		n += w.stamps.asked
+		n += lk.unplaced
 	}
 	return n
 }
@@ -2086,10 +2100,10 @@ func (w *logWriter) dropHeld() {
 	var dropped []error
 	for _, lk := range w.keys {
 		dropped = appendDropped(dropped, lk.ch.Key, w.askedSamples(lk))
-		lk.dropped = 0
+		lk.dropped, lk.unplaced = 0, 0
 	}
 	w.putBack()
-	w.stamps.unplaced, w.stamps.asked = 0, 0
+	w.stamps.unplaced = 0
 	w.reportDropped(dropped)
 }
 
