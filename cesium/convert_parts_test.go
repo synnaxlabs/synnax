@@ -90,7 +90,7 @@ var _ = Describe("Converted segments in parts", func() {
 	remaining := func(ctx SpecContext, start int) {
 		GinkgoHelper()
 		Expect(disk.Exists(file)).To(BeTrue())
-		db, closeDB := openConverted(ctx, disk)
+		db, closeDB := openConverted(ctx, disk, cesium.WithChunkSize(bound))
 		Expect(
 			bytesOf(ctx, db, keys)[1],
 		).To(Equal(telem.NewSeries(stamps[start:]).Data))
@@ -98,26 +98,33 @@ var _ = Describe("Converted segments in parts", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: keys,
 		}))
-		Expect(iter.SeekLast(ctx)).To(BeTrue())
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
-		// The next seek freezes the read on its load before the delete.
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(bytesOf(ctx, db, keys)[1]).To(BeEmpty())
-		Expect(disk.Exists(file)).To(BeTrue())
-		var frozen []byte
-		for iter.Next(ctx, cesium.AutoSpan) {
-			for _, s := range iter.Value().Get(1).Series {
+		// A delete during a call leaves the rest of the call its load and the file.
+		var (
+			frozen  []byte
+			deleted bool
+		)
+		Expect(iter.NextChunks(ctx, telem.TimeSpanMax, func(fr cesium.Frame) error {
+			for _, s := range fr.Get(1).Series {
 				frozen = append(frozen, s.Data...)
 			}
-		}
-		Expect(iter.Error()).To(Succeed())
+			if !deleted {
+				deleted = true
+				Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+				Expect(bytesOf(ctx, db, keys)[1]).To(BeEmpty())
+				Expect(disk.Exists(file)).To(BeTrue())
+			}
+			return nil
+		})).To(BeTrue())
+		Expect(deleted).To(BeTrue())
 		Expect(frozen).To(Equal(telem.NewSeries(stamps[start:]).Data))
-		Expect(iter.Close()).To(Succeed())
 		Eventually(
 			disk.Exists,
 		).WithArguments(file).
 			WithTimeout(10 * time.Second).
 			Should(BeFalse())
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Close()).To(Succeed())
 		closeDB()
 	}
 

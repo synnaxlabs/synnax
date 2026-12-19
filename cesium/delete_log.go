@@ -64,6 +64,7 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
 	}
+	db.deletes.Add(1)
 	db.engine.askDelete()
 	return nil
 }
