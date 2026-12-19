@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -84,8 +83,8 @@ func isHost(host string) bool {
 }
 
 // validateServer checks s against its schema. It also checks that a TCP host is a
-// hostname or an IP address, that every value ends at or before address 65535, that no
-// two reads share a location and an index, and that no two writes set one address.
+// hostname or an IP address, that every value ends at or before address 65535, and that
+// no two writes set one address.
 func validateServer(s Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -98,22 +97,13 @@ func validateServer(s Server) error {
 			"must be a hostname, an IPv4 address, or an IPv6 address",
 		)
 	}
-	type readKey struct {
-		location locationKey
-		index    channel.Key
-	}
-	reads := set.New[readKey]()
 	for i, r := range s.Reads {
-		path := "reads." + strconv.Itoa(i)
 		start, count := span(r.Location)
-		v.Ternary(path+".location", !fits(start, count), overrunMessage)
-		k := readKey{location: keyOf(r.Location), index: r.Index}
 		v.Ternary(
-			path,
-			reads.Contains(k),
-			"repeats the location and index of another read",
+			"reads."+strconv.Itoa(i)+".location",
+			!fits(start, count),
+			overrunMessage,
 		)
-		reads.Add(k)
 	}
 	var written writeSet
 	for i, w := range s.Writes {

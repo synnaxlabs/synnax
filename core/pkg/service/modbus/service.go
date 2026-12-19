@@ -58,8 +58,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index and data type of each binding that open moves from
-	// Legacy.
+	// Channel gives the data type of each binding that open moves from Legacy.
 	//
 	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service

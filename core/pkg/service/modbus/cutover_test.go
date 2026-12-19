@@ -432,7 +432,6 @@ var _ = Describe("Cutover", func() {
 					Location: server.Location{Variant: server.CoilLocation{
 						BaseLocation: server.BaseLocation{Address: 1},
 					}},
-					Index:   index.Key(),
 					Channel: flag.Key(),
 				},
 				server.Read{
@@ -445,7 +444,6 @@ var _ = Describe("Cutover", func() {
 							},
 						}},
 					}},
-					Index:   index.Key(),
 					Channel: temp.Key(),
 				},
 			))
@@ -871,6 +869,17 @@ var _ = Describe("Cutover", func() {
 			Entry("that is disabled", true),
 		)
 
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
+			s := bind(ctx, map[string]any{"coil-input-1": valve.Key()}, nil)
+			Expect(s.Reads).To(ConsistOf(server.Read{
+				Key: valve.Key().String(),
+				Location: server.Location{Variant: server.CoilLocation{
+					BaseLocation: server.BaseLocation{Address: 1},
+				}},
+				Channel: valve.Key(),
+			}))
+		})
+
 		DescribeTable(
 			"Should drop a binding",
 			func(
@@ -886,9 +895,6 @@ var _ = Describe("Cutover", func() {
 			}),
 			Entry("to a missing channel", func() map[string]any {
 				return map[string]any{"coil-input-1": 999999}
-			}),
-			Entry("that reads a channel with no index", func() map[string]any {
-				return map[string]any{"coil-input-1": valve.Key()}
 			}),
 			Entry("for a string with no task channel", func() map[string]any {
 				return map[string]any{"holding-register-input-1-string": flag.Key()}
