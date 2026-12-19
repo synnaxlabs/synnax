@@ -110,8 +110,10 @@ const handleIn = (name: keyof typeof Agitators.SIZED, key: string) => {
 };
 
 describe("Agitators", () => {
+  const grouped = Node.GROUPS.find((g) => g.key === "agitators")?.symbols ?? [];
+
   it("should list each agitator in its group, in the order of the board", () => {
-    expect(Agitators.GROUP.symbols).toEqual(ORDER);
+    expect(grouped).toEqual([...ORDER, "static_mixer"]);
     expect(Object.keys(Agitators.NAMES)).toEqual(ORDER);
   });
 
@@ -120,22 +122,15 @@ describe("Agitators", () => {
     expect(order.indexOf("agitators")).toBe(order.indexOf("exchangers") + 1);
   });
 
-  it("should leave only the static mixer in the process group", () => {
-    expect(Node.GROUPS.find((g) => g.key === "process")?.symbols).toEqual([
-      "static_mixer",
-    ]);
-  });
-
-  it("should name each agitator apart from the symbols of the other groups", () => {
-    const own = new Set(Agitators.GROUP.symbols);
+  it("should name each agitator apart from the other symbols of the full set", () => {
+    const own = new Set(grouped);
     const others = new Set(
-      Node.GROUPS.flatMap(({ symbols }) => symbols)
+      Node.SET_GROUPS.full
+        .flatMap(({ symbols }) => symbols)
         .filter((s) => !own.has(s))
         .map((s) => Node.builtinName(s)),
     );
-    expect(
-      Agitators.GROUP.symbols.filter((s) => others.has(Node.builtinName(s))),
-    ).toEqual([]);
+    expect(grouped.filter((s) => others.has(Node.builtinName(s)))).toEqual([]);
   });
 
   it.each([
