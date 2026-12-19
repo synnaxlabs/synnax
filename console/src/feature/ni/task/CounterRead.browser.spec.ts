@@ -22,6 +22,7 @@ import {
 } from "@/feature/ni/task/testutil";
 import {
   clickDeploy,
+  commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -475,5 +476,84 @@ describe("CounterRead disabled channels", () => {
     first.unmount();
     const second = await renderCounterRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
+  });
+});
+
+describe("CounterRead range units", () => {
+  const expectRangeUnits = (units: string) =>
+    waitFor(() => {
+      for (const label of ["Minimum value", "Maximum value"]) {
+        const input = screen.getByLabelText(label);
+        expect(
+          within(input.parentElement as HTMLElement).getByText(units),
+        ).toBeTruthy();
+      }
+    });
+
+  it.each([
+    ["ci_period", "s", {}],
+    ["ci_frequency", "ticks", { units: "Ticks" }],
+    ["ci_velocity_angular", "°/s", { units: "Degrees/s" }],
+    ["ci_duty_cycle", "Hz", {}],
+  ] as const)("should show a %s range in %s", async (type, units, overrides) => {
+    await renderCounterRead(
+      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits(units);
+  });
+
+  it("should follow the selected units", async () => {
+    await renderCounterRead(
+      createConfig([createChannel("ci_period", 0, { name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits("s");
+    await selectFromDropdown("Seconds", "Ticks");
+    await expectRangeUnits("ticks");
+  });
+
+  it("should convert a period range typed in another unit", async () => {
+    await renderCounterRead(
+      createConfig([createChannel("ci_period", 0, { name: "chan" })]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    const max = await screen.findByLabelText<HTMLInputElement>("Maximum value");
+    commitFieldInput(max, "50 ms");
+    await waitFor(() => expect(max.value).toBe("0.05"));
+  });
+
+  it("should show a scaled range in the scaled units", async () => {
+    const scale: NI.Task.Scale = {
+      type: "linear",
+      slope: 10,
+      yIntercept: 0,
+      preScaledUnits: "Hz",
+      scaledUnits: "rpm",
+    };
+    await renderCounterRead(
+      createConfig([
+        createChannel("ci_frequency", 0, { customScale: scale, name: "chan" }),
+      ]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits("rpm");
+  });
+
+  it("should keep a scaled duty cycle range in Hz", async () => {
+    const scale: NI.Task.Scale = {
+      type: "linear",
+      slope: 100,
+      yIntercept: 0,
+      preScaledUnits: "Hz",
+      scaledUnits: "%",
+    };
+    await renderCounterRead(
+      createConfig([
+        createChannel("ci_duty_cycle", 0, { customScale: scale, name: "chan" }),
+      ]),
+    );
+    fireEvent.click(await findChannelListItem("chan"));
+    await expectRangeUnits("Hz");
   });
 });
