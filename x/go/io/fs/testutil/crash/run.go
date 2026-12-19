@@ -112,12 +112,11 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			cfg.Profile == NewCorruption || cfg.Profile == RepeatedReadFaults,
 	}
 	r.pending = r.snapshot(0)
-	// An engine can start goroutines that panic off the goroutine of the caller once
-	// their ctx ends, so a check runs on a ctx that the end of ctx does not end. The
-	// run
-	// starts no check after ctx ends.
+	// A panic on the goroutine of the checker ends the process with no report, and an
+	// engine can panic once its ctx ends. So checks run on a ctx that does not end,
+	// and no check starts after ctx ends.
 	checkCtx := context.WithoutCancel(ctx)
-	endCheck := func() {
+	abortIfEnded := func() {
 		if ctx.Err() != nil {
 			r.abort(context.Cause(ctx))
 		}
@@ -125,7 +124,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	var checker sync.WaitGroup
 	checker.Go(func() {
 		for c := range r.checks {
-			endCheck()
+			abortIfEnded()
 			r.check(checkCtx, c.snapshot, c.attempts)
 			close(c.done)
 		}
@@ -137,7 +136,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		}()
 		r.work(workCtx, disk)
 	}()
-	endCheck()
+	abortIfEnded()
 	r.finish(checkCtx)
 	return r.outcome()
 }
