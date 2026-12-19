@@ -30,6 +30,9 @@ var _ = Describe("Delete intents", func() {
 		db   *cesium.DB
 		errs chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fsys, db, errs = nil, nil, nil })
+	})
 	// open opens db with no Run, since the specs close it themselves.
 	open := func(ctx SpecContext) {
 		GinkgoHelper()
@@ -178,6 +181,9 @@ var _ = Describe("Delete intents", func() {
 
 	Describe("Across a crash", func() {
 		var disk *fault.FS
+		BeforeEach(func() {
+			DeferCleanup(func() { disk = nil })
+		})
 		BeforeEach(func() { disk = MustSucceed(fault.New(fault.Config{})) })
 		openOn := func(ctx SpecContext, fsys fs.FS) *cesium.DB {
 			GinkgoHelper()

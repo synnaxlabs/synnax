@@ -41,6 +41,9 @@ var _ = Describe(
 					runErr    error
 					idx, data cesium.ChannelKey
 				)
+				BeforeEach(func() {
+					DeferCleanup(func() { base, db, ran = nil, nil, nil })
+				})
 				open := func(ctx context.Context) {
 					GinkgoHelper()
 					db = MustSucceed(cesium.Open(

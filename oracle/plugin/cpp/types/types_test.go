@@ -3156,7 +3156,9 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Transition struct { target Target }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "types.gen.h").
+			content := ExpectContent(resp, "types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.
 				ToContain(
 					"using proto_type = ::arc::ir::pb::TargetExitPayload;",
 					"static std::pair<StepTarget, x::errors::Error> "+
@@ -3165,7 +3167,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 						"to_proto(const Target& value);",
 					"std::pair<Target, x::errors::Error> "+
 						"target_from_proto(const ::arc::ir::pb::Target& pb);",
-					`#include "arc/go/ir/pb/ir.pb.h"`,
+					"namespace arc::ir::pb {\n"+
+						"class Target;\n"+
+						"class TargetExitPayload;\n"+
+						"class TargetStepPayload;\n"+
+						"class Transition;\n"+
+						"}\n\nnamespace arc::ir {",
 				)
 		},
 	)
@@ -3193,9 +3200,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Graph struct { node Node }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "ir/types.gen.h").ToContain(
+			content := ExpectContent(resp, "ir/types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.ToContain(
 				"using proto_type = ::service::hw::pb::Valve;",
-				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
+				"namespace service::hw::pb {\nclass Valve;\n}",
+				"namespace arc::ir::pb {\nclass Graph;\nclass Node;\n}",
 			)
 		},
 	)
