@@ -337,7 +337,9 @@ var _ = Describe("Power loss", func() {
 	It("Should leave no file of an uncommitted conversion once the undo that a power "+
 		"loss cut short runs again", func(ctx SpecContext) {
 		base := MustSucceed(fault.New(fault.Config{}))
-		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(base, "0.62.0")))
+		old := diskConfig(base, "0.62.0")
+		old.PointerLogEnabled = new(false)
+		l := MustSucceed(storage.OpenLayer(ctx, old))
 		stop := GoRun(ctx, l.Run)
 		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
@@ -369,7 +371,9 @@ var _ = Describe("Power loss", func() {
 						)),
 					)
 				}
-				l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.62.0")))
+				old := diskConfig(disk, "0.62.0")
+				old.PointerLogEnabled = new(false)
+				l := MustSucceed(storage.OpenLayer(ctx, old))
 				Expect(samplesOf(ctx, l)).To(Equal(before))
 				Expect(l.Close(ctx)).To(Succeed())
 			},
