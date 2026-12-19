@@ -427,6 +427,14 @@ public:
 
     /// @brief the opens that failed as an overlap of held frames.
     std::atomic<size_t> overlapped_opens = 0;
+    /// @brief the config of each check that a held search opened, in order.
+    std::vector<synnax::framer::WriterConfig> check_configs;
+
+    /// @returns the config of each check that a held search opened, in order.
+    std::vector<synnax::framer::WriterConfig> checks() {
+        std::lock_guard lock(this->mu);
+        return this->check_configs;
+    }
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -459,6 +467,7 @@ public:
             this->failed_opens++;
             return {nullptr, this->loss};
         }
+        if (check) this->check_configs.push_back(config);
         if (this->fail_checks &&
             config.authorities == std::vector<x::control::Authority>{0})
             return {nullptr, freighter::UNREACHABLE};
@@ -5518,6 +5527,41 @@ TEST_F(ForwarderSpoolTest, RetriesTheSearchPastHeldFramesWhenASearchOpenFails) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{3, 4, 5, 6, 7}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should open each check of a held search with the time groups of its task
+/// and the index of each group among the keys.
+TEST_F(ForwarderSpoolTest, OpensTheChecksOfAHeldSearchWithTheIndexOfEachGroup) {
+    auto header = task_header();
+    header.time_groups = {{1}};
+    write_segment(*this->spool, header, 8);
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1, 2}, stamp(2));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .time_groups = {{1}}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(header),
+         .channel_indexes = [] {
+             return std::unordered_map<std::uint32_t, std::uint32_t>{{1, 11}};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(8)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 9);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{3, 4, 5, 6, 7}));
+    const auto checks = server->checks();
+    ASSERT_FALSE(checks.empty());
+    for (const auto &config: checks) {
+        EXPECT_EQ(config.channels, (std::vector<synnax::channel::Key>{1, 11}));
+        EXPECT_EQ(
+            config.time_groups,
+            (std::vector<std::vector<synnax::channel::Key>>{{1}})
+        );
+        EXPECT_EQ(config.authorities, (std::vector<x::control::Authority>{0}));
+    }
 }
 
 /// @brief it should end a search open that the Core does not answer at the drain

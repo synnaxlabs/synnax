@@ -511,7 +511,7 @@ TEST(TestCommonReadTask, testGenerateIndexDataMultipleIndices) {
 
 /// @brief it should time each task that shares a frame at its own rate, and write the
 /// same stamps to each index channel of a task.
-TEST(TestSampleClock, TimesEachTaskAtItsOwnRate) {
+TEST(TestSampleClock, testTimesEachTaskAtItsOwnRate) {
     const auto slow_now = x::telem::SECOND * 3;
     const auto fast_now = x::telem::SECOND * 8;
     HardwareTimedSampleClock slow(config(slow_now));
@@ -603,7 +603,7 @@ std::vector<std::int64_t> stamps_of(const x::telem::Series &s) {
 
 /// @brief it should add the time of a group as evenly spaced timestamps when the frame
 /// holds none for the group.
-TEST(TestSampleClock, EmplaceGroupTimeAddsTheTimeOfAGroup) {
+TEST(TestSampleClock, testEmplaceGroupTimeAddsTheTimeOfAGroup) {
     x::telem::Frame fr;
     emplace_group_time(fr, 2, x::telem::Timestamp(1000), x::telem::Timestamp(4000), 3);
     ASSERT_NE(fr.times, nullptr);
@@ -619,7 +619,7 @@ TEST(TestSampleClock, EmplaceGroupTimeAddsTheTimeOfAGroup) {
 
 /// @brief it should write the time of a group into the buffer the frame holds for it,
 /// and leave the times of other groups alone.
-TEST(TestSampleClock, EmplaceGroupTimeReusesTheBufferOfTheGroup) {
+TEST(TestSampleClock, testEmplaceGroupTimeReusesTheBufferOfTheGroup) {
     x::telem::Frame fr;
     initialize_frame(fr, read_channels({1}), 2, 4);
     const auto *buffer = fr.times->at(1).series.data();
@@ -637,7 +637,7 @@ TEST(TestSampleClock, EmplaceGroupTimeReusesTheBufferOfTheGroup) {
 }
 
 /// @brief it should replace the time of a group whose buffer has no room for the read.
-TEST(TestSampleClock, EmplaceGroupTimeGrowsATimeWithNoRoom) {
+TEST(TestSampleClock, testEmplaceGroupTimeGrowsATimeWithNoRoom) {
     x::telem::Frame fr;
     initialize_frame(fr, read_channels({1}), 1, 2);
     emplace_group_time(fr, 0, x::telem::Timestamp(0), x::telem::Timestamp(400), 4);
@@ -650,7 +650,7 @@ TEST(TestSampleClock, EmplaceGroupTimeGrowsATimeWithNoRoom) {
 
 /// @brief it should make a series for each channel and a time for each group, by
 /// position, and keep them on a later call.
-TEST(TestSampleClock, InitializeFrameMakesATimePerGroup) {
+TEST(TestSampleClock, testInitializeFrameMakesATimePerGroup) {
     x::telem::Frame fr;
     const auto channels = read_channels({1, 2});
     initialize_frame(fr, channels, 2, 5);
