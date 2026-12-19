@@ -338,6 +338,17 @@ TEST_F(ArgsTest, TestSingleLetterFlags) {
     cleanup(argc, argv);
 }
 
+/// @brief it should read the value of an argument given as -name=value, which flag
+/// reports as present.
+TEST_F(ArgsTest, TestSingleDashEquals) {
+    parser = Parser(std::vector<std::string>{"program", "-port=9090", "-f=file.txt"});
+    ASSERT_TRUE(parser.flag("port"));
+    ASSERT_EQ(parser.field<int>("port"), 9090);
+    ASSERT_EQ(parser.field<std::string>("-f"), "file.txt");
+    ASSERT_EQ(parser.field<std::string>("f", "default"), "file.txt");
+    ASSERT_NIL(parser.error());
+}
+
 /// @brief it should handle null pointer arguments gracefully.
 TEST_F(ArgsTest, TestNullPointerHandling) {
     parser = Parser(0, nullptr);

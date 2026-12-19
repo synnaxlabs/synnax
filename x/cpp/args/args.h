@@ -106,8 +106,9 @@ class Parser {
             const std::string &arg = this->argv[i];
             for (const auto &name: {names...}) {
                 auto norm = normalize_arg_name(name);
-                std::string prefix = norm.double_dash + "=";
-                if (arg.starts_with(prefix)) {
+                if (arg.starts_with(norm.double_dash + "=") ||
+                    (!arg.starts_with("--") &&
+                     arg.starts_with(norm.single_dash + "="))) {
                     last_found = {arg.substr(arg.find('=') + 1), true};
                     continue;
                 }
