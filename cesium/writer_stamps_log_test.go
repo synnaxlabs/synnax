@@ -2322,15 +2322,11 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				))
 				Expect(skipped).To(Equal(held))
 				Expect(written.Get(idx).Series).To(HaveLen(1))
-				report := []types.GomegaMatcher{
+				Expect(reports).To(Receive(SatisfyAll(
 					MatchError(cesium.ErrSamplesDropped),
 					MatchError(ContainSubstring("channel <%d>: count 1:", a)),
 					MatchError(ContainSubstring("channel <%d>: count 1:", b)),
-				}
-				if held {
-					report[2] = Not(MatchError(ContainSubstring("channel <%d>:", b)))
-				}
-				Expect(reports).To(Receive(SatisfyAll(report...)))
+				)))
 				Expect(reports).ToNot(Receive())
 				Expect(MustSucceed2(w.Commit(ctx, nil))).
 					To(Equal(20*telem.SecondTS + 1))
