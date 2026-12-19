@@ -147,6 +147,7 @@ var _ = Describe("Purge", func() {
 			ContainSubstring("run synnax purge <channel>"),
 		))
 		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 		Expect(MustSucceed(run())).
 			To(Equal("No channel holds data without a channel record.\n"))
 	})
