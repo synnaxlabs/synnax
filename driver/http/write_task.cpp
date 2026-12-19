@@ -199,12 +199,14 @@ common::Warning WriteTaskSink::held_warning() {
         } else if (e.retry)
             waiting.push_back(common::error_sentence(e.retry->err));
     std::vector<std::string> description;
+    std::string message = "Retrying command";
     if (!dropped.empty()) {
         std::vector<std::string> names;
         names.reserve(channels.size());
         for (const auto channel: channels)
             names.push_back(this->command_name(channel).value());
         const std::string commands = names.size() == 1 ? "command" : "commands";
+        message = "Dropped " + commands;
         description.push_back(
             x::strings::join(dropped, " ") + " The task stopped sending the last " +
             commands + " on " + x::strings::join(names, ", ") +
@@ -219,7 +221,7 @@ common::Warning WriteTaskSink::held_warning() {
         );
     if (description.empty()) return {};
     return {
-        .message = dropped.empty() ? "Retrying command" : "Dropped command",
+        .message = std::move(message),
         .description = x::strings::join(description, " "),
     };
 }

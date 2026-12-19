@@ -531,6 +531,29 @@ TEST(Writer, RestoreFields) {
     );
 }
 
+/// @brief it should leave out of the sent fields a command that no payload has held,
+/// and give the fields that the last payload held once one holds it.
+TEST(Writer, SentFieldsLeaveOutWaitingCommand) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    EXPECT_EQ(w.fields()[0].at<double>(0), 1.0);
+    EXPECT_EQ(w.sent_fields()[0].size(), 0U);
+    auto before = w.fields();
+    w.restore(w.sent_fields());
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    w.restore(std::move(before));
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+    const auto fields = w.sent_fields();
+    EXPECT_EQ(fields[0].at<double>(0), 1.0);
+    EXPECT_EQ(fields[1].at<double>(0), 5.0);
+}
+
 /// @brief it should tell a frame with a channel of its fields from one with none.
 TEST(Writer, BindsItsChannels) {
     const auto w = ASSERT_NIL_P(setpoints().create());

@@ -1919,7 +1919,7 @@ TEST(HTTPWriteTask, DropsEachCommandOfFirstMessage) {
     EXPECT_EQ(t.warning(), "");
     t.pump(5);
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
-    t.await_warning("Dropped command");
+    t.await_warning("Dropped commands");
     EXPECT_TRUE(t.sink->held_warning().description.ends_with(
         " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
         "the device and whether it ran the commands, then send the commands again if "
@@ -1929,7 +1929,7 @@ TEST(HTTPWriteTask, DropsEachCommandOfFirstMessage) {
     const auto sent = t.bodies().size();
     t.pump(6);
     EXPECT_EQ(t.bodies().size(), sent);
-    EXPECT_EQ(t.warning(), "Dropped command");
+    EXPECT_EQ(t.warning(), "Dropped commands");
     t.heater(2);
     EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
     EXPECT_EQ(t.warning(), "");
@@ -1963,7 +1963,7 @@ TEST(HTTPWriteTask, DropsEachCommandThatDeviceMayHaveRun) {
     t.pump(6);
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":6})");
     const auto held = t.sink->held_warning();
-    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_EQ(held.message, "Dropped commands");
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
     EXPECT_TRUE(held.description.ends_with(
         " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
