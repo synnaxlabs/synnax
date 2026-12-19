@@ -28,6 +28,10 @@ import (
 // next log.
 var ErrDiskFull = errors.New("disk full")
 
+// ErrWriteFailed marks the error that OnFailed gets when a switch fails to write its
+// head, so the last head stays and the next switch tries again.
+var ErrWriteFailed = errors.New("failed to write a head")
+
 // ErrCleanFailed marks the error that OnFailed gets when the clean after a head fails,
 // so heads, logs, and parts that no head needs can stay.
 var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
@@ -106,15 +110,22 @@ type Config struct {
 	// [OPTIONAL]
 	CacheSize int
 	// OnParted gets what a head holds once the cache names its parts: in New for the
-	// head of Parts, and on the step of the owner for the head of each switch, once it
-	// commits. It gets the tags of the records in the parts that the switch wrote
-	// (every part for Parts), and the parts that the switch dropped from both of the
-	// last two heads. The owner leaves the files of those parts in the root, and the
-	// cache names them, for the receiver to remove and Forget once no read may use
-	// them. It must return at once.
+	// head of Parts, whose generation is Live, and on the step of the owner for the
+	// head of each switch, once it commits. It gets the generation of the head, the
+	// tags of the records in the parts that the switch wrote (every part for Parts),
+	// the part range of each key, the parts of the head, and the parts that the switch
+	// dropped from both of the last two heads. The owner leaves the files of those
+	// parts in the root, and the cache names them, for the receiver to remove and
+	// Forget once no read may use them. It must return at once.
 	//
 	// [OPTIONAL]
-	OnParted func(tags []state.Tag, dropped []uint64)
+	OnParted func(
+		generation uint64,
+		tags []state.Tag,
+		ranges []state.PartRange,
+		parts []state.Part,
+		dropped []uint64,
+	)
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -192,9 +203,10 @@ func New(cfg Config) (*Owner, error) {
 		o.cfg.CacheSize = defaultCacheSize
 	}
 	o.cache = newCache(cfg.FS, cfg.DB, o.cfg.CacheSize)
-	o.cache.name(o.index.refs())
+	parts := o.index.Parts()
+	o.cache.name(o.index.refs(), parts)
 	if tags := o.index.tags(); len(tags) > 0 && o.cfg.OnParted != nil {
-		o.cfg.OnParted(tags, nil)
+		o.cfg.OnParted(o.cfg.Live, tags, o.index.liveRanges(), parts, nil)
 	}
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
@@ -315,6 +327,12 @@ func (o *Owner) run() {
 
 const writeFailed = "failed to write the head of log %d"
 
+// writeError marks err, the error of the switch that writes the head of generation,
+// with ErrWriteFailed.
+func writeError(err error, generation uint64) error {
+	return errors.Mark(errors.Wrapf(err, writeFailed, generation), ErrWriteFailed)
+}
+
 // cleanFailed marks err, the error of the clean after the head of generation, with
 // ErrCleanFailed.
 func cleanFailed(err error, generation uint64) error {
@@ -365,14 +383,14 @@ func (o *Owner) write(h head) error {
 	if !o.listed {
 		if err := o.cleanLive(); err != nil {
 			if !o.listed {
-				return errors.Wrapf(err, writeFailed, h.generation)
+				return writeError(err, h.generation)
 			}
 			o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
 		}
 	}
 	pl, err := o.plan(h.snapshot)
 	if err != nil {
-		return errors.Wrapf(err, writeFailed, h.generation)
+		return writeError(err, h.generation)
 	}
 	// The identities of a failed attempt stay used: its parts may stay on disk.
 	defer func() { o.index.limit = max(o.index.limit, pl.index.limit) }()
@@ -380,21 +398,22 @@ func (o *Owner) write(h head) error {
 	for _, w := range pl.writes {
 		p, err := writePart(o.cfg.FS, o.cfg.DB, w.id, h.generation, w.channels)
 		if err != nil {
-			return errors.Wrapf(o.undo(written, err), writeFailed, h.generation)
+			return writeError(o.undo(written, err), h.generation)
 		}
 		written = append(written, w.id)
 		pl.index.parts = append(pl.index.parts, index(p, w.channels))
 	}
-	refs := pl.index.refs()
+	refs, ranges := pl.index.refs(), pl.index.rangesAfter(o.index)
+	pl.index.ranges = ranges
 	s := *h.snapshot
 	s.Limits.Parts = pl.index.limit
-	b := encodeHead(o.cfg.DB, h.generation, &s, pl.head, refs)
+	b := encodeHead(o.cfg.DB, h.generation, &s, withRanges(pl.head, ranges), refs)
 	if gone, err := writeFile(o.cfg.FS, Name(h.generation), b); err != nil {
 		// A head that may stay names the parts.
 		if gone {
 			err = o.undo(written, err)
 		}
-		return errors.Wrapf(err, writeFailed, h.generation)
+		return writeError(err, h.generation)
 	}
 	parts, kept, cleanErr := cleanHeads(o.cfg.FS, h.generation)
 	if kept == nil {
@@ -410,9 +429,10 @@ func (o *Owner) write(h head) error {
 		Slice()
 	slices.Sort(dropped)
 	o.older, o.index = live.Add(kept.Slice()...), pl.index
-	o.cache.name(refs)
+	named := pl.index.Parts()
+	o.cache.name(refs, named)
 	if o.cfg.OnParted != nil {
-		o.cfg.OnParted(pl.tags(), dropped)
+		o.cfg.OnParted(h.generation, pl.tags(), ranges, named, dropped)
 	}
 	if cleanErr != nil {
 		return cleanFailed(cleanErr, h.generation)

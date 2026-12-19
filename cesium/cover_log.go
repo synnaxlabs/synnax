@@ -139,7 +139,7 @@ func (e *engine) free() freed {
 	}
 	e.cover.dead = waiting
 	e.cover.parts = slices.DeleteFunc(e.cover.parts, func(p retired) bool {
-		if e.cover.heldParts[p.id] > 0 || !e.cover.unread(p.count) {
+		if !e.cover.unread(p.count) {
 			return false
 		}
 		e.ckpt.Cache().Forget(p.id)
@@ -175,12 +175,11 @@ type cover struct {
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
 	advanced chan struct{}
-	// reads holds the publish counts that reads registered, in rising order. held
-	// counts the reads that froze each segment, and heldParts the frozen segments whose
-	// records each part holds.
-	reads     []readCount
-	held      map[uint64]int
-	heldParts map[uint64]int
+	// reads holds the publish counts that reads registered, in rising order, and held
+	// counts the reads that froze each segment. A frozen key holds no part: the load
+	// that froze it read the records of its parts.
+	reads []readCount
+	held  map[uint64]int
 	// unlinking counts the unlinks of each key that have not ended: its segments that
 	// free took, and the removal of its directory. unlinked is closed and replaced each
 	// time an unlink ends.
@@ -204,7 +203,6 @@ func newCover() cover {
 	return cover{
 		advanced:  make(chan struct{}),
 		held:      map[uint64]int{},
-		heldParts: map[uint64]int{},
 		unlinking: map[ChannelKey]int{},
 		unlinked:  make(chan struct{}),
 		dropped:   make(set.Set[ChannelKey]),
@@ -243,32 +241,23 @@ func (c *cover) waitAll() {
 	}
 }
 
-// hold keeps the files of the segments of ch, a Channel that a read froze, and of the
-// parts that hold their records, until unhold.
+// hold keeps the files of the segments of ch, a Channel that a read froze, until
+// unhold.
 func (e *engine) hold(ch *state.Channel) {
 	e.cover.Lock()
 	defer e.cover.Unlock()
 	for seg := range ch.All() {
 		e.cover.held[seg.ID]++
-		if seg.Part != 0 {
-			e.cover.heldParts[seg.Part]++
-		}
 	}
 }
 
-// unhold drops a hold of the segments of ch and of their parts, and unlinks on the
-// executor each file that free takes after it.
+// unhold drops a hold of the segments of ch, and unlinks on the executor each file that
+// free takes after it.
 func (e *engine) unhold(ch *state.Channel) {
 	e.cover.Lock()
 	for seg := range ch.All() {
 		if e.cover.held[seg.ID]--; e.cover.held[seg.ID] == 0 {
 			delete(e.cover.held, seg.ID)
-		}
-		if seg.Part == 0 {
-			continue
-		}
-		if e.cover.heldParts[seg.Part]--; e.cover.heldParts[seg.Part] == 0 {
-			delete(e.cover.heldParts, seg.Part)
 		}
 	}
 	free := e.free()

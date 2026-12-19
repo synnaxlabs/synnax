@@ -40,9 +40,9 @@ var _ = Describe("Part tags", func() {
 		return MustBeOk(s.Channel(6).At(0))
 	}
 
-	// parted hands tags to s as the tags of a head.
+	// parted hands tags to s as the tags of the head of generation 1.
 	parted := func(tags ...state.Tag) error {
-		return s.Parted(tags, func(uint64) {})
+		return s.Parted(1, tags, nil, nil, func(uint64) {})
 	}
 
 	It("Should tag a sealed segment whose record its part holds", func() {
@@ -50,13 +50,14 @@ var _ = Describe("Part tags", func() {
 		tags := []state.Tag{{Part: 7, Segment: segment()}}
 		initial := s.Count()
 		var published uint64
-		Expect(s.Parted(tags, func(count uint64) { published = count })).To(Succeed())
+		Expect(s.Parted(1, tags, nil, nil, func(count uint64) {
+			published = count
+		})).To(Succeed())
 		Expect(segment().Part).To(Equal(uint64(7)))
 		Expect(published).To(Equal(s.Count()))
 		Expect(published).To(BeNumerically(">", initial))
 		Expect(MustBeOk(before.At(0)).Segment.Part).To(BeZero())
 		Expect(rangeOf().Segment.Part).To(Equal(uint64(7)))
-		Expect(rangeOf().Index).To(BeZero())
 	})
 
 	It("Should clear the tag of a segment whose record differs from its part's",
@@ -99,14 +100,34 @@ var _ = Describe("Part tags", func() {
 			pointer(1, 2, 30, 30, 8, 4, 1),
 		}))
 	})
+})
 
-	It("Should give the position of each pointer in its segment", func() {
-		Expect(s.Durable(11, []log.Record{&log.Tombstone{
-			Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
-		}})).To(Succeed())
-		MustSucceed(s.Snapshot())
-		ch := s.Channel(6)
-		Expect(MustBeOk(ch.At(0)).Index).To(Equal(0))
-		Expect(MustBeOk(ch.At(1)).Index).To(Equal(1))
+var _ = Describe("WithRecords", func() {
+	It("Should take the records in place of the tagged segments, and keep the cuts, "+
+		"range, parts, and kills", func() {
+		tagged := state.Segment{
+			ID: 2, Clock: 5, Version: 1, DataType: 7, Sealed: true, Length: 24,
+			TailCRC: 1, Part: 7,
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 24, 3)),
+		}
+		untagged := state.Segment{
+			ID: 4, Clock: 5, Version: 1, DataType: 7, Length: 16, TailCRC: 2,
+			Pointers: state.NewPointers(pointer(2, 0, 40, 50, 0, 16, 2)),
+		}
+		ch := state.NewChannel(6, tagged, untagged)
+		ch.Cuts, ch.Oldest, ch.Newest = 2, 7, 7
+		ch.Parts = []state.Part{{ID: 7}}
+		ch.Kills = []state.Kill{{Key: 6, Segment: 9, Generation: 3}}
+		record := tagged
+		record.Part = 0
+		read := ch.WithRecords([]state.Segment{record})
+		Expect(segments(read)).To(Equal([]state.Segment{record, untagged}))
+		Expect(MustBeOk(read.At(0)).Segment.Part).To(BeZero())
+		Expect(read.Cuts).To(Equal(uint64(2)))
+		Expect(read.Oldest).To(Equal(uint64(7)))
+		Expect(read.Newest).To(Equal(uint64(7)))
+		Expect(read.Parts).To(Equal(ch.Parts))
+		Expect(read.Kills).To(Equal(ch.Kills))
+		Expect(segments(ch)).To(Equal([]state.Segment{tagged, untagged}))
 	})
 })

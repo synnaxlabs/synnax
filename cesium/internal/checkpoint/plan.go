@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 )
 
 // plan is what a switch writes: the parts that it keeps, the parts that it writes, and
@@ -32,28 +33,29 @@ type partWrite struct {
 	channels []channel
 }
 
-// plan diffs s, the whole state at a switch, against the index of the last head. A part
-// record that s no longer holds, or whose segment is a candidate of a rewrite, is dead.
-// A part with half its records dead, or with a record whose segment s holds cut, is
-// written again under a new identity. Sealed segments that no part holds and that are
-// no candidates go to a new part once their records pass the part size. The head holds
-// the rest. Both s and each part keep their records in rising order of key, then
-// identity, so plan walks them side by side.
+// plan folds the kills of s, the state at a switch, into the dead marks of the parts of
+// the last head. A part with half its records dead is written again under a new
+// identity. A segment of
+// s whose record a part holds live stays there. Sealed segments that no part holds and
+// that are no candidates go to a new part once their records pass the part size. The
+// head holds the rest, with the part range of each key. Both s and each part keep their
+// records in rising order of key, then identity, so plan walks them side by side. It
+// returns the error of match.
 func (o *Owner) plan(s *state.Snapshot) (plan, error) {
 	pl := plan{index: &Index{limit: max(o.index.limit, s.Limits.Parts, 1)}}
 	f := flatten(s)
+	kills := latestKills(s.Kills)
 	for _, p := range o.index.parts {
 		p.Dead = slices.Clone(p.Dead)
-		at := f.match(&p)
-		dead, cut := p.deadCount(), false
-		for i, j := range at {
-			if j >= 0 && !sameSegment(f.segment(j), p.segs[i]) {
-				cut = true
-			}
+		p.fold(kills)
+		at, err := f.match(&p)
+		if err != nil {
+			return plan{}, err
 		}
+		dead := p.deadCount()
 		switch {
 		case dead == len(p.segs):
-		case cut || 2*dead >= len(p.segs):
+		case 2*dead >= len(p.segs):
 			pl.writes = append(pl.writes, partWrite{channels: f.channelsAt(at, p.keys)})
 			f.part(at)
 		default:
@@ -135,10 +137,12 @@ func (f *flat) segment(j int) state.Segment {
 	return f.channels[i].segs[j-f.first[i]]
 }
 
-// match returns the number of the segment of each record of p, or -1 for a dead record,
-// and kills each live record whose segment the state no longer holds or is a candidate
-// of a rewrite.
-func (f *flat) match(p *indexed) []int {
+// match returns the number of the segment of each live record of p, or -1 for a dead
+// record. A kill marks dead the record of each change to a sealed segment that a part
+// may hold, so the
+// state holds each live record as it is. It returns an error when the state lacks the
+// segment of a live record.
+func (f *flat) match(p *indexed) ([]int, error) {
 	at := make([]int, len(p.segs))
 	ci := 0
 	for i, seg := range p.segs {
@@ -149,19 +153,32 @@ func (f *flat) match(p *indexed) []int {
 		for ci < len(f.channels) && f.channels[ci].key < p.keys[i] {
 			ci++
 		}
-		if ci == len(f.channels) || f.channels[ci].key != p.keys[i] {
-			p.kill(i)
-			continue
+		var k int
+		ok := ci < len(f.channels) && f.channels[ci].key == p.keys[i]
+		if ok {
+			k, ok = slices.BinarySearchFunc(f.channels[ci].segs, seg.ID, compareID)
 		}
-		segs := f.channels[ci].segs
-		k, ok := slices.BinarySearchFunc(segs, seg.ID, compareID)
-		if !ok || f.isCandidate(f.first[ci]+k) {
-			p.kill(i)
-			continue
+		if !ok {
+			return nil, errors.Newf(
+				"part %d holds a live record of segment %d of key %d that the state "+
+					"does not hold",
+				p.ID,
+				seg.ID,
+				p.keys[i],
+			)
+		}
+		if invariants.Enabled && !sameSegment(f.channels[ci].segs[k], seg) {
+			panic(errors.Newf(
+				"checkpoint: part %d holds a live record of segment %d of key %d that "+
+					"the state does not hold as it is",
+				p.ID,
+				seg.ID,
+				p.keys[i],
+			))
 		}
 		at[i] = f.first[ci] + k
 	}
-	return at
+	return at, nil
 }
 
 func compareID(s state.Segment, id uint64) int { return cmp.Compare(s.ID, id) }
@@ -189,6 +206,28 @@ func (f *flat) channelsAt(at []int, keys []uint32) []channel {
 		c.segs = append(c.segs, f.segment(j))
 	}
 	return out
+}
+
+// withRanges returns head with the part range of each key of ranges. A key that only
+// parts hold gets a channel with no segment. Both are in rising order of key.
+func withRanges(head []channel, ranges []state.PartRange) []channel {
+	if len(ranges) == 0 {
+		return head
+	}
+	out := make([]channel, 0, len(head)+len(ranges))
+	i := 0
+	for _, r := range ranges {
+		for ; i < len(head) && head[i].key < r.Key; i++ {
+			out = append(out, head[i])
+		}
+		c := channel{key: r.Key, oldest: r.Oldest, newest: r.Newest}
+		if i < len(head) && head[i].key == r.Key {
+			c.segs = head[i].segs
+			i++
+		}
+		out = append(out, c)
+	}
+	return append(out, head[i:]...)
 }
 
 // keep returns the segments that no part holds, the partable ones alone when partable

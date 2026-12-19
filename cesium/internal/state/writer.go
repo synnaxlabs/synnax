@@ -1308,7 +1308,7 @@ type switchRequest struct{ generation uint64 }
 // a refused one: the new log can hold the Drop of the key first, and the Drop takes the
 // segments out.
 func (r *switchRequest) run(s *State) {
-	snap := s.core.snapshot()
+	snap := s.core.switchHead(r.generation)
 	var (
 		seals []log.Seal
 		kept  []*segEntry

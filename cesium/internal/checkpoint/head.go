@@ -14,6 +14,7 @@ package checkpoint
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"slices"
@@ -123,10 +124,14 @@ func encodeHead(
 }
 
 // channel is the key and the segment records of one channel of a checkpoint file, in
-// rising order of identity.
+// rising order of identity. first is the index of its first segment record in the file.
+// In a head, oldest and newest are the identities of the oldest and newest part that
+// hold live records of the key, or 0 when no part does.
 type channel struct {
-	key  uint32
-	segs []state.Segment
+	key            uint32
+	first          uint32
+	segs           []state.Segment
+	oldest, newest uint64
 }
 
 // fileChannels returns channels as the channels of a checkpoint file. Their segments
@@ -155,6 +160,7 @@ func stateChannels(channels []channel) []*state.Channel {
 	out := make([]*state.Channel, len(channels))
 	for i, c := range channels {
 		out[i] = state.NewChannel(c.key, c.segs...)
+		out[i].Oldest, out[i].Newest = c.oldest, c.newest
 	}
 	return out
 }
@@ -197,7 +203,7 @@ func (f *format) encodeBody(db uint64, bd body) []byte {
 	l.place()
 	b := make([]byte, l.length)
 	putParts(b, &l, bd.parts)
-	putChannels(b, &l, bd.channels)
+	putChannels(b, &l, bd.channels, bd.parts)
 	putUint32s(b[l.offsets[sectionClocks]:], clocks)
 	putUint32s(b[l.offsets[sectionIntent]:], bd.intents)
 	for i, kind := range f.sections {
@@ -252,13 +258,20 @@ func putParts(b []byte, l *layout, parts []part) {
 	}
 }
 
-func putChannels(b []byte, l *layout, channels []channel) {
+func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 	cAt, sAt := l.offsets[sectionChans], l.offsets[sectionSegs]
 	pAt := l.offsets[sectionPtrs]
 	var segs, ptrs uint32
 	for _, c := range channels {
 		if l.f.kind == kindHead {
-			putLE32(b[cAt:], c.key, segs, 0, noPart, noPart)
+			putLE32(
+				b[cAt:],
+				c.key,
+				segs,
+				0,
+				partIndex(parts, c.oldest),
+				partIndex(parts, c.newest),
+			)
 		} else {
 			putLE32(b[cAt:], c.key, segs)
 		}
@@ -285,6 +298,22 @@ func putChannels(b []byte, l *layout, channels []channel) {
 		}
 	}
 }
+
+// partIndex returns the index in parts of the part of identity id, or noPart for 0.
+// parts are in rising order of identity, and must hold id.
+func partIndex(parts []part, id uint64) uint32 {
+	if id == 0 {
+		return noPart
+	}
+	i, found := slices.BinarySearchFunc(parts, id, compareParts)
+	if !found {
+		panic(errors.Newf("checkpoint: a channel names part %d, which the head does "+
+			"not", id))
+	}
+	return uint32(i)
+}
+
+func compareParts(p part, id uint64) int { return cmp.Compare(p.ID, id) }
 
 func (f *format) putSector(b []byte, l *layout, db uint64, bd body) {
 	h := b[:sectorSize]

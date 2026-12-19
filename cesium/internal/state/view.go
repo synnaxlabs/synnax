@@ -131,7 +131,18 @@ type keyEntry struct {
 	visSpan, durSpan span
 	// cuts is the Cuts of the next Channel that the owner publishes.
 	cuts uint64
+	// oldest and newest are the part range of the key in parts, the parts of the last
+	// head, which published Channels share.
+	oldest, newest uint64
+	parts          []Part
+	// kills are the kills of segments of the key that no head holds as dead marks yet.
+	// Published Channels share the array, so a change other than an append makes a new
+	// one.
+	kills []Kill
 }
+
+// kill adds k to the kills of c.
+func (c *keyEntry) kill(k Kill) { c.kills = append(c.kills, k) }
 
 // pubCount counts the publishes of the owner, for a reader that loads more than one
 // Channel: it is odd while a request of the owner publishes, and grows by two with each
@@ -421,6 +432,10 @@ func (c *keyEntry) publish() {
 	ch := &Channel{
 		Key:    c.key,
 		Cuts:   c.cuts,
+		Oldest: c.oldest,
+		Newest: c.newest,
+		Parts:  c.parts,
+		Kills:  slices.Clip(c.kills),
 		sealed: c.sealed,
 		order:  c.order,
 		clocks: c.clocks,

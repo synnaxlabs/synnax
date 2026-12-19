@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -444,6 +445,24 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			open(ctx)
 		})
 
+	It("Should log a failed sync of the header of the next log at a switch once",
+		func(ctx SpecContext) {
+			faults.headerSyncs.Store(true)
+			var err error
+			for s := telem.TimeStamp(10); err == nil && s < 100_000; s += 10 {
+				err = write(ctx, s, s+1)
+			}
+			Expect(err).To(SatisfyAll(
+				MatchError(errSyncFault),
+				MatchError(cesium.ErrLogSyncFailed),
+			))
+			Expect(faults.headerSyncs.Load()).To(BeFalse())
+			Expect(write(ctx, 200_000, 200_001)).To(MatchError(errSyncFault))
+			Expect(failedSyncs()).To(Equal(1))
+			Expect(shut(ctx)).To(MatchError(errSyncFault))
+			open(ctx)
+		})
+
 	It("Should log a failed close of the old log at a switch once", func(
 		ctx SpecContext,
 	) {
@@ -691,11 +710,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 // each Sync of a segment file, before its fault, while it holds an armed syncHold.
 // logHold does the same for the first log file. channelHold holds each Remove of a
 // channel file the same way. logCloses fails the next Close of the first log file, then
-// clears itself.
+// clears itself. headerSyncs fails the next Sync of a header that a log file opened
+// without O_CREATE wrote, as at a switch, then clears itself.
 type syncFaults struct {
 	dirs, logSyncs, markSyncs, segmentSyncs, headSyncs, lose atomic.Bool
 	segmentsFull, logFull, segmentRemoves, logRemoves        atomic.Bool
-	logCloses                                                atomic.Bool
+	logCloses, headerSyncs                                   atomic.Bool
 	synced                                                   atomic.Int64
 	segmentHold, logHold, channelHold                        atomic.Pointer[syncHold]
 }
@@ -747,6 +767,9 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 			sf.hold = &f.faults.logHold
 			sf.closes = &f.faults.logCloses
 		}
+		if flag&os.O_CREATE == 0 {
+			sf.headers = &f.faults.headerSyncs
+		}
 		return sf, nil
 	case strings.HasSuffix(name, ".seg"):
 		return &syncFaultFile{
@@ -777,15 +800,16 @@ func (f syncFaultFS) Remove(name string) error {
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. Each
 // Sync first waits for the syncHold of hold. A Close while closes is set fails once and
-// clears closes. lose, full, markSync, closes, and hold may be nil. With marks set, a
+// clears closes, and so does a Sync of a write at offset 0 while headers is set. lose,
+// full, markSync, closes, headers, and hold may be nil. With marks set, a
 // Sync of marks alone fails only while markSync is set: the log writes a mark after it
 // acks a frame, so a spec that sets sync after a write would otherwise fail the mark of
 // that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
-	sync, markSync, lose, full, closes *atomic.Bool
-	hold                               *atomic.Pointer[syncHold]
-	marks                              bool
+	sync, markSync, lose, full, closes, headers *atomic.Bool
+	hold                                        *atomic.Pointer[syncHold]
+	marks                                       bool
 	// unsynced holds the offsets and lengths of the writes since the last Sync.
 	unsynced [][2]int64
 }
@@ -804,6 +828,12 @@ func (f *syncFaultFile) Sync() error {
 		if h := f.hold.Load(); h != nil {
 			h.wait()
 		}
+	}
+	if f.headers != nil &&
+		slices.ContainsFunc(f.unsynced, func(w [2]int64) bool { return w[0] == 0 }) &&
+		f.headers.CompareAndSwap(true, false) {
+		f.unsynced = f.unsynced[:0]
+		return errSyncFault
 	}
 	fault := f.sync
 	if f.onlyMarks() {

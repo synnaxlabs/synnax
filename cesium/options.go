@@ -48,6 +48,8 @@ type options struct {
 	restartInterval time.Duration
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
+	// clearHandler receives the marker of each kind of fault that cleared.
+	clearHandler func(error)
 	// logFileSize is the size of each new log file of the pointer log layout.
 	logFileSize int64
 	// logDeleteReserve is the delete reserve of each log file of the pointer log
@@ -171,6 +173,9 @@ func mergeAndValidateOptions(o *options) error {
 			o.L.Error("cesium background error", zap.Error(err))
 		}
 	}
+	if o.clearHandler == nil {
+		o.clearHandler = func(error) {}
+	}
 	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
 	v.GreaterThanEq("part_size", o.partSize, 0)
@@ -243,6 +248,15 @@ func WithFileSizeCap(size telem.Size) Option {
 // error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
+}
+
+// WithClearHandler sets the handler of the faults of the error handler that cleared. It
+// gets the marker of the kind of fault: ErrCheckpointFailed when a log switch writes a
+// checkpoint after one failed, and at the first checkpoint after Open, since one may
+// have failed before it. Background routines call it, so it must not block or call into
+// the DB. Defaults to none.
+func WithClearHandler(h func(error)) Option {
+	return func(o *options) { o.clearHandler = h }
 }
 
 // WithLogFileSize sets the size of each new log file of the pointer log layout, a whole

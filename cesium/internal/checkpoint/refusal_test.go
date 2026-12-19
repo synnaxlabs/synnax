@@ -98,11 +98,20 @@ var headRefusals = []headRefusal{
 	{"a tombstone index", func(b []byte) []byte {
 		put32(b, at(b, 4, 0, 8), 1)
 		return b
-	}, place.ErrCorrupt, "names tombstones or parts"},
-	{"a part index", func(b []byte) []byte {
+	}, place.ErrCorrupt, "key 5 names tombstones"},
+	{"a newest part below the oldest", func(b []byte) []byte {
 		put32(b, at(b, 4, 2, 16), 0)
 		return b
-	}, place.ErrCorrupt, "names tombstones or parts"},
+	}, place.ErrCorrupt, "names parts 4294967295 to 0 of 0"},
+	{"a part range past the parts", func(b []byte) []byte {
+		put32(b, at(b, 4, 0, 12), 0)
+		put32(b, at(b, 4, 0, 16), 0)
+		return b
+	}, place.ErrCorrupt, "key 5 names parts 0 to 0 of 0"},
+	{"a channel record with no segment and no part", func(b []byte) []byte {
+		put32(b, at(b, 4, 1, 4), 0)
+		return b
+	}, place.ErrCorrupt, "key 5 has no segment record and no part"},
 	{"segment flag", func(b []byte) []byte {
 		b[at(b, 5, 2, 27)] = 2
 		return b

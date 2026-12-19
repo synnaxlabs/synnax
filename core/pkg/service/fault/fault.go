@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -31,16 +32,17 @@ import (
 // in place. The keys of a metadata, a torn, a missing file, a place, and a truncate
 // fault end in the key of the channel.
 const (
-	removeKey   = "storage_fault/remove"
-	cleanKey    = "storage_fault/clean"
-	deletesKey  = "storage_fault/deletes"
-	metadataKey = "storage_fault/metadata"
-	tornKey     = "storage_fault/torn"
-	missingKey  = "storage_fault/missing_file"
-	placeKey    = "storage_fault/place"
-	truncateKey = "storage_fault/truncate"
-	logSyncKey  = "storage_fault/log_sync"
-	otherKey    = "storage_fault/other"
+	removeKey     = "storage_fault/remove"
+	cleanKey      = "storage_fault/clean"
+	deletesKey    = "storage_fault/deletes"
+	metadataKey   = "storage_fault/metadata"
+	tornKey       = "storage_fault/torn"
+	missingKey    = "storage_fault/missing_file"
+	placeKey      = "storage_fault/place"
+	truncateKey   = "storage_fault/truncate"
+	logSyncKey    = "storage_fault/log_sync"
+	checkpointKey = "storage_fault/checkpoint"
+	otherKey      = "storage_fault/other"
 )
 
 // retryInterval is the wait before Run raises again the statuses of a pass whose write
@@ -55,16 +57,19 @@ type Config struct {
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
 // status for each kind of fault, and for each channel of a metadata, torn, missing
-// file, place, or truncate fault. A repeat updates its status in place. It logs each
-// error, and it raises the statuses once Bind gives it the status service. A Reporter
-// is safe for concurrent use.
+// file, place, or truncate fault. A repeat updates its status in place, and Clear
+// deletes the status of a fault that cleared. It logs each error, and it raises the
+// statuses once Bind gives it the status service. A Reporter is safe for concurrent
+// use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
 	mu   struct {
 		sync.Mutex
 		// pending holds the latest status of each key that Run has not raised.
-		pending  map[string]status.Status[any]
+		pending map[string]status.Status[any]
+		// cleared holds the keys of the statuses that Run has not deleted.
+		cleared  set.Set[string]
 		db       *gorp.DB
 		statuses *status.Service
 	}
@@ -74,6 +79,7 @@ type Reporter struct {
 func New(cfg Config) *Reporter {
 	r := &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
 	r.mu.pending = make(map[string]status.Status[any])
+	r.mu.cleared = make(set.Set[string])
 	return r
 }
 
@@ -84,6 +90,28 @@ func (r *Reporter) Handle(err error) {
 	st := build(err)
 	r.mu.Lock()
 	r.mu.pending[st.Key] = st
+	r.mu.cleared.Remove(st.Key)
+	r.mu.Unlock()
+	r.signal()
+}
+
+// Clear queues for Run the delete of the status of the kind of fault that marker names,
+// such as cesium.ErrCheckpointFailed, which cleared. It deletes nothing for a marker of
+// no known kind. It never blocks, so it can be the clear handler of the storage layer.
+func (r *Reporter) Clear(marker error) {
+	key := build(marker).Key
+	if key == otherKey {
+		r.ins.L.DPanic("cleared a storage fault of no known kind", zap.Error(marker))
+		return
+	}
+	// The clear at the first checkpoint of a start can come with no fault before it.
+	r.ins.L.Info(
+		"clearing the status of a storage fault, if one is raised",
+		zap.String("status", key),
+	)
+	r.mu.Lock()
+	delete(r.mu.pending, key)
+	r.mu.cleared.Add(key)
 	r.mu.Unlock()
 	r.signal()
 }
@@ -104,13 +132,14 @@ func (r *Reporter) signal() {
 	}
 }
 
-// Run raises the status of each queued error once r is bound, until ctx ends. Storage
-// reports a failed removal, a failed clean, damaged deletes, a skipped channel, a
-// failed place, and a failed truncation again at each open while they last, so in its
-// first pass after Bind, Run also deletes each status of those kinds that this start
-// did not report. A status of any other kind, such as torn domains or a missing file,
-// stays until a person deletes it. A pass whose write fails keeps its statuses and runs
-// again after retryInterval. It returns nil when ctx ends.
+// Run raises the status of each queued error and deletes each cleared status once r is
+// bound, until ctx ends. Storage reports a failed removal, a failed clean, damaged
+// deletes, a skipped channel, a failed place, and a failed truncation again at each
+// open while they last, so in its first pass after Bind, Run also deletes each status
+// of those kinds that this start did not report. A status of any other kind stays until
+// Clear, as for a failed checkpoint, or until a person deletes it, as for torn domains
+// or a missing file. A pass whose write fails keeps its work and runs again after
+// retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -126,9 +155,10 @@ func (r *Reporter) Run(ctx context.Context) error {
 		retry = nil
 		r.mu.Lock()
 		db, statuses := r.mu.db, r.mu.statuses
-		pending := r.mu.pending
+		pending, gone := r.mu.pending, r.mu.cleared
 		if statuses != nil {
 			r.mu.pending = make(map[string]status.Status[any], len(pending))
+			r.mu.cleared = make(set.Set[string])
 		}
 		r.mu.Unlock()
 		if statuses == nil {
@@ -138,6 +168,11 @@ func (r *Reporter) Run(ctx context.Context) error {
 			w := statuses.NewWriter(tx)
 			if !cleared {
 				if err := clearStale(ctx, tx, w, pending); err != nil {
+					return err
+				}
+			}
+			if len(gone) > 0 {
+				if err := w.Delete(ctx, gone.Slice()...); err != nil {
 					return err
 				}
 			}
@@ -152,7 +187,7 @@ func (r *Reporter) Run(ctx context.Context) error {
 				"failed to raise the statuses of storage faults",
 				zap.Error(err),
 			)
-			r.requeue(pending)
+			r.requeue(pending, gone)
 			retry = time.After(retryInterval)
 			continue
 		}
@@ -160,14 +195,23 @@ func (r *Reporter) Run(ctx context.Context) error {
 	}
 }
 
-// requeue puts the statuses of a pass whose write failed back for the next pass, under
-// any newer status of the same key.
-func (r *Reporter) requeue(pending map[string]status.Status[any]) {
+// requeue puts the statuses and the cleared keys of a pass whose write failed back for
+// the next pass, under any newer status or clear of the same key.
+func (r *Reporter) requeue(
+	pending map[string]status.Status[any],
+	cleared set.Set[string],
+) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key, st := range pending {
-		if _, newer := r.mu.pending[key]; !newer {
+		_, newer := r.mu.pending[key]
+		if !newer && !r.mu.cleared.Contains(key) {
 			r.mu.pending[key] = st
+		}
+	}
+	for key := range cleared {
+		if _, newer := r.mu.pending[key]; !newer {
+			r.mu.cleared.Add(key)
 		}
 	}
 }
@@ -219,6 +263,16 @@ func build(err error) status.Status[any] {
 		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
+	case errors.Is(err, cesium.ErrCheckpointFailed):
+		st.Key, st.Message = checkpointKey, "Checkpointing stopped"
+		st.Description = fmt.Sprintf(
+			"Storage failed to write a checkpoint of its log. Writes and reads go "+
+				"on, and the logs grow. Once the store holds 16 logs, the log stops "+
+				"switching, and writes fail when that last log fills. Check the free "+
+				"space and the health of the disk that holds the storage directory. "+
+				"A later checkpoint that succeeds clears this status. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrLogSyncFailed):
 		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
 		st.Description = fmt.Sprintf(

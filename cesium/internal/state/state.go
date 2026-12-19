@@ -33,6 +33,16 @@ type Pointer struct {
 	Samples uint32
 }
 
+// StartAfter returns the start of the time range of p when prev is the pointer before
+// it in time order: the stamp after prev when p goes on with the samples of prev, and
+// First otherwise.
+func (p Pointer) StartAfter(prev Pointer) telem.TimeStamp {
+	if prev.Alignment.AddSamples(prev.Samples) == p.Alignment {
+		return prev.Last + 1
+	}
+	return p.First
+}
+
 // Segment is a file of samples of one key, with one data type and one clock.
 type Segment struct {
 	// ID is the identity of the segment, from 1.
@@ -66,6 +76,15 @@ type Channel struct {
 	// the key: its Tombstones and the take backs of its samples. Only a Channel that
 	// the state publishes carries it.
 	Cuts uint64
+	// Oldest and Newest are the identities of the oldest and newest part of Parts that
+	// hold live records of the key, or 0 when no part does.
+	Oldest, Newest uint64
+	// Parts holds the parts of the head that Oldest and Newest name, in rising order of
+	// identity. Published Channels share it, and the caller must not change it.
+	Parts []Part
+	// Kills are the kills of segments of the key that no head holds as dead marks yet.
+	// The caller must not change them.
+	Kills []Kill
 	// sealed holds the sealed segments and open the others, each in rising order of
 	// identity. Published Channels share sealed.
 	sealed, open []Segment
@@ -105,6 +124,15 @@ func sortRefs(order []ref) {
 // identity.
 func NewChannel(key uint32, segs ...Segment) *Channel {
 	c := &Channel{Key: key}
+	var sealed, pointers int
+	for _, seg := range segs {
+		if seg.Sealed {
+			sealed++
+		}
+		pointers += seg.Pointers.Len()
+	}
+	c.sealed = slices.Grow(c.sealed, sealed)
+	c.order = slices.Grow(c.order, pointers)
 	for _, seg := range segs {
 		if seg.Sealed {
 			c.sealed = append(c.sealed, seg)
@@ -116,6 +144,24 @@ func NewChannel(key uint32, segs ...Segment) *Channel {
 	}
 	sortRefs(c.order)
 	return c
+}
+
+// WithRecords returns a Channel of the key of c with the segments of c that no part
+// holds and records, the live records that the parts of the range of c hold. It keeps
+// the Cuts, the range, and the Kills of c. The caller must not change records.
+func (c *Channel) WithRecords(records []Segment) *Channel {
+	segs := make([]Segment, 0, c.Len()+len(records))
+	for seg := range c.All() {
+		if seg.Part == 0 {
+			segs = append(segs, *seg)
+		}
+	}
+	segs = append(segs, records...)
+	slices.SortFunc(segs, func(a, b Segment) int { return cmp.Compare(a.ID, b.ID) })
+	out := NewChannel(c.Key, segs...)
+	out.Cuts, out.Kills = c.Cuts, c.Kills
+	out.Oldest, out.Newest, out.Parts = c.Oldest, c.Newest, c.Parts
+	return out
 }
 
 // addClock returns clocks with clock, in rising order. It returns clocks itself when
@@ -147,6 +193,15 @@ func (c *Channel) NewestClock() (uint32, bool) {
 // must not change them.
 func (c *Channel) Clocks() []uint32 { return c.clocks }
 
+// Last returns the last stamp in c, or telem.TimeStampMin when c holds no sample.
+func (c *Channel) Last() telem.TimeStamp {
+	if len(c.order) == 0 {
+		return telem.TimeStampMin
+	}
+	_, p := c.pointer(len(c.order) - 1)
+	return p.Last
+}
+
 // All returns the segments of c in rising order of identity. The caller must not change
 // them.
 func (c *Channel) All() iter.Seq[*Segment] {
@@ -166,6 +221,10 @@ func (c *Channel) All() iter.Seq[*Segment] {
 		}
 	}
 }
+
+// Sealed returns the sealed segments of c in rising order of identity. The caller must
+// not change them.
+func (c *Channel) Sealed() []Segment { return c.sealed }
 
 // Len returns how many segments c holds.
 func (c *Channel) Len() int { return len(c.sealed) + len(c.open) }
@@ -189,10 +248,7 @@ type Range struct {
 	// Segment holds Pointer. The caller must not change it.
 	Segment *Segment
 	Pointer Pointer
-	// Index is the position of Pointer in the pointers of Segment.
-	Index int
-	// Start is the start of the time range of Pointer: the stamp after the pointer
-	// before it when Pointer goes on with that pointer's samples, and First otherwise.
+	// Start is the start of the time range of Pointer, as Pointer.StartAfter gives it.
 	Start telem.TimeStamp
 }
 
@@ -211,11 +267,10 @@ func (c *Channel) At(i int) (Range, bool) {
 		return Range{}, false
 	}
 	seg, p := c.pointer(i)
-	r := Range{Segment: seg, Pointer: p, Index: int(c.order[i].ptr), Start: p.First}
+	r := Range{Segment: seg, Pointer: p, Start: p.First}
 	if i > 0 {
-		if _, prev := c.pointer(i - 1); prev.next() == p.Alignment {
-			r.Start = prev.Last + 1
-		}
+		_, prev := c.pointer(i - 1)
+		r.Start = p.StartAfter(prev)
 	}
 	return r, true
 }
@@ -227,7 +282,7 @@ func (p Pointer) next() telem.Alignment { return p.Alignment.AddSamples(p.Sample
 // SearchGE returns the position in time order of the first pointer of c whose Last is
 // at or after t, or the number of pointers of c when there is none.
 func (c *Channel) SearchGE(t telem.TimeStamp) int {
-	i := after(c.order, t)
+	i := c.After(t)
 	if i > 0 {
 		if _, p := c.pointer(i - 1); p.Last >= t {
 			return i - 1
@@ -239,15 +294,19 @@ func (c *Channel) SearchGE(t telem.TimeStamp) int {
 // SearchLE returns the position in time order of the last pointer of c whose time range
 // starts at or before t, or -1 when there is none.
 func (c *Channel) SearchLE(t telem.TimeStamp) int {
-	i := after(c.order, t)
+	i := c.After(t)
 	if r, ok := c.At(i); ok && r.Start <= t {
 		return i
 	}
 	return i - 1
 }
 
-// after returns the position in order, which is in time order, of the first pointer
-// whose First is after t.
+// After returns the position in time order of the first pointer of c whose First is
+// after t, or the number of pointers of c when there is none.
+func (c *Channel) After(t telem.TimeStamp) int {
+	return after(c.order, t)
+}
+
 func after(order []ref, t telem.TimeStamp) int {
 	i, found := slices.BinarySearchFunc(order, t, byFirst)
 	if found {
@@ -278,6 +337,32 @@ func (c *Channel) segment(id uint64) *Segment {
 	return &c.sealed[i]
 }
 
+// Kill marks dead the record of a segment of Key, or of every segment of Key when All
+// is set, in each part that the switch of Generation or an older one wrote. The state
+// adds a kill when a cut, a Replace, or a Drop changes a sealed segment that a part may
+// hold.
+type Kill struct {
+	Key     uint32
+	All     bool
+	Segment uint64
+	// Generation is the generation of the log that holds the record of the change.
+	Generation uint64
+}
+
+// PartRange names the oldest and newest part that hold live records of Key.
+type PartRange struct {
+	Key            uint32
+	Oldest, Newest uint64
+}
+
+// Part is a part that a head names, with the dead marks of its records in that head.
+type Part struct {
+	// ID is the identity of the part.
+	ID uint64
+	// Dead is the bitmap of the dead records of the part, or nil when none is.
+	Dead []byte
+}
+
 // Limits are the values below which the database gives out identities and numbers.
 type Limits struct {
 	// Segments is the segment identity limit.
@@ -297,6 +382,8 @@ type Snapshot struct {
 	Channels []*Channel
 	// Intents are the keys of the live delete intents, in rising order.
 	Intents []uint32
+	// Kills lists the deletes that no head holds as dead marks yet.
+	Kills []Kill
 	// Candidates are the segments that pass the candidate test of a rewrite, in rising
 	// order. The head holds each one.
 	Candidates []uint64

@@ -94,6 +94,7 @@ var _ = Describe("Reporter", func() {
 			for _, key := range []string{
 				"storage_fault/remove",
 				"storage_fault/clean",
+				"storage_fault/checkpoint",
 				"storage_fault/metadata/7",
 				"storage_fault/place/9",
 				"storage_fault/torn/9",
@@ -126,6 +127,8 @@ var _ = Describe("Reporter", func() {
 			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/place/9")).Error().
 			To(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/checkpoint")).
+			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
@@ -141,6 +144,11 @@ var _ = Describe("Reporter", func() {
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
 			Should(HaveField("Description", ContainSubstring("later in the run")))
 		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
+		reporter.Clear(cesium.ErrCheckpointFailed)
+		Eventually(func() error {
+			_, err := raised(ctx, "storage_fault/checkpoint")
+			return err
+		}).Should(MatchError(query.ErrNotFound))
 	})
 
 	It("Should raise one status for each channel whose truncation failed, and delete "+
@@ -163,6 +171,60 @@ var _ = Describe("Reporter", func() {
 			Should(MatchError(query.ErrNotFound))
 		Eventually(gone).WithArguments(ctx, "storage_fault/truncate/9").
 			Should(MatchError(query.ErrNotFound))
+	})
+
+	It("Should delete the status of a fault that cleared, and raise it again at a "+
+		"later fault", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(checkpointFailed("disk failed a sync"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/checkpoint").
+			Should(HaveField("Message", "Checkpointing stopped"))
+		reporter.Clear(cesium.ErrCheckpointFailed)
+		Eventually(func() error {
+			_, err := raised(ctx, "storage_fault/checkpoint")
+			return err
+		}).Should(MatchError(query.ErrNotFound))
+		reporter.Handle(checkpointFailed("disk failed a sync again"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/checkpoint").
+			Should(HaveField("Description", ContainSubstring("a sync again")))
+	})
+
+	It("Should keep every status at the clear of a fault of no known kind", func(
+		ctx SpecContext,
+	) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.New("disk failed a write"))
+		reporter.Clear(errors.New("a fault of no known kind"))
+		reporter.Handle(checkpointFailed("disk failed a sync"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/checkpoint").
+			Should(HaveField("Message", "Checkpointing stopped"))
+		Expect(raised(ctx, "storage_fault/other")).
+			To(HaveField("Description", "disk failed a write"))
+	})
+
+	It("Should delete a cleared status at a later pass when the delete failed", func(
+		ctx SpecContext,
+	) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(checkpointFailed("disk failed a sync"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/checkpoint").
+			Should(HaveField("Message", "Checkpointing stopped"))
+		next := fault.New(fault.Config{})
+		DeferCleanup(StartRun(next.Run))
+		next.Clear(cesium.ErrCheckpointFailed)
+		flaky := &failingKV{DB: store.kv}
+		flaky.fail.Store(true)
+		next.Bind(gorp.Wrap(
+			flaky,
+			gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
+		), store.statuses)
+		Eventually(flaky.failed.Load).Should(BeNumerically(">", 0))
+		MustSucceed(raised(ctx, "storage_fault/checkpoint"))
+		flaky.fail.Store(false)
+		Eventually(func() error {
+			_, err := raised(ctx, "storage_fault/checkpoint")
+			return err
+		}).WithTimeout(5 * time.Second).Should(MatchError(query.ErrNotFound))
 	})
 
 	It("Should raise the statuses of a pass whose write failed at a later pass", func(
@@ -318,6 +380,22 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"a failed checkpoint of the storage log",
+			checkpointFailed("disk failed a sync"),
+			"storage_fault/checkpoint",
+			"Checkpointing stopped",
+			SatisfyAll(
+				ContainSubstring("Storage failed to write a checkpoint of its log"),
+				ContainSubstring(
+					"Once the store holds 16 logs, the log stops switching, and "+
+						"writes fail when that last log fills.",
+				),
+				ContainSubstring("Check the free space and the health of the disk"),
+				ContainSubstring("that succeeds clears this status"),
+				ContainSubstring("disk failed a sync"),
+			),
+		),
+		Entry(
 			"any other fault",
 			errors.New("disk failed a write"),
 			"storage_fault/other",
@@ -336,6 +414,15 @@ func truncateFailed(key cesium.ChannelKey) error {
 			"failed to truncate a channel to the samples its index has stamps for",
 		),
 		cesium.ErrTruncateFailed,
+	)
+}
+
+// checkpointFailed returns the error that Cesium hands to its error handler when a log
+// switch fails to write its checkpoint for cause.
+func checkpointFailed(cause string) error {
+	return errors.Mark(
+		errors.Wrap(errors.New(cause), "failed to write the head of log 2"),
+		cesium.ErrCheckpointFailed,
 	)
 }
 

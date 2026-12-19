@@ -10,10 +10,12 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"iter"
 	"maps"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -95,6 +97,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	After <-chan struct{}
+	// Generation stamps kills with the generation of the loaded head until the first
+	// switch. Zero takes 1.
+	//
+	// [OPTIONAL]
+	Generation uint64
 }
 
 // openPointers is the default of Config.OpenPointers.
@@ -226,6 +233,9 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		close(after)
 		cfg.After = after
 	}
+	if cfg.Generation == 0 {
+		cfg.Generation = 1
+	}
 	s := &State{
 		cfg:     cfg,
 		core:    newCore(cfg),
@@ -233,6 +243,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 	}
+	s.core.generation = cfg.Generation
 	if err := s.core.load(head); err != nil {
 		return nil, err
 	}
@@ -269,6 +280,12 @@ func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
 // Replayed returns the snapshot of the state that Replay built. Call it only before
 // Run.
 func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
+// ReplaySwitch returns the head before the first entry of the new log. It stamps later
+// kills with generation. Call it only before Run.
+func (s *State) ReplaySwitch(generation uint64) *Snapshot {
+	return s.core.switchHead(generation)
+}
 
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
 // each, in rising order of segment ID. Each segment has its durable length and tail
@@ -572,19 +589,38 @@ type Tag struct {
 	Segment Segment
 }
 
-// Parted queues the tags of the records in the parts of a head once it commits. The
-// owner first calls onCount with the publish count at the end of the request, from
-// which a read may load the tags. onCount runs on a step of the owner, so it must
-// return at once. The owner then tags each sealed segment whose record is still the one
-// that its part holds, and clears the tag of each other segment that a tag names. It
+// Parted queues what the head of generation holds once it commits: the tags of the
+// records in its parts, the part range of each key that its parts hold, in rising order
+// of key, and its parts, in rising order of identity. The owner first calls onCount
+// with the publish count at the end of the request, from which a read may load the
+// parts of the head. onCount runs on a step of the owner, so it must return at once.
+// The owner then tags each sealed segment whose record is still the one that its part
+// holds and clears the tag of each other segment that a tag names, gives each key its
+// range or none, and drops the kills from before generation, which the head holds as
+// dead marks. Published Channels share parts, so the caller must not change them. It
 // does not wait for the owner.
-func (s *State) Parted(tags []Tag, onCount func(count uint64)) error {
-	return s.enqueue(&partedRequest{tags: tags, onCount: onCount})
+func (s *State) Parted(
+	generation uint64,
+	tags []Tag,
+	ranges []PartRange,
+	parts []Part,
+	onCount func(count uint64),
+) error {
+	return s.enqueue(&partedRequest{
+		generation: generation,
+		tags:       tags,
+		ranges:     ranges,
+		parts:      parts,
+		onCount:    onCount,
+	})
 }
 
 type partedRequest struct {
-	tags    []Tag
-	onCount func(count uint64)
+	generation uint64
+	tags       []Tag
+	ranges     []PartRange
+	parts      []Part
+	onCount    func(count uint64)
 }
 
 func (*partedRequest) fail(error) {}
@@ -604,15 +640,43 @@ func (r *partedRequest) run(s *State) {
 		}
 		if seg.vis.Part != part {
 			seg.vis.Part = part
+			c.testCandidate(seg)
 			changed.Add(seg.key)
 		}
 	}
 	for key := range changed {
-		ch := c.channels[key]
-		ch.refreshTags(c.segments)
-		ch.publish()
+		c.channels[key].refreshTags(c.segments)
+	}
+	folded := func(k Kill) bool { return k.Generation < r.generation }
+	// A key that a Drop took out after the snapshot of the head is a new key, which the
+	// records of the parts of the head do not belong to.
+	c.dropKills = slices.DeleteFunc(c.dropKills, folded)
+	recreated := set.New[uint32]()
+	for _, k := range c.dropKills {
+		recreated.Add(k.Key)
+	}
+	for key, ch := range c.channels {
+		var rg PartRange
+		if i, ok := slices.BinarySearchFunc(r.ranges, key, byKey); ok &&
+			!recreated.Contains(key) {
+			rg = r.ranges[i]
+		}
+		// A range names the parts of the new head even when its bounds stay.
+		if ch.oldest != 0 || rg.Oldest != 0 {
+			ch.oldest, ch.newest, ch.parts = rg.Oldest, rg.Newest, r.parts
+			changed.Add(key)
+		}
+		if slices.ContainsFunc(ch.kills, folded) {
+			ch.kills = slices.DeleteFunc(slices.Clone(ch.kills), folded)
+			changed.Add(key)
+		}
+	}
+	for key := range changed {
+		c.channels[key].publish()
 	}
 }
+
+func byKey(r PartRange, key uint32) int { return cmp.Compare(r.Key, key) }
 
 // Durable queues the records of the durable entry of sequence, which the log owner
 // hands over in log order after the entry's frame is synced. The owner applies them to

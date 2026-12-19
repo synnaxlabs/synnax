@@ -33,6 +33,18 @@ func New[K comparable, V any](budget int) *Cache[K, V] {
 	return &Cache[K, V]{budget: budget, entries: make(map[K]*entry[K, V])}
 }
 
+// SetBudget sets the byte limit for Evict. It removes and returns the newest entry
+// while that entry alone exceeds the limit and keep returns false.
+func (c *Cache[K, V]) SetBudget(budget int, keep func(V) bool) []V {
+	var removed []V
+	c.budget = budget
+	for e := c.newest; e != nil && e.size > budget && !keep(e.value); e = c.newest {
+		removed = append(removed, e.value)
+		c.Delete(e.key)
+	}
+	return removed
+}
+
 // Get returns the value of k, and makes it the most recently used.
 func (c *Cache[K, V]) Get(k K) (V, bool) {
 	e, ok := c.entries[k]
@@ -63,6 +75,15 @@ func (c *Cache[K, V]) Put(k K, v V, size int) bool {
 	return true
 }
 
+// Delete removes k and its size from the cache.
+func (c *Cache[K, V]) Delete(k K) {
+	if e, ok := c.entries[k]; ok {
+		c.unlink(e)
+		delete(c.entries, k)
+		c.size -= e.size
+	}
+}
+
 // Evict takes out and returns the least recently used value for which held is false,
 // while c holds more than its budget. It never takes out the most recently used value.
 // A nil held holds no value.
@@ -76,9 +97,7 @@ func (c *Cache[K, V]) Evict(held func(V) bool) (V, bool) {
 			continue
 		}
 		v := e.value
-		c.unlink(e)
-		delete(c.entries, e.key)
-		c.size -= e.size
+		c.Delete(e.key)
 		e.value = zero
 		c.spare = e
 		return v, true

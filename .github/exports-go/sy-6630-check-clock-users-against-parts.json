@@ -1,0 +1,9 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+    "receiver": "Index",
+    "name": "Parts",
+    "caller": "sy-6630-check-clock-users-against-parts"
+  }
+]

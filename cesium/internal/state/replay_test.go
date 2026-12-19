@@ -349,17 +349,50 @@ var _ = Describe("Replay", func() {
 		Expect(both.Clocks()).To(Equal([]uint32{5, 8}), "a published Channel")
 	})
 
-	It("Should return the replayed state from Replayed while readers see none of it",
+	It("Should return the head at a replay switch before readers see it",
 		func() {
 			Expect(s.Replay(10, []log.Record{
 				create(7, 9, 5),
 				commit(2, 3, 0, 60, 70, slot(7, 8)),
 			})).To(Succeed())
 			var ch *state.Channel
+			Expect(s.ReplaySwitch(2).Channels).
+				To(ContainElement(HaveField("Key", uint32(9)), &ch))
+			Expect(segments(ch)).To(HaveLen(1))
 			Expect(s.Replayed().Channels).
 				To(ContainElement(HaveField("Key", uint32(9)), &ch))
 			Expect(segments(ch)).To(HaveLen(1))
 			Expect(s.Channel(9)).To(BeNil())
+		})
+
+	It("Should keep kills on each side of a replay switch until its head covers them",
+		func() {
+			Expect(replay(
+				&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+				&log.Tombstone{
+					Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
+				},
+			)).To(Succeed())
+			before := state.Kill{Key: 6, Segment: 3, Generation: 1}
+			after := state.Kill{Key: 6, Segment: 3, Generation: 5}
+			head := s.ReplaySwitch(5)
+			Expect(s.Replay(11, []log.Record{&log.Restart{}})).To(Succeed())
+			Expect(s.EndReplay().Sequence).To(Equal(uint64(11)))
+			Expect(head.Sequence).To(Equal(uint64(10)))
+			Expect(head.Kills).To(HaveExactElements(before))
+			run(s)
+			Expect(s.Parted(1, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(s.Durable(12, []log.Record{
+				&log.Tombstone{Key: 6, Start: 30, End: 31},
+			})).To(Succeed())
+			Expect(MustSucceed(s.Snapshot()).Kills).To(HaveExactElements(before, after))
+			Expect(s.Parted(5, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(MustSucceed(s.Snapshot()).Kills).To(HaveExactElements(after))
+			Expect(s.Switch(6)).To(Succeed())
+			Expect(s.Parted(6, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(MustSucceed(s.Snapshot()).Kills).To(BeEmpty())
+			Expect(a.switched()).To(HaveLen(1))
+			Expect(a.switched()[0].Kills).To(HaveExactElements(after))
 		})
 
 	It("Should seal every open segment at a restart", func() {

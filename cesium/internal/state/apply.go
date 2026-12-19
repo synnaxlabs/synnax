@@ -65,6 +65,12 @@ type core struct {
 	// stretches holds the stretch that the clean close of the last writer session of
 	// each clock kept, in memory only. A Drop of the clock clears it.
 	stretches map[uint32]Stretch
+	// generation is the generation of the log that holds the records that the core
+	// applies, or of the head that Open loaded for replayed records. It stamps each
+	// kill.
+	generation uint64
+	// dropKills holds the kills of the keys that a Drop took out of the state.
+	dropKills []Kill
 }
 
 func newCore(cfg Config) *core {
@@ -349,6 +355,10 @@ func (c *core) drop(key uint32) error {
 	c.dropped[key] = c.drops.Add(1)
 	delete(c.stretches, key)
 	if ch, ok := c.channels[key]; ok {
+		c.dropKills = append(
+			c.dropKills,
+			Kill{Key: key, All: true, Generation: c.generation},
+		)
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.
 		for _, s := range ch.segs {

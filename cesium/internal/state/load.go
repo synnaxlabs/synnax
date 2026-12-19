@@ -23,7 +23,8 @@ import (
 
 // load sets c to the durable state s of a head, and publishes the visible state of each
 // key. It returns an error that wraps ErrRefused when a value of s breaks a rule, or
-// log.ErrUnknown for a segment format version that this binary does not read.
+// log.ErrUnknown for a segment format version that this binary does not read. It gives
+// no key a part range: Parted gives the ranges with the tags of the same head.
 func (c *core) load(s *Snapshot) error {
 	if s.Limits.Alignments > uint64(telem.LeadingDomain) {
 		return refuse(
@@ -185,6 +186,12 @@ func (c *core) unsealed() iter.Seq2[uint32, Segment] {
 	}
 }
 
+func (c *core) switchHead(generation uint64) *Snapshot {
+	head := c.snapshot()
+	c.generation = generation
+	return head
+}
+
 // snapshot returns the durable state. A segment that a durable Create made is in it,
 // with its durable length and pointers.
 func (c *core) snapshot() *Snapshot {
@@ -215,6 +222,10 @@ func (c *core) snapshot() *Snapshot {
 	if len(s.Intents) == 0 {
 		s.Intents = nil
 	}
+	for _, k := range keys {
+		s.Kills = append(s.Kills, c.channels[k].kills...)
+	}
+	s.Kills = append(s.Kills, c.dropKills...)
 	if len(c.candidates) > 0 {
 		s.Candidates = slices.Sorted(maps.Keys(c.candidates))
 	}

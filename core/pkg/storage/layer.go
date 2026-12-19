@@ -188,6 +188,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
 	ErrorHandler func(error)
+	// ClearHandler gets the marker of each kind of fault of ErrorHandler that cleared,
+	// such as cesium.ErrCheckpointFailed, which it also gets at the first checkpoint of
+	// each open. It must not block.
+	//
+	// [OPTIONAL] - Defaults to none.
+	ClearHandler func(error)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -234,6 +240,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
+	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
@@ -658,6 +665,9 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	}
 	if cfg.ErrorHandler != nil {
 		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))
+	}
+	if cfg.ClearHandler != nil {
+		opts = append(opts, cesium.WithClearHandler(cfg.ClearHandler))
 	}
 	if cfg.Clock != nil {
 		opts = append(opts, cesium.WithClock(cfg.Clock))
