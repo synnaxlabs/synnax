@@ -50,7 +50,7 @@ no open issue and no open fix. From Test - HITL and Merge - Auto, it posts each 
 test and each job failure with no single test, and a line of the conductor cases that
 passed on their retry. A job failure with no single test there gets one line per error.
 A scheduled Test - HITL attempt before the last of its day that found the station's
-hardware in use does not post, since a person can free the station before the next.
+hardware in use, or server-2 busy, does not post, since both can clear before the next.
 From any run, it posts a known flake whose issue reaches RATE failures in RATE_WINDOW
 during this sweep. A Nightly, Test - HITL, or Merge - Auto run with only infra faults
 that the sweep does not rerun gets one line, one time, and the Test - HITL attempts of
@@ -125,6 +125,9 @@ HITL_LAST_HOUR = 10
 # user that it gives for each program.
 HARDWARE = "These programs use the station's hardware: "
 _HOLDER = re.compile(r" \(PID \d+, [^)]*\)")
+# The error of a HITL run that found server-2 busy. The load and the held slots follow
+# it.
+BUSY = "the 1-minute load of server-2 is "
 GATES = ("OK", "Fail fast", "Wake the shepherd")
 FAILED = ("failure", "timed_out")
 RUN_FAILED = (*FAILED, "startup_failure")
@@ -239,20 +242,24 @@ class Failure:
         if not _digested(self.run):
             return key
         error = self.verdict.error
-        # A program gets a new PID when it starts again.
+        # A program gets a new PID when it starts again, and the load of server-2
+        # changes between attempts.
         if error.startswith(HARDWARE):
             error = _HOLDER.sub("", error)
+        elif BUSY in error:
+            error = error[: error.index(BUSY) + len(BUSY)].rstrip()
         return f"{key}: {error}"
 
     def waits(self) -> bool:
         """Returns True if the failure is of a scheduled HITL attempt before the last
-        of its day that found the station's hardware in use. A person can free the
-        station before the next attempt."""
+        of its day that found the station's hardware in use or server-2 busy. Both can
+        clear before the next attempt."""
         run = self.run
+        error = self.verdict.error
         return (
             _workflow(run) == HITL
             and run["event"] == "schedule"
-            and self.verdict.error.startswith(HARDWARE)
+            and (error.startswith(HARDWARE) or BUSY in error)
             and _time(run["created_at"]).hour < HITL_LAST_HOUR
         )
 

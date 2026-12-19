@@ -1113,6 +1113,17 @@ class TestHITL:
         )
 
     @staticmethod
+    def loaded(load: float) -> str:
+        """Returns the log of a run that found server-2 busy at load."""
+        return (
+            "##[group]Wait for server-2 to be idle\n"
+            "##[error]After 600s, the 1-minute load of server-2 is"
+            f" {load} (the limit is 4), and the factory-bench slots held are: 1 3."
+            " The factory-bench jobs:\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+
+    @staticmethod
     def kept(result: Result) -> dict[str, dict[str, Any]]:
         """Returns the posts that a sweep keeps after it posts the digest of result."""
         post = digest(result, URL)
@@ -1142,6 +1153,25 @@ class TestHITL:
     def test_should_not_post_hardware_in_use_again_for_a_new_pid(self) -> None:
         posts = self.kept(self.sweep(self.busy(4120)))
         result = self.sweep(self.busy(5388), event="workflow_dispatch")
+        repeats(result, posts, UNTIL + timedelta(hours=2))
+        assert digest(result, URL) is None
+
+    @pytest.mark.parametrize(
+        ("created_at", "posts"),
+        [
+            pytest.param("2026-12-09T08:07:00Z", False, id="second"),
+            pytest.param("2026-12-09T10:07:00Z", True, id="last"),
+        ],
+    )
+    def test_should_post_a_busy_server_only_from_the_last_attempt(
+        self, created_at: str, posts: bool
+    ) -> None:
+        result = self.sweep(self.loaded(7.5), created_at=created_at)
+        assert (slack(result) is not None) == posts
+
+    def test_should_not_post_a_busy_server_again_for_a_new_load(self) -> None:
+        posts = self.kept(self.sweep(self.loaded(7.5)))
+        result = self.sweep(self.loaded(9.25), event="workflow_dispatch")
         repeats(result, posts, UNTIL + timedelta(hours=2))
         assert digest(result, URL) is None
 
