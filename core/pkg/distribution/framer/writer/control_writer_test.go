@@ -599,12 +599,11 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							db.Read(ctx, telem.TimeRangeMax, key),
 						).Get(key).
 							Series
-						Expect(series).To(HaveLen(1))
-						Expect(series[0]).To(MatchSeriesDataV[telem.TimeStamp](
-							10*telem.SecondTS,
-							11*telem.SecondTS,
-							12*telem.SecondTS,
-							13*telem.SecondTS,
+						// Each writer keeps its own segment, so each reads as its own
+						// series.
+						Expect(series).To(HaveExactElements(
+							MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS),
+							MatchSeriesDataV(12*telem.SecondTS, 13*telem.SecondTS),
 						))
 					},
 				)
@@ -1165,10 +1164,11 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						MustSucceed(low.Write(ctx, frame(20, 21)))
 						MustSucceed(low.Commit(ctx))
 						Expect(low.Close()).To(Succeed())
-						series := read(ctx, data).Series
-						Expect(series).To(HaveLen(2))
-						Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
-						Expect(series[1]).To(MatchSeriesDataV[int64](20, 21))
+						Expect(read(ctx, data).Series).To(HaveExactElements(
+							MatchSeriesDataV[int64](10, 11),
+							MatchSeriesDataV[int64](12),
+							MatchSeriesDataV[int64](20, 21),
+						))
 					},
 				)
 			})
