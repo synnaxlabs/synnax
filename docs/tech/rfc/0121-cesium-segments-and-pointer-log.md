@@ -744,9 +744,11 @@ end limits, so a delete can still be logged on a file system that overwrites in 
 4. `C`: create `<g + 1>.head`, write its body without the records of step 3, sync, and
    `SyncDir` the root. Recovery handles a head with a zero sector (§5.5).
 5. `C`: write the header sector of the head and sync. That sync is the commit point.
-6. `C`: remove what is older than head `g` and its logs, and each part that neither kept
-   head names. A cached handle closes first, and a failed remove is tried again at the
-   next switch. `SyncDir` the root. `L` then drops the segments of step 3.
+6. `C`: remove what is older than head `g` and its logs, and `SyncDir` the root. A
+   failed remove is tried again at the next switch. A part that neither kept head names
+   goes once no read that loaded an earlier state, and no frozen key that names it, can
+   use it. If that remove fails, the next open removes the part. `L` then drops the
+   segments of step 3.
 
 An error of a head or part file in steps 3 to 5, a sync error included, removes the head
 of the attempt, syncs the root, and only then removes its parts. A `SyncDir` error of

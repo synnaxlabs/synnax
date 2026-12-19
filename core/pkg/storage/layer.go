@@ -147,6 +147,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1 MiB.
 	LogDeleteReserve telem.Size
+	// PartSize is the size of the sealed segment records in a head of the pointer log
+	// layout at which a switch of the log moves them to a part.
+	//
+	// [OPTIONAL] - Defaults to 8 MiB.
+	PartSize telem.Size
 	// PointerLogEnabled opens the time-series engine on its pointer log layout.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -221,6 +226,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		cfg.LogDeleteReserve,
 		other.LogDeleteReserve,
 	)
+	cfg.PartSize = override.Numeric(cfg.PartSize, other.PartSize)
 	cfg.Version = override.String(cfg.Version, other.Version)
 	cfg.UpdateBackupDisabled = override.Nil(
 		cfg.UpdateBackupDisabled,
@@ -676,6 +682,9 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	}
 	if cfg.LogDeleteReserve != 0 {
 		opts = append(opts, cesium.WithLogDeleteReserve(cfg.LogDeleteReserve))
+	}
+	if cfg.PartSize != 0 {
+		opts = append(opts, cesium.WithPartSize(cfg.PartSize))
 	}
 	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
 }
