@@ -22,6 +22,12 @@ cc_library(
         "proto.gen.h",
         "types.gen.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:arc_grpc",
+        "//freighter/cpp/grpc",
+        "//x/go/filter:filter_grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/graph",
@@ -34,16 +40,13 @@ cc_library(
         "//client/cpp/status",
         "//client/cpp/task",
         "//core/pkg/api/arc:arc_grpc",
-        "//core/pkg/transport/grpc:arc_grpc",
+        "//core/pkg/service/arc:arc_grpc",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/crdt",
         "//x/cpp/filter",
         "//x/cpp/patch",
         "//x/cpp/pb",
         "//x/cpp/spatial",
-        "//x/go/filter:filter_grpc",
-        "@grpc//:grpc++",
     ],
 )
 
