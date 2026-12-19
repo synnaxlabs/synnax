@@ -621,7 +621,9 @@ func checkTime(key icd.FieldKey, fields map[icd.FieldKey]field, message string) 
 	f, ok := fields[key]
 	switch {
 	case !ok:
-		return validate.Errorf("field %s does not exist in message %s", key, message)
+		return validate.Errorf(
+			"the time field %s does not exist in message %s", key, message,
+		)
 	case f.kind != payload.KindTimestamp:
 		return validate.Errorf("the time field %s must be a timestamp field", f.name)
 	case f.defaulted:
@@ -687,9 +689,9 @@ func checkChannel(f field, ch icdv0.Channel) error {
 	}
 	if ch.Index && f.defaulted {
 		return validate.Errorf(
-			"field %s cannot write to index channel %s, because it takes a constant "+
+			"field %s writes to an index channel, so it cannot take a constant "+
 				"default",
-			f.name, ch.Name,
+			f.name,
 		)
 	}
 	return nil

@@ -758,8 +758,8 @@ var _ = Describe("Read", func() {
 				Entry("a field with a constant default on an index channel",
 					readOf(stamped, bind(defaulted, timeKey)),
 					"reads.0.messages.0.bindings.0.channel",
-					"field ts cannot write to index channel time, because it takes "+
-						"a constant default",
+					"field ts writes to an index channel, so it cannot take a "+
+						"constant default",
 				),
 				Entry("a field that is not a timestamp on an index channel",
 					readOf(status, bind(temp, timeKey)),

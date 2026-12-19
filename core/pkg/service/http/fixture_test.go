@@ -41,13 +41,21 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// twoTimeFieldsFixture holds the config and the ICD that the Core gives the Driver for
-// a v0.62.1 read task whose one endpoint has two time fields on two index channels. The
-// Driver spec of the task reads the same file. Each UUID is numbered in the order it
-// first appears, and channels 1 to 4 stand for the index channel of sent, its data
-// channel temp, the index channel of received, and its data channel level. The Driver
-// puts its own channels and server in place of them.
-const twoTimeFieldsFixture = "../../../../driver/http/testdata/v0_62_two_time_fields.json"
+// twoTimeFieldsFixture holds the config, the ICDs, and the channels that the Core gives
+// the Driver for a v0.62.1 read task whose one endpoint has two time fields on two
+// index
+// channels. The Driver spec of the task reads the same file. Each UUID is numbered in
+// the order it first appears, and the channels take the keys 1 to 4.
+const twoTimeFieldsFixture = "../../../../driver/http/testdata/v4_two_time_fields.json"
+
+// fixtureChannel is a channel of a fixture, as the Driver spec reads it.
+type fixtureChannel struct {
+	Key      int            `json:"key"`
+	Name     string         `json:"name"`
+	DataType telem.DataType `json:"data_type"`
+	IsIndex  bool           `json:"is_index,omitzero"`
+	Index    int            `json:"index,omitzero"`
+}
 
 var uuidPattern = regexp.MustCompile(
 	`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`,
@@ -68,7 +76,7 @@ func numberUUIDs(b []byte) []byte {
 }
 
 var _ = Describe("Fixture", func() {
-	It("Should give the Driver the config and the ICD of the fixture for a v0.62.1 "+
+	It("Should give the Driver the config, the ICDs, and the channels of a v0.62.1 "+
 		"task with two time fields on two index channels", func(ctx SpecContext) {
 		fresh := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(fresh.Run)
@@ -101,6 +109,7 @@ var _ = Describe("Fixture", func() {
 			HostKey: node.Identity.HostKey,
 		}))
 		create := func(dt telem.DataType, idx channel.Channel) channel.Channel {
+			GinkgoHelper()
 			ch := channel.Channel{
 				Name:        channeltestutil.UniqueChannelName(),
 				DataType:    dt,
@@ -112,40 +121,45 @@ var _ = Describe("Fixture", func() {
 			return ch
 		}
 		sent := create(telem.TimestampT, channel.Channel{})
-		temp := create(telem.Float64T, sent)
+		pressure := create(telem.Float64T, sent)
 		received := create(telem.TimestampT, channel.Channel{})
-		level := create(telem.Float64T, received)
+		temperature := create(telem.Float64T, received)
 		unixSec := payload.TimeFormatUnixSec
+		iso := payload.TimeFormatISO8601
 		old := v4.ReadConfig{Rate: 1, Endpoints: []v4.ReadEndpoint{{
-			Key:    "ep",
+			Key:    "status",
 			Method: v4.MethodGet,
-			Path:   "/status",
+			Path:   "/api/status",
 			Index:  "sent",
 			Fields: []v4.ReadField{
 				{
 					Key:        "sent",
+					Name:       "sent",
 					Channel:    sent.Key(),
 					Pointer:    "/sent",
 					DataType:   telem.TimestampT,
 					TimeFormat: &unixSec,
 				},
 				{
-					Key:      "temp",
-					Channel:  temp.Key(),
-					Pointer:  "/temp",
+					Key:      "pressure",
+					Name:     "pressure",
+					Channel:  pressure.Key(),
+					Pointer:  "/pressure",
 					DataType: telem.Float64T,
 				},
 				{
 					Key:        "received",
+					Name:       "received",
 					Channel:    received.Key(),
 					Pointer:    "/received",
 					DataType:   telem.TimestampT,
-					TimeFormat: &unixSec,
+					TimeFormat: &iso,
 				},
 				{
-					Key:      "level",
-					Channel:  level.Key(),
-					Pointer:  "/level",
+					Key:      "temperature",
+					Name:     "temperature",
+					Channel:  temperature.Key(),
+					Pointer:  "/temperature",
 					DataType: telem.Float64T,
 				},
 			},
@@ -182,7 +196,7 @@ var _ = Describe("Fixture", func() {
 			gorp.Tx,
 			[]uuid.UUID,
 		) (map[uuid.UUID]string, error) {
-			return map[uuid.UUID]string{old.Key: "Tank farm"}, nil
+			return map[uuid.UUID]string{old.Key: "Plant status"}, nil
 		}
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: alamos.New("test"),
@@ -191,13 +205,13 @@ var _ = Describe("Fixture", func() {
 			Migrations:      []gorp.Migration{svc.ICDMigration(names)},
 		})).To(Succeed())
 		got := MustSucceed(svc.Read.Read(ctx, fresh, old.Key))
-		MustSucceed(svc.Read.Prepare(ctx, fresh, old.Key, "Tank farm", got))
+		MustSucceed(svc.Read.Prepare(ctx, fresh, old.Key, "Plant status", got))
 		endpoints := got["endpoints"].([]any)
 		Expect(endpoints).To(HaveLen(1))
 		messages := endpoints[0].(map[string]any)["messages"].([]any)
 		Expect(messages).To(HaveLen(1))
 		bindings := messages[0].(map[string]any)["bindings"].([]any)
-		for i, ch := range []channel.Channel{sent, temp, received, level} {
+		for i, ch := range []channel.Channel{sent, pressure, received, temperature} {
 			b := bindings[i].(map[string]any)
 			Expect(b["channel"]).To(BeEquivalentTo(ch.Key()))
 			b["channel"] = i + 1
@@ -209,8 +223,23 @@ var _ = Describe("Fixture", func() {
 			Entry(&ic).
 			Exec(ctx, fresh)).To(Succeed())
 		out := MustSucceed(json.Marshal(map[string]any{
+			"description": "An HTTP v4 read task of v0.62.1 whose endpoint has two " +
+				"time fields on two index channels, after the migration to a time " +
+				"field: sent writes its index channel and is the time field, and " +
+				"received writes the other index channel.",
 			"config": msgpack.EncodedJSON(got),
-			"icd":    ic,
+			"icds":   []icd.ICD{ic},
+			"channels": []fixtureChannel{
+				{Key: 1, Name: "sent_time", DataType: telem.TimestampT, IsIndex: true},
+				{Key: 2, Name: "pressure", DataType: telem.Float64T, Index: 1},
+				{
+					Key:      3,
+					Name:     "received_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				},
+				{Key: 4, Name: "temperature", DataType: telem.Float64T, Index: 3},
+			},
 		}))
 		want := MustSucceed(os.ReadFile(twoTimeFieldsFixture))
 		Expect(numberUUIDs(out)).To(MatchJSON(want))
