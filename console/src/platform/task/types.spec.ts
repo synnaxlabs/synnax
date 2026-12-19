@@ -407,51 +407,6 @@ describe("Hardware Task Types", () => {
     });
   });
 
-  describe("Stream Rate Validation", () => {
-    const streamRateConfigZ = z
-      .object({
-        sampleRate: z.number(),
-        streamRate: z.number(),
-      })
-      .check(Task.validateStreamRate);
-
-    it("should return success if sample rate >= stream rate", () => {
-      const validResult = streamRateConfigZ.safeParse({
-        sampleRate: 100,
-        streamRate: 50,
-      });
-      expect(validResult.success).toBe(true);
-
-      const alsoValidResult = streamRateConfigZ.safeParse({
-        sampleRate: 100,
-        streamRate: 100,
-      });
-      expect(alsoValidResult.success).toBe(true);
-    });
-
-    it("should return error if sample rate < stream rate", () => {
-      const invalidResult = streamRateConfigZ.safeParse({
-        sampleRate: 50,
-        streamRate: 100,
-      });
-      expect(invalidResult.success).toBe(false);
-    });
-
-    it("should provide the correct error message", () => {
-      const invalidResult = streamRateConfigZ.safeParse({
-        sampleRate: 0,
-        streamRate: 1,
-      });
-      expect(invalidResult.success).toBe(false);
-      if (!invalidResult.success) {
-        expect(invalidResult.error.issues[0].path).toEqual(["streamRate"]);
-        expect(invalidResult.error.issues[0].message).toBe(
-          "Stream rate must be less than or equal to the sample rate",
-        );
-      }
-    });
-  });
-
   describe("firstPerPort", () => {
     const ch = (key: string, port: string, disabled = false) => ({
       key,

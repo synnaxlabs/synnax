@@ -4782,6 +4782,40 @@ var _ = Describe("Collection type aliases and maps", func() {
 		)
 	})
 
+	It("Should clamp a field to its bound in each class that holds it", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate clamp_max sample_rate }
+			}
+
+			Child struct extends Base {
+				sample_rate float64 = 50
+				stream_rate float64 = 25
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		const clamp = `    @model_validator(mode="after")
+    def _clamp_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            self.stream_rate = self.sample_rate
+        return self`
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			`    stream_rate: float = 5
+
+`+clamp,
+			"class Child(Base):",
+		)
+		Expect(strings.Count(
+			string(resp.Files[0].Content), "def _clamp_stream_rate",
+		)).To(Equal(1))
+	})
+
 	It("Should validate a struct with a max_samples_per_read rule", func() {
 		loader := NewMockFileLoader()
 		typesPlugin := types.New(types.DefaultOptions())

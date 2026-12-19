@@ -2768,6 +2768,83 @@ Node union on variant {
 			`, "test.Chan does not give each item a required bool field on"),
 		)
 
+		It(
+			"Should give a clamp_max rule to the structs that extend its struct",
+			func() {
+				table, diag := Analyze(`
+				Base struct {
+					sample_rate float64 = 10
+					stream_rate float64 = 5 { @validate clamp_max sample_rate }
+				}
+				Child struct extends Base {
+					sample_rate float64 = 50
+					stream_rate float64 = 25
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				want := []validation.Clamp{{Field: "stream_rate", Max: "sample_rate"}}
+				Expect(validation.Clamps(MustBeOk(table.Get("test.Base")), table)).
+					To(Equal(want))
+				Expect(validation.Clamps(MustBeOk(table.Get("test.Child")), table)).
+					To(Equal(want))
+			},
+		)
+
+		DescribeTable(
+			"Should reject a clamp_max rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a struct", `
+				Entry struct {
+					a float64
+					@validate clamp_max a
+				}
+			`, "test.Entry has a clamp_max rule, but only a struct field can have one"),
+			Entry("with no field", `
+				Entry struct {
+					a float64 { @validate clamp_max }
+				}
+			`, "test.Entry.a has a clamp_max rule, but must be clamp_max <field>"),
+			Entry("with an unknown field", `
+				Entry struct {
+					a float64 { @validate clamp_max b }
+				}
+			`, "test.Entry.a has a clamp_max rule, but test.Entry has no field b"),
+			Entry("with the field itself", `
+				Entry struct {
+					a float64 { @validate clamp_max a }
+				}
+			`, "but a field cannot clamp to itself"),
+			Entry("with an optional field", `
+				Entry struct {
+					a float64 { @validate clamp_max b }
+					b float64?
+				}
+			`, "but both fields must be required numbers"),
+			Entry("with a field that is not a number", `
+				Entry struct {
+					a float64 { @validate clamp_max b }
+					b string
+				}
+			`, "but both fields must be required numbers"),
+			Entry("with fields of different types", `
+				Entry struct {
+					a float64 { @validate clamp_max b }
+					b float32
+				}
+			`, "but the two fields have different types"),
+			Entry("in a struct that drops the bound", `
+				Base struct {
+					a float64 { @validate clamp_max b }
+					b float64
+				}
+				Entry struct extends Base { -b }
+			`, "test.Entry.a has a clamp_max rule, but test.Entry has no field b"),
+		)
+
 		DescribeTable(
 			"Should reject a length rule on a field that is not a string or bytes",
 			func(source string) {

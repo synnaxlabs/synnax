@@ -44,16 +44,14 @@ const validateEntries = ({ value: channels, issues }: z.core.ParsePayload<Channe
     });
   });
 
-export const deployReadConfigZ = ethercat.readConfigZ
-  .safeExtend({
-    channels: ethercat.readConfigZ.shape.channels
-      .check(Task.validateEnabledChannel)
-      .check(Task.validateChannelDevices)
-      .check(validateEntries),
-    sampleRate: z.number().positive(),
-    streamRate: z.number().positive(),
-  })
-  .check(Task.validateStreamRate);
+export const deployReadConfigZ = ethercat.readConfigZ.safeExtend({
+  channels: ethercat.readConfigZ.shape.channels
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices)
+    .check(validateEntries),
+  sampleRate: z.number().positive(),
+  streamRate: z.number().positive(),
+});
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

@@ -1652,6 +1652,56 @@ func validateSamplesPerReadRules(table *resolution.Table, diag *diagnostics.File
 	}
 }
 
+// validateClampRules errors on a malformed clamp_max rule, on one outside a struct
+// field, and on one whose fields are not two required numbers of the same type.
+func validateClampRules(table *resolution.Table, diag *diagnostics.Files) {
+	for _, t := range table.Types {
+		report := func(name, problem string) {
+			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+				"%s has a clamp_max rule, but %s", name, problem,
+			))
+		}
+		if _, set := t.Domains["validate"].Expressions.Find(
+			validation.ClampMaxRule,
+		); set {
+			report(t.QualifiedName, "only a struct field can have one")
+		}
+		form, isStruct := t.Form.(resolution.StructForm)
+		if !isStruct {
+			continue
+		}
+		fields, _ := resolution.RecordFields(t, table)
+		for _, f := range fields {
+			name := t.QualifiedName + "." + f.Name
+			bound, err := validation.ParseClampMax(f.Domains)
+			if err != nil {
+				report(name, err.Error())
+				continue
+			}
+			if bound == "" {
+				continue
+			}
+			if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+				report(name, t.QualifiedName+" is generic")
+				continue
+			}
+			other, ok := lo.Find(fields, func(o resolution.Field) bool {
+				return o.Name == bound
+			})
+			switch {
+			case bound == f.Name:
+				report(name, "a field cannot clamp to itself")
+			case !ok:
+				report(name, fmt.Sprintf("%s has no field %s", t.QualifiedName, bound))
+			case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
+				report(name, "both fields must be required numbers")
+			case typeName(f.Type, table) != typeName(other.Type, table):
+				report(name, "the two fields have different types")
+			}
+		}
+	}
+}
+
 // samplesPerReadProblem returns why rule cannot apply to the struct t, or "" when it
 // can.
 func samplesPerReadProblem(

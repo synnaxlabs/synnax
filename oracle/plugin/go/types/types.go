@@ -880,10 +880,11 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 	}
 	if genMethods {
 		sd.SamplesPerRead = goSamplesPerRead(entry, data)
+		sd.Clamps = goClamps(entry, data)
 		sd.DefaultGroups = goDefaultGroups(fields, data)
 		sd.SetSteps = setDefaultsSteps(embeds, fields, data)
 	}
-	sd.DecodeHooks = sd.SetDefaultsView().Sets() &&
+	sd.DecodeHooks = (sd.SetDefaultsView().Sets() || len(sd.Clamps) > 0) &&
 		!data.embedded.Contains(embedKey(data.OutputPath, naming.GetGoName(entry)))
 	addMethodImports(&sd, data)
 	if len(sd.Name) > 0 {
@@ -1031,7 +1032,9 @@ func addMethodImports(sd *structData, data *templateData) {
 	if sd.DecodeHooks {
 		data.AddExternal("encoding/json/v2")
 		data.AddExternal("encoding/json/jsontext")
-		data.AddExternal("reflect")
+		if sd.SetDefaultsView().Sets() {
+			data.AddExternal("reflect")
+		}
 		// The alias keeps clear of x's msgpack package and of a v5 version package.
 		data.AddInternal("vmsgpack", msgpackImportPath)
 	}
@@ -1326,7 +1329,10 @@ type structData struct {
 	EnumChecks       []enumCheckData
 	ConstraintChecks []constraintCheckData
 	// SamplesPerRead is the struct's max_samples_per_read check, or nil.
-	SamplesPerRead  *samplesPerReadData
+	SamplesPerRead *samplesPerReadData
+	// Clamps are the clamp_max rules on the struct's fields, inherited fields
+	// included, which its decode hooks apply after the decode.
+	Clamps          []clampData
 	ValidateRecurse []recurseStepData
 	IsGeneric       bool
 	IsAlias         bool
@@ -1683,6 +1689,10 @@ type {{.Name}}{{if .IsGeneric}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
 {{- end}}
+{{- if .Clamps}}
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
+{{- end}}
 func ({{$s.Receiver}} *{{$s.Name}}) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain {{$s.Name}}
 {{- if .SetDefaultsView.HasGroups}}
@@ -1696,6 +1706,18 @@ func ({{$s.Receiver}} *{{$s.Name}}) UnmarshalJSONFrom(dec *jsontext.Decoder) err
 	if fresh {
 		{{$s.Receiver}}.DefaultGroups()
 	}
+{{- template "clamps" $s}}
+	return nil
+{{- else if .Clamps}}
+{{- if .SetDefaultsView.Sets}}
+	if reflect.ValueOf(*{{$s.Receiver}}).IsZero() {
+		{{$s.Receiver}}.SetDefaults()
+	}
+{{- end}}
+	if err := json.UnmarshalDecode(dec, (*plain)({{$s.Receiver}})); err != nil {
+		return err
+	}
+{{- template "clamps" $s}}
 	return nil
 {{- else}}
 	if reflect.ValueOf(*{{$s.Receiver}}).IsZero() {
@@ -1719,6 +1741,18 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if fresh {
 		{{$s.Receiver}}.DefaultGroups()
 	}
+{{- template "clamps" $s}}
+	return nil
+{{- else if .Clamps}}
+{{- if .SetDefaultsView.Sets}}
+	if reflect.ValueOf(*{{$s.Receiver}}).IsZero() {
+		{{$s.Receiver}}.SetDefaults()
+	}
+{{- end}}
+	if err := dec.Decode((*plain)({{$s.Receiver}})); err != nil {
+		return err
+	}
+{{- template "clamps" $s}}
 	return nil
 {{- else}}
 	if reflect.ValueOf(*{{$s.Receiver}}).IsZero() {
@@ -2186,6 +2220,17 @@ func (u *{{.Name}}) SetBase(base {{.Base}}) {
 	}
 }
 {{- end}}
+{{- end}}
+{{- end}}
+{{- define "clamps"}}
+{{- $r := .Receiver}}
+{{- range .Clamps}}
+	if {{$r}}.{{.Field}} > {{$r}}.{{.Max}}
+{{- range .Bounds}} &&
+		{{$r}}.{{.Field}} {{.Op}} {{.Value}}
+{{- end}} {
+		{{$r}}.{{.Field}} = {{$r}}.{{.Max}}
+	}
 {{- end}}
 {{- end}}
 {{- define "setFills"}}

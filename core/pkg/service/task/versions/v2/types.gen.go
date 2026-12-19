@@ -101,7 +101,8 @@ type ReadConfig struct {
 	PersistConfig
 	// SampleRate is the per-channel hardware sample rate, in Hertz.
 	SampleRate telem.Rate `json:"sample_rate" msgpack:"sample_rate"`
-	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz.
+	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz. A rate
+	// above the sample rate is lowered to the sample rate.
 	StreamRate telem.Rate `json:"stream_rate" msgpack:"stream_rate"`
 }
 

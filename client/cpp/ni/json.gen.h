@@ -381,6 +381,9 @@ inline AnalogReadConfig AnalogReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("stream_rate") && !parser.field_has_err("sample_rate") &&
+        result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(
@@ -424,6 +427,9 @@ inline CounterReadConfig CounterReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("stream_rate") && !parser.field_has_err("sample_rate") &&
+        result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(
@@ -525,6 +531,9 @@ inline DigitalReadConfig DigitalReadConfig::parse(x::json::Parser parser) {
         "channels",
         std::vector<DIChannel>{}
     );
+    if (!parser.field_has_err("stream_rate") && !parser.field_has_err("sample_rate") &&
+        result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
     if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
         !parser.field_has_err("channels"))
         x::json::check_samples_per_read(

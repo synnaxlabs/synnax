@@ -2078,6 +2078,94 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		Describe("clamp_max", func() {
+			It("Should lower a field to its bound after the decode", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						sample_rate float64 = 10
+						stream_rate float64 = 5 { @validate clamp_max sample_rate }
+					}
+
+					Child struct extends Base {
+						sample_rate float64 = 50
+						stream_rate float64 = 25
+						name        string
+					}
+
+					Bare struct {
+						high float64
+						low  float64 { @validate clamp_max high }
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`func (c *Child) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Child
+	if reflect.ValueOf(*c).IsZero() {
+		c.SetDefaults()
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
+		return err
+	}
+	if c.StreamRate > c.SampleRate {
+		c.StreamRate = c.SampleRate
+	}
+	return nil
+}`,
+					`	if err := dec.Decode((*plain)(c)); err != nil {
+		return err
+	}
+	if c.StreamRate > c.SampleRate {
+		c.StreamRate = c.SampleRate
+	}
+	return nil`,
+					`func (b *Bare) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Bare
+	if err := json.UnmarshalDecode(dec, (*plain)(b)); err != nil {
+		return err
+	}
+	if b.Low > b.High {
+		b.Low = b.High
+	}
+	return nil
+}`,
+				)
+				ExpectContent(resp, "types.gen.go").ToNotContain(
+					`func (b *Base) UnmarshalJSONFrom`,
+				)
+			})
+
+			It("Should lower a field only when both fields meet their bounds", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Rates struct {
+						high float64 {
+							@validate gt  0
+							@validate max 1000
+						}
+						low  float64 {
+							@validate clamp_max high
+							@validate min       0
+							@validate max       1000
+						}
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`	if r.Low > r.High &&
+		r.Low >= 0 &&
+		r.Low <= 1000 &&
+		r.High > 0 &&
+		r.High <= 1000 {
+		r.Low = r.High
+	}`,
+				)
+			})
+		})
+
 		Describe("max_samples_per_read", func() {
 			It("Should check the samples of the struct items that count", func() {
 				source := `

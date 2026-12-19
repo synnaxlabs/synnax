@@ -1209,13 +1209,35 @@ TEST(BaseReadTaskConfigTest, testNegativeStreamRate) {
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should return validation error when sample_rate is less than stream_rate.
-TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
+/// @brief it should lower a stream rate above the sample rate to the sample rate.
+TEST(BaseReadTaskConfigTest, testStreamRateAboveSampleRate) {
     const x::json::json j{{"sample_rate", 25.0}, {"stream_rate", 50.0}};
+
+    auto p = x::json::Parser(j);
+    const auto cfg = BaseReadTaskConfig(p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(cfg.sample_rate, x::telem::Rate(25));
+    EXPECT_EQ(cfg.stream_rate, x::telem::Rate(25));
+}
+
+/// @brief it should reject a stream rate above 1 GHz instead of lowering it.
+TEST(BaseReadTaskConfigTest, testStreamRateAboveMaxNotLowered) {
+    const x::json::json j{{"sample_rate", 10.0}, {"stream_rate", 2e9}};
 
     auto p = x::json::Parser(j);
     [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should lower the default stream rate to a lower sample rate.
+TEST(BaseReadTaskConfigTest, testDefaultStreamRateAboveSampleRate) {
+    const x::json::json j{{"sample_rate", 2.0}};
+
+    auto p = x::json::Parser(j);
+    const auto cfg = BaseReadTaskConfig(p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(cfg.sample_rate, x::telem::Rate(2));
+    EXPECT_EQ(cfg.stream_rate, x::telem::Rate(2));
 }
 
 /// @brief it should refuse a sample rate too many times the stream rate.

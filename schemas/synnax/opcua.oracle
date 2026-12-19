@@ -82,7 +82,10 @@ ReadConfig struct extends task.ReadConfig {
         @ts type   "number"
     }
     stream_rate      telem.Rate = 25Hz {
-        @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
+        @doc value """
+            is the rate at which samples are streamed to Synnax, in Hertz. A rate above
+            the sample rate is lowered to the sample rate.
+        """
         @ts type   "number"
     }
     device           opcua_server.Key? {

@@ -340,6 +340,7 @@ func (p *Plugin) processStruct(
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
 	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
+	serializer.Checks = append(serializer.Checks, clamps(s, data.table)...)
 	if check, ok := samplesPerReadCheck(s, data); ok {
 		serializer.Checks = append(serializer.Checks, check)
 	}
@@ -431,6 +432,34 @@ func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	checks = append(checks, lengthChecks(fields, data)...)
 	checks = append(checks, listChecks(fields, data)...)
 	return append(checks, itemChecks(fields, data)...)
+}
+
+// clamps returns the steps of the clamp_max rules on the fields of s, inherited fields
+// included. A struct that extends another clamps again, since it parses its own
+// defaults after its parent's parse. A step skips s when either field failed to parse
+// or failed a rule.
+func clamps(s resolution.Type, table *resolution.Table) []checkData {
+	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.Map(
+		validation.Clamps(s, table),
+		func(c validation.Clamp, _ int) checkData {
+			field, bound := byName[c.Field], byName[c.Max]
+			_, fieldGuard := checkTarget(field)
+			_, boundGuard := checkTarget(bound)
+			return checkData{
+				Invalid: fmt.Sprintf(
+					"%s%sresult.%s > result.%s",
+					fieldGuard, boundGuard, memberName(field), memberName(bound),
+				),
+				Call: fmt.Sprintf(
+					"result.%s = result.%s",
+					memberName(field),
+					memberName(bound),
+				),
+			}
+		},
+	)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,

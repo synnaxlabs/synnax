@@ -184,6 +184,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         parser.field_err("stream_rate", "must be greater than or equal to 0");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
         parser.field_err("stream_rate", "must be less than or equal to 1e+09");
+    if (!parser.field_has_err("stream_rate") && !parser.field_has_err("sample_rate") &&
+        result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
     return result;
 }
 

@@ -225,15 +225,14 @@ describe("analog read task", () => {
       ).toEqual(true);
     });
 
-    it("should fail to parse a task with sample rate less than stream rate", () => {
-      expect(
-        z.validate(NI.Task.deployCounterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 1000,
-          sampleRate: 500,
-          channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE }],
-        }),
-      ).toEqual(false);
+    it("should lower a stream rate above the sample rate to the sample rate", () => {
+      const result = NI.Task.deployCounterReadConfigZ.safeParse({
+        ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
+        streamRate: 1000,
+        sampleRate: 500,
+        channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE }],
+      });
+      expect(result.data?.streamRate).toBe(500);
     });
 
     const validCounterRead = (channels: NI.Task.CIChannel[]): boolean =>

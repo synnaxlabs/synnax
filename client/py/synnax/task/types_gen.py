@@ -11,10 +11,25 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    Self,
+    TypeAlias,
+    TypedDict,
+    override as _override,
+)
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from synnax import rack as rack_, status as status_
 from synnax.resource import ID
@@ -338,7 +353,8 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. A
+            rate above the sample rate is lowered to the sample rate.
     """
 
     sample_rate: telem.Rate = Field(
@@ -351,6 +367,12 @@ class ReadConfig(PersistConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _clamp_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            self.stream_rate = self.sample_rate
+        return self
 
 
 Where.model_rebuild()

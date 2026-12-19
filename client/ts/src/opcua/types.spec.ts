@@ -53,3 +53,19 @@ describe("readConfigZ samples per read", () => {
     expect(opcua.readConfigZ.safeParse(config(0)).success).toBe(true);
   });
 });
+
+describe("readConfigZ stream rate", () => {
+  it("should lower a default stream rate above the sample rate to the sample rate", () => {
+    expect(opcua.readConfigZ.parse({ sampleRate: 2 }).streamRate).toBe(2);
+  });
+
+  it("should lower a stream rate above the sample rate to the sample rate", () => {
+    expect(opcua.readConfigZ.parse({ sampleRate: 2, streamRate: 40 }).streamRate).toBe(
+      2,
+    );
+  });
+
+  it("should keep a stream rate at or below the sample rate", () => {
+    expect(opcua.readConfigZ.parse({ sampleRate: 100 }).streamRate).toBe(25);
+  });
+});

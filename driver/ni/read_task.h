@@ -120,13 +120,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        if (this->sample_rate < this->stream_rate) {
-            cfg.field_err(
-                "sample_rate",
-                "sample rate must be greater than or equal to stream rate"
-            );
-            return;
-        }
         check_read_size(cfg, this->samples_per_chan, this->channels.size());
         if (!cfg.ok()) return;
         std::vector<synnax::channel::Key> channel_keys;

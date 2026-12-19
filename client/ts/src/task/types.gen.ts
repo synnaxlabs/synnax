@@ -356,10 +356,14 @@ export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
 export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
-const readConfigZSchema = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).max(1000000000).default(10),
-  streamRate: z.number().min(0).max(1000000000).default(5),
-});
+const readConfigZSchema = persistConfigZ
+  .extend({
+    sampleRate: z.number().gt(0).max(1000000000).default(10),
+    streamRate: z.number().min(0).max(1000000000).default(5),
+  })
+  .overwrite((v) =>
+    v.streamRate > v.sampleRate ? { ...v, streamRate: v.sampleRate } : v,
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;

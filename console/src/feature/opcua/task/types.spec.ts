@@ -171,28 +171,36 @@ describe("OPC UA Read Task Config Validation", () => {
     );
   });
 
-  it("should reject a stream rate outside of (0, 10000]", () => {
+  it("should lower a stream rate above the sample rate to the sample rate", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{}]),
       streamRate: 20000,
     });
-    expect(result.success).toBe(false);
-    expect(
-      result.error?.issues.some(({ message }) =>
-        message.includes("Stream rate must be between 0 and 10000"),
-      ),
-    ).toBe(true);
+    expect(result.data?.streamRate).toBe(50);
+  });
+
+  it("should reject a stream rate of 0", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      streamRate: 0,
+    });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ["streamRate"],
+        message: "Stream rate must be greater than 0",
+      }),
+    );
   });
 
   it("should check the stream rate when a node ID warning shows", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{ nodeId: "ns=1;s=dup" }, { nodeId: "ns=1;s=dup" }]),
-      streamRate: 100,
+      streamRate: 0,
     });
     expect(result.error?.issues).toContainEqual(
       expect.objectContaining({
         path: ["streamRate"],
-        message: "Stream rate must be less than or equal to the sample rate",
+        message: "Stream rate must be greater than 0",
       }),
     );
   });

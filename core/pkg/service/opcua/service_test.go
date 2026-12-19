@@ -96,6 +96,41 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	DescribeTable(
+		"Should lower a stream rate above the sample rate to the sample rate",
+		func(ctx SpecContext, in msgpack.EncodedJSON, want telem.Rate) {
+			By("Decoding JSON")
+			var fromJSON opcua.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &fromJSON)).
+				To(Succeed())
+			Expect(fromJSON.StreamRate).To(Equal(want))
+			By("Decoding msgpack")
+			var fromMsgpack opcua.ReadConfig
+			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), &fromMsgpack)).
+				To(Succeed())
+			Expect(fromMsgpack.StreamRate).To(Equal(want))
+			By("Storing the lowered stream rate on a save")
+			key := MustSucceed(tasks.Create(ctx, svc.Read, in))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["stream_rate"]).To(BeNumerically("==", float64(want)))
+		},
+		Entry(
+			"default stream rate",
+			msgpack.EncodedJSON{"sample_rate": 2},
+			telem.Rate(2),
+		),
+		Entry(
+			"stream rate",
+			msgpack.EncodedJSON{"sample_rate": 2, "stream_rate": 40},
+			telem.Rate(2),
+		),
+		Entry(
+			"lower stream rate",
+			msgpack.EncodedJSON{"sample_rate": 100},
+			telem.Rate(25),
+		),
+	)
+
 	It("Should bound the samples that one read holds", func(ctx SpecContext) {
 		in := msgpack.EncodedJSON{
 			"sample_rate": 1e9,

@@ -549,11 +549,10 @@ the task can create it again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Stream rate must be less than or equal to the sample rate", "sample_rate must be divisible by stream_rate"]}>
+<Problem.Item message={"sample_rate must be divisible by stream_rate"}>
 <Problem.Cause>
 
-The stream rate is above the sample rate, or the sample rate is not a whole multiple of
-the stream rate.
+The sample rate is not a whole multiple of the stream rate.
 
 </Problem.Cause>
 <Problem.Fix>

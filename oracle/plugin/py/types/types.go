@@ -334,6 +334,7 @@ func processStructDecl(
 		return structData{}, err
 	}
 	if !sd.Skip && !sd.IsAlias {
+		addClampValidators(typ, &sd, table, data)
 		addLessThanValidators(typ, &sd, table, data)
 		addSamplesPerReadValidator(typ, &sd, data)
 	}
@@ -673,6 +674,37 @@ func constraintToPython(
 // only a required key yields a __hash__.
 func hashableKey(field resolution.Field) bool {
 	return key.HasKey(field) && !field.Optional
+}
+
+// addClampValidators appends to sd a Pydantic validator for each clamp_max rule on
+// the fields of typ, inherited fields included. It skips a rule of a parent class,
+// whose validator runs on the class too, after the class fills its own defaults.
+func addClampValidators(
+	typ resolution.Type,
+	sd *structData,
+	table *resolution.Table,
+	data *templateData,
+) {
+	inherited := make(set.Set[validation.Clamp])
+	if sd.HasExtends {
+		inherited = validation.ParentClamps(typ, table)
+	}
+	for _, c := range validation.Clamps(typ, table) {
+		if inherited.Contains(c) {
+			continue
+		}
+		data.imports.addPydantic("model_validator")
+		data.imports.addTyping("Self")
+		if sd.Validators != "" {
+			sd.Validators += "\n\n"
+		}
+		name, bound := fieldName(c.Field), fieldName(c.Max)
+		sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
+    def _clamp_%[1]s(self) -> Self:
+        if self.%[1]s > self.%[2]s:
+            self.%[1]s = self.%[2]s
+        return self`, name, bound)
+	}
 }
 
 // addLessThanValidators appends to sd a Pydantic validator for each `@py validate lt`

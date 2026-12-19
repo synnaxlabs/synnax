@@ -551,12 +551,24 @@ func (r *ReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// A field above the field that bounds it then takes the value of that field, when the
+// two fields meet their own bounds.
 func (r *ReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain ReadConfig
 	if reflect.ValueOf(*r).IsZero() {
 		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
+	if err := json.UnmarshalDecode(dec, (*plain)(r)); err != nil {
+		return err
+	}
+	if r.StreamRate > r.SampleRate &&
+		r.StreamRate >= 0 &&
+		r.StreamRate <= 1000000000 &&
+		r.SampleRate > 0 &&
+		r.SampleRate <= 1000000000 {
+		r.StreamRate = r.SampleRate
+	}
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
@@ -565,7 +577,17 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if reflect.ValueOf(*r).IsZero() {
 		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(r))
+	if err := dec.Decode((*plain)(r)); err != nil {
+		return err
+	}
+	if r.StreamRate > r.SampleRate &&
+		r.StreamRate >= 0 &&
+		r.StreamRate <= 1000000000 &&
+		r.SampleRate > 0 &&
+		r.SampleRate <= 1000000000 {
+		r.StreamRate = r.SampleRate
+	}
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
