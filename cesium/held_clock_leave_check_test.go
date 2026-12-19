@@ -36,6 +36,9 @@ var _ = Describe("Check: CommitHeld of a clock writer after the commits of other
 				db        *cesium.DB
 				idx, data cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db = nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				db = openDBOnFS(ctx, openFS())
 				DeferCleanup(

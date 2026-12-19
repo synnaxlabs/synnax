@@ -27,7 +27,11 @@
 
 #include "absl/log/log.h"
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
+#include "client/cpp/rack/rack.h"
+#include "client/cpp/status/status.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/log/log.h"
 
@@ -38,6 +42,10 @@
 #include "driver/spool/spool.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::task {
 /// @brief a warning that the rack status shows. Empty when there is none.
@@ -669,34 +677,7 @@ public:
         std::shared_ptr<spool::Spool> spool = nullptr,
         spool::Header segment_header = {},
         std::shared_ptr<bypass::Clocks> clocks = nullptr
-    ):
-        rack(std::move(rack)),
-        control_states(std::make_shared<control::States>()),
-        statuses(std::make_shared<StatusCache>(client->statuses)),
-        device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
-        ctx(std::make_shared<SynnaxContext>(
-            client,
-            this->statuses,
-            this->device_statuses,
-            std::move(outbox),
-            std::make_shared<bypass::Bus>(std::move(clocks)),
-            this->control_states,
-            this->rack.key,
-            outage,
-            cfg.core_warning_delay,
-            std::move(spool),
-            std::move(segment_header)
-        )),
-        factory(std::move(factory)),
-        op_timeout(cfg.op_timeout),
-        poll_interval(cfg.poll_interval),
-        shutdown_timeout(cfg.shutdown_timeout),
-        worker_count(cfg.worker_count) {
-        // The bus forwards nothing until the first read of the control state. The
-        // mirror then stays in force through outages and runs.
-        this->control_states->close();
-        this->ctx->set_rack_name(this->rack.name);
-    }
+    );
 
     /// @brief runs the main task manager loop, blocking until stop() is called or the
     /// connection to the Core fails. Safe to call stop() from another thread. A failed

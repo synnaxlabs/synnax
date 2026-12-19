@@ -194,6 +194,9 @@ func readLeave(
 var _ = Describe("Check: a writer commit leaves only the samples that a later commit "+
 	"stored", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()

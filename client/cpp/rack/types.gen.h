@@ -28,8 +28,18 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 
-#include "core/pkg/api/rack/pb/rack.pb.h"
-#include "core/pkg/service/rack/pb/rack.pb.h"
+namespace api::rack::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::rack::pb {
+class Rack;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::rack {
 
