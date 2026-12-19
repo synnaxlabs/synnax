@@ -330,6 +330,37 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
+		It("Should refuse deleting a channel that an OPC UA server read binds and "+
+			"keep it", func(ctx SpecContext) {
+			_, state, _ := createBindingChannels(ctx)
+			var conn server.Connection
+			conn.SetDefaults()
+			conn.Endpoint = "opc.tcp://boiler:4840"
+			s := server.Server{
+				Rack:       layer.Rack.EmbeddedKey,
+				Name:       "Boiler PLC",
+				Connection: conn,
+				Reads: []server.Read{{
+					Key:     state.Key().String(),
+					Node:    "ns=2;s=Temp",
+					Channel: state.Key(),
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+			})).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", state.Key()),
+				Holder:    gorp.NewTarget("opcua_server", s.Key),
+				Reference: "reads.channel",
+			}))
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(state.Key())).
+				Exists(ctx, db)).To(BeTrue())
+		})
+
 		// bindings is the index, read, and command channel of a record.
 		type bindings struct{ idx, state, cmd channel.Key }
 

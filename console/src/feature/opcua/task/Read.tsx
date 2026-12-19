@@ -410,9 +410,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
     );
     await Device.writeBindings(client, target.key, before, target.bindings);
   } catch (e) {
-    // The channel batch and the bindings are each one Core write, so neither landed.
-    // Left in place, the new channels would take their names from a retry. The index
-    // goes last, as the Core keeps an index while a channel uses it.
+    // Left in place, the new channels would take their names from a retry. If the
+    // bindings landed before the error reached us, the Core refuses to delete the
+    // channels they bind, so the next deploy finds them. The index goes last, as the
+    // Core keeps an index while a channel uses it.
     if (createdIndex != null) createdKeys.push(createdIndex);
     if (createdKeys.length > 0)
       await client.channels.delete(createdKeys).catch(console.error);
