@@ -123,22 +123,22 @@ def create_json_read(
     client: sy.Synnax,
     name: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
 ) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
     """Create an ICD named name with one JSON message that holds the fields of
     bindings. Return its key and a read message that writes each field to its channels.
 
     :param bindings: Each field of the message, with the channel it writes to. A field
         can write to several channels.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with the time it arrives.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with the time it arrives.
     """
     fields = list({f.key: f for f, _ in bindings}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
     ic = client.icds.create(name=name, messages=[message])
     return ic.key, sy.icd.ReadMessage(
         message=message.key,
-        index=None if index is None else index.key,
+        time=None if time is None else time.key,
         bindings=[sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings],
     )
 
