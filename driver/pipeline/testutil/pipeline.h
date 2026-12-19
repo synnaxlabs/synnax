@@ -16,11 +16,16 @@
 #include <mutex>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/sync/list.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline::testutil {
 /// @brief the channels of each set_channels() call on a mock Streamer.

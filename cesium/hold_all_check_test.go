@@ -33,6 +33,9 @@ var _ = Describe("Hold-all checks", func() {
 				idx, a, b cesium.ChannelKey
 				all, data []cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { fsys, db, stop = nil, nil, nil })
+			})
 			skipAll := func(cesium.ChannelKey) bool { return true }
 			skipOf := func(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 				return set.New(keys...).Contains

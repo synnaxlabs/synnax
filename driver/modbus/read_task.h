@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/synnax.h"
 
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"

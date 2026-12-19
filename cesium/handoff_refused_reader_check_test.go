@@ -26,6 +26,9 @@ var _ = Describe(
 	func() {
 		const clock, own, other cesium.ChannelKey = 1, 2, 3
 		var db *cesium.DB
+		BeforeEach(func() {
+			DeferCleanup(func() { db = nil })
+		})
 		stored := func(ctx SpecContext, key cesium.ChannelKey) (values []int64) {
 			GinkgoHelper()
 			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
@@ -128,7 +131,7 @@ var _ = Describe(
 				MustSucceed2(to.Commit(ctx, nil))
 				follow("after the handoff that passes", 5)
 
-				Expect(stored(ctx, own)).To(Equal(append(stamps, 30, 31)))
+				Expect(stored(ctx, own)).To(Equal([]int64{10, 11, 12, 20, 21, 30, 31}))
 				Expect(stored(ctx, other)).To(Equal(stamps))
 			},
 			Entry(

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -302,6 +303,47 @@ var _ = Describe("Writers timed by a source", func() {
 			}, []int64{1, 2, 3, 4, 5, 6}),
 	)
 
+	It("Should move to the new clock at once, even when an open writer of the old "+
+		"clock can still stamp the gap", func(ctx SpecContext) {
+		s := pending(ctx, true, 10, 11)
+		Expect(s.Sync(ctx)).To(Succeed())
+		writePicked(ctx, 13, 14)
+		w := openTimeOf(ctx, 10, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3), nil))
+		stamp(ctx, s, idx, 12)
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(13) + 1))
+		Expect(w.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
+		Expect(stored[0].TimeRange).To(Equal(sec(10).Range(sec(11) + 1)))
+		Expect(stored[1]).To(MatchSeriesDataV[int64](3))
+		Expect(stored[1].TimeRange).To(Equal(sec(13).Range(sec(13) + 1)))
+		Expect(reports).ToNot(Receive())
+	})
+
+	It("Should hold the samples on a clock that the frame moved to while an open "+
+		"writer of the source there can still stamp the time before its next stretch",
+		func(ctx SpecContext) {
+			writePicked(ctx, 10, 11)
+			s := pending(ctx, true, 12, 13)
+			Expect(s.Sync(ctx)).To(Succeed())
+			writeSource(ctx, 15, 16)
+			w := openTimeOf(ctx, 10, a)
+			MustSucceed2(
+				w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3, 4, 5), nil),
+			)
+			stamp(ctx, s, idx, 14)
+			Expect(s.Close(ctx)).To(Succeed())
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(14) + 1))
+			Expect(w.Close(ctx)).To(Succeed())
+			stored := telem.NewMultiSeries(read(ctx, a))
+			Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
+			Expect(stored.TimeRange()).To(Equal(sec(10).Range(sec(14) + 1)))
+			Expect(reports).ToNot(Receive())
+		})
+
 	DescribeTable("Should commit the samples on the clock that the source leaves in a "+
 		"write that skips each key", func(ctx SpecContext, unstored bool) {
 		writeSource(ctx, 10, 11)
@@ -451,6 +493,33 @@ var _ = Describe("Writers timed by a source", func() {
 			},
 		),
 	)
+
+	It("Should keep the samples ahead of the source when its writer closes after the "+
+		"stamp at start and the next writer goes on with the stretch", func(
+		ctx SpecContext,
+	) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6, 7)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3, 4), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7) + 1))
+		Expect(s.Close(ctx)).To(Succeed())
+		s = openSource(ctx, 8)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7) + 1))
+		stamp(ctx, s, idx, 8, 9, 10)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(10) + 1))
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		source := read(ctx, src)
+		Expect(source).To(HaveLen(1))
+		stored := telem.NewMultiSeries(read(ctx, a))
+		Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		Expect(stored.TimeRange()).To(Equal(sec(7).Range(sec(10) + 1)))
+		Expect(
+			stored.AlignmentBounds().Lower,
+		).To(Equal(source[0].Alignment.AddSamples(2)))
+		Expect(reports).ToNot(Receive())
+	})
 
 	It("Should store the samples at start when the source closes, then opens again "+
 		"and writes the stamp before the first Sync", func(ctx SpecContext) {
@@ -650,7 +719,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(db.Delete([]cesium.ChannelKey{src})).To(Succeed())
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 3), nil))
 		deleted := SatisfyAll(
-			MatchError(cesium.ErrSourceDeleted),
+			MatchError(ContainSubstring("the source of the group was deleted")),
 			MatchError(cesium.ErrChannelNotFound),
 			MatchError(ContainSubstring("channel <%d>", src)),
 		)
@@ -666,7 +735,10 @@ var _ = Describe("Writers timed by a source", func() {
 	// refused matches the refusal of a handoff of a, with source src.
 	refused := func() OmegaMatcher {
 		return SatisfyAll(
-			MatchError(cesium.ErrTimeOfHandoff),
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring(
+				"a handoff moves no key into or out of a group with a source",
+			)),
 			Not(MatchError(cesium.ErrHandoffRefused)),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("source <%d>", src)),
