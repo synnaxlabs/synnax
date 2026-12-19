@@ -587,13 +587,17 @@ var _ = Describe("References", Ordered, func() {
 			"index through the channel's own index link",
 			func(
 				ctx SpecContext,
-				create func(ctx SpecContext, tx gorp.Tx, state channel.Key) gorp.Target,
+				create func(
+					ctx SpecContext,
+					tx gorp.Tx,
+					state channel.Key,
+				) (gorp.Target, error),
 			) {
 				idx, state, _ := createBindingChannels(ctx)
 				var holder gorp.Target
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					holder = create(ctx, tx, state.Key())
-					return nil
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					holder, err = create(ctx, tx, state.Key())
+					return err
 				})).To(Succeed())
 				Expect(
 					layer.Channel.Uses(ctx, db, []channel.Key{idx.Key(), state.Key()}),
@@ -628,8 +632,7 @@ var _ = Describe("References", Ordered, func() {
 				ctx SpecContext,
 				tx gorp.Tx,
 				state channel.Key,
-			) gorp.Target {
-				GinkgoHelper()
+			) (gorp.Target, error) {
 				c := cluster.Cluster{
 					Key:       uuid.New(),
 					Rack:      layer.Rack.EmbeddedKey,
@@ -643,17 +646,16 @@ var _ = Describe("References", Ordered, func() {
 						Channel: state,
 					}},
 				}
-				Expect(gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
 					Entry(&c).
-					Exec(ctx, tx)).To(Succeed())
-				return gorp.NewTarget("kafka_cluster", c.Key)
+					Exec(ctx, tx)
+				return gorp.NewTarget("kafka_cluster", c.Key), err
 			}),
 			Entry("MQTT broker", func(
 				ctx SpecContext,
 				tx gorp.Tx,
 				state channel.Key,
-			) gorp.Target {
-				GinkgoHelper()
+			) (gorp.Target, error) {
 				var br broker.Broker
 				br.SetDefaults()
 				br.Key = uuid.New()
@@ -666,10 +668,10 @@ var _ = Describe("References", Ordered, func() {
 					Tag:      "Pressure",
 					Channel:  state,
 				}}}
-				Expect(gorp.NewCreate[broker.Key, *broker.Broker]().
+				err := gorp.NewCreate[broker.Key, *broker.Broker]().
 					Entry(&br).
-					Exec(ctx, tx)).To(Succeed())
-				return gorp.NewTarget("mqtt_broker", br.Key)
+					Exec(ctx, tx)
+				return gorp.NewTarget("mqtt_broker", br.Key), err
 			}),
 		)
 	})
