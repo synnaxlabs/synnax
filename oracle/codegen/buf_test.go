@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -49,6 +50,13 @@ func fixture() string {
 		0o644,
 	)).To(Succeed())
 	return root
+}
+
+// goFormatters returns a registry that runs gofmt over .go files.
+func goFormatters() *format.Registry {
+	r := format.NewRegistry()
+	r.Register(".go", format.NewGo())
+	return r
 }
 
 var _ = Describe("FindPbGoFiles", func() {
@@ -101,12 +109,16 @@ var _ = Describe("RunBufGenerate", func() {
 			root := fixture()
 			cache := format.LoadCache(root)
 
-			first := MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+			first := MustSucceed(
+				codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache),
+			)
 			Expect(
 				first.Cached,
 			).To(BeFalse(), "first run cannot be cached: no prior stamp")
 
-			second := MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+			second := MustSucceed(
+				codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache),
+			)
 			Expect(
 				second.Cached,
 			).To(BeTrue(), "second run with identical inputs must hit the stamp cache")
@@ -116,7 +128,7 @@ var _ = Describe("RunBufGenerate", func() {
 	It("Should re-run when a .proto file changes", func(ctx SpecContext) {
 		root := fixture()
 		cache := format.LoadCache(root)
-		MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+		MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
 
 		Expect(os.WriteFile(
 			filepath.Join(root, "x", "a.proto"),
@@ -124,7 +136,9 @@ var _ = Describe("RunBufGenerate", func() {
 			0o644,
 		)).To(Succeed())
 
-		result := MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+		result := MustSucceed(
+			codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache),
+		)
 		Expect(result.Cached).To(BeFalse())
 	})
 
@@ -133,33 +147,180 @@ var _ = Describe("RunBufGenerate", func() {
 		func(ctx SpecContext) {
 			root := fixture()
 			cache := format.LoadCache(root)
-			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, cache))
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
 
 			// Stamp is fresh; nil changedProtos would be a cache hit.
 			// Passing a non-empty changedProtos forces a re-run so the
 			// caller can scope generation to a slice of changed files.
 			result := MustSucceed(
-				codegen.RunBufGenerate(ctx, root, []string{"x/a.proto"}, cache),
+				codegen.RunBufGenerate(
+					ctx, root, []string{"x/a.proto"}, goFormatters(), cache,
+				),
 			)
 			Expect(result.Cached).To(BeFalse())
 		},
 	)
 })
 
-var _ = Describe("FormatBufOutputs", func() {
+// pluginFixture returns a fixture with the protos x/a.proto and x/b.proto, whose
+// buf.gen.yaml runs a local plugin that logs each request it gets, and a function that
+// reports whether a logged request names a proto.
+func pluginFixture() (root string, requested func(proto string) bool) {
+	GinkgoHelper()
+	root = fixture()
+	log := filepath.Join(root, "requests.log")
+	plugin := filepath.Join(root, "plugin.sh")
+	Expect(os.WriteFile(
+		plugin, []byte("#!/bin/sh\ncat >> '"+log+"'\n"), 0o755,
+	)).To(Succeed())
+	Expect(os.WriteFile(
+		filepath.Join(root, "buf.gen.yaml"),
+		[]byte("version: v2\nplugins:\n  - local: "+plugin+"\n    out: gen\n"),
+		0o644,
+	)).To(Succeed())
+	Expect(os.WriteFile(
+		filepath.Join(root, "x", "b.proto"),
+		[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"),
+		0o644,
+	)).To(Succeed())
+	return root, func(proto string) bool {
+		GinkgoHelper()
+		dir := MustSucceed(os.OpenRoot(root))
+		defer func() { Expect(dir.Close()).To(Succeed()) }()
+		b, err := dir.ReadFile("requests.log")
+		if os.IsNotExist(err) {
+			return false
+		}
+		Expect(err).ToNot(HaveOccurred())
+		return strings.Contains(string(b), proto)
+	}
+}
+
+var _ = Describe("RunBufGenerate scoping", func() {
+	BeforeEach(func() {
+		if _, err := exec.LookPath("buf"); err != nil {
+			Skip("buf not on PATH")
+		}
+	})
+
+	It(
+		"Should generate a changed proto that changedProtos does not name",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			for _, name := range []string{"a", "b"} {
+				Expect(os.WriteFile(
+					filepath.Join(root, "x", name+".proto"),
+					[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"+
+						`message `+name+` {}`+"\n"),
+					0o644,
+				)).To(Succeed())
+			}
+			MustSucceed(codegen.RunBufGenerate(
+				ctx, root, []string{"x/a.proto"}, goFormatters(), cache,
+			))
+			Expect(requested("x/b.proto")).To(BeTrue())
+		},
+	)
+
+	It(
+		"Should generate every proto when an output drifted",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(root, "x", "b.pb.go"), []byte("package x\n"), 0o644,
+			)).To(Succeed())
+			MustSucceed(codegen.RunBufGenerate(
+				ctx, root, []string{"x/a.proto"}, goFormatters(), cache,
+			))
+			Expect(requested("x/b.proto")).To(BeTrue())
+		},
+	)
+
+	It("Should scope a run to changedProtos when nothing else changed",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(root, "x", "a.proto"),
+				[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"+`message A {}`+"\n"),
+				0o644,
+			)).To(Succeed())
+			MustSucceed(codegen.RunBufGenerate(
+				ctx, root, []string{"x/a.proto"}, goFormatters(), cache,
+			))
+			Expect(requested("x/a.proto")).To(BeTrue())
+			Expect(requested("x/b.proto")).To(BeFalse())
+		},
+	)
+
+	It("Should scope the run after the previous run formatted its outputs",
+		func(ctx SpecContext) {
+			root, requested := pluginFixture()
+			Expect(os.WriteFile(
+				filepath.Join(root, "x", "b.pb.go"),
+				[]byte("package x\n\nvar  B = 1\n"),
+				0o644,
+			)).To(Succeed())
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
+			Expect(os.Remove(filepath.Join(root, "requests.log"))).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(root, "x", "a.proto"),
+				[]byte(`syntax = "proto3";`+"\n"+`package x;`+"\n"+`message A {}`+"\n"),
+				0o644,
+			)).To(Succeed())
+			MustSucceed(codegen.RunBufGenerate(
+				ctx, root, []string{"x/a.proto"}, goFormatters(), cache,
+			))
+			Expect(requested("x/a.proto")).To(BeTrue())
+			Expect(requested("x/b.proto")).To(BeFalse())
+		},
+	)
+
+	It("Should leave the output stamp stale when a format fails",
+		func(ctx SpecContext) {
+			root := fixture()
+			cache := format.LoadCache(root)
+			MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
+			Expect(os.WriteFile(
+				filepath.Join(
+					root,
+					"x",
+					"b.pb.go",
+				),
+				[]byte("package x\n\nvar = \n"),
+				0o644,
+			)).To(Succeed())
+			for range 2 {
+				Expect(codegen.RunBufGenerate(
+					ctx, root, nil, goFormatters(), cache,
+				)).Error().To(MatchError(ContainSubstring("format buf outputs")))
+			}
+		},
+	)
+})
+
+var _ = Describe("RunBufGenerate formatting", func() {
 	var (
 		root string
 		dir  *os.Root
-		r    *format.Registry
 	)
 
 	BeforeEach(func() {
-		root = GinkgoT().TempDir()
+		if _, err := exec.LookPath("buf"); err != nil {
+			Skip("buf not on PATH")
+		}
+		root = fixture()
 		dir = MustSucceed(os.OpenRoot(root))
 		DeferCleanup(dir.Close)
-		Expect(dir.Mkdir("x", 0o755)).To(Succeed())
-		r = format.NewRegistry()
-		r.Register(".go", format.NewGo())
 	})
 
 	write := func(rel, content string) {
@@ -167,17 +328,21 @@ var _ = Describe("FormatBufOutputs", func() {
 		Expect(dir.WriteFile(rel, []byte(content), 0o644)).To(Succeed())
 	}
 
-	It("Should rewrite only the outputs that change", func(ctx SpecContext) {
+	It("Should format the buf outputs", func(ctx SpecContext) {
 		write("x/a.pb.go", "package x\n\nvar  A = 1\n")
 		write("x/b.pb.go", "package x\n\nvar B = 1\n")
-		Expect(codegen.FormatBufOutputs(ctx, root, r, 1)).To(Equal(1))
+		cache := format.LoadCache(root)
+		MustSucceed(codegen.RunBufGenerate(ctx, root, nil, goFormatters(), cache))
 		Expect(dir.ReadFile("x/a.pb.go")).To(Equal([]byte("package x\n\nvar A = 1\n")))
 		Expect(dir.ReadFile("x/b.pb.go")).To(Equal([]byte("package x\n\nvar B = 1\n")))
 	})
 
 	It("Should return an error when an output does not format", func(ctx SpecContext) {
 		write("x/a.pb.go", "package x\n\nvar = \n")
-		Expect(codegen.FormatBufOutputs(ctx, root, r, 1)).Error().To(MatchError(And(
+		cache := format.LoadCache(root)
+		Expect(codegen.RunBufGenerate(
+			ctx, root, nil, goFormatters(), cache,
+		)).Error().To(MatchError(And(
 			ContainSubstring("format buf outputs"),
 			ContainSubstring(filepath.Join(root, "x", "a.pb.go")),
 		)))
