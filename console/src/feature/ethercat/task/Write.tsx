@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -212,55 +213,55 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       bind: (ch, key) => bindWriteChannel(slave, ch, "state", key),
     });
 
-    if (cmdToCreate.length > 0) {
-      const cmdIndexes = await client.channels.create(
-        cmdToCreate.map((ch) => ({
-          name: cmdIndexName(ch),
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-      );
-
-      // Left in place, the new indexes would take their names from a retry.
-      const cmdChannels = await client.channels
-        .create(
+    const createdKeys: channel.Key[] = [];
+    try {
+      if (cmdToCreate.length > 0) {
+        const cmdIndexes = await client.channels.create(
+          cmdToCreate.map((ch) => ({
+            name: cmdIndexName(ch),
+            dataType: "timestamp",
+            isIndex: true,
+          })),
+        );
+        createdKeys.push(...cmdIndexes.map(({ key }) => key));
+        const cmdChannels = await client.channels.create(
           cmdToCreate.map((ch, i) => ({
             name: writeChannelNames(slave, ch).cmd,
             dataType: entryDataType(ch),
             index: cmdIndexes[i].key,
           })),
-        )
-        .catch(async (e: unknown) => {
-          await client.channels
-            .delete(cmdIndexes.map(({ key }) => key))
-            .catch(console.error);
-          throw errors.fromUnknown(e);
-        });
+        );
+        createdKeys.push(...cmdChannels.map(({ key }) => key));
+        cmdToCreate.forEach((ch, i) =>
+          bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
+        );
+      }
 
-      cmdToCreate.forEach((ch, i) =>
-        bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
-      );
+      if (stateToCreate.length > 0) {
+        const stateChannels = await client.channels.create(
+          stateToCreate.map((ch) => ({
+            name: writeChannelNames(slave, ch).state,
+            dataType: entryDataType(ch),
+            index: stateIndex,
+          })),
+        );
+        createdKeys.push(...stateChannels.map(({ key }) => key));
+        stateToCreate.forEach((ch, i) =>
+          bindWriteChannel(slave, ch, "state", stateChannels[i].key),
+        );
+      }
+
+      if (modified)
+        await client.ethercat.slaves.dispatch(
+          slave.key,
+          diff(before, slave, ["writeStateIndex", "writeBindings"]),
+        );
+    } catch (e) {
+      // Left in place, the new channels would take their names from a retry.
+      if (createdKeys.length > 0)
+        await client.channels.delete(createdKeys).catch(console.error);
+      throw errors.fromUnknown(e);
     }
-
-    if (stateToCreate.length > 0) {
-      const stateChannels = await client.channels.create(
-        stateToCreate.map((ch) => ({
-          name: writeChannelNames(slave, ch).state,
-          dataType: entryDataType(ch),
-          index: stateIndex,
-        })),
-      );
-
-      stateToCreate.forEach((ch, i) =>
-        bindWriteChannel(slave, ch, "state", stateChannels[i].key),
-      );
-    }
-
-    if (modified)
-      await client.ethercat.slaves.dispatch(
-        slave.key,
-        diff(before, slave, ["writeStateIndex", "writeBindings"]),
-      );
 
     channels.forEach((ch) => {
       ch.cmdChannel = writeChannelOf(slave, ch, "command");
