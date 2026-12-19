@@ -19,9 +19,15 @@ device. For example, a valve on a schematic can switch `DIO4`, and a setpoint ca
 `DAC0`.
 
 Each output has a command channel and a
-[state channel](/reference/hardware/tasks#write-tasks). When you deploy the task, every
-output starts at 0. When you stop and start the task from the tasks toolbar or from
-code, the outputs go back to the last commanded values.
+[state channel](/reference/hardware/tasks#write-tasks). The task writes to an output
+only when a command for that output comes:
+
+- When the task starts, it writes no output. Each output keeps the value that the device
+  has, such as its power-up value. Before the first command, the state channel holds 0.
+- After the Driver loses the device and reaches it again, the task does not send old
+  commands. If the device lost power or restarted, its outputs are at their power-up
+  values, or at the values of the LabJack watchdog. A command that failed during a short
+  outage can still reach the output. Send a new command to set an output again.
 
 Before you start, you need a
 [configured device](/reference/hardware/labjack/configure-device).
