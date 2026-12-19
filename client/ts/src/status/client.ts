@@ -52,10 +52,17 @@ import {
 } from "@/status/where.gen";
 import { util } from "@/util";
 
+// Zod cannot resolve the output of a shape whose field schemas are generic.
+const typedStatusZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
+  detailsSchema?: DetailsSchema,
+) => statusZ({ details: detailsSchema }) as unknown as z.ZodType<Status<DetailsSchema>>;
+
 const setReqZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
   detailsSchema?: DetailsSchema,
 ) => z.object({ statuses: statusZ({ details: detailsSchema }).array() });
-const setResZ = setReqZ;
+const setResZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
+  detailsSchema?: DetailsSchema,
+) => z.object({ statuses: typedStatusZ(detailsSchema).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -84,7 +91,7 @@ const retrieveResponseZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
   detailsSchema?: DetailsSchema,
 ) =>
   z.object({
-    statuses: statusZ({ details: detailsSchema })
+    statuses: typedStatusZ(detailsSchema)
       .array()
       .default(() => []),
   });
@@ -191,9 +198,8 @@ export class Client extends query.Retriever<
       | ((RetrieveParams | OneParams | FilterParams) & {
           detailsSchema?: DetailsSchema;
         }),
-  ): Promise<Status<DetailsSchema> | Status<DetailsSchema>[]> {
-    if (Array.isArray(rawParams))
-      return (await super.retrieve(rawParams)) as Status<DetailsSchema>[];
+  ): Promise<Status<DetailsSchema> | Status<DetailsSchema>[] | Status | Status[]> {
+    if (Array.isArray(rawParams)) return await super.retrieve(rawParams);
     const params = typeof rawParams === "string" ? { key: rawParams } : rawParams;
     const { detailsSchema, ...rest } = params;
     const isSingle = isOneParams(rest);
@@ -210,8 +216,8 @@ export class Client extends query.Retriever<
       );
       return isSingle ? statuses[0] : statuses;
     }
-    if (isSingle) return (await super.retrieve(rest)) as Status<DetailsSchema>;
-    return (await super.retrieve(rest)) as Status<DetailsSchema>[];
+    if (isSingle) return await super.retrieve(rest);
+    return await super.retrieve(rest);
   }
 
   /**
@@ -244,7 +250,7 @@ export class Client extends query.Retriever<
           setResZ(opts.detailsSchema),
         ),
     });
-    const created = res.statuses as Status<DetailsSchema>[];
+    const created = res.statuses;
     this.store.set(created);
     return isMany ? created : created[0];
   }
@@ -262,14 +268,10 @@ export class Client extends query.Retriever<
     // Filling the schema defaults up front gives every status a key, so the cache can
     // hold it before the Core answers. Status keys are UUIDs, not the short id that the
     // schema default makes.
-    const schema = statusZ<DetailsSchema>({ details: opts.detailsSchema });
-    const parsed = array.toArray(statuses).map(
-      (status) =>
-        schema.parse({
-          ...status,
-          key: status.key ?? uuid.create(),
-        }) as Status<DetailsSchema>,
-    );
+    const schema = typedStatusZ(opts.detailsSchema);
+    const parsed = array
+      .toArray(statuses)
+      .map((status) => schema.parse({ ...status, key: status.key ?? uuid.create() }));
     const predicted = parsed.map((status) => this.predict(status));
     const sent = predicted.map((status, i) => status ?? parsed[i]);
     return {
@@ -470,7 +472,7 @@ export class Client extends query.Retriever<
       retrieveParamsZ,
       retrieveResponseZ<DetailsSchema>(detailsSchema),
     );
-    return res.statuses as Status<DetailsSchema>[];
+    return res.statuses;
   }
 }
 

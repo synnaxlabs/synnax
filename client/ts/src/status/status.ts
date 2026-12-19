@@ -273,6 +273,8 @@ export const create = <
 >(
   spec: Crude<DetailsSchema, V>,
 ): Status<DetailsSchema, z.ZodType<V>> =>
+  // TypeScript cannot resolve a spread of a generic value, or the details of a
+  // generic schema, into the specific status type.
   ({
     key: uuid.create(),
     time: TimeStamp.now(),
