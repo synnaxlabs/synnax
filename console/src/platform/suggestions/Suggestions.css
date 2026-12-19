@@ -1,0 +1,38 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The surface, shadow, and fills of a Lyra dropdown. */
+.console-suggestions {
+    --pluto-fill-rest: var(--pluto-gray-l3);
+    --pluto-fill-hover: var(--pluto-gray-l4);
+    --pluto-fill-press: var(--pluto-gray-l5);
+
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    left: 0;
+    right: 0;
+    z-index: 10;
+    padding: 0.5rem 0;
+    background: var(--pluto-gray-l1-l2);
+    box-shadow: var(--pluto-shadow-overlay);
+}
+
+/* The doubled class outranks the padding and radius of a small button. */
+.console-suggestions__option.console-suggestions__option {
+    width: 100%;
+    gap: 1.5rem;
+    padding: 0 1.5rem 0 1rem;
+    border-radius: 0;
+
+    &.console--active {
+        --pluto-bg: var(--pluto-fill-hover);
+    }
+}
