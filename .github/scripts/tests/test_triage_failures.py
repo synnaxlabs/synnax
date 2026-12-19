@@ -1178,6 +1178,23 @@ class TestHITL:
         assert text is not None
         assert "`integration ni/analog_read`" in text
 
+    def test_should_post_more_than_max_tests_cases_of_an_attempt_left_busy(
+        self,
+    ) -> None:
+        summary = "".join(f"❌ ni/case_{i} (1.0s)\n" for i in range(MAX_TESTS + 1))
+        log = (
+            "##[group]Run the correctness tests\n"
+            "##[endgroup]\n"
+            "============================================================\n"
+            f"{summary}"
+            "============================================================\n"
+            "TEST EXECUTION SUMMARY\n"
+            "##[error]Process completed with exit code 1.\n"
+            f"{self.loaded(7.5)}"
+        )
+        result = self.sweep(log, created_at="2026-12-09T08:07:00Z")
+        assert slack(result) is not None
+
     def test_should_not_post_a_busy_server_again_for_a_new_load(self) -> None:
         posts = self.kept(self.sweep(self.loaded(7.5)))
         result = self.sweep(self.loaded(9.25), event="workflow_dispatch")

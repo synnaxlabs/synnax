@@ -259,7 +259,7 @@ class Failure:
         return (
             _workflow(run) == HITL
             and run["event"] == "schedule"
-            and self.test is None
+            and not self.verdict.tests
             and (error.startswith(HARDWARE) or BUSY in error)
             and _time(run["created_at"]).hour < HITL_LAST_HOUR
         )
