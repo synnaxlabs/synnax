@@ -8,7 +8,7 @@
       "name": "",
       "neg_chan": 3,
       "port": "AIN2",
-      "range": 4.5,
+      "range": 10,
       "scale": {
         "type": "none"
       },

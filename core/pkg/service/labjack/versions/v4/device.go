@@ -15,16 +15,39 @@ package v4
 import (
 	"context"
 
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"go.uber.org/zap"
 )
 
 // MigrateReadConfig lifts a v3 read config to v4. It keys the device by the key that
-// the device cutover gives it.
+// the device cutover gives it, and changes the channels to the ones that the model of
+// the device reads (see ToModel). ctx must carry WithModels or WithFitDeferred.
 func MigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
-	return autoMigrateReadConfig(ctx, old)
+	cfg, err := autoMigrateReadConfig(ctx, old)
+	if err != nil {
+		return ReadConfig{}, err
+	}
+	model, v, err := modelOf(ctx, cfg.Device)
+	if err != nil {
+		return ReadConfig{}, err
+	}
+	if v.deferred {
+		return cfg, nil
+	}
+	for _, loss := range ToModel(&cfg, model) {
+		v.ins.L.Warn(
+			"changed a LabJack read channel to fit the model of its device",
+			zap.Stringer("config", cfg.Key),
+			zap.String("channel", loss.Channel),
+			zap.String("change", loss.Message),
+		)
+	}
+	return cfg, nil
 }
 
 // MigrateWriteConfig lifts a v3 write config to v4. It keys the device by the key that
@@ -55,8 +78,18 @@ func migrateReadConfigDevice(_ context.Context, key string) *device.Key {
 
 const migrationKey = "v62_labjack_task_v4"
 
-// ReadMigration lifts stored read configs to v4.
-var ReadMigration = migrate.NewEntry(migrationKey, MigrateReadConfig)
+var readMigration = migrate.NewEntry(migrationKey, MigrateReadConfig)
+
+// NewReadMigration lifts stored read configs to v4. It reads the model of each device
+// through the Models that open returns for the migration's transaction.
+func NewReadMigration(open func(tx gorp.Tx) Models) gorp.Migration {
+	return migrate.New(
+		migrationKey,
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			return readMigration.Run(WithModels(ctx, open(tx), ins), tx, ins)
+		},
+	)
+}
 
 // WriteMigration lifts stored write configs to v4.
 var WriteMigration = migrate.NewEntry(migrationKey, MigrateWriteConfig)

@@ -343,6 +343,59 @@ var _ = Describe("Service", func() {
 		})
 
 		DescribeTable(
+			"Should fit an import to the model of its device",
+			func(ctx SpecContext, version imex.Version) {
+				key := legacyKeys["T8"]
+				if version == versions.Latest {
+					key = legacy.TypedKey(key).String()
+				}
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device": key,
+						"channels": []any{map[string]any{
+							"type": "analog", "key": "ai", "port": "AIN0",
+							"range": 10, "neg_chan": 1,
+							"scale": map[string]any{"type": "none"},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(out["channels"]).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("range", BeNumerically("==", 11)),
+					Not(HaveKey("neg_chan")),
+				)))
+			},
+			Entry("a v2 export", v2.Version),
+			Entry("a current export", versions.Latest),
+		)
+
+		DescribeTable(
+			"Should drop a thermocouple channel of a T4 on import",
+			func(ctx SpecContext, version imex.Version) {
+				key := legacyKeys["T4"]
+				if version == versions.Latest {
+					key = legacy.TypedKey(key).String()
+				}
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device": key,
+						"channels": []any{
+							map[string]any{
+								"type": "thermocouple", "key": "tc", "port": "AIN0",
+								"scale": map[string]any{"type": "none"},
+							},
+							map[string]any{
+								"type": "digital", "key": "di", "port": "DIO4",
+							},
+						},
+					},
+				)).Normalize(ctx, db))
+				Expect(out["channels"]).To(ConsistOf(HaveKeyWithValue("key", "di")))
+			},
+			Entry("a v2 export", v2.Version),
+			Entry("a current export", versions.Latest),
+		)
+
+		DescribeTable(
 			"Should clear a device that the Core does not hold on import",
 			func(ctx SpecContext, version imex.Version) {
 				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
@@ -474,6 +527,7 @@ var _ = Describe("Service", func() {
 					device.ServiceConfig{DB: fresh, Status: freshStatus},
 				))
 				const t7Legacy, goneLegacy = "470010001", "470010002"
+				const t8Legacy, t4Legacy = "470010003", "470010004"
 				t7 := device.Device{
 					Key:        legacy.TypedKey(t7Legacy),
 					Name:       "T7",
@@ -483,8 +537,23 @@ var _ = Describe("Service", func() {
 					Model:      device.ModelT7,
 					Ports:      device.Ports{Variant: device.T7Ports{}},
 				}
+				t8, t4 := t7, t7
+				t8.Key, t8.Name, t8.Serial = legacy.TypedKey(t8Legacy), "T8", 470010003
+				t8.Model, t8.Ports = device.ModelT8, device.Ports{
+					Variant: device.T8Ports{},
+				}
+				t4.Key, t4.Name, t4.Serial = legacy.TypedKey(t4Legacy), "T4", 470010004
+				t4.Model, t4.Ports = device.ModelT4, device.Ports{
+					Variant: device.T4Ports{},
+				}
 				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
-					return freshDevices.NewWriter(tx).Create(ctx, &t7)
+					w := freshDevices.NewWriter(tx)
+					for _, d := range []*device.Device{&t7, &t8, &t4} {
+						if err := w.Create(ctx, d); err != nil {
+							return err
+						}
+					}
+					return nil
 				})).To(Succeed())
 				Expect(freshDevices.Close()).To(Succeed())
 				analog := v2.ReadChannel{Variant: v2.AnalogReadChannel{
@@ -503,8 +572,35 @@ var _ = Describe("Service", func() {
 					Device:   goneLegacy,
 					Channels: []v2.ReadChannel{analog},
 				}
+				defaultAnalog := analog
+				defaultAnalog.Variant = v2.AnalogReadChannel{
+					Key: "ai", Port: "AIN0",
+					Range:   10,
+					NegChan: 1,
+					Scale:   task.Scale{Variant: task.NoneScale{}},
+				}
+				onT8 := v2.ReadConfig{
+					Key:      uuid.New(),
+					Device:   t8Legacy,
+					Channels: []v2.ReadChannel{defaultAnalog},
+				}
+				onT4 := v2.ReadConfig{
+					Key:    uuid.New(),
+					Device: t4Legacy,
+					Channels: []v2.ReadChannel{
+						{Variant: v2.ThermocoupleReadChannel{
+							BaseReadChannel: v2.BaseReadChannel{
+								Key:  "tc",
+								Port: "AIN0",
+							},
+							NegChan: 199,
+							Scale:   task.Scale{Variant: task.NoneScale{}},
+						}},
+						defaultAnalog,
+					},
+				}
 				Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
-					Entries(&[]*v2.ReadConfig{&stored, &orphan}).
+					Entries(&[]*v2.ReadConfig{&stored, &orphan, &onT8, &onT4}).
 					Exec(ctx, fresh)).To(Succeed())
 				writeConfig := func(dev string) v2.WriteConfig {
 					var cfg v2.WriteConfig
@@ -535,6 +631,17 @@ var _ = Describe("Service", func() {
 				Expect(got.Channels[0].Variant).To(
 					HaveField("Range", BeNumerically("==", 10)),
 				)
+				By("Fitting a config on a T8 to the ranges of a T8")
+				Expect(retrieve(onT8.Key).Channels).To(ConsistOf(HaveField(
+					"Variant", SatisfyAll(
+						HaveField("Range", BeNumerically("==", 11)),
+						HaveField("NegChan", BeNil()),
+					),
+				)))
+				By("Dropping the thermocouple channel of a config on a T4")
+				Expect(retrieve(onT4.Key).Channels).To(ConsistOf(
+					HaveField("Variant", HaveField("Key", "ai")),
+				))
 				By("Clearing the device of a config whose device has no typed row")
 				Expect(retrieve(orphan.Key).Device).To(BeNil())
 				By("Keying and clearing the devices of write configs the same way")
