@@ -170,6 +170,43 @@ var _ = Describe("Purge", func() {
 			To(Equal("No channel holds data without a channel record.\n"))
 	})
 
+	It("Should list the data that an undo leaves with no channel on a pointer log "+
+		"root, then remove it", func(ctx SpecContext) {
+		dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+		l := MustSucceed(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		))
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key:      12,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		stop := StartRun(l.Run)
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{12},
+			Clock:    12,
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{12},
+			[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3)},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		stop()
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(MustSucceed(runPurge(dir))).To(SatisfyAll(
+			ContainSubstring("CHANNEL  BYTES"),
+			MatchRegexp(`(?m)^12 +\d+$`),
+		))
+		Expect(MustSucceed(runPurge(dir, "12"))).
+			To(Equal("Removed the data of channel 12.\n"))
+		Expect(MustSucceed(runPurge(dir))).
+			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
 	It("Should leave a key with no data as it is, and name it", func() {
 		Expect(MustSucceed(run("13"))).To(Equal("Channel 13 holds no data.\n"))
 		Expect(MustSucceed(run())).To(MatchRegexp(`(?m)^12 +\d+$`))
