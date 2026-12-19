@@ -402,10 +402,10 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
     ASSERT_NIL(holder.close());
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
-    // Each frame the Core stored drops as an overlap when it comes again.
-    this->write_segment(times);
-    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
-    ASSERT_EQ(drainer->lost().frames, times.size());
+    ASSERT_EQ(
+        this->stored(this->data, {start, start + 2 * x::telem::SECOND}),
+        std::vector<float>(times.size(), 1.5f)
+    );
 }
 
 /// @brief it should drain the segments of other channels while a live writer holds
@@ -1189,15 +1189,10 @@ TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {
     this->write_segment(times);
     const auto drainer = this->drainer_through(pipe);
     this->cut_during_drain(pipe);
-    const auto lost = drainer->lost().frames;
-    ASSERT_LE(lost, 1);
-    // Each frame the Core stored drops as an overlap when it comes again.
-    this->write_segment(times);
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        this->spool->segments().empty(),
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(5)
+    ASSERT_LE(drainer->lost().frames, 1);
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::MILLISECOND}),
+        std::vector<float>(times.size(), 1.5f)
     );
-    ASSERT_EQ(drainer->lost().frames - lost, times.size());
 }
 }
