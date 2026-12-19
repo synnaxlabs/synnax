@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -137,7 +138,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
             .data_type = x::telem::FLOAT64_T,
         };
         commands.push_back(command);
-        std::map<synnax::channel::Key, synnax::channel::Channel> channels{
+        const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
             {ch, command},
         };
         writers.push_back(
@@ -1035,6 +1036,7 @@ TEST(HTTPWriteTask, NaNSkipsOnlyItsEndpoint) {
         "Dropped a command for POST " + server.base_url() +
             "/api/control: message Command: field value: NaN is not a JSON number."
     );
+    EXPECT_EQ(sink->take_refused(), (std::set<synnax::channel::Key>{1}));
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].path, "/api/other");
@@ -2464,7 +2466,7 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
 /// @brief returns the payloads that w sends for fr.
 std::vector<std::string> sent(driver::icd::Writer &w, const x::telem::Frame &fr) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });
@@ -2603,6 +2605,20 @@ TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {
         err.data(),
         "endpoint POST /a: message Setpoint: channel 1 does not exist"
     );
+}
+
+/// @brief it should give the name of each command channel, and nothing for another
+/// channel.
+TEST(HTTPWriteTask, NamesItsCommandChannels) {
+    const WriteTaskSink sink(
+        {{.key = 7, .name = "heater_cmd"}},
+        std::make_shared<Processor>(),
+        {},
+        {},
+        {}
+    );
+    EXPECT_EQ(sink.command_name(7), "heater_cmd");
+    EXPECT_EQ(sink.command_name(8), std::nullopt);
 }
 
 /// @brief it should configure a task that writes to a stored server, and refuse one

@@ -42,7 +42,7 @@ inline const x::errors::Error WRITE_LATE = CRITICAL_ERROR.sub("209801");
 inline const x::errors::Error MULTIPLE_WRITES_PER_CLOCK = CRITICAL_ERROR.sub("200748");
 inline const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
     TEMPORARY_ERROR,
-    "The device is temporarily unreachable. The Driver will keep trying to reach it."
+    "The device is temporarily unreachable."
 );
 inline const auto REQUIRES_RESTART = x::errors::Error(
     TEMPORARILY_UNREACHABLE,

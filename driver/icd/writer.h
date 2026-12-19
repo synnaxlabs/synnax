@@ -63,15 +63,8 @@ class Writer {
     /// @brief points commands at the series of each binding in fr.
     /// @returns the number of rows of commands in fr.
     std::size_t gather(const x::telem::Frame &fr);
-    /// @brief keeps the good commands of row, and sets refused to the error of the
-    /// first command that it drops when refused is nil.
-    /// @returns true when row holds a good command.
-    bool apply(std::size_t row, x::errors::Error &refused);
 
 public:
-    /// @brief Send sends one payload.
-    using Send = std::function<x::errors::Error(std::span<const std::uint8_t>)>;
-
     /// @brief Result is the outcome of a write.
     struct Result {
         /// @brief error is the error of send or of an encode, after which the write
@@ -80,7 +73,20 @@ public:
         /// @brief refused is the VALIDATION error of the first command that the write
         /// dropped.
         x::errors::Error refused;
+        /// @brief refused_channels holds the channel of each command that the write
+        /// dropped, once for each channel.
+        std::vector<synnax::channel::Key> refused_channels;
     };
+
+private:
+    /// @brief keeps the good commands of row, and adds each command that it drops to
+    /// the refusals of result.
+    /// @returns true when row holds a good command.
+    bool apply(std::size_t row, Result &result);
+
+public:
+    /// @brief Send sends one payload.
+    using Send = std::function<x::errors::Error(std::span<const std::uint8_t>)>;
 
     /// @brief creates a Writer of the message of ic that wm sends. A value binding
     /// sends its value as its field's default.
@@ -109,8 +115,8 @@ public:
 
     /// @brief keeps the last good command of each field in fr, as write does, and sends
     /// nothing.
-    /// @returns the VALIDATION error of the first command that it dropped.
-    [[nodiscard]] x::errors::Error keep(const x::telem::Frame &fr);
+    /// @returns the commands that it dropped, with no error.
+    [[nodiscard]] Result keep(const x::telem::Frame &fr);
 
     /// @brief drops the last good command of each field, so that each field sends its
     /// default again.

@@ -71,6 +71,9 @@ class Sender {
     };
 
     std::vector<Delivery> deliveries;
+    /// @brief refused_channels holds the channel of each command that the last write
+    /// dropped.
+    std::vector<synnax::channel::Key> refused_channels;
     /// @brief framed is scratch space for the transport bytes of a message.
     std::vector<std::uint8_t> framed;
     transport::Clock now;
@@ -118,6 +121,12 @@ public:
         const std::pair<transport::Transport *, x::errors::Error> &t,
         const x::telem::Frame &fr
     );
+
+    /// @returns the channel of each command that a field refused in the last write,
+    /// once for each channel.
+    [[nodiscard]] const std::vector<synnax::channel::Key> &refused() const {
+        return this->refused_channels;
+    }
 
     /// @brief sends on t the message of each target with a period that is due. A target
     /// that fails waits for its next period, as one that sends does. After an error

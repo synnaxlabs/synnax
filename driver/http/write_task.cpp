@@ -288,6 +288,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 "Dropped a command for " + base.describe() + ": " +
                 result.refused.data() + "."
             );
+        for (const auto channel: result.refused_channels)
+            this->refuse(channel);
         if (result.error) {
             if (first_error_type.empty()) first_error_type = result.error.type();
             error_msgs.push_back(base.describe() + ": " + result.error.data());
@@ -416,19 +418,22 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
     auto requests = build_requests(conn, cfg.endpoints, writers);
+    const RetryConfig retry_cfg;
     auto sink = std::make_unique<WriteTaskSink>(
         built.commands,
         processor,
         std::move(requests),
         std::move(writers),
-        idempotent_endpoints(cfg.endpoints)
+        idempotent_endpoints(cfg.endpoints),
+        retry_cfg
     );
 
     auto write_task = std::make_unique<common::WriteTask>(
         task,
         ctx,
         x::breaker::Config{.name = task.name},
-        std::move(sink)
+        std::move(sink),
+        retry_cfg.window
     );
 
     return {
