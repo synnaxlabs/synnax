@@ -192,10 +192,11 @@ const useChannelDrop = (): ChannelDrop => {
   return { filter, canDrop: ({ items }) => filter(items).length > 0 };
 };
 
+// A plot that cannot be edited takes no drop, so the drag falls through to the tab.
 const orRange =
-  (canDrop: Haul.CanDrop): Haul.CanDrop =>
+  (canDrop: Haul.CanDrop, editable: boolean): Haul.CanDrop =>
   (state) =>
-    canDrop(state) || Ranger.canDropHaulItem(state);
+    editable && (canDrop(state) || Ranger.canDropHaulItem(state));
 
 /** @returns whether an x axis draws each range from its zero. */
 export const isRelative = ({ kind }: lineplot.XAxis): boolean =>
@@ -586,16 +587,13 @@ const YAxis = ({
   hiddenLines,
   onSelectRule,
 }: YAxisProps): ReactElement => {
-  const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
+  const { axis, lineKeys } = useYAxis({ key, axisKey });
   const edit = useEdit(key, editable);
-  const { filter, canDrop } = useChannelDrop();
-  const dropProps = Haul.useDropTarget({
+  const dropProps = useYAxisDrop({
+    key,
+    axisKey,
+    editable,
     type: "channel_lineplot_y_axis",
-    canDrop,
-    onDrop: ({ items }) => {
-      const channels = newChannels(filter(items), existing);
-      return edit(addChannels(axisKey, channels)) ? channels : [];
-    },
   });
   const handleLabelChange = (label: string) =>
     edit([lineplot.setAxisLabel({ key: axisKey, label })]);
@@ -647,7 +645,7 @@ const XAxis = ({
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const channelDrop = useChannelDrop();
-  const canDrop = orRange(channelDrop.canDrop);
+  const canDrop = orRange(channelDrop.canDrop, editable);
   const plotRanges = useRanges({ key });
   const axis = useXAxis({ key, axisKey });
   const dropProps = Haul.useDropTarget({
@@ -719,25 +717,32 @@ const XAxis = ({
 
 const FIRST_Y_AXIS: lineplot.YAxisKey = "y1";
 
-/**
- * Adds a channel dropped on the plot area to the first Y axis, and a range to the plot.
- */
-const usePlotDrop = (
-  key: lineplot.Key,
-  editable: boolean,
-): Haul.UseDropTargetReturn => {
+interface UseYAxisDropParams {
+  key: lineplot.Key;
+  axisKey: lineplot.YAxisKey;
+  editable: boolean;
+  type: string;
+}
+
+/** Adds a dropped channel to the Y axis, and a dropped range to the plot. */
+const useYAxisDrop = ({
+  key,
+  axisKey,
+  editable,
+  type,
+}: UseYAxisDropParams): Haul.UseDropTargetReturn => {
   const edit = useEdit(key, editable);
-  const { channels: existing } = useYAxis({ key, axisKey: FIRST_Y_AXIS });
+  const { channels: existing } = useYAxis({ key, axisKey });
   const plotRanges = useRanges({ key });
   const channelDrop = useChannelDrop();
-  const canDrop = orRange(channelDrop.canDrop);
+  const canDrop = orRange(channelDrop.canDrop, editable);
   return Haul.useDropTarget({
-    type: "lineplot_plot",
+    type,
     canDrop,
     onDrop: ({ items }) => {
       const channels = newChannels(channelDrop.filter(items), existing);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
-      const actions = [...addChannels(FIRST_Y_AXIS, channels), ...addRanges(ranges)];
+      const actions = [...addChannels(axisKey, channels), ...addRanges(ranges)];
       return edit(actions) ? [...channels, ...ranges] : [];
     },
   });
@@ -914,7 +919,13 @@ export const LinePlot = ({
     hiddenRanges,
     hiddenTraces,
   });
-  const plotDropProps = usePlotDrop(key, editable);
+  // A channel dropped on the plot area goes to the first Y axis.
+  const plotDropProps = useYAxisDrop({
+    key,
+    axisKey: FIRST_Y_AXIS,
+    editable,
+    type: "lineplot_plot",
+  });
   return (
     <Frame
       ref={ref}

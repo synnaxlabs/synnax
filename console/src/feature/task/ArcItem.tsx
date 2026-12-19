@@ -12,6 +12,7 @@ import "@/feature/task/ArcItem.css";
 import { arc, type status as clientStatus, type task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -25,6 +26,7 @@ import * as z from "zod";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { CSS } from "@/platform/css";
+import { Panel } from "@/platform/panel";
 
 const runningStatusZ = z.object({
   details: z.object({ running: z.literal(true), data: arc.task.statusDataZ }),
@@ -41,6 +43,8 @@ const scopeText = (stat: clientStatus.Status): string | undefined => {
   if (scopes.length === 0) return "Idle";
   return scopes.map(({ path }) => path.join(" › ")).join(", ");
 };
+
+const ARC_FACTS = ["Arc"];
 
 export interface ArcItemProps extends List.ItemProps<task.Key> {
   arcKey: arc.Key;
@@ -69,9 +73,14 @@ export const ArcItem = ({
   });
   const drifted = Arc.useDrifted({ arcKey });
   const isLoading = status.variant === "loading";
+  const dragProps = Panel.useDrag(
+    arc.resourceID(arcKey),
+    <Haul.Preview icon={<Icon.Arc />} name={arcItem?.name ?? ""} facts={ARC_FACTS} />,
+  );
   return (
     <Select.Item
       {...rest}
+      {...dragProps}
       onDoubleClick={handleDoubleClick}
       justify="between"
       align="center"

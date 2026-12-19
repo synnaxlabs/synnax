@@ -25,9 +25,11 @@ import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxl
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar as LinePlotToolbar } from "@/feature/lineplot/toolbar";
+import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Range } from "@/feature/range";
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
@@ -37,6 +39,7 @@ import { Session } from "@/session";
 import {
   createConsoleWrapper,
   createTestClientWithGrants,
+  getBySelector,
   type Grants,
   HaulProvider,
   openContextMenu,
@@ -53,7 +56,14 @@ const renderToolbar = async ({
   favorites = [],
   as = client,
   analytics,
-}: { favorites?: ranger.Range[]; as?: Client; analytics?: Analytics.Sink } = {}) => {
+  layout = false,
+}: {
+  favorites?: ranger.Range[];
+  as?: Client;
+  analytics?: Analytics.Sink;
+  /** Renders the layout beside the toolbar, as a drop target. */
+  layout?: boolean;
+} = {}) => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
   await selectTestProject(store, client);
@@ -64,6 +74,7 @@ const renderToolbar = async ({
     <HaulProvider>
       {Range.TOOLBAR.content}
       <Modals.Stack />
+      {layout && <ProbeMosaic types={["range"]} />}
     </HaulProvider>
   );
   const { unmount } = render(content, { wrapper });
@@ -767,6 +778,26 @@ describe("range/Toolbar", () => {
           return background;
         })
         .toBe("rgb(18, 52, 86)");
+    });
+
+    it("should open a range dropped on the layout as its tab", async () => {
+      const rng = await createRange(
+        uniqueName("drag"),
+        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+      );
+      const { store } = await renderToolbar({ favorites: [rng], layout: true });
+      await screen.findByText("Create panel");
+      // The line spans the toolbar, so the drag starts on its name.
+      await userEvent.dragAndDrop(
+        within(await findLine("Favorites", rng.name)).getByText(rng.name),
+        getBySelector(document, ".console-mosaic--empty"),
+      );
+      expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
+      const tab = await resolveFocusedTab(store, client);
+      expect(tab).toMatchObject({
+        variant: "resource",
+        resource: ranger.resourceID(rng.key),
+      });
     });
 
     it("should add a range dropped on the range picker of a line plot", async () => {
