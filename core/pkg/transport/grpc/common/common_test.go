@@ -85,12 +85,8 @@ var _ = Describe("Common", func() {
 		})
 
 		It("Should return an error when an action fails to encode", func() {
-			type badAction struct {
-				C chan int `json:"c"`
-			}
-			raw, err := common.EncodeActions([]badAction{{}, {C: make(chan int)}})
-			Expect(raw).To(BeNil())
-			Expect(err).To(MatchError(ContainSubstring("failed to encode")))
+			Expect(common.EncodeActions([]any{action{Name: "start"}, make(chan int)})).
+				Error().To(MatchError(ContainSubstring("failed to encode")))
 		})
 	})
 })
