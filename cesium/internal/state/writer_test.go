@@ -1233,6 +1233,85 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("ClaimFrom of a started writer", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+
+		from := func(start telem.TimeStamp) telem.TimeRange {
+			return telem.TimeRange{Start: start, End: telem.TimeStampMax}
+		}
+
+		It("Should move the claim back to first", func(ctx SpecContext) {
+			w := open(clockWriter(100, false, 5))
+			Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 60, 61)).Error().To(held(
+				5, from(60), telem.TimeRange{Start: 60, End: 61}, false, BeNil(),
+			))
+		})
+
+		It("Should wait for a delete that the move reaches, then move", func(
+			ctx SpecContext,
+		) {
+			w := open(clockWriter(100, false, 5))
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+			claimed := make(chan error, 1)
+			go func() { claimed <- w.ClaimFrom(ctx, 60) }()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(claimed).Should(Receive(BeNil()))
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 60, 61)).Error().To(held(
+				5, from(60), telem.TimeRange{Start: 60, End: 61}, false, BeNil(),
+			))
+		})
+
+		It("Should keep the claim when ctx ends during the wait for a delete", func(
+			ctx SpecContext,
+		) {
+			w := open(clockWriter(100, false, 5))
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+			waitCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			claimed := make(chan error, 1)
+			go func() { claimed <- w.ClaimFrom(waitCtx, 60) }()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			cancel()
+			Eventually(claimed).Should(Receive(MatchError(context.Canceled)))
+			Expect(d.Release()).To(Succeed())
+			Expect(MustSucceed(
+				s.BeginDelete([]uint32{5}, s.Drops(), 60, 61),
+			).Release()).To(Succeed())
+		})
+
+		It("Should refuse a move that reaches another live claim of the key, and "+
+			"keep the claim", func(ctx SpecContext) {
+			live := open(clockWriter(30, false, 5))
+			cfg := clockWriter(100, true, 5)
+			cfg.Idle = true
+			b := open(cfg)
+			Expect(b.ClaimFrom(ctx, 100)).To(Succeed())
+			Expect(b.ClaimFrom(ctx, 60)).To(held(
+				5, from(30), telem.TimeRange{Start: 60, End: 100}, false, BeNil(),
+			))
+			Expect(live.Close()).To(Succeed())
+			Expect(MustSucceed(
+				s.BeginDelete([]uint32{5}, s.Drops(), 60, 61),
+			).Release()).To(Succeed())
+		})
+
+		It("Should move over a bounded claim, whose commit then fails", func(
+			ctx SpecContext,
+		) {
+			w := open(clockWriter(100, false, 5))
+			b := open(clockWriter(70, true, 5))
+			id := MustSucceed(b.NewSegment(5))
+			n := MustSucceed(b.NewAlignment())
+			Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
+			Expect(b.Commit(nil, commit(2, n, 0, 70, 80, slot(id, 16)))).Error().
+				To(held(
+					5, from(60), telem.TimeRange{Start: 70, End: 81}, true, BeNil(),
+				))
+		})
+	})
+
 	Describe("Claims", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 
