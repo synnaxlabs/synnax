@@ -12,14 +12,17 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
+	"strings"
 	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -417,6 +420,77 @@ var _ = Describe("The end of a clock with no channel", func() {
 					Expect(values(ctx, d2)).To(Equal([]int64{20, 21}))
 					Expect(sizeOf(stampsB)).To(Equal(before))
 				})
+
+			Describe("While a part cannot be read", func() {
+				var (
+					disk   *FaultyFS
+					faults chan error
+				)
+				BeforeEach(func() {
+					disk = WrapFaultyFS(xfs.NewMem())
+					fs = disk
+					faults = make(chan error, 64)
+					opts = append(opts, cesium.WithErrorHandler(func(err error) {
+						select {
+						case faults <- err:
+						default:
+						}
+					}))
+				})
+				// failParts fails each read of a part that the root holds.
+				failParts := func() {
+					GinkgoHelper()
+					var parts []string
+					for _, info := range MustSucceed(disk.List("")) {
+						if strings.HasSuffix(info.Name(), ".part") {
+							parts = append(parts, info.Name())
+						}
+					}
+					Expect(parts).ToNot(BeEmpty())
+					disk.SetOptions(WithFailReadAt(parts...))
+				}
+
+				It("Should report it, and leave out the clock that only the part "+
+					"shows unused, so the delete of the keys goes on",
+					func(ctx SpecContext) {
+						stamps := wrote(ctx, seconds(10, 11), d1, d2)
+						// The open segment of w keeps the clock in memory, while the
+						// switches move the only record of d2 on it to a part.
+						w := open(ctx, 20, d1)
+						mustWrite(ctx, w, frame(stamps, seconds(20, 21), d1))
+						mustCommit(ctx, w)
+						switchTwice(clock, fs)
+						Expect(w.Close(ctx)).To(Succeed())
+						failParts()
+						keys := []cesium.ChannelKey{d1, d2}
+						Expect(clocksOf(ctx, telem.TimeRange{}, keys...)).To(BeEmpty())
+						Eventually(faults).Should(Receive(SatisfyAll(
+							MatchError(ErrFault),
+							MatchError(ContainSubstring("users of clock")),
+						)))
+						Expect(db.Delete(keys)).To(Succeed())
+						for _, key := range keys {
+							Expect(db.RetrieveChannel(ctx, key)).Error().
+								To(MatchError(cesium.ErrChannelNotFound))
+						}
+						Expect(isClock(stamps)).To(BeTrue())
+					})
+
+				It("Should find the clock of a range that memory shows, with no read "+
+					"of a part", func(ctx SpecContext) {
+					stamps := wrote(ctx, seconds(10, 11), d1, d2)
+					w := open(ctx, 20, d1)
+					mustWrite(ctx, w, frame(stamps, seconds(20, 21), d1))
+					mustCommit(ctx, w)
+					switchTwice(clock, fs)
+					Expect(w.Close(ctx)).To(Succeed())
+					failParts()
+					tr := telem.NewRangeSeconds(20, 22)
+					Expect(clocksOf(ctx, tr, d1)).
+						To(Equal([]cesium.ChannelKey{stamps}))
+					Expect(faults).ToNot(Receive())
+				})
+			})
 		})
 	})
 
@@ -595,6 +669,39 @@ var _ = Describe("The end of a clock with no channel", func() {
 					Expect(w.Close(ctx)).To(Succeed())
 					Expect(values(ctx, d2)).To(Equal([]int64{10, 11, 20, 21}))
 				})
+		})
+
+		Describe("With a small log entry", func() {
+			BeforeEach(func() {
+				opts = []cesium.Option{
+					cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+				}
+			})
+
+			It("Should cut each free part of the clock, also those that do not fit "+
+				"in one entry", func(ctx SpecContext) {
+				// d1 holds each stamp from 1 to 2n, and d2 each odd one, so each even
+				// stamp is a free part of its own: more than one entry holds.
+				n := log.Tombstones(log.EntryLimitAt(log.MinDeleteReserve)) + 100
+				all := make([]telem.TimeStamp, 2*n)
+				for i := range all {
+					all[i] = telem.TimeStamp(i) + 1
+				}
+				clock := wrote(ctx, all, d1, d2)
+				for i := range n {
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d2},
+						nil,
+						telem.NewRangeSeconds(2*i+2, 2*i+3),
+					)).To(Succeed())
+				}
+				before := sizeOf(clock)
+				deleteRange(ctx, telem.NewRangeSeconds(0, 2*n+1), d1)
+				Expect(values(ctx, d1)).To(BeEmpty())
+				Expect(values(ctx, d2)).To(HaveLen(n))
+				Expect(sizeOf(clock)).To(Equal(before / 2))
+			})
 		})
 
 		It("Should report the history change of each key, and none of a clock",

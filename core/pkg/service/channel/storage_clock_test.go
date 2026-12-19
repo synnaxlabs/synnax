@@ -44,6 +44,7 @@ var _ = Describe("The end of a clock", func() {
 		cfg         channel.ServiceConfig
 		tsFS        *FaultyFS
 		now         *timetestutil.Clock
+		faults      chan error
 		index, a, b channel.Key
 	)
 	// The storage writer takes clock for each group with no index, since no channel has
@@ -51,12 +52,19 @@ var _ = Describe("The end of a clock", func() {
 	BeforeEach(func(ctx SpecContext) {
 		tsFS = WrapFaultyFS(xfs.NewMem())
 		now = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		faults = make(chan error, 64)
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
 				TSFS:              tsFS,
 				Clock:             now,
 				PointerLogEnabled: new(true),
+				ErrorHandler: func(err error) {
+					select {
+					case faults <- err:
+					default:
+					}
+				},
 				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 					return []cesium.ChannelKey{uint32(clock)}, nil
 				},
@@ -318,8 +326,8 @@ var _ = Describe("The end of a clock", func() {
 			ended()
 		})
 
-		It("Should keep the note when the clocks cannot be read, and end the clock "+
-			"at the next start", func(ctx SpecContext) {
+		It("Should delete the channels and keep the clock when a part that holds "+
+			"its users stays unreadable", func(ctx SpecContext) {
 			write(ctx, seconds(10, 11), a, b)
 			// The open segment of w keeps the clock in memory, while the switches move
 			// the only record of b on it to a part.
@@ -334,21 +342,17 @@ var _ = Describe("The end of a clock", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			tsFS.SetOptions(WithFailReadAt())
 			keys := []cesium.ChannelKey{uint32(a), uint32(b)}
-			Expect(node.Storage.TS.Clocks(ctx, keys, telem.TimeRange{})).Error().
-				To(MatchError(ErrFault))
-			svc, stop := start(ctx)
-			// Each channel delete saves its own note.
+			Expect(node.Storage.TS.Clocks(ctx, keys, telem.TimeRange{})).To(BeEmpty())
+			Eventually(faults).Should(Receive(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring("users of clock")),
+			)))
+			svc, _ := start(ctx)
 			deleteChannels(ctx, svc, a, b)
-			Eventually(failed).WithArguments(ctx).Should(HaveLen(2))
-			Expect(drops(ctx)).To(HaveLen(2))
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(a)))
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(b)))
-			stop()
-			tsFS.SetOptions()
-			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
+			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
+			Expect(failed(ctx)).To(BeEmpty())
 			removed(ctx, a, b)
-			ended()
+			Expect(isClock()).To(BeTrue())
 		})
 
 		It("Should end the clock at the start after a crash between the commit of "+
