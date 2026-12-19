@@ -252,13 +252,14 @@ class Failure:
 
     def waits(self) -> bool:
         """Returns True if the failure is of a scheduled HITL attempt before the last
-        of its day that found the station's hardware in use or server-2 busy. Both can
-        clear before the next attempt."""
+        of its day that found the station's hardware in use or server-2 busy, with no
+        failed test. Both can clear before the next attempt."""
         run = self.run
         error = self.verdict.error
         return (
             _workflow(run) == HITL
             and run["event"] == "schedule"
+            and self.test is None
             and (error.startswith(HARDWARE) or BUSY in error)
             and _time(run["created_at"]).hour < HITL_LAST_HOUR
         )

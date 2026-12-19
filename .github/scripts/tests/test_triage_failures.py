@@ -1169,6 +1169,15 @@ class TestHITL:
         result = self.sweep(self.loaded(7.5), created_at=created_at)
         assert (slack(result) is not None) == posts
 
+    def test_should_post_the_failed_cases_of_an_attempt_that_left_server_2_busy(
+        self,
+    ) -> None:
+        log = fixture("hitl") + self.loaded(7.5)
+        result = self.sweep(log, created_at="2026-12-09T08:07:00Z")
+        text = slack(result)
+        assert text is not None
+        assert "`integration ni/analog_read`" in text
+
     def test_should_not_post_a_busy_server_again_for_a_new_load(self) -> None:
         posts = self.kept(self.sweep(self.loaded(7.5)))
         result = self.sweep(self.loaded(9.25), event="workflow_dispatch")
