@@ -159,6 +159,23 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByText(name)).toBeDefined();
   });
 
+  it("should drop a deleted custom symbol from the Recent count", async () => {
+    const {
+      symbols: [symbol],
+    } = await createRemoteSymbolGroup([uniqueName("deleted_recent_sym")]);
+    const { store } = await renderSymbolsToolbar();
+    const recentCount = async (): Promise<string | null | undefined> =>
+      (await screen.findByText("Recent"))
+        .closest(".console-schematic__symbols-groups-item")
+        ?.querySelector(".console-schematic__symbols-count")?.textContent;
+    act(() => {
+      store.dispatch(Session.Schematic.recordSymbolUse({ symbol: symbol.key }));
+    });
+    await waitFor(async () => expect(await recentCount()).toBe("1"));
+    await client.schematics.symbols.delete([symbol.key]);
+    await waitFor(async () => expect(await recentCount()).toBe("0"));
+  });
+
   it("lists a symbol group past the first page of groups", async () => {
     const keys: group.Key[] = [];
     onTestFinished(async () => await client.groups.delete(keys));
