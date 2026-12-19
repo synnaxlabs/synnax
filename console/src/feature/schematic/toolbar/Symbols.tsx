@@ -800,7 +800,8 @@ const GroupItem = ({ itemKey, name, icon, count }: GroupItemProps): ReactElement
 
 // A click inside an active rename would bubble to the item and select the group.
 const stopClicksWhileEditing = (e: MouseEvent<HTMLElement>): void => {
-  if ((e.target as HTMLElement).isContentEditable) e.stopPropagation();
+  if (e.target instanceof HTMLElement && e.target.isContentEditable)
+    e.stopPropagation();
 };
 
 interface CustomGroupItemProps {
