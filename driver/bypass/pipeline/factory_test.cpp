@@ -33,6 +33,51 @@
 #include "driver/task/status_cache.h"
 
 namespace driver::bypass::pipeline {
+/// @returns a context on client with no outbox, which passes args to the context after
+/// its outbox.
+template<typename... Args>
+std::shared_ptr<task::SynnaxContext>
+create_context(const std::shared_ptr<synnax::Synnax> &client, Args &&...args) {
+    return std::make_shared<task::SynnaxContext>(
+        client,
+        std::make_shared<task::StatusCache>(client->statuses),
+        std::make_shared<task::DeviceStatusCache>(client, 0),
+        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
+            nullptr,
+            x::errors::NIL
+        },
+        std::forward<Args>(args)...
+    );
+}
+
+/// @returns a spool in a new temporary directory, which it removes when the spool
+/// ends.
+std::shared_ptr<spool::Spool> open_temp_spool() {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("factory_test_" + x::uuid::create().to_string());
+    auto opened = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    return {opened.release(), [dir](const spool::Spool *s) {
+                delete s;
+                std::error_code ec;
+                std::filesystem::remove_all(dir, ec);
+            }};
+}
+
+/// @returns a segment header source that always gives header.
+SegmentHeader fixed_header(spool::Header header) {
+    return [header = std::move(header)] {
+        return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+    };
+}
+
+/// @returns the values 0 to n - 1.
+std::vector<float> upto(const size_t n) {
+    std::vector<float> values(n);
+    for (size_t i = 0; i < n; i++)
+        values[i] = static_cast<float>(i);
+    return values;
+}
+
 /// @brief it should open a writer through the bus when the context has a bus.
 TEST(CreateWriterFactory, OpensWriterThroughBus) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -42,14 +87,8 @@ TEST(CreateWriterFactory, OpensWriterThroughBus) {
         .is_index = true,
     };
     ASSERT_NIL(client->channels.create(index));
-    const auto ctx = std::make_shared<task::SynnaxContext>(
+    const auto ctx = create_context(
         client,
-        std::make_shared<task::StatusCache>(client->statuses),
-        std::make_shared<task::DeviceStatusCache>(client, 0),
-        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
-            nullptr,
-            x::errors::NIL
-        },
         std::make_shared<Bus>(),
         std::make_shared<control::States>()
     );
@@ -72,21 +111,10 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     auto cfg = test_client_config();
     cfg.port = pipe.port;
     const auto client = std::make_shared<synnax::Synnax>(cfg);
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("factory_test_" + x::uuid::create().to_string());
-    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = dir})
-    );
+    const auto spool = open_temp_spool();
     constexpr synnax::rack::Key rack = 7;
-    const auto ctx = std::make_shared<task::SynnaxContext>(
+    const auto ctx = create_context(
         client,
-        std::make_shared<task::StatusCache>(client->statuses),
-        std::make_shared<task::DeviceStatusCache>(client, 0),
-        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
-            nullptr,
-            x::errors::NIL
-        },
         std::make_shared<Bus>(),
         std::make_shared<control::States>(),
         rack,
@@ -133,18 +161,8 @@ TEST(CreateStreamerFactory, OpensStreamerThroughBus) {
     };
     ASSERT_NIL(client->channels.create(ch));
     const auto bus = std::make_shared<Bus>();
-    const auto ctx = std::make_shared<task::SynnaxContext>(
-        client,
-        std::make_shared<task::StatusCache>(client->statuses),
-        std::make_shared<task::DeviceStatusCache>(client, 0),
-        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
-            nullptr,
-            x::errors::NIL
-        },
-        bus,
-        std::make_shared<control::States>(),
-        7
-    );
+    const auto
+        ctx = create_context(client, bus, std::make_shared<control::States>(), 7);
     const auto factory = create_streamer_factory(
         ctx,
         x::control::Subject{.key = "factory_test", .name = "factory_test"}
@@ -310,12 +328,7 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     const auto gate = std::make_shared<GatedCore>(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
     );
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("factory_test_" + x::uuid::create().to_string());
-    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = dir})
-    );
+    const auto spool = open_temp_spool();
     const spool::Header header{
         .cluster = x::uuid::create(),
         .channels = {index.key, data.key},
@@ -391,9 +404,7 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     // A close in the backoff would stop the forwarder, so it waits for the reopen.
     ASSERT_EVENTUALLY_GE(gate->started.load(), 6);
     ASSERT_GE(written->load(), spilled);
-    std::vector<float> want(static_cast<size_t>(written->load()));
-    for (size_t i = 0; i < want.size(); i++)
-        want[i] = static_cast<float>(i);
+    const auto want = upto(static_cast<size_t>(written->load()));
     const x::telem::TimeRange bounds{
         base,
         base + x::telem::MILLISECOND * static_cast<int64_t>(want.size())
@@ -427,12 +438,7 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     const auto gate = std::make_shared<GatedCore>(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
     );
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("factory_test_" + x::uuid::create().to_string());
-    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = dir})
-    );
+    const auto spool = open_temp_spool();
     const spool::Header header{
         .cluster = x::uuid::create(),
         .channels = {index.key, data.key},
@@ -448,13 +454,7 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
          .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
-         .segment_header =
-             [header] {
-                 return std::pair<spool::Header, x::errors::Error>{
-                     header,
-                     x::errors::NIL
-                 };
-             }}
+         .segment_header = fixed_header(header)}
     );
     x::defer::defer release([&gate] { gate->allow(1'000'000); });
     ASSERT_EVENTUALLY_TRUE(opened->load());
@@ -463,9 +463,7 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     for (int i = 0; i < frames; i++)
         ASSERT_NIL(forwarder.write(at(i)));
     gate->allow(1'000'000);
-    std::vector<float> want(frames);
-    for (size_t i = 0; i < want.size(); i++)
-        want[i] = static_cast<float>(i);
+    const auto want = upto(frames);
     const x::telem::TimeRange bounds{base, base + x::telem::SECOND};
     // The close commits the frames that the live writer sent since its last commit.
     ASSERT_NIL(forwarder.close());
@@ -531,11 +529,17 @@ struct DroppedTrio {
         return {this->base, this->base + x::telem::SECOND};
     }
 
-    [[nodiscard]] static std::vector<float> upto(const int n) {
-        std::vector<float> want(static_cast<size_t>(n));
-        for (size_t i = 0; i < want.size(); i++)
-            want[i] = static_cast<float>(i);
-        return want;
+    /// @brief checks that the Core stores frames 0 to frames - 1 of the data channel
+    /// once forwarder closes, and that the forwarder dropped no frame.
+    void assert_stored(Forwarder &forwarder, const int frames) const {
+        const auto want = upto(frames);
+        ASSERT_EVENTUALLY_EQ(
+            stored_values(*this->client, this->data, this->bounds()).size(),
+            want.size()
+        );
+        ASSERT_NIL(forwarder.close());
+        ASSERT_EQ(stored_values(*this->client, this->data, this->bounds()), want);
+        ASSERT_EQ(forwarder.dropped().total(), 0);
     }
 };
 
@@ -550,12 +554,7 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
     const auto gate = std::make_shared<GatedCore>(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
     );
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("factory_test_" + x::uuid::create().to_string());
-    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = dir})
-    );
+    const auto spool = open_temp_spool();
     auto calls = std::make_shared<std::atomic<int>>(0);
     auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
@@ -595,18 +594,11 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
     constexpr int frames = 30;
     for (int i = before; i < frames; i++)
         ASSERT_NIL(forwarder.write(trio.at(i)));
-    const auto want = DroppedTrio::upto(frames);
-    ASSERT_EVENTUALLY_EQ(
-        stored_values(*trio.client, trio.data, trio.bounds()).size(),
-        want.size()
-    );
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    trio.assert_stored(forwarder, frames);
     // The Core holds no sample of the dropped channel for the unstored frames.
     const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
-    ASSERT_LT(dropped.size(), want.size());
+    ASSERT_LT(dropped.size(), static_cast<size_t>(frames));
     ASSERT_TRUE(std::ranges::is_sorted(dropped));
-    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should store each frame when a frame written before the first open lacks
@@ -618,12 +610,7 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
     );
     gate->hold_opens();
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("factory_test_" + x::uuid::create().to_string());
-    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = dir})
-    );
+    const auto spool = open_temp_spool();
     Forwarder forwarder(
         gate,
         {.channels = trio.keys(),
@@ -631,13 +618,7 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
         {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
-         .segment_header =
-             [header = trio.header()] {
-                 return std::pair<spool::Header, x::errors::Error>{
-                     header,
-                     x::errors::NIL
-                 };
-             },
+         .segment_header = fixed_header(trio.header()),
          .filter = trio.filter()}
     );
     x::defer::defer release([&gate] {
@@ -651,14 +632,7 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
     constexpr int frames = 10;
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(trio.at(i)));
-    const auto want = DroppedTrio::upto(frames);
-    ASSERT_EVENTUALLY_EQ(
-        stored_values(*trio.client, trio.data, trio.bounds()).size(),
-        want.size()
-    );
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
-    ASSERT_EQ(forwarder.dropped().total(), 0);
+    trio.assert_stored(forwarder, frames);
     // The forwarder survives one refusal by spooling its queue, but stops at a second
     // one within a minute.
     ASSERT_EQ(gate->refused.load(), 0);
@@ -672,12 +646,7 @@ TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
     const auto gate = std::make_shared<GatedCore>(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
     );
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("factory_test_" + x::uuid::create().to_string());
-    x::defer::defer cleanup([&dir] { std::filesystem::remove_all(dir); });
-    const std::shared_ptr<spool::Spool> spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = dir})
-    );
+    const auto spool = open_temp_spool();
     auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         gate,
@@ -687,13 +656,7 @@ TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
          .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
-         .segment_header =
-             [header = trio.header()] {
-                 return std::pair<spool::Header, x::errors::Error>{
-                     header,
-                     x::errors::NIL
-                 };
-             },
+         .segment_header = fixed_header(trio.header()),
          .filter = trio.filter()}
     );
     x::defer::defer release([&gate] { gate->allow(1'000'000); });
@@ -708,18 +671,11 @@ TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
     constexpr int frames = 30;
     for (int i = before; i < frames; i++)
         ASSERT_NIL(forwarder.write(trio.at(i)));
-    const auto want = DroppedTrio::upto(frames);
-    ASSERT_EVENTUALLY_EQ(
-        stored_values(*trio.client, trio.data, trio.bounds()).size(),
-        want.size()
-    );
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(stored_values(*trio.client, trio.data, trio.bounds()), want);
+    trio.assert_stored(forwarder, frames);
     // The Core holds no sample of the dropped channel for the spilled frames.
     const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
-    ASSERT_LT(dropped.size(), want.size());
+    ASSERT_LT(dropped.size(), static_cast<size_t>(frames));
     ASSERT_TRUE(std::ranges::is_sorted(dropped));
-    ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(spool->segments().empty());
 }
 
