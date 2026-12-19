@@ -181,6 +181,25 @@ describe("Modbus task bindings", () => {
       expect(stored.reads.map((r) => r.channel)).toEqual([hidden, own]);
     });
 
+    it("should keep the read of another virtual channel at the same value", async () => {
+      const server = await createModbusServer(client);
+      const [first, second] = await client.channels.create([
+        { name: uniqueName("modbus"), dataType: DataType.UINT16, virtual: true },
+        { name: uniqueName("modbus"), dataType: DataType.UINT16, virtual: true },
+      ]);
+      const location = Modbus.Task.readLocation(holdingRead(3));
+      await Modbus.Task.bind(client, server, {
+        reads: [{ location, channel: first.key }],
+      });
+      await Modbus.Task.bind(
+        client,
+        await client.modbus.servers.retrieve({ key: server.key }),
+        { reads: [{ location, channel: second.key }] },
+      );
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map((r) => r.channel)).toEqual([first.key, second.key]);
+    });
+
     it("should keep the bindings of two deploys that hold stale copies", async () => {
       const server = await createModbusServer(client);
       const { channels } = await createChannels(4);

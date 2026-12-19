@@ -879,6 +879,26 @@ class TestModbusBindings:
         srv = client.modbus.servers.retrieve(modbus_server)
         assert [r.channel for r in srv.reads] == [fast[0].key, slow[0].key]
 
+    def test_reads_of_one_value_into_two_virtual_channels(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep the read of another virtual channel at the same value."""
+        first, second = (
+            client.channels.create(
+                name=random_name(), data_type=sy.DataType.UINT16, virtual=True
+            )
+            for _ in range(2)
+        )
+        for ch in (first, second):
+            sy.modbus.ReadTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterReadChannel(channel=ch.key, address=3)
+                ],
+            ).write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.channel for r in srv.reads] == [first.key, second.key]
+
     def test_rebind_replaces_read_with_swap_override(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
     ) -> None:

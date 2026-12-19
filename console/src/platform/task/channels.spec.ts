@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
+import { AccessDeniedError, channel } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -521,25 +521,60 @@ describe("channels", () => {
       expect(planned?.key).toBe(index.key);
     });
 
-    it("should plan a channel that the caller cannot retrieve as missing", async () => {
-      const [allowed, blocked] = await client.channels.create([
-        { name: uniqueName("allowed"), dataType: "float64", virtual: true },
-        { name: uniqueName("blocked"), dataType: "float64", virtual: true },
-      ]);
-      const restricted = await createTestClientWithPolicy(client, {
-        name: "plan",
-        objects: [channel.resourceID(allowed.key)],
-        actions: ["retrieve"],
-      });
-      try {
-        const planned = await Task.planChannels(restricted, (planner) => [
-          planner.retrieve(allowed.key)?.key,
-          planner.retrieve(blocked.key),
+    describe("with a channel that the caller cannot retrieve", () => {
+      const restrict = async () => {
+        const [allowed, blocked] = await client.channels.create([
+          { name: uniqueName("allowed"), dataType: "float64", virtual: true },
+          { name: uniqueName("blocked"), dataType: "float64", virtual: true },
         ]);
-        expect(planned).toEqual([allowed.key, null]);
-      } finally {
-        await restricted.close();
-      }
+        const restricted = await createTestClientWithPolicy(client, {
+          name: "plan",
+          objects: [channel.resourceID(allowed.key)],
+          actions: ["retrieve"],
+        });
+        return { allowed, blocked, restricted };
+      };
+
+      it("should plan it as missing through retrieveVisible", async () => {
+        const { allowed, blocked, restricted } = await restrict();
+        try {
+          const planned = await Task.planChannels(restricted, (planner) => [
+            planner.retrieveVisible(allowed.key)?.key,
+            planner.retrieveVisible(blocked.key),
+          ]);
+          expect(planned).toEqual([allowed.key, null]);
+        } finally {
+          await restricted.close();
+        }
+      });
+
+      it("should fail to plan it through retrieve", async () => {
+        const { allowed, blocked, restricted } = await restrict();
+        try {
+          await expect(
+            Task.planChannels(restricted, (planner) => [
+              planner.retrieve(allowed.key),
+              planner.retrieve(blocked.key),
+            ]),
+          ).rejects.toThrow(AccessDeniedError);
+        } finally {
+          await restricted.close();
+        }
+      });
+
+      it("should fail when a plan reads it through both", async () => {
+        const { blocked, restricted } = await restrict();
+        try {
+          await expect(
+            Task.planChannels(restricted, (planner) => [
+              planner.retrieveVisible(blocked.key),
+              planner.retrieve(blocked.key),
+            ]),
+          ).rejects.toThrow(AccessDeniedError);
+        } finally {
+          await restricted.close();
+        }
+      });
     });
 
     it("should throw when a plan reads a key only after the load", async () => {

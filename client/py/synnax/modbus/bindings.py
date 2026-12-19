@@ -151,8 +151,9 @@ def write(
 ) -> None:
     """Binds the channels of a task to their values on the server. A binding replaces
     the binding of the same channel, a read binding of the same value whose channel has
-    the same index, and a write binding that sets one of its addresses. A read binding
-    whose channel the caller cannot retrieve stays.
+    the same index, and a write binding that sets one of its addresses. A virtual
+    channel has no index, so its read replaces no read of another channel. A read
+    binding whose channel the caller cannot retrieve stays.
 
     :raises NotFoundError: If the server or a read channel does not exist.
     :raises ValidationError: If another deploy bound the channel of a binding, or an
@@ -195,7 +196,11 @@ def write(
             b
             for b in stored_reads
             if b.channel == r.channel
-            or (_read_key(b.location) == target and indexes.get(b.channel) == index)
+            or (
+                index != 0
+                and _read_key(b.location) == target
+                and indexes.get(b.channel) == index
+            )
         ]
         actions += _bind("reads", read, same_reads)
         stored_reads = [b for b in stored_reads if b not in same_reads] + [read]

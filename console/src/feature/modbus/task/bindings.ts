@@ -202,8 +202,9 @@ const readIndexes = async (
 /**
  * Binds channels to their values on the server. A binding replaces the binding of the
  * same channel, a read binding of the same value whose channel has the same index, and
- * a write binding that sets one of its addresses. A read binding whose channel the
- * caller cannot retrieve stays. Sends nothing when the server already holds each
+ * a write binding that sets one of its addresses. A virtual channel has no index, so
+ * its read replaces no read of another channel. A read binding whose channel the caller
+ * cannot retrieve stays. Sends nothing when the server already holds each
  * binding.
  * @throws {ValidationError} if another deploy bound the channel of a binding, or an
  * address of a write binding, since the server was read.
@@ -222,7 +223,7 @@ export const bind = async (
       sameLocation,
       (b, w) =>
         sameLocation(b, w) &&
-        indexes.has(w.channel) &&
+        (indexes.get(w.channel) ?? 0) !== 0 &&
         indexes.get(b.channel) === indexes.get(w.channel),
     ),
     ...stage(

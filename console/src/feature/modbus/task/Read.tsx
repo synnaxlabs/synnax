@@ -149,19 +149,18 @@ interface ReadPlan {
 }
 
 // A task keeps the index of its own channels. A task with none takes the index of the
-// first read on the server, as the tasks of a legacy device shared its index. A channel
-// that is gone, or that has no index, gives none.
+// first read on the server that the caller can retrieve, as the tasks of a legacy
+// device shared its index. A channel that is gone, or that has no index, gives none.
 const indexOf = (
   planner: Task.Planner,
   { reads }: modbus.server.Server,
   channels: ReadChannel[],
 ): channel.Key => {
-  const candidates = [
-    ...channels.map((c) => planner.retrieve(c.channel)),
-    ...reads.map((b) => planner.retrieve(b.channel)),
-  ];
-  const found = candidates.find((ch) => ch != null && ch.index !== 0);
-  return planner.retrieve(found?.index ?? 0)?.key ?? 0;
+  const indexed = (ch: channel.Channel | null): boolean => ch != null && ch.index !== 0;
+  const own = channels.map((c) => planner.retrieve(c.channel)).find(indexed);
+  const other = reads.map((b) => planner.retrieveVisible(b.channel)).find(indexed);
+  if (own != null) return planner.retrieve(own.index)?.key ?? 0;
+  return planner.retrieveVisible(other?.index ?? 0)?.key ?? 0;
 };
 
 // The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
@@ -185,7 +184,7 @@ const planReads = (
     enabled.map((c) => [
       c.key,
       readChannels(server, c)
-        .map((key) => planner.retrieve(key))
+        .map((key) => planner.retrieveVisible(key))
         .find(
           (ch) =>
             ch != null &&
