@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -128,19 +129,22 @@ std::string base_url(const srv::Server &server) {
     return url + curl::encode_path(server.base_path);
 }
 
-std::pair<ConnectionConfig, x::errors::Error>
-read_connection(const srv::Server &server, const secret::Reader &reader) {
+std::pair<ConnectionConfig, x::errors::Error> read_connection(
+    const srv::Server &server,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant
+) {
     ConnectionConfig conn{
         .base_url = base_url(server),
         .timeout = server.timeout,
         .max_concurrent_requests = server.max_concurrent_requests,
     };
-    auto [creds, auth_err] = curl::read_auth(server.auth, reader);
+    auto [creds, auth_err] = curl::read_auth(server.auth, reader, grant);
     if (auth_err) return {ConnectionConfig{}, auth_err};
     conn.auth_headers = std::move(creds.headers);
     conn.auth_query_params = std::move(creds.query_params);
     if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport)) {
-        auto [cfg, tls_err] = curl::read_tls(*tls, reader);
+        auto [cfg, tls_err] = curl::read_tls(*tls, reader, grant);
         if (tls_err) return {ConnectionConfig{}, tls_err};
         conn.tls = std::move(cfg);
     }

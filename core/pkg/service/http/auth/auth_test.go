@@ -26,7 +26,7 @@ var _ = Describe("Secrets", func() {
 			Expect(auth.Secrets(auth.Auth{Variant: a})).To(Equal([]secret.Key{key}))
 		},
 		Entry("bearer", auth.BearerAuth{Token: key}),
-		Entry("basic", auth.BasicAuth{Username: "admin", Password: key}),
+		Entry("basic", auth.BasicAuth{Username: "admin", Password: new(key)}),
 		Entry("API key header", auth.APIKeyHeaderAuth{Key: key, Header: "X-Key"}),
 		Entry(
 			"API key query parameter",
@@ -37,6 +37,10 @@ var _ = Describe("Secrets", func() {
 	DescribeTable("Should return no secret for a login that holds none",
 		func(a auth.Auth) { Expect(auth.Secrets(a)).To(BeEmpty()) },
 		Entry("none", auth.Auth{Variant: auth.NoneAuth{}}),
+		Entry(
+			"basic with no password",
+			auth.Auth{Variant: auth.BasicAuth{Username: "admin"}},
+		),
 		Entry("no variant", auth.Auth{}),
 	)
 })

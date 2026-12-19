@@ -36,10 +36,12 @@ cc_library(
     deps = [
         ":curl",
         "//client/cpp/http/auth",
+        "//client/cpp/secret",
         "//client/cpp/tls",
         "//driver/secret",
         "//x/cpp/base64",
         "//x/cpp/errors",
+        "@abseil-cpp//absl/log",
     ],
 )
 

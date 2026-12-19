@@ -22,8 +22,8 @@ message AuthBearerPayload {
 message AuthBasicPayload {
   // username is the user name to authenticate with.
   string username = 1;
-  // password is the secret that holds the password.
-  string password = 2;
+  // password is the secret that holds the password. Absent for no password.
+  optional string password = 2;
 }
 message AuthApiKeyHeaderPayload {
   // key is the secret that holds the API key.

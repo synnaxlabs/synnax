@@ -117,7 +117,7 @@ var _ = Describe("Server", func() {
 		Entry("bearer", auth.BearerAuth{Token: uuid.New()}, nil),
 		Entry(
 			"basic",
-			auth.BasicAuth{Username: "admin", Password: uuid.New()},
+			auth.BasicAuth{Username: "admin", Password: new(uuid.New())},
 			&v0.Response{Variant: v0.NumberResponse{
 				Pointer:       "/code",
 				ExpectedValue: 200,

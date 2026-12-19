@@ -10,10 +10,12 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "client/cpp/http/auth/types.gen.h"
+#include "client/cpp/secret/secret.h"
 #include "client/cpp/tls/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
@@ -31,14 +33,30 @@ struct Credentials {
     std::map<std::string, std::string> query_params;
 };
 
-/// @brief reads the secret of auth through reader.
+/// @brief reads the secret of auth through reader. An empty token or API key sends no
+/// credentials, with a warning in the log.
+/// @param grant a spent grant, which secret::Reader::read takes.
 /// @returns the headers and query parameters that carry auth, and the error of the
 /// read.
-[[nodiscard]] std::pair<Credentials, x::errors::Error>
-read_auth(const synnax::http::auth::Auth &auth, const secret::Reader &reader);
+[[nodiscard]] std::pair<Credentials, x::errors::Error> read_auth(
+    const synnax::http::auth::Auth &auth,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
+);
 
 /// @brief reads the server trust and the client certificate of tls through reader.
+/// @param grant a spent grant, which secret::Reader::read_certificate takes.
 /// @returns the TLS settings, and the error of a read.
-[[nodiscard]] std::pair<TLSConfig, x::errors::Error>
-read_tls(const synnax::tls::TLSTransport &tls, const secret::Reader &reader);
+[[nodiscard]] std::pair<TLSConfig, x::errors::Error> read_tls(
+    const synnax::tls::TLSTransport &tls,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
+);
+
+/// @returns true when auth or tls names a secret or a client certificate, which only a
+/// grant may give to a connection that a command sends.
+[[nodiscard]] bool sends_secrets(
+    const synnax::http::auth::Auth &auth,
+    const synnax::tls::Transport &transport
+);
 }

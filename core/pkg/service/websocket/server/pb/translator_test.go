@@ -72,7 +72,7 @@ var _ = Describe("Translator", func() {
 			Expect(pb.ServerFromPB(encoded)).To(Equal(s))
 		},
 		Entry("none", auth.NoneAuth{}),
-		Entry("basic", auth.BasicAuth{Username: "admin", Password: uuid.New()}),
+		Entry("basic", auth.BasicAuth{Username: "admin", Password: new(uuid.New())}),
 		Entry(
 			"API key header",
 			auth.APIKeyHeaderAuth{Key: uuid.New(), Header: "X-Key"},

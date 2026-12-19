@@ -21,11 +21,11 @@ Auth union on type {
         @doc value "sends a bearer token in the Authorization header."
     }
     basic {
-        username string     {
+        username string      {
             @doc value "is the user name to authenticate with."
         }
-        password secret.Key {
-            @doc value "is the secret that holds the password."
+        password secret.Key? {
+            @doc value "is the secret that holds the password. Absent for no password."
         }
 
         @doc value "sends a user name and password with HTTP basic authentication."
