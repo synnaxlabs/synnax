@@ -810,6 +810,74 @@ var _ = Describe("Writes across a handoff", func() {
 				To(Equal([]int64{1, 3, 100, 101}))
 		},
 	)
+
+	DescribeTable(
+		"Should report the data-only write of a writer that takes the data channel "+
+			"while Cesium holds the write of the clock's writer",
+		func(ctx SpecContext, autoCommit bool) {
+			keys := clockKeys()
+			reports := make(chan error, 16)
+			fs := newWriteHoldFS(strconv.Itoa(int(keys[0])))
+			DeferCleanup(fs.free)
+			db := openTestDBOn(
+				ctx,
+				fs,
+				true,
+				newTestRelay(100),
+				cesium.WithErrorHandler(func(err error) { reports <- err }),
+			)
+			createClock(ctx, db, keys, control.ConcurrencyExclusive)
+			cfg := func(
+				name string,
+				auth control.Authority,
+				start telem.TimeStamp,
+				keys channel.Keys,
+				autoCommit bool,
+			) writer.Config {
+				return writer.Config{
+					ControlSubject:   control.Subject{Key: name, Name: name},
+					Keys:             keys,
+					Start:            start,
+					Authorities:      []control.Authority{auth},
+					EnableAutoCommit: new(autoCommit),
+					Sync:             new(true),
+				}
+			}
+			clock := MustSucceed(db.svc.Open(ctx, cfg("clock", 100, 10*telem.SecondTS,
+				keys[:1], false)))
+			Expect(clock.Write(frame.NewUnary(keys[0], telem.NewSeriesSecondsTSV(10)))).
+				To(BeTrue())
+			MustSucceed2(clock.Commit())
+			Expect(clock.Close()).To(Succeed())
+			low := MustSucceed(db.svc.Open(ctx, cfg("low", 100, 11*telem.SecondTS,
+				keys, true)))
+			fs.armed.Store(true)
+			lowWrites := write(low, frameOf(keys, 11, 1))
+			Eventually(ctx, fs.entered).Should(BeClosed())
+			high := MustSucceed(db.svc.Open(ctx, cfg("high", 200, 11*telem.SecondTS,
+				keys[1:], autoCommit)))
+			highWrites := write(
+				high,
+				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
+			)
+			Consistently(highWrites).ShouldNot(Receive())
+			fs.free()
+			GinkgoWriter.Printf("low write: %v\n", receive(ctx, lowWrites))
+			GinkgoWriter.Printf("high write: %v\n", receive(ctx, highWrites))
+			if !autoCommit {
+				_, _, err := high.Commit()
+				GinkgoWriter.Printf("high commit: %v\n", err)
+			}
+			GinkgoWriter.Printf("high close: %v\n", high.Close())
+			GinkgoWriter.Printf("low close: %v\n", low.Close())
+			GinkgoWriter.Printf("stored: %v\n", storedValues(ctx, db, keys[1]))
+			Eventually(ctx, reports).Should(Receive(MatchError(
+				ContainSubstring("discontinuous"),
+			)))
+		},
+		Entry("that commits each write", true),
+		Entry("that commits once", false),
+	)
 })
 
 // errSegmentSyncFault is the error of a Sync of a segment file that a
