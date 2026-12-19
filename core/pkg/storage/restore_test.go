@@ -121,7 +121,7 @@ var _ = Describe("Restore", func() {
 			// pointer
 			// log, which the undo set aside.
 			undone := MustSucceed(filepath.Glob(
-				filepath.Join(dir, "cesium", "*.log.*.undone"),
+				filepath.Join(dir, "cesium", "*", "*.seg.*.undone"),
 			))
 			Expect(undone).ToNot(BeEmpty())
 			Expect(lo.ContainsBy(undone, func(file string) bool {

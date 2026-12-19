@@ -267,7 +267,13 @@ var _ = Describe("Undo of an update that converted", func() {
 
 	It("Should move the files aside when the user restores the backup of an earlier "+
 		"update", func(ctx SpecContext) {
-		Expect(openLayer(ctx, dir, "0.62.1").Close(ctx)).To(Succeed())
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           dir,
+			Version:           "0.62.1",
+			PointerLogEnabled: new(false),
+		}))
+		Expect(l.Update.Commit()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		earlier := onlyBackup(dir)
 		start(ctx)
 		made, _ := files()

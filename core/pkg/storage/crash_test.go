@@ -70,15 +70,22 @@ func names(fs xfs.FS, dir string) []string {
 	)
 }
 
-// updateOnDisk puts data at Core 0.59.0 on disk, then starts an update to Core 0.60.0
+// updateOnDisk puts data of the old layout at Core 0.59.0 on disk, then starts an
+// update to Core 0.60.0
 // that changes the value of the key, adds a channel, and deletes one. It commits the
 // update when commit is true. Each change on disk is durable when it returns.
 func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.59.0")))
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-	Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
+	// A Core before 0.63 wrote the old layout.
+	ts := MustSucceed(disk.Sub(path.Join(diskDir, "cesium")))
+	for _, info := range MustSucceed(ts.List("")) {
+		Expect(ts.Remove(info.Name())).To(Succeed())
+	}
+	writeOldOn(ts, 1, indexCh.Key, dataCh.Key)
 	l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0")))
 	if commit {
 		Expect(l.Update.Commit()).To(Succeed())
