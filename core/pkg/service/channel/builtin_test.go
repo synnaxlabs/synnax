@@ -493,6 +493,60 @@ var _ = Describe("Built-in channels", func() {
 			})).To(guardError("move", ch.Name))
 		})
 	})
+
+	Describe("RenameBuiltin", func() {
+		renameBuiltin := func(ctx SpecContext, from, next string) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).RenameBuiltin(ctx, from, next)
+			})
+		}
+
+		It("Should rename a built-in so that Declare keeps its key", func(
+			ctx SpecContext,
+		) {
+			old := command()
+			Expect(declare(ctx, &old)).To(Succeed())
+			next := UniqueChannelName()
+			Expect(renameBuiltin(ctx, old.Name, next)).To(Succeed())
+			Expect(retrieve(ctx, old.Name)).To(BeEmpty())
+			ch := command()
+			ch.Name = next
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(ch.Key()).To(Equal(old.Key()))
+		})
+
+		It("Should do nothing when no virtual channel holds the old name", func(
+			ctx SpecContext,
+		) {
+			held := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			create(ctx, &held)
+			next := UniqueChannelName()
+			Expect(renameBuiltin(ctx, held.Name, next)).To(Succeed())
+			Expect(renameBuiltin(ctx, UniqueChannelName(), next)).To(Succeed())
+			Expect(retrieve(ctx, held.Name)).To(HaveLen(1))
+			Expect(retrieve(ctx, next)).To(BeEmpty())
+		})
+
+		It("Should rename a channel that holds the new name with a free suffix", func(
+			ctx SpecContext,
+		) {
+			old := command()
+			Expect(declare(ctx, &old)).To(Succeed())
+			user := command()
+			create(ctx, &user)
+			Expect(renameBuiltin(ctx, old.Name, user.Name)).To(Succeed())
+			held := retrieve(ctx, user.Name)
+			Expect(held).To(HaveLen(1))
+			Expect(held[0].Key()).To(Equal(old.Key()))
+			moved := retrieve(ctx, user.Name+"_2")
+			Expect(moved).To(HaveLen(1))
+			Expect(moved[0].Key()).To(Equal(user.Key()))
+		})
+	})
 })
 
 var _ = Describe("Built-in channels across restarts", func() {

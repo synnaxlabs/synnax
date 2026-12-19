@@ -38,7 +38,7 @@ import {
   scopedActionZ,
   set,
 } from "@/ranger/actions.gen";
-import { kv } from "@/ranger/kv";
+import { metadata } from "@/ranger/metadata";
 import type { Name } from "@/ranger/payload";
 import {
   type Key,
@@ -75,17 +75,17 @@ const encodeColor = (ref: color.Ref): unknown =>
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
 
 // A range key never holds the separator, but a pair key can.
-const kvDeleteZ = z.string().transform((val) => {
+const metadataDeleteZ = z.string().transform((val) => {
   const [range, ...key] = val.split("<--->");
   return { key: key.join("<--->"), range };
 });
 
 interface Stores {
   ranges: query.Table<Key, Range>;
-  kvPairs: query.Table<string, kv.Pair>;
+  metadataPairs: query.Table<string, metadata.Pair>;
 }
 
-/** Creates the range and range KV tables on the given cache. */
+/** Creates the range and range metadata tables on the given cache. */
 const createTables = (
   cache: query.Cache,
   fetch: (keys: Key[]) => Promise<query.Answer<Range>>,
@@ -97,35 +97,35 @@ const createTables = (
     listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
   });
 
-  const kvPairs = cache.createTable<string, kv.Pair>({
+  const metadataPairs = cache.createTable<string, metadata.Pair>({
     name: "range metadata",
     listen: [
-      query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
-        key: (changed) => kv.createPairKey(changed),
+      query.createSetListener(metadata.SET_CHANNEL_NAME, metadata.pairZ, {
+        key: (changed) => metadata.createPairKey(changed),
       }),
-      query.createDeleteListener(kv.DELETE_CHANNEL_NAME, kvDeleteZ, {
-        key: (changed) => kv.createPairKey(changed),
+      query.createDeleteListener(metadata.DELETE_CHANNEL_NAME, metadataDeleteZ, {
+        key: (changed) => metadata.createPairKey(changed),
       }),
     ],
   });
-  return { ranges, kvPairs };
+  return { ranges, metadataPairs };
 };
 
 interface RangeConstructionOptions {
   frameClient: framer.Client;
-  kv: kv.Client;
+  metadata: metadata.Client;
   labelClient: label.Client;
   rangeClient: Client;
 }
 
 /**
  * A named window of time, with the labels and metadata attached to it. Its `read` and
- * `kv` members scope those operations to its own time range.
+ * `metadata` members scope those operations to its own time range.
  */
 export class Range {
   key: string;
   name: string;
-  readonly kv: kv.Client;
+  readonly metadata: metadata.Client;
   readonly timeRange: TimeRange;
   readonly color?: color.Ref;
   /** The key of the range this range is nested in. */
@@ -151,7 +151,7 @@ export class Range {
       labels,
       hasChildren,
     }: Payload,
-    { frameClient, kv, labelClient, rangeClient }: RangeConstructionOptions,
+    { frameClient, metadata, labelClient, rangeClient }: RangeConstructionOptions,
   ) {
     this.key = key;
     this.name = name;
@@ -161,7 +161,7 @@ export class Range {
     this.hasChildren = hasChildren;
     this.frameClient = frameClient;
     this.color = color_;
-    this.kv = kv;
+    this.metadata = metadata;
     this.labelClient = labelClient;
     this.rangeClient = rangeClient;
   }
@@ -297,17 +297,17 @@ export class Client extends query.Retriever<
   readonly type: string = "range";
   /** Cached queries for the parent of a range, keyed by the child's key. */
   readonly parent: query.Retrieves<Key, Range | null>;
-  /** Cached queries for a range's KV metadata pairs, keyed by the range's key. */
-  readonly kv: query.Retrieves<Key, kv.Pair[]>;
+  /** Cached queries for a range's metadata pairs, keyed by the range's key. */
+  readonly metadata: query.Retrieves<Key, metadata.Pair[]>;
   private readonly cfg: ClientConfig;
   private readonly writer: Writer;
   private readonly store: query.Table<Key, Range>;
   private readonly dispatcher: actions.Controller<Key, Range, Action>;
-  private readonly kvPairs: query.Table<string, kv.Pair>;
+  private readonly metadataPairs: query.Table<string, metadata.Pair>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
-    const { ranges, kvPairs } = createTables(
+    const { ranges, metadataPairs } = createTables(
       cache,
       async (keys) => await this.execRetrieve(query.keysRequest(keys)),
     );
@@ -382,7 +382,7 @@ export class Client extends query.Retriever<
     this.writer = new Writer(cfg.unary);
     this.store = ranges;
     this.dispatcher = dispatcher;
-    this.kvPairs = kvPairs;
+    this.metadataPairs = metadataPairs;
     this.parent = cache.queries<Key, Range | null, Key, Range>({
       name: "parent range",
       table: ranges,
@@ -399,11 +399,11 @@ export class Client extends query.Retriever<
         ),
       ],
     });
-    this.kv = cache.queries<Key, kv.Pair[], string, kv.Pair>({
+    this.metadata = cache.queries<Key, metadata.Pair[], string, metadata.Pair>({
       name: "range metadata",
-      table: this.kvPairs,
+      table: this.metadataPairs,
       fetch: async (query) =>
-        (await this.fetchKV(query)).map((p) => kv.createPairKey(p)),
+        (await this.fetchMetadata(query)).map((p) => metadata.createPairKey(p)),
       compose: (records) => records,
       matches: (pair, query) => pair.range === query,
     });
@@ -592,8 +592,8 @@ export class Client extends query.Retriever<
     return util.onDelete(this.store, handler);
   }
 
-  private createKVClient(key: Key): kv.Client {
-    return new kv.Client(key, this.cfg.unary, this.kvPairs);
+  private createMetadataClient(key: Key): metadata.Client {
+    return new metadata.Client(key, this.cfg.unary, this.metadataPairs);
   }
 
   private async fetchSingle(key: Key): Promise<Range> {
@@ -617,19 +617,19 @@ export class Client extends query.Retriever<
     return range ?? null;
   }
 
-  private async fetchKV(query: Key): Promise<kv.Pair[]> {
-    const pairs = await this.createKVClient(query).list();
-    const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
+  private async fetchMetadata(query: Key): Promise<metadata.Pair[]> {
+    const pairs = await this.createMetadataClient(query).list();
+    const result: metadata.Pair[] = Object.entries(pairs).map(([key, value]) => ({
       range: query,
       key,
       value,
     }));
-    result.forEach((p) => this.kvPairs.set(kv.createPairKey(p), p));
+    result.forEach((p) => this.metadataPairs.set(metadata.createPairKey(p), p));
     return result;
   }
 
-  getKV(range: Key): kv.Client {
-    return this.createKVClient(range);
+  getMetadata(range: Key): metadata.Client {
+    return this.createMetadataClient(range);
   }
 
   /**
@@ -644,7 +644,7 @@ export class Client extends query.Retriever<
   sugarOne(payload: Payload): Range {
     return new Range(payload, {
       frameClient: this.cfg.framer,
-      kv: this.createKVClient(payload.key),
+      metadata: this.createMetadataClient(payload.key),
       labelClient: this.cfg.labels,
       rangeClient: this,
     });

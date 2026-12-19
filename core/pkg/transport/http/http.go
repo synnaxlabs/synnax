@@ -55,7 +55,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
-	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/api/ranger/metadata"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
@@ -338,19 +338,22 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1"+api.PathRangeDispatch,
 		),
 
-		// KV
-		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
+		// RANGE METADATA
+		RangeMetadataCreate: unary[metadata.CreateRequest, metadata.CreateResponse](
 			router,
-			"/api/v1"+api.PathRangeKVCreate,
+			"/api/v1"+api.PathRangeMetadataCreate,
 		),
-		KVRetrieve: unary[kv.RetrieveRequest, kv.RetrieveResponse](
+		RangeMetadataRetrieve: unary[metadata.RetrieveRequest, metadata.RetrieveResponse](
 			router,
-			"/api/v1/range/kv/retrieve",
+			"/api/v1/range/metadata/retrieve",
 		),
-		KVDelete: unary[kv.DeleteRequest, struct{}](router, "/api/v1/range/kv/delete"),
-		KVDispatch: unary[kv.DispatchRequest, kv.DispatchResponse](
+		RangeMetadataDelete: unary[metadata.DeleteRequest, struct{}](
 			router,
-			"/api/v1"+api.PathRangeKVDispatch,
+			"/api/v1/range/metadata/delete",
+		),
+		RangeMetadataDispatch: unary[metadata.DispatchRequest, metadata.DispatchResponse](
+			router,
+			"/api/v1"+api.PathRangeMetadataDispatch,
 		),
 
 		// PROJECT

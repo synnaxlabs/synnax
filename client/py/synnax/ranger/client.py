@@ -14,6 +14,7 @@ import functools
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 import numpy as np
 from pydantic import JsonValue, PrivateAttr
@@ -27,7 +28,8 @@ from synnax.exceptions import (
     ValidationError,
 )
 from synnax.framer.frame import K
-from synnax.ranger import actions_gen, kv
+from synnax.ranger import actions_gen
+from synnax.ranger.metadata import Client as MetadataClient
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
     Cursor,
@@ -264,7 +266,7 @@ class _Clients:
 
     _cached_frame_client: framer.Client | None
     _channels: channel.Retriever | None
-    _kv: kv.Client | None
+    _metadata: MetadataClient | None
     _cache: dict[channel.Key, _InternalScopedChannel]
     _scoped: dict[channel.Key | str, ScopedChannel]
     _cached_client: Client | None
@@ -294,7 +296,7 @@ class Range(Payload, _Clients):
         has_children: bool = False,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
-        _kv: kv.Client | None = None,
+        _metadata: MetadataClient | None = None,
         _client: Client | None = None,
         _label_client: label.Client | None = None,
     ):
@@ -332,7 +334,7 @@ class Range(Payload, _Clients):
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
-        self._kv = _kv
+        self._metadata = _metadata
         self._cached_client = _client
         self._cached_label_client = _label_client
         self._cache = {}
@@ -383,14 +385,14 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def metadata(self) -> kv.Client:
-        """The key-value metadata of the range."""
-        if self._kv is None:
+    def metadata(self) -> MetadataClient:
+        """The metadata of the range."""
+        if self._metadata is None:
             raise _RANGE_NOT_CREATED
-        return self._kv
+        return self._metadata
 
     @property
-    def meta_data(self) -> kv.Client:
+    def meta_data(self) -> MetadataClient:
         """Deprecated: use metadata. The next minor release removes it."""
         warnings.warn(
             "Range.meta_data is deprecated. Use Range.metadata.",
@@ -907,6 +909,14 @@ class Client:
         parent_key = parent.key if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
 
+    def get_metadata(self, key: Key | str) -> MetadataClient:
+        """Returns a client for the metadata of the range with the given key. It
+        does not check that the range exists.
+
+        :raises ValueError: If key is a string that is not a UUID.
+        """
+        return MetadataClient(rng=UUID(str(key)), client=self._unary_client)
+
     def search(
         self,
         term: str,
@@ -921,7 +931,7 @@ class Client:
                 **dict(r),
                 _frame_client=self._frame_client,
                 _channel_retriever=self._channels,
-                _kv=kv.Client(rng=r.key, client=self._unary_client),
+                _metadata=self.get_metadata(r.key),
                 _client=self,
                 _label_client=self._labels,
             )

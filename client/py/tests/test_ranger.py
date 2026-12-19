@@ -8,9 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import numpy as np
 import pydantic
@@ -684,7 +685,7 @@ class TestRangeClient:
                 rng[f"{prefix}_[12]"].to_numpy()
 
     @pytest.mark.ranger
-    class TestRangeKV:
+    class TestRangeMetadata:
         def test_create_get_delete_single(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
                 name=random_name(),
@@ -709,6 +710,34 @@ class TestRangeClient:
             rng.metadata.delete(["test", "test2"])
             with pytest.raises(sy.exceptions.QueryError):
                 rng.metadata.get(["test", "test2"])
+
+        def test_get_metadata_by_range_key(self, client: sy.Synnax) -> None:
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            rng.metadata.create("test", "a")
+            metadata = client.ranges.get_metadata(rng.key)
+            assert metadata.get("test") == "a"
+            metadata.set("test", "b")
+            assert rng.metadata.get("test") == "b"
+
+        @pytest.mark.parametrize(
+            "spell",
+            [lambda k: str(k).upper(), lambda k: k.hex],
+            ids=["uppercase", "no_hyphens"],
+        )
+        def test_get_metadata_by_string_key(
+            self, client: sy.Synnax, spell: Callable[[UUID], str]
+        ) -> None:
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            rng.metadata.create("test", "a")
+            metadata = client.ranges.get_metadata(spell(rng.key))
+            metadata.set("test", "b")
+            assert rng.metadata.get("test") == "b"
 
         def test_create_existing_key(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
@@ -758,7 +787,7 @@ class TestRangeClient:
             def create_first(
                 ctx: freighter.Context, next: freighter.Next
             ) -> freighter.Context:
-                if "/range/kv/create" in ctx.target + ctx.protocol:
+                if "/range/metadata/create" in ctx.target + ctx.protocol:
                     rng.metadata.create("test", "other")
                 return next(ctx)
 

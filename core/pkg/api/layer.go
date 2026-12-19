@@ -66,7 +66,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
-	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/api/ranger/metadata"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
@@ -180,12 +180,12 @@ type Transport struct {
 	RangeDelete   freighter.UnaryServer[ranger.DeleteRequest, struct{}]
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
-	// KV
-	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
-	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
-	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
-	// KVDispatch applies path actions to a range key-value pair.
-	KVDispatch freighter.UnaryServer[kv.DispatchRequest, kv.DispatchResponse]
+	// RANGE METADATA
+	RangeMetadataCreate   freighter.UnaryServer[metadata.CreateRequest, metadata.CreateResponse]
+	RangeMetadataRetrieve freighter.UnaryServer[metadata.RetrieveRequest, metadata.RetrieveResponse]
+	RangeMetadataDelete   freighter.UnaryServer[metadata.DeleteRequest, struct{}]
+	// RangeMetadataDispatch applies path actions to a range key-value pair.
+	RangeMetadataDispatch freighter.UnaryServer[metadata.DispatchRequest, metadata.DispatchResponse]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
@@ -525,22 +525,22 @@ type Transport struct {
 // Layer wraps all implemented API services into a single container. Protocol-specific
 // Layer implementations should use this struct during instantiation.
 type Layer struct {
-	Project      *project.Service
-	LinePlot     *lineplot.Service
-	ICD          *icd.Service
-	User         *user.Service
-	Framer       *framer.Service
-	Channel      *channel.Service
-	Impact       *apiimpact.Service
-	Control      *control.Service
-	Connectivity *connectivity.Service
-	License      *license.Service
-	Resource     *apiresource.Service
-	Range        *ranger.Service
-	KV           *kv.Service
-	Group        *group.Service
-	Log          *log.Service
-	Auth         *auth.Service
+	Project       *project.Service
+	LinePlot      *lineplot.Service
+	ICD           *icd.Service
+	User          *user.Service
+	Framer        *framer.Service
+	Channel       *channel.Service
+	Impact        *apiimpact.Service
+	Control       *control.Service
+	Connectivity  *connectivity.Service
+	License       *license.Service
+	Resource      *apiresource.Service
+	Range         *ranger.Service
+	RangeMetadata *metadata.Service
+	Group         *group.Service
+	Log           *log.Service
+	Auth          *auth.Service
 	// Session logs in and lists, renews, and ends sessions.
 	Session *session.Service
 	// APIKey creates, lists, rotates, and deletes API keys.
@@ -707,11 +707,11 @@ func (l *Layer) BindTo(t Transport) {
 		t.RangeDelete,
 		t.RangeDispatch,
 
-		// KV
-		t.KVCreate,
-		t.KVRetrieve,
-		t.KVDelete,
-		t.KVDispatch,
+		// RANGE METADATA
+		t.RangeMetadataCreate,
+		t.RangeMetadataRetrieve,
+		t.RangeMetadataDelete,
+		t.RangeMetadataDispatch,
 
 		// PROJECT
 		t.ProjectDelete,
@@ -1109,11 +1109,11 @@ func (l *Layer) BindTo(t Transport) {
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 
-	// KV
-	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
-	bind.Retrieve(l.binder, t.KVRetrieve, l.KV.Retrieve)
-	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))
-	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
+	// RANGE METADATA
+	t.RangeMetadataCreate.BindHandler(bind.Write(l.binder, l.RangeMetadata.Create))
+	bind.Retrieve(l.binder, t.RangeMetadataRetrieve, l.RangeMetadata.Retrieve)
+	t.RangeMetadataDelete.BindHandler(bind.Write(l.binder, l.RangeMetadata.Delete))
+	t.RangeMetadataDispatch.BindHandler(bind.Write(l.binder, l.RangeMetadata.Dispatch))
 
 	// PROJECT
 	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
@@ -1625,8 +1625,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if l.KV, err = kv.NewService(kv.ServiceConfig{
-		KV: cfg.Service.KV,
+	if l.RangeMetadata, err = metadata.NewService(metadata.ServiceConfig{
+		Metadata: cfg.Service.RangeMetadata,
 	}); err != nil {
 		return nil, err
 	}
