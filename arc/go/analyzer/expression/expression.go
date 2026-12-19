@@ -722,17 +722,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	}
 	switch {
 	case funcName == "len" || funcName == "series.len":
-		// len dispatches on its argument type at compile time, so only the names
-		// and arity are checked here.
-		bindArguments(
-			ctx,
-			"func",
-			funcName,
-			fnType,
-			args,
-			ir.FormatFunctionSignature(funcName, fnType),
-			"",
-		)
+		analyzeLen(ctx, funcName, fnType, args, site)
 	case hasMultipleNamedOutputs(fnType):
 		ctx.Diagnostics.Add(
 			codes.NotCallable.Atf(
@@ -765,6 +755,50 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		CallSite:    ctx.AST,
 		ArgChannels: argChannels,
 	})
+}
+
+// analyzeLen checks a call of the function len, which takes one series, or one string
+// when funcName is len.
+func analyzeLen[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	funcName string,
+	fnType basetypes.Type,
+	args []symbol.Argument,
+	site antlr.ParserRuleContext,
+) {
+	signature := ir.FormatFunctionSignature(funcName, fnType)
+	bound := bindArguments(ctx, "func", funcName, fnType, args, signature, "")
+	if len(bound) == 0 {
+		if len(args) == 0 {
+			ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
+				site,
+				"missing required argument: parameter '%s' of func '%s'",
+				fnType.Inputs[0].Name,
+				funcName,
+			).WithNote("signature: " + signature))
+		}
+		return
+	}
+	arg := bound[0].arg
+	t := types.InferFromExpression(ctx.Child(arg.Expr)).UnwrapChan()
+	switch {
+	case t.Kind == basetypes.KindSeries,
+		t.Kind == basetypes.KindString && funcName == "len",
+		!t.IsValid(),
+		t.Kind == basetypes.KindVariable && t.Constraint == nil:
+		return
+	}
+	want := "a series or a str"
+	if funcName != "len" {
+		want = "a series"
+	}
+	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+		arg.AST,
+		"argument of '%s' must be %s, got %s",
+		funcName,
+		want,
+		t,
+	).WithNote("signature: " + signature))
 }
 
 // hasMultipleNamedOutputs reports whether t has multiple or non-default named outputs.

@@ -202,6 +202,40 @@ var _ = Describe("AnalyzeCall", func() {
 	})
 })
 
+var _ = Describe("len", func() {
+	count := []symbol.Symbol{{
+		Name: "count",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.I64()),
+		ID:   10,
+	}}
+
+	DescribeTable("Should accept a series or a string",
+		func(ctx SpecContext, code string) { expectSuccess(ctx, code, count) },
+		Entry("a series", `func f() i64 { s := [1, 2]
+ return len(s) }`),
+		Entry("a series literal", `func f() i64 { return len([1, 2]) }`),
+		Entry("a string", `func f() i64 { return len("abc") }`),
+		Entry("a string of a channel", `len(str(count)) -> count`),
+	)
+
+	DescribeTable("Should reject a call that has no series or string",
+		func(ctx SpecContext, code, message string) {
+			expectFailure(ctx, code, count, message)
+		},
+		Entry("no argument", `func f() i64 { return len() }`,
+			"missing required argument: parameter 'input' of func 'len'"),
+		Entry("a number", `func f() i64 { return len(5) }`,
+			"argument of 'len' must be a series or a str, got integer"),
+		Entry("a bool", `func f() i64 { return len(true) }`,
+			"argument of 'len' must be a series or a str, got bool"),
+		Entry("an element of a series", `func f() i64 { s := [1, 2]
+ return len(s[0]) }`, "argument of 'len' must be a series or a str, got i64"),
+		Entry("a channel of numbers", `func f() i64 { return len(count) }`,
+			"argument of 'len' must be a series or a str, got i64"),
+	)
+})
+
 var _ = Describe("AnalyzeCallSite", func() {
 	var root, caller, callee *symbol.Symbol
 	BeforeEach(func(bCtx SpecContext) {

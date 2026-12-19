@@ -3739,6 +3739,12 @@ var _ = Describe("Compiler", func() {
 			}`, float64(-2.0)),
 		)
 
+		It("Should give the length of a series literal", func(ctx SpecContext) {
+			expectBody(ctx, `{
+				return len([1, 2, 3])
+			}`, int64(3))
+		})
+
 		DescribeTable("index wider than an i32",
 			expectBody,
 			Entry("len index", `{

@@ -2908,7 +2908,7 @@ var _ = Describe("Text", func() {
 			Entry("of a func with an input and a trigger",
 				"func scale(k i64) {v i64} i64 {\nreturn v * k\n}\n",
 				"scale(2, count_ch)"),
-			Entry("of a builtin", "", "len(count_ch)"),
+			Entry("of a builtin", "", "len(str(count_ch))"),
 		)
 
 		It("Should keep the first trigger for the node before a call", func(
