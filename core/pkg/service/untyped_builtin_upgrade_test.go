@@ -71,4 +71,20 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 			To(HaveKeyWithValue(stored[0].Key(), builtin+"_2"))
 		Expect(renameStatuses(ctx, n)).To(HaveKey(builtin + "_2"))
 	})
+
+	It("Should start on a v0.62 channel with no data type whose name the upgrade "+
+		"renames", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"stand.pt"},
+			func(cs []channelv1.Channel) { cs[0].DataType = "" },
+		)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchKeys(stored[0].Key())).
+			Exists(ctx, n.DB)).To(BeFalse())
+		Expect(renameStatuses(ctx, n)).To(BeEmpty())
+	})
 })
