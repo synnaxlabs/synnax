@@ -443,6 +443,40 @@ describe("Read", () => {
     expect(Modbus.Task.readChannels(stored, coil(0))).toEqual([own.channel]);
   });
 
+  it("should keep a virtual channel that the server binds to its value", async () => {
+    const dev = await createModbusServer(client);
+    const virtual = await client.channels.create({
+      name: uniqueName("modbus_virtual"),
+      dataType: "uint8",
+      virtual: true,
+    });
+    const coil = Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({
+      type: "coil",
+      address: 0,
+    });
+    await Modbus.Task.bind(client, dev, {
+      reads: [{ location: Modbus.Task.readLocation(coil), channel: virtual.key }],
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [{ ...coil, channel: virtual.key }],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await waitFor(() => expect(getItems()).toHaveLength(1));
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    expect(deployed.config.channels[0].channel).toBe(virtual.key);
+    const stored = await client.modbus.servers.retrieve({ key: dev.key });
+    expect(Modbus.Task.readChannels(stored, coil)).toEqual([virtual.key]);
+    const indexName = `${channel.escapeInvalidName(dev.name)}_time`;
+    expect(await client.channels.retrieve({ name: [indexName] })).toHaveLength(0);
+  });
+
   it("should keep the channel on its own index when another index reads the same value", async () => {
     const dev = await createModbusServer(client);
     const other = (await createIndexedCoil()).channel;

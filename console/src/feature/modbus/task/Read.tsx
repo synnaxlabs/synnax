@@ -140,7 +140,7 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<ReadChannel>) => (
 );
 
 interface ReadPlan {
-  /** The index of the reads, or 0 when deploying creates one. */
+  /** The index of the reads, or 0 when the task has none yet. */
   index: channel.Key;
   /** The channel that each enabled read keeps, by key. */
   channels: Map<string, channel.Key>;
@@ -180,12 +180,17 @@ const planReads = (
     primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c);
   const index = indexOf(planner, server, channels);
   // Each index has its own read of a value, so a read keeps the channel on its index.
+  // A virtual channel has no index, so a read keeps it only when it is its own.
   const bound = new Map(
     enabled.map((c) => [
       c.key,
       readChannels(server, c)
         .map((key) => planner.retrieve(key))
-        .find((ch) => ch != null && index !== 0 && ch.index === index) ?? null,
+        .find(
+          (ch) =>
+            ch != null &&
+            (ch.virtual ? ch.key === c.channel : index !== 0 && ch.index === index),
+        ) ?? null,
     ]),
   );
   const keys = new Map(enabled.map((c) => [c.key, bound.get(c.key)?.key ?? 0]));
@@ -193,8 +198,8 @@ const planReads = (
   planner.readNames(enabled.filter((c) => !primitive.isNonZero(c.name)).map(nameOf));
   const plan: ReadPlan = { index, channels: new Map(), creates: new Map() };
   const keeps = (c: ReadChannel): channel.Channel | null => {
-    if (index === 0) return null;
     if (!held(c, keys.get(c.key) ?? 0)) return bound.get(c.key) ?? null;
+    if (index === 0) return null;
     const mine = own.get(c.key) ?? null;
     const dataType = readDataType(c) ?? DataType.UINT8.toString();
     if (mine == null || held(c, mine.key)) return null;
@@ -282,12 +287,12 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   const plan = await Task.planChannels(client, (planner) =>
     planReads(planner, server, config.channels),
   );
-  let { index } = plan;
-  const createdIndex = index === 0;
-  if (createdIndex) index = await createIndex(client, server);
   const bound = new Map(plan.channels);
   const toCreate = enabled.filter((c) => plan.creates.has(c.key));
   if (toCreate.length > 0) {
+    let { index } = plan;
+    const createdIndex = index === 0;
+    if (createdIndex) index = await createIndex(client, server);
     let channels: channel.Channel[];
     try {
       channels = await client.channels.create(
