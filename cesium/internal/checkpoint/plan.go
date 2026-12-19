@@ -76,6 +76,19 @@ func (o *Owner) plan(s *state.Snapshot) (plan, error) {
 	return pl, nil
 }
 
+// tags returns a tag of each record of the parts that pl writes.
+func (pl *plan) tags() []state.Tag {
+	var tags []state.Tag
+	for _, w := range pl.writes {
+		for _, c := range w.channels {
+			for _, seg := range c.segs {
+				tags = append(tags, state.Tag{Part: w.id, Segment: seg})
+			}
+		}
+	}
+	return tags
+}
+
 // flat numbers the segments of a state in record order, and marks the ones that a part
 // holds and the candidates of a rewrite, which the head holds.
 type flat struct {

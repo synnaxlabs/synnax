@@ -744,9 +744,11 @@ end limits, so a delete can still be logged on a file system that overwrites in 
 4. `C`: create `<g + 1>.head`, write its body without the records of step 3, sync, and
    `SyncDir` the root. Recovery handles a head with a zero sector (§5.5).
 5. `C`: write the header sector of the head and sync. That sync is the commit point.
-6. `C`: remove what is older than head `g` and its logs, and each part that neither kept
-   head names. A cached handle closes first, and a failed remove is tried again at the
-   next switch. `SyncDir` the root. `L` then drops the segments of step 3.
+6. `C`: remove what is older than head `g` and its logs, and `SyncDir` the root. A
+   failed remove is tried again at the next switch. A part that neither kept head names
+   goes once no read that loaded an earlier state, and no frozen key that names it, can
+   use it. If that remove fails, the next open removes the part. `L` then drops the
+   segments of step 3.
 
 An error of a head or part file in steps 3 to 5, a sync error included, removes the head
 of the attempt, syncs the root, and only then removes its parts. A `SyncDir` error of
@@ -854,12 +856,14 @@ to a writer, and the Core and its other writers go on.
    an older head passes, or in a root that step 3 takes as new. If not, refuse to open
    with `ErrCorrupt`.
 3. When no head passes, the root is new only when it holds no more heads and logs than
-   an incomplete head 1 and a log 1 of zeros. A first start that a crash cut short
-   leaves no more than that: log 1 gets its header after head 1 is complete, and only a
-   running log makes the file of log 2. With a `<key>/meta.json`, such a root runs the
-   conversion (§9). Every other root refuses to open with `ErrCorrupt`, and the open
-   changes no file. If not, one lost head file would cost the logs and then, through the
-   orphan pass, every segment.
+   an incomplete head 1 and a log 1 of zeros, and no part file and no segment file of a
+   channel directory. Only a running log makes those files, so a root that holds one
+   lost its heads and logs. A first start that a crash cut short leaves no more than
+   that: log 1 gets its header after head 1 is complete, and only a running log makes
+   the file of log 2. With a `<key>/meta.json`, such a root runs the conversion (§9).
+   Every other root refuses to open with `ErrCorrupt`, and the open changes no file. If
+   not, one lost head file would cost the logs and then, through the orphan pass, every
+   segment.
 4. Check that each part that the head names exists with its length, and read no part
    byte. A part that is missing or has another length is a bad part (§6, row 5c): the
    open goes on, unless a Tombstone needs its records (step 5). Then check the logs

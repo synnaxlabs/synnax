@@ -245,6 +245,14 @@ func (c *keyEntry) remove(s *segEntry) {
 	c.respan()
 }
 
+func (c *keyEntry) refreshTags(segments map[uint64]*segEntry) {
+	c.sealed = slices.Clone(c.sealed)
+	for i := range c.sealed {
+		seg := &c.sealed[i]
+		seg.Part = segments[seg.ID].vis.Part
+	}
+}
+
 // split sets the open segments, the sealed views, and the time order of c from its
 // segments, in new arrays.
 func (c *keyEntry) split() {
@@ -396,10 +404,15 @@ func (c *keyEntry) checkHolders() {
 
 // sameSegment reports whether a and b hold the same fields and pointers.
 func sameSegment(a, b Segment) bool {
+	return a.Part == b.Part && sameRecord(a, b)
+}
+
+// sameRecord reports whether a and b hold the same fields and pointers, whatever part
+// each names.
+func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.DataType == b.DataType && a.Sealed == b.Sealed && a.Length == b.Length &&
-		a.TailCRC == b.TailCRC && a.Kept == b.Kept &&
-		slices.Equal(a.Pointers.slice(), b.Pointers.slice())
+		a.TailCRC == b.TailCRC && a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c

@@ -13,6 +13,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,11 +113,20 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	}, nil
 }
 
+// check returns a corrupt error when h is not the header of p in database db.
+func (p *part) check(h Header, db uint64) error {
+	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
+		h.length != p.Length || h.crc != p.CRC {
+		return partFormat.corrupt("part %d is not the part that its head names", p.ID)
+	}
+	return nil
+}
+
 // readPart reads and checks the part p that a head names in the root fs of database db,
 // as Read does a head. It returns the channels of the part, and an error that wraps
 // place.ErrCorrupt when the part is not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
-	h, b, err := partFormat.load(fs, partName(p.ID), p.ID)
+	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
@@ -127,14 +137,23 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
-		h.length != p.Length || h.crc != p.CRC {
-		return nil, partFormat.corrupt(
-			"part %d is not the part that its head names",
-			p.ID,
-		)
+	if err = p.check(h, db); err != nil {
+		return nil, err
 	}
 	return bd.channels, nil
+}
+
+// Only a bare EOF means the file ended. A joined error carries another failure.
+func bareEOF(err error) bool {
+	return reflect.ValueOf(io.EOF).Equal(reflect.ValueOf(err))
+}
+
+func readFullAt(f xfs.File, b []byte, off uint64) error {
+	_, err := f.ReadAt(b, int64(off))
+	if err != nil && bareEOF(err) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
 }
 
 // load reads and checks the file name of the head of generation file, or of the part of
@@ -162,11 +181,7 @@ func (f *format) load(
 		if lo == hi {
 			return nil
 		}
-		_, err := handle.ReadAt(b[lo:hi], int64(lo))
-		if errors.Is(err, io.EOF) {
-			err = io.ErrUnexpectedEOF
-		}
-		return err
+		return readFullAt(handle, b[lo:hi], lo)
 	}
 	if err = readRange(0, uint64(len(b))); err != nil {
 		return h, b, err
@@ -216,7 +231,7 @@ func readParts(fs xfs.FS, generation uint64) (set.Set[uint64], error) {
 	if err != nil {
 		return nil, err
 	}
-	secs, err := headFormat.sectionsOf(b, h)
+	secs, err := headFormat.sectionsOf(b[h.table:h.chunks], h)
 	if err != nil {
 		return nil, err
 	}
@@ -327,17 +342,20 @@ func cleanHeads(fs xfs.FS, live uint64) (parts, named set.Set[uint64], err error
 	return parts, named, nil
 }
 
-func removeParts(fs xfs.FS, parts, kept set.Set[uint64]) error {
+// removeParts returns only failed removals. The next head cleanup syncs the root again
+// if the sync after a successful removal fails.
+func removeParts(fs xfs.FS, ids []uint64) (failed []uint64, err error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	var errs []error
-	for _, id := range slices.Sorted(maps.Keys(parts)) {
-		if !kept.Contains(id) {
-			errs = append(errs, fs.Remove(partName(id)))
+	for _, id := range ids {
+		if err := fs.Remove(PartName(id)); err != nil {
+			failed = append(failed, id)
+			errs = append(errs, err)
 		}
 	}
-	if len(errs) == 0 {
-		return nil
-	}
-	return errors.Join(append(errs, fs.SyncDir(""))...)
+	return failed, errors.Join(append(errs, fs.SyncDir(""))...)
 }
 
 // generationOf returns the generation of a filename of 16 hex digits and suffix.

@@ -48,8 +48,9 @@ import (
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
 // the keys. Handoff fails with a validation error when one of the writers does not
-// write on clock or stores no samples. It moves nothing on an error, and closes neither
-// writer. Other sessions may use from during Handoff, and to may not be in use.
+// write on clock or stores no samples, and with ErrTimeOfHandoff when a group of either
+// writer on clock has TimeOf. It moves nothing on an error, and closes neither writer.
+// Other sessions may use from during Handoff, and to may not be in use.
 func (db *DB) Handoff(
 	ctx context.Context,
 	clock ChannelKey,
@@ -123,6 +124,9 @@ func handoff(
 	moved, whole := old.movable(next, keys)
 	if len(moved) == 0 {
 		return nil
+	}
+	if err := timeOfHandoff(old, next, moved[0].ch.Key); err != nil {
+		return err
 	}
 	if _, err := old.commitVisible(ctx, nil); err != nil {
 		return refuse(from.fail(err))

@@ -28,6 +28,9 @@ var _ = Describe("Check: the errors of a writer", func() {
 		dataKey  cesium.ChannelKey
 		keys     []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		indexKey, dataKey = 1, 2

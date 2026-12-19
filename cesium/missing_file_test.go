@@ -27,6 +27,9 @@ var _ = Describe("A channel with a data file that does not exist", func() {
 		disk               fs.FS
 		clock, ints, texts cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { disk = nil })
+	})
 	// stamp has digits down to the nanosecond, as the stamps of hardware do.
 	stamp := func(s telem.TimeStamp) telem.TimeStamp {
 		return s*telem.SecondTS + 123456789

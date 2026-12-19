@@ -227,7 +227,10 @@ func (c *core) tombstone(t *log.Tombstone) error {
 				return err
 			}
 		}
-		gone = gone || samples(vis) < samples(s.vis.Pointers)
+		if samples(vis) < samples(s.vis.Pointers) {
+			// A part holds the record before the cut.
+			gone, s.vis.Part = true, 0
+		}
 		s.vis.Pointers, s.visSpan = vis, spanOf(vis)
 		s.dur.pointers, s.dur.span = dur, spanOf(dur)
 	}
