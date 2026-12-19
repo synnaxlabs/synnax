@@ -359,11 +359,10 @@ func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
 
 // drain waits until the writes that lost control to the running write end. The caller
 // holds no lock. Before each wait, drain drops the channels that the running write lost
-// and has not sent to Cesium, and keeps the others until the write ends. When a dropped
-// channel is in unwritten, the keys of the clock that the write calls Cesium for next,
-// drain returns true at once, and the caller reads control of that clock again. drain
-// adds each other dropped channel, which is leased, to dropped. When drain returns
-// false, the write begins the call of unwritten.
+// and has not sent, as drop does. When drop returns true, drain returns true at once,
+// and the caller reads control of unwritten, the keys of the clock that the write calls
+// Cesium for next, again. When drain returns false, the write begins the call of
+// unwritten.
 func (g *gates) drain(
 	ctx context.Context,
 	unwritten []cesium.ChannelKey,
@@ -376,14 +375,7 @@ func (g *gates) drain(
 			}
 			return false, nil
 		}
-		start := len(g.dropped)
-		g.dropped = g.flight.Drop(g.dropped, g.isSent)
-		others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
-			return slices.Contains(unwritten, uint32(key))
-		})
-		reread := start+len(others) < len(g.dropped)
-		g.dropped = g.dropped[:start+len(others)]
-		if reread {
+		if g.drop(unwritten) {
 			return true, nil
 		}
 		select {
@@ -393,6 +385,25 @@ func (g *gates) drain(
 			return false, ctx.Err()
 		}
 	}
+}
+
+// drop drops the channels that the running write lost and has not sent to Cesium, so
+// that no write waits for them, and keeps the others until the write ends. The keys of
+// unwritten, the clock that the write calls Cesium for next, count as not sent. drop
+// returns true when it dropped one of them, and the caller then reads control of that
+// clock again. It adds each other dropped channel, which is leased, to dropped. A write
+// calls drop before each wait, so a write that waits for it does not wait in turn.
+func (g *gates) drop(unwritten []cesium.ChannelKey) bool {
+	start := len(g.dropped)
+	g.dropped = g.flight.Drop(g.dropped, func(key channel.Key) bool {
+		return !slices.Contains(unwritten, uint32(key)) && g.isSent(key)
+	})
+	others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
+		return slices.Contains(unwritten, uint32(key))
+	})
+	reread := start+len(others) < len(g.dropped)
+	g.dropped = g.dropped[:start+len(others)]
+	return reread
 }
 
 // discard returns fr without the channels that the running write dropped.
