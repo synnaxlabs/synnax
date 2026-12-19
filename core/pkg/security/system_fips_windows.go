@@ -27,7 +27,11 @@ func SystemFIPS() (enabled bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer func() { err = errors.Combine(err, k.Close()) }()
+	defer func() {
+		if closeErr := k.Close(); closeErr != nil {
+			enabled, err = false, errors.Combine(err, closeErr)
+		}
+	}()
 	value, _, err := k.GetIntegerValue("Enabled")
 	if errors.Is(err, registry.ErrNotExist) {
 		return false, nil
