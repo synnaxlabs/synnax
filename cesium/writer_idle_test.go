@@ -173,10 +173,10 @@ var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option)
 	It("Should let a delete run until its first write", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(Succeed())
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(MatchError(ContainSubstring("held by another writer")))
 		Expect(mustCommit(ctx, live)).To(Equal(f.at(10) + 1))
 		Expect(live.Close(ctx)).To(Succeed())
@@ -247,7 +247,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		f.gate.after(0)
 		deleted := make(chan error, 1)
 		go func() {
-			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))
+			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))
 		}()
 		Eventually(f.gate.reached.Load).Should(BeNumerically(">", 0))
 		writeCtx, cancel := context.WithCancel(ctx)
@@ -295,7 +295,7 @@ var _ = Describe("Writers with no start on the default layout", func() {
 			Expect(w.Close(ctx)).To(closed)
 			f.fill(ctx, 100, f.at(6))
 			f.fill(ctx, 101, f.at(20))
-			Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(20).Range(f.at(21)))).
+			Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(20).Range(f.at(21)))).
 				To(Succeed())
 			Expect(f.write(ctx, idle, 102, f.at(15))).To(Succeed())
 			Expect(mustCommit(ctx, idle)).To(Equal(f.at(15) + 1))
@@ -414,7 +414,7 @@ var _ = Describe("Writers with no start on the default layout", func() {
 			Expect(f.write(ctx, w, 1, f.at(5))).To(Succeed())
 			Expect(f.write(ctx, other, 2, f.at(6))).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(5).Range(f.at(9)))).
+			Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(5).Range(f.at(9)))).
 				To(MatchError(ContainSubstring("held by another writer")))
 			Expect(mustCommit(ctx, other)).To(Equal(f.at(6) + 1))
 			Expect(other.Close(ctx)).To(Succeed())
@@ -429,7 +429,7 @@ var _ = Describe("Writers with no start on the default layout", func() {
 		live := f.open(ctx, cesium.WriterConfig{Unstored: true})
 		f.fill(ctx, 1, f.at(20))
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(30)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(30)))).
 			To(MatchError(ContainSubstring("held by another writer")))
 		Expect(f.db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: f.keys(), Clock: f.idx, Start: f.at(11), Bounded: true,
@@ -493,7 +493,7 @@ var _ = Describe("Writers with no start on the default layout", func() {
 			ctx, telem.UnaryFrame(f.data, telem.NewSeriesV[int64](1, 2)), nil,
 		))
 		Expect(f.db.DeleteTimeRange(
-			ctx, []cesium.ChannelKey{f.data}, f.at(1).Range(f.at(3)),
+			ctx, []cesium.ChannelKey{f.data}, nil, f.at(1).Range(f.at(3)),
 		)).To(matchHeld(f.data, f.at(1).Range(f.at(3))))
 		Expect(mustCommit(ctx, only)).To(Equal(f.at(2) + 1))
 		Expect(only.Close(ctx)).To(Succeed())

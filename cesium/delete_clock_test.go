@@ -171,7 +171,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 	) {
 		GinkgoHelper()
 		clocks := clocksOf(ctx, tr, keys...)
-		Expect(db.DeleteTimeRange(ctx, keys, tr, clocks...)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys, clocks, tr)).To(Succeed())
 	}
 
 	Describe("A delete of channels", func() {
@@ -289,7 +289,12 @@ var _ = Describe("The end of a clock with no channel", func() {
 				DeferCleanup(hold.unhold)
 				ranged := make(chan error, 1)
 				go func() {
-					ranged <- db.DeleteTimeRange(ctx, []cesium.ChannelKey{d2}, tr, clock)
+					ranged <- db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d2},
+						[]cesium.ChannelKey{clock},
+						tr,
+					)
 				}()
 				Eventually(hold.waiting).Should(Receive())
 				deleted := make(chan error, 1)
@@ -321,7 +326,12 @@ var _ = Describe("The end of a clock with no channel", func() {
 				DeferCleanup(hold.unhold)
 				ranged := make(chan error, 1)
 				go func() {
-					ranged <- db.DeleteTimeRange(ctx, []cesium.ChannelKey{d2}, tr, clock)
+					ranged <- db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d2},
+						[]cesium.ChannelKey{clock},
+						tr,
+					)
 				}()
 				Eventually(hold.waiting).Should(Receive())
 				deleted := make(chan error, 1)
@@ -394,15 +404,14 @@ var _ = Describe("The end of a clock with no channel", func() {
 					Expect(w.Close(ctx)).To(Succeed())
 					tr := telem.NewRangeSeconds(10, 12)
 					// The stamps of stampsB in tr then have no user.
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{d2}, tr)).
+					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{d2}, nil, tr)).
 						To(Succeed())
 					before := sizeOf(stampsB)
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{d1},
+						[]cesium.ChannelKey{stampsA, stampsB},
 						tr,
-						stampsA,
-						stampsB,
 					)).To(Succeed())
 					Expect(values(ctx, d1)).To(BeEmpty())
 					Expect(values(ctx, d2)).To(Equal([]int64{20, 21}))
@@ -491,7 +500,12 @@ var _ = Describe("The end of a clock with no channel", func() {
 			clock := wrote(ctx, seconds(10, 11), d1, d2)
 			before := sizeOf(clock)
 			tr := telem.NewRangeSeconds(10, 12)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{d1}, tr, clock)).
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{d1},
+				[]cesium.ChannelKey{clock},
+				tr,
+			)).
 				To(Succeed())
 			Expect(values(ctx, d1)).To(BeEmpty())
 			Expect(values(ctx, d2)).To(Equal([]int64{10, 11}))
@@ -505,7 +519,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 					telem.NewSeriesV[int64](1, 2),
 				},
 			))).To(Succeed())
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{index}, tr)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{index}, nil, tr)).
 				To(MatchError(ContainSubstring("cannot delete the index")))
 		})
 
@@ -515,12 +529,18 @@ var _ = Describe("The end of a clock with no channel", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{d1},
+				nil,
 				telem.NewRangeSeconds(10, 12),
 			)).To(Succeed())
 			Expect(isClock(clock)).To(BeTrue())
 			tr := telem.NewRangeSeconds(20, 30)
 			Expect(clocksOf(ctx, tr, d1)).To(BeEmpty())
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{d1}, tr, clock)).
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{d1},
+				[]cesium.ChannelKey{clock},
+				tr,
+			)).
 				To(Succeed())
 			gone(clock)
 		})
@@ -554,8 +574,8 @@ var _ = Describe("The end of a clock with no channel", func() {
 						ranged <- db.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{d1},
+							[]cesium.ChannelKey{clock},
 							tr,
-							clock,
 						)
 					}()
 					Eventually(hold.waiting).Should(Receive())
@@ -689,7 +709,7 @@ var _ = Describe("Clocks on the old layout", func() {
 			keys := []cesium.ChannelKey{idx, data}
 			Expect(db.Clocks(ctx, keys, telem.TimeRange{})).To(BeEmpty())
 			Expect(db.Clocks(ctx, keys, telem.NewRangeSeconds(10, 12))).To(BeEmpty())
-			Expect(db.DeleteTimeRange(ctx, keys, telem.NewRangeSeconds(10, 11))).
+			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(10, 11))).
 				To(Succeed())
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 				To(BeEquivalentTo(2))

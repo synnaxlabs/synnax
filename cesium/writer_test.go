@@ -4405,6 +4405,7 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{data},
+							nil,
 							(0 * telem.SecondTS).Range(3*telem.SecondTS),
 						)).To(matchHeld(
 							data,
@@ -4420,6 +4421,7 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{data},
+							nil,
 							(0 * telem.SecondTS).Range(3*telem.SecondTS),
 						)).To(Succeed())
 					},

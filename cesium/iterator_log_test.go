@@ -299,6 +299,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(r.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{r.data},
+			nil,
 			telem.TimeStamp(0).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		Eventually(r.errs).Should(Receive(SatisfyAll(

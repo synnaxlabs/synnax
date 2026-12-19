@@ -483,7 +483,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 		db, _ := startPass(ctx, disk, func() {}, cesium.WithInstrumentation(ins))
 		Eventually(counted(logs, roundDone)).Should(Equal(1))
 		Expect(checkFiles(disk, keys...)).To(Equal(segmentCounts(disk, keys...)))
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
 		Eventually(func() (map[cesium.ChannelKey]int, error) {
 			return checkFiles(disk, keys...)
 		}).Should(Equal(none))
@@ -868,7 +868,9 @@ var _ = Describe("Check pass on the pointer log", func() {
 					cesium.WithInstrumentation(ins),
 				)
 				Eventually(gate.waiting).Should(Receive())
-				Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+				Expect(
+					db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax),
+				).To(Succeed())
 				close(gate.release)
 				Eventually(counted(logs, roundDone)).Should(Equal(1))
 				Expect(counted(logs, staleCheck)()).To(Equal(1))

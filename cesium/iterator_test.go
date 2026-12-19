@@ -2244,6 +2244,7 @@ var _ = Describe("Iterator index lookups", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idxKey, dataKey},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		write(telem.Second / 2)
@@ -2255,6 +2256,7 @@ var _ = Describe("Iterator index lookups", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idxKey, dataKey},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		write(telem.Second / 4)

@@ -87,7 +87,7 @@ var _ = Describe("A channel with a data file that does not exist", func() {
 			for i, key := range keys {
 				deleted[i] = *key
 			}
-			Expect(db.DeleteTimeRange(ctx, deleted, tr)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, deleted, nil, tr)).To(Succeed())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, *lost))
 			Expect(fr.Count()).To(Equal(3))
 			Expect(db.Close(ctx)).To(Succeed())

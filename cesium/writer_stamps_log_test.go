@@ -1305,12 +1305,16 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			writeClock(ctx, 10, 11, 12)
 			w := openData(ctx, 10*telem.SecondTS)
 			tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).To(SatisfyAll(
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr),
+			).To(SatisfyAll(
 				matchHeld(idx, tr),
 				MatchError(ContainSubstring("reaches the claim of another writer")),
 			))
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).To(Succeed())
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr),
+			).To(Succeed())
 		})
 
 	It("Should keep the data and its alignment across a reopen", func(
@@ -1725,6 +1729,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idx},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11 * telem.SecondTS))
@@ -1968,11 +1973,11 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(w.Write(ctx, values(4), nil)).Error().To(held)
 			Expect(clock.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(11 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr)).
 				To(matchHeld(idx, tr))
 			Expect(w.Close(ctx)).To(held)
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, tr)).
 				To(Succeed())
 		})
 
@@ -1993,10 +1998,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
 			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(pinned())
 			Expect(w.Sync(ctx)).To(Succeed())
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 		})
@@ -2008,10 +2013,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync(ctx)).To(Succeed())
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(pinned())
 			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 		})
@@ -2034,7 +2039,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(db.Handoff(ctx, w, next)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, tr)).
 				To(Succeed())
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](4)))
 			Expect(next.Close(ctx)).To(Succeed())
@@ -2059,7 +2064,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				10*telem.SecondTS,
 				11*telem.SecondTS,
 			))))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(Succeed())
 			Expect(clock.Close(ctx)).To(Succeed())
 		})
@@ -2075,10 +2080,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			faults.segmentSyncs.Store(true)
 			Expect(w.Sync(ctx)).To(MatchError(errSyncFault))
 			faults.segmentSyncs.Store(false)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(pinned())
 			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(Succeed())
 		})
 
@@ -2105,11 +2110,11 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 						11*telem.SecondTS,
 					))),
 				))
-				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 					To(pinned())
 				Expect(clock.Sync(ctx)).To(Succeed())
 				Expect(w.Sync(ctx)).To(Succeed())
-				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 					To(Succeed())
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(clock.Close(ctx)).To(Succeed())

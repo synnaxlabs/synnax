@@ -562,6 +562,7 @@ var _ = Describe("Picked clocks", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{d1},
+			nil,
 			telem.NewRangeSeconds(11, 13),
 		)).To(Succeed())
 		Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10, 13}))

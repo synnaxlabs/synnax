@@ -353,7 +353,7 @@ func (db *DB) Clocks(
 // when tr reaches only a part of a domain that no read shows, because a delete of
 // v0.62.0 lost its start or end, and that the next Open can show again. The same holds
 // for a delete of an index whose timestamps such a domain of one of its channels needs,
-// unless chs holds that channel.
+// unless keys holds that channel.
 //
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
@@ -369,16 +369,15 @@ func (db *DB) Clocks(
 //
 // On the pointer log layout, DeleteTimeRange also deletes, in the same entry, the parts
 // of tr in the stamps of each of clocks, a clock with no channel, that no key outside
-// chs uses. The reach of a writer claim, and samples that are not durable yet, keep
-// their stamps, and never refuse the delete. When no key uses a clock after the
-// delete, DeleteTimeRange deletes the whole clock as Delete does. It skips a key of
-// clocks that has a channel or that is not a clock, and reports no history change for
-// a clock.
+// keys uses. Clocks returns the clocks to pass, and nil passes none. The reach of a
+// writer claim, and samples that are not durable yet, keep their stamps, and never
+// refuse the delete. When no key uses a clock after the delete, DeleteTimeRange deletes
+// the whole clock as Delete does. It skips a key of clocks that has a channel or that
+// is not a clock, and reports no history change for a clock.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
-	chs []ChannelKey,
+	keys, clocks []ChannelKey,
 	tr telem.TimeRange,
-	clocks ...ChannelKey,
 ) error {
 	db.guard.check()
 	var (
@@ -386,9 +385,9 @@ func (db *DB) DeleteTimeRange(
 		err     error
 	)
 	if db.engine != nil {
-		changes, err = db.deleteTimeRangeLog(ctx, chs, tr, clocks)
+		changes, err = db.deleteTimeRangeLog(ctx, keys, tr, clocks)
 	} else {
-		changes, err = db.deleteTimeRange(ctx, chs, tr)
+		changes, err = db.deleteTimeRange(ctx, keys, tr)
 	}
 	for _, c := range changes {
 		db.historyChanges.Notify(ctx, c)

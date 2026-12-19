@@ -135,6 +135,7 @@ var _ = Describe("Skip guard", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{index},
+				nil,
 				telem.TimeRangeMax,
 			)).To(Succeed())
 		}),

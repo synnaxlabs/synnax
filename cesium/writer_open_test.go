@@ -183,6 +183,7 @@ var _ = Describe("Writer open", func() {
 				deleted <- db.DeleteTimeRange(
 					context.Background(),
 					[]cesium.ChannelKey{idxKey},
+					nil,
 					(30 * telem.SecondTS).Range(40*telem.SecondTS),
 				)
 			}()
@@ -235,6 +236,7 @@ var _ = Describe("Writer open", func() {
 				deleted <- db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idxKey},
+					nil,
 					(10 * telem.SecondTS).Range(12*telem.SecondTS),
 				)
 			}()
@@ -283,6 +285,7 @@ var _ = Describe("Writer open", func() {
 				deleted <- db.DeleteTimeRange(
 					context.Background(),
 					[]cesium.ChannelKey{idxKey},
+					nil,
 					(10 * telem.SecondTS).Range(12*telem.SecondTS),
 				)
 			}()

@@ -430,6 +430,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			}()
 			Eventually(gate.g.entered).Should(BeClosed())
 			Expect(re.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx},
+				nil,
 				telem.TimeRange{Start: stamp(0), End: stamp(3)})).To(Succeed())
 			release()
 			Eventually(done).Should(Receive(Succeed()))
@@ -851,6 +852,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		func(ctx SpecContext) {
 			session(ctx, 0, 9, data)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data},
+				nil,
 				telem.TimeRange{Start: stamp(3), End: stamp(6)})).To(Succeed())
 			tear(fs, idx, 72, true)
 			session(ctx, 10, 2, data)
@@ -897,7 +899,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			cfg := cesium.WriterConfig{Clock: idx, Channels: keys, Start: stamp(10)}
 			Expect(re.OpenWriter(ctx, cfg)).Error().To(MatchError(fault.fault))
 			Expect(
-				re.DeleteTimeRange(ctx, keys, telem.TimeRangeMax),
+				re.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax),
 			).To(MatchError(fault.fault))
 			Expect(re.Delete(keys)).To(MatchError(fault.fault))
 			Eventually(clock.Pending).Should(Equal(1))

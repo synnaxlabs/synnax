@@ -144,7 +144,7 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{data},
 		})).Error().To(beSkipped())
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(beSkipped())
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(beSkipped())
 		Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{20, 21, 22}))
 		Expect(values(ctx, telem.TimeRangeMax, other)).To(Equal([]int64{40, 41, 42}))
 	})
@@ -153,6 +153,7 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{data},
+			nil,
 			telem.NewRangeSeconds(11, 12),
 		)).To(Succeed())
 		Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{20, 22}))

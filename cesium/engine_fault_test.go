@@ -287,6 +287,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			deleted <- db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{idx},
+				nil,
 				telem.TimeRange{Start: 2 * telem.SecondTS, End: 3 * telem.SecondTS},
 			)
 		}()

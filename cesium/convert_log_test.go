@@ -274,7 +274,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			mem := xfs.NewMem()
 			Expect(oldlayout.Write(mem, root...)).To(Succeed())
 			old := openDBOnFS(ctx, mem)
-			Expect(old.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+			Expect(old.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 			want := bytesOf(ctx, old, keys)
 			Expect(old.Close(ctx)).To(Succeed())
 
@@ -308,7 +308,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(len(data)).To(BeNumerically(">", 1))
 
 			db, closeDB := openConverted(ctx, disk)
-			Expect(db.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 			closeDB()
 			db, closeDB = openConverted(ctx, disk)
@@ -316,7 +316,9 @@ var _ = Describe("Conversion on the pointer log", func() {
 
 			last := data[len(data)-1]
 			Expect(db.Delete([]cesium.ChannelKey{last})).To(Succeed())
-			Expect(db.DeleteTimeRange(ctx, data[:len(data)-1], telem.TimeRangeMax)).
+			Expect(
+				db.DeleteTimeRange(ctx, data[:len(data)-1], nil, telem.TimeRangeMax),
+			).
 				To(Succeed())
 			Eventually(func(g Gomega) {
 				for _, name := range temps {
@@ -406,13 +408,13 @@ var _ = Describe("Conversion on the pointer log", func() {
 		mem := xfs.NewMem()
 		Expect(oldlayout.Write(mem, root...)).To(Succeed())
 		old := openDBOnFS(ctx, mem)
-		Expect(old.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+		Expect(old.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 		want := bytesOf(ctx, old, keys)
 		Expect(old.Close(ctx)).To(Succeed())
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
-		Expect(db.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 	})
@@ -682,6 +684,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				keys,
+				nil,
 				stamps[deleted-bound].Range(stamps[deleted]),
 			)).To(Succeed())
 			closeDB()
@@ -693,7 +696,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			closeDB()
 		}
 		db, closeDB := openConverted(ctx, disk)
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
 		Eventually(disk.Exists).
 			WithArguments("1/1.domain").
 			WithTimeout(10 * time.Second).
@@ -755,7 +758,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(bytesOf(ctx, db, keys)[1]).To(HaveLen(8 * (n + 1)))
 			// The delete takes the first segment of file 1 and the segment of file 2,
 			// whose files one unlink removes.
-			Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRange{
+			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRange{
 				Start: ts[0],
 				End:   ts[n-1],
 			})).To(Succeed())
@@ -769,7 +772,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			Expect(bytesOf(ctx, db, keys)).To(Equal(map[cesium.ChannelKey][]byte{
 				1: telem.NewSeriesV(ts[n-1]).Data,
 			}))
-			Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
 			Eventually(disk.Exists).
 				WithArguments("1/1.domain").
 				WithTimeout(10 * time.Second).

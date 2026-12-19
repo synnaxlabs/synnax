@@ -128,6 +128,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 					return db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{root.index, root.data},
+						nil,
 						telem.TimeRange{
 							Start: 3 * telem.SecondTS,
 							End:   4 * telem.SecondTS,
@@ -332,7 +333,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- db.DeleteTimeRange(
-				ctx, []cesium.ChannelKey{root.index, root.data}, tr,
+				ctx, []cesium.ChannelKey{root.index, root.data}, nil, tr,
 			)
 		}()
 		Eventually(disk.waiting).Should(Receive())

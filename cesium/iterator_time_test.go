@@ -202,6 +202,7 @@ var _ = Describe("Timed read", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+					nil,
 					(10 * telem.SecondTS).Range(13*telem.SecondTS),
 				)).To(Succeed())
 				timed := readSpan(ctx, db, cesium.IteratorConfig{
@@ -309,6 +310,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		close(fs.g.release)
@@ -400,6 +402,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			(10 * telem.SecondTS).Range(11*telem.SecondTS),
 		)).To(Succeed())
 		close(fs.g.release)
@@ -444,6 +447,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		// The rewritten domain covers the old one, so only its count of stamps differs.
@@ -494,6 +498,7 @@ func cutTimed(
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{key},
+			nil,
 			(tr[0] * telem.SecondTS).Range(tr[1]*telem.SecondTS),
 		)).To(Succeed())
 	}
@@ -737,6 +742,7 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+						nil,
 						(15 * telem.SecondTS).Range(17*telem.SecondTS),
 					)).To(Succeed())
 					reduction := limitTo(3, telem.AggregationAverage)

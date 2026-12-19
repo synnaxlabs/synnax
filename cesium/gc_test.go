@@ -102,6 +102,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic},
+								nil,
 								telem.TimeRange{
 									Start: 20 * telem.SecondTS,
 									End:   50 * telem.SecondTS,
@@ -113,6 +114,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic},
+								nil,
 								telem.TimeRange{
 									Start: 60 * telem.SecondTS,
 									End:   66 * telem.SecondTS,
@@ -124,6 +126,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic},
+								nil,
 								telem.TimeRange{
 									Start: 63 * telem.SecondTS,
 									End:   78 * telem.SecondTS,
@@ -169,6 +172,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic},
+								nil,
 								(20 * telem.SecondTS).Range(50*telem.SecondTS),
 							),
 						).To(Succeed())
@@ -186,6 +190,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic},
+								nil,
 								(60 * telem.SecondTS).Range(66*telem.SecondTS),
 							),
 						).To(Succeed())
@@ -251,6 +256,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic},
+								nil,
 								(26 * telem.SecondTS).Range(55*telem.SecondTS),
 							),
 						).To(Succeed())
@@ -399,6 +405,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 						Expect(failing.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{basic},
+							nil,
 							(12 * telem.SecondTS).Range(16*telem.SecondTS),
 						)).To(Succeed())
 
@@ -436,10 +443,17 @@ var _ = Describe("Garbage collection", Ordered, func() {
 					telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
 				},
 			))).To(Succeed())
-			Expect(setup.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, telem.TimeRange{
-				Start: 12 * telem.SecondTS,
-				End:   17 * telem.SecondTS,
-			})).To(Succeed())
+			Expect(
+				setup.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{key},
+					nil,
+					telem.TimeRange{
+						Start: 12 * telem.SecondTS,
+						End:   17 * telem.SecondTS,
+					},
+				),
+			).To(Succeed())
 		}
 		Expect(setup.Close(ctx)).To(Succeed())
 		sizes := func() []int64 {

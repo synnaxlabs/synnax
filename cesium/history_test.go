@@ -209,6 +209,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{idxKey, dataKey},
+						nil,
 						tr,
 					)).To(Succeed())
 					var first, second cesium.HistoryChange
@@ -235,6 +236,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{key},
+						nil,
 						(20 * telem.SecondTS).Range(30*telem.SecondTS),
 					)).To(Succeed())
 					Expect(changes).ToNot(Receive())
@@ -265,6 +267,7 @@ var _ = Describe("History of a delete that fails to persist", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{key},
+				nil,
 				(11 * telem.SecondTS).Range(13*telem.SecondTS),
 			)).To(MatchError(ErrFault))
 			faulty.SetOptions()

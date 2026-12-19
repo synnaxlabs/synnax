@@ -659,6 +659,7 @@ var _ = Describe("Open after a crash", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					keys,
+					nil,
 					(1 * telem.SecondTS).Range(2*telem.SecondTS),
 				)).To(Succeed())
 				mustWrite(ctx, w, telem.MultiFrame(
@@ -673,6 +674,7 @@ var _ = Describe("Open after a crash", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
+					nil,
 					(2 * telem.SecondTS).Range(3*telem.SecondTS),
 				)).To(Succeed())
 				return data
@@ -1009,7 +1011,7 @@ func expectSkipped(ctx SpecContext, db *cesium.DB, key, clock cesium.ChannelKey)
 			Channels: keys,
 		})).Error().To(beSkipped())
 	}
-	Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(beSkipped())
+	Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(beSkipped())
 	Expect(db.CreateChannel(ctx, cesium.Channel{
 		Key:      GenerateChannelKey(),
 		Index:    key,

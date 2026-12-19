@@ -352,6 +352,7 @@ var _ = Describe("A full log", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idx},
+			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
 		Expect(next.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))

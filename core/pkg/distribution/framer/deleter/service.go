@@ -90,7 +90,7 @@ func (s *Service) DeleteTimeRange(
 	if err != nil {
 		return err
 	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr, clocks...)
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, tr)
 }
 
 // unrecordedClocks returns the clocks of the data of stored in tr that have no channel
