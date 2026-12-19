@@ -124,8 +124,8 @@ func newChannel(key uint32, segs []state.Segment) *state.Channel {
 	return state.NewChannel(key, segs...)
 }
 
-// tags returns a tag for each segment of the parts of x that is not dead.
-func (x *Index) tags() []state.Tag {
+// Tags returns a tag for each segment of the parts of x that is not dead.
+func (x *Index) Tags() []state.Tag {
 	var tags []state.Tag
 	for _, p := range x.parts {
 		for i, seg := range p.segs {

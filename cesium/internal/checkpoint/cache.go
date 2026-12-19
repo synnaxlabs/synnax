@@ -19,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/lru"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -107,6 +108,20 @@ func (p *packedPart) records(key uint32) batch {
 	return batch{segs: ch.segs, first: int(ch.first), generation: p.generation}
 }
 
+// users returns the keys other than clock that hold a record on clock, in rising order.
+func (p *packedPart) users(clock uint32) []uint32 {
+	var keys []uint32
+	for _, ch := range p.channels {
+		if ch.key != clock && slices.ContainsFunc(
+			ch.segs,
+			func(seg state.Segment) bool { return seg.Clock == clock },
+		) {
+			keys = append(keys, ch.key)
+		}
+	}
+	return keys
+}
+
 type cacheEntry struct {
 	window  *Window
 	first   int
@@ -148,6 +163,14 @@ func indexOf(records []state.Segment) []reachEntry {
 	return index
 }
 
+// stamps is the time range from first to last that the pointers of a record reach.
+type stamps struct{ first, last telem.TimeStamp }
+
+// reach reports whether the stamps of p share one with s.
+func (s stamps) reach(p *namedPart) bool {
+	return s.first <= p.Last && p.First <= s.last
+}
+
 // partLayout is what a load of the records of a part needs: its header, its sections,
 // the checksum of each chunk, and its channel records.
 type partLayout struct {
@@ -157,6 +180,8 @@ type partLayout struct {
 	// keys holds the key of each channel record, and firsts the index of its first
 	// segment record.
 	keys, firsts []uint32
+	// clocks holds the clocks that the data segments of the part name, in rising order.
+	clocks []uint32
 }
 
 func newCache(fs xfs.FS, db uint64, budget int) *Cache {
@@ -255,15 +280,13 @@ func (c *Cache) Forget(id uint64) {
 	}
 }
 
-func (c *Cache) named(id uint64) (part, bool) {
+// named returns the part id, which no caller may change.
+func (c *Cache) named(id uint64) (*namedPart, bool) {
 	s := c.shardOf(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.mu.parts[id]
-	if p == nil {
-		return part{}, false
-	}
-	return p.part, true
+	return p, p != nil
 }
 
 // Range returns the live records of key in parts, the parts of a head in rising order
@@ -317,24 +340,25 @@ func (c *Cache) Reaching(
 	if err != nil {
 		return nil, false, err
 	}
-	n, marked := len(out), latestKills(kills)
+	var (
+		n      = len(out)
+		s      = stamps{first: first, last: last}
+		marked = latestKills(kills)
+		ok     bool
+	)
 	for _, hp := range parts[lo:hi] {
-		p, ok := c.named(hp.ID)
-		if ok && (p.Last < first || last < p.First) {
-			continue
-		}
-		e, ok, err := c.records(hp.ID, key, cachedOnly)
-		if err != nil {
+		if out, ok, err = c.reachingPart(
+			hp,
+			key,
+			marked,
+			s,
+			out,
+			cachedOnly,
+		); err != nil {
 			return nil, false, err
 		}
 		if !ok {
 			return out[:n], false, nil
-		}
-		for i := range e.reaching(first, last) {
-			seg := e.segs[i]
-			if live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
-				out = append(out, seg)
-			}
 		}
 	}
 	slices.SortFunc(
@@ -342,6 +366,162 @@ func (c *Cache) Reaching(
 		func(a, b state.Segment) int { return cmp.Compare(a.ID, b.ID) },
 	)
 	return out, true, nil
+}
+
+// reachingPart appends to out the live records of key in hp whose pointers reach s, in
+// no order, and returns out and true. Each record names hp. With cachedOnly, it reads
+// no part, and returns false when the cache lacks the part or its records. It returns
+// no records with an error.
+func (c *Cache) reachingPart(
+	hp state.Part,
+	key uint32,
+	kills map[killTarget]state.Kill,
+	s stamps,
+	out []state.Segment,
+	cachedOnly bool,
+) ([]state.Segment, bool, error) {
+	if p, ok := c.named(hp.ID); ok && !s.reach(p) {
+		return out, true, nil
+	}
+	e, ok, err := c.records(hp.ID, key, cachedOnly)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return out, false, nil
+	}
+	for i := range e.reaching(s.first, s.last) {
+		seg := e.segs[i]
+		if live(hp.Dead, e.first+i, e.generation, key, seg.ID, kills) {
+			seg.Part = hp.ID
+			out = append(out, seg)
+		}
+	}
+	return out, true, nil
+}
+
+// Users appends to out each record in parts of a key other than clock that names clock
+// as its clock and whose pointers reach the stamps from first to last, and returns out
+// and true. It leaves out the records that the dead marks of parts mark, but it knows
+// no kills. Each record names its part. It reads no records of a part that names no
+// data segment of clock or whose stamps miss the range. With cachedOnly, it reads no
+// part, and returns out unchanged and false when the cache lacks a part or records that
+// it needs.
+func (c *Cache) Users(
+	clock uint32,
+	parts []state.Part,
+	first, last telem.TimeStamp,
+	out []state.User,
+	cachedOnly bool,
+) ([]state.User, bool, error) {
+	var (
+		n    = len(out)
+		s    = stamps{first: first, last: last}
+		segs []state.Segment
+	)
+	for _, hp := range parts {
+		keys, ok, err := c.usersOf(hp, clock, s, cachedOnly)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return out[:n], false, nil
+		}
+		for _, key := range keys {
+			segs, ok, err = c.reachingPart(hp, key, nil, s, segs[:0], cachedOnly)
+			if err != nil {
+				return nil, false, err
+			}
+			if !ok {
+				return out[:n], false, nil
+			}
+			for _, seg := range segs {
+				if seg.Clock == clock {
+					out = append(out, state.User{Key: key, Segment: seg})
+				}
+			}
+		}
+	}
+	return out, true, nil
+}
+
+// Used reports whether parts hold a live record of a key other than clock that names
+// clock as its clock. kills returns the kills of a key, and false for a key that no
+// record of parts belongs to. Used stops at the first such record, and reads no records
+// of a key that kills refuses or of a part that names no data segment of clock.
+func (c *Cache) Used(
+	clock uint32,
+	parts []state.Part,
+	kills func(key uint32) ([]state.Kill, bool),
+) (bool, error) {
+	all := stamps{first: telem.TimeStampMin, last: telem.TimeStampMax}
+	for _, hp := range parts {
+		keys, _, err := c.usersOf(hp, clock, all, false)
+		if err != nil {
+			return false, err
+		}
+		for _, key := range keys {
+			of, held := kills(key)
+			if !held {
+				continue
+			}
+			e, _, err := c.records(hp.ID, key, false)
+			if err != nil {
+				return false, err
+			}
+			marked := latestKills(of)
+			for i, seg := range e.segs {
+				if seg.Clock == clock &&
+					live(hp.Dead, e.first+i, e.generation, key, seg.ID, marked) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+// usersOf returns the keys other than clock of hp that can hold a record on clock, in
+// rising order, and true. It returns none when the stamps of hp miss s or no data
+// segment of hp names clock. With cachedOnly, it reads no part, and returns false when
+// the cache lacks what it needs.
+func (c *Cache) usersOf(
+	hp state.Part,
+	clock uint32,
+	s stamps,
+	cachedOnly bool,
+) ([]uint32, bool, error) {
+	p, ok := c.named(hp.ID)
+	if !ok && cachedOnly {
+		return nil, false, nil
+	}
+	if !ok {
+		return nil, false, errUnnamed(hp.ID)
+	}
+	if !s.reach(p) {
+		return nil, true, nil
+	}
+	if p.packed {
+		packed, ok, err := c.packed(p, cachedOnly)
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		return packed.users(clock), true, nil
+	}
+	l, ok, err := c.layout(p, cachedOnly)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	if _, used := slices.BinarySearch(l.clocks, clock); !used {
+		return nil, true, nil
+	}
+	return lo.Without(l.keys, clock), true, nil
+}
+
+// errUnnamed returns the error for a read of the part id, which the cache does not
+// name.
+func errUnnamed(id uint64) error {
+	return errors.Newf("part %d is not one that the cache names", id)
 }
 
 // rangeOf returns the positions in parts from that of part oldest to the one after part
@@ -421,10 +601,7 @@ func (c *Cache) records(id uint64, key uint32, cachedOnly bool) (batch, bool, er
 		if cachedOnly {
 			return batch{}, false, nil
 		}
-		return batch{}, false, errors.Newf(
-			"part %d is not one that the cache names",
-			id,
-		)
+		return batch{}, false, errUnnamed(id)
 	}
 	k := cacheKey{part: id, key: key}
 	if p.packed {
@@ -439,15 +616,14 @@ func (c *Cache) records(id uint64, key uint32, cachedOnly bool) (batch, bool, er
 		return batch{}, false, nil
 	}
 	if p.packed {
+		packed := e.packed
 		if !hit {
-			channels, err := c.loadPacked(p)
-			if err != nil {
+			var err error
+			if packed, err = c.fill(p); err != nil {
 				return batch{}, false, err
 			}
-			e.packed = &packedPart{id: id, generation: p.Generation, channels: channels}
-			c.put(k, e, e.packed.size())
 		}
-		return e.packed.records(key), true, nil
+		return packed.records(key), true, nil
 	}
 	if !hit {
 		var err error
@@ -459,9 +635,34 @@ func (c *Cache) records(id uint64, key uint32, cachedOnly bool) (batch, bool, er
 	return batch{e.records, e.first, p.Generation, e.index}, true, nil
 }
 
+// packed returns the records of p, a packed part, and true. With cachedOnly, it reads
+// no part, and returns false when the cache lacks them.
+func (c *Cache) packed(p *namedPart, cachedOnly bool) (*packedPart, bool, error) {
+	if e, ok := c.get(cacheKey{part: p.ID, layout: true}); ok || cachedOnly {
+		return e.packed, ok, nil
+	}
+	packed, err := c.fill(p)
+	return packed, err == nil, err
+}
+
+// fill reads the records of p, a packed part, and puts them in the cache.
+func (c *Cache) fill(p *namedPart) (*packedPart, error) {
+	channels, err := c.loadPacked(p)
+	if err != nil {
+		return nil, err
+	}
+	packed := &packedPart{id: p.ID, generation: p.Generation, channels: channels}
+	c.put(
+		cacheKey{part: p.ID, layout: true},
+		cacheEntry{packed: packed},
+		packed.size(),
+	)
+	return packed, nil
+}
+
 // loadKey reads the entry of the records of key in p, a part that is not packed.
 func (c *Cache) loadKey(p *namedPart, key uint32) (cacheEntry, error) {
-	l, err := c.layout(p)
+	l, _, err := c.layout(p, false)
 	if err != nil {
 		return cacheEntry{}, err
 	}
@@ -533,17 +734,20 @@ func (c *Cache) evict(s *shard) {
 	}
 }
 
-func (c *Cache) layout(p *namedPart) (*partLayout, error) {
+// layout returns the layout of p and true. With cachedOnly, it reads no part, and
+// returns false when the cache lacks the layout.
+func (c *Cache) layout(p *namedPart, cachedOnly bool) (*partLayout, bool, error) {
 	k := cacheKey{part: p.ID, layout: true}
-	if e, ok := c.get(k); ok {
-		return e.layout, nil
+	if e, ok := c.get(k); ok || cachedOnly {
+		return e.layout, ok, nil
 	}
 	l, err := c.loadLayout(p)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	c.put(k, cacheEntry{layout: l}, 256+4*len(l.sums)+8*len(l.keys))
-	return l, nil
+	c.put(k, cacheEntry{layout: l}, 256+4*len(l.sums)+8*len(l.keys)+
+		4*len(l.clocks))
+	return l, true, nil
 }
 
 func (c *Cache) header(f xfs.File, p *namedPart, sector []byte) (Header, error) {
@@ -647,7 +851,10 @@ func (c *Cache) loadLayout(p *namedPart) (l *partLayout, err error) {
 	if l.secs, err = partFormat.sectionsOf(table, l.h); err != nil {
 		return nil, err
 	}
-	return l, c.loadChannels(f, l)
+	if err = c.loadChannels(f, l); err != nil {
+		return nil, err
+	}
+	return l, c.loadClocks(f, l)
 }
 
 // loadSums reads and checks the chunk table of l, whose header sector is sector.
@@ -666,6 +873,27 @@ func (c *Cache) loadSums(f xfs.File, l *partLayout, sector []byte) error {
 	l.sums = make([]uint32, len(b)/4)
 	for i := range l.sums {
 		l.sums[i] = binary.LittleEndian.Uint32(b[4*i:])
+	}
+	return nil
+}
+
+// loadClocks reads the clocks that the data segments of l name.
+func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
+	cs := l.secs[sectionClocks]
+	b, err := c.read(f, l, cs.off, cs.off+4*cs.count)
+	if err != nil {
+		return err
+	}
+	l.clocks = make([]uint32, cs.count)
+	for i := range l.clocks {
+		l.clocks[i] = binary.LittleEndian.Uint32(b[4*i:])
+		if i > 0 && l.clocks[i] <= l.clocks[i-1] {
+			return partFormat.corrupt(
+				"clock %d of part %d is out of order",
+				i,
+				l.h.Generation,
+			)
+		}
 	}
 	return nil
 }

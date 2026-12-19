@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -652,24 +653,54 @@ var _ = Describe("Part keep", func() {
 })
 
 var _ = Describe("Deletes over parts", func() {
-	It("Should read what a delete over parted segments leaves across the switch that "+
-		"folds its kills and a reopen, before and after Run", func(ctx SpecContext) {
-		mem := fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		open := func() *cesium.DB {
-			GinkgoHelper()
-			return MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(mem),
-				cesium.WithPointerLog(),
-				cesium.WithClock(clock),
-				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithPartSize(telem.Byte),
-			))
+	var (
+		mem   fs.FS
+		clock *timetestutil.Clock
+		db    *cesium.DB
+		stop  func()
+		want  []int64
+	)
+	open := func(ctx context.Context) {
+		GinkgoHelper()
+		db = MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(mem),
+			cesium.WithPointerLog(),
+			cesium.WithClock(clock),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+		))
+	}
+	read := func(ctx context.Context) []int64 {
+		GinkgoHelper()
+		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 2))
+		got := make([]int64, 0, len(want))
+		for _, s := range frame.Get(2).Series {
+			got = append(got, s.Unmarshal[int64]()...)
 		}
-		db := open()
-		stop := StartRun(db.Run)
+		return got
+	}
+	// reopen closes db, opens it again, and checks its samples before and after Run.
+	reopen := func(ctx context.Context) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx)
+		// The open tags the parted segments, so a read needs their part before Run too.
+		Expect(read(ctx)).To(Equal(want))
+		stop = StartRun(db.Run)
+		Expect(read(ctx)).To(Equal(want))
+	}
+	BeforeEach(func(ctx SpecContext) {
+		mem = fs.NewMem()
+		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		open(ctx)
+		stop = StartRun(db.Run)
+		DeferCleanup(func(ctx SpecContext) {
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		})
 		createWithIndex(ctx, db, 1, 2, telem.Int64T)
 		values := make([]int64, 30)
 		// Write in reverse time order so each writer needs a new segment.
@@ -696,33 +727,25 @@ var _ = Describe("Deletes over parts", func() {
 			Start: 5 * telem.SecondTS,
 			End:   25 * telem.SecondTS,
 		})).To(Succeed())
-		want := append(slices.Clone(values[:4]), values[24:]...)
-		read := func() []int64 {
-			GinkgoHelper()
-			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 2))
-			got := make([]int64, 0, len(want))
-			for _, s := range frame.Get(2).Series {
-				got = append(got, s.Unmarshal[int64]()...)
-			}
-			return got
-		}
-		Expect(read()).To(Equal(want))
+		want = append(slices.Clone(values[:4]), values[24:]...)
+		Expect(read(ctx)).To(Equal(want))
+	})
+
+	It("Should read what a delete over parted segments leaves across the switch that "+
+		"folds its kills and a reopen, before and after Run", func(ctx SpecContext) {
 		clock.Advance(25 * time.Hour)
 		Eventually(func() (bool, error) {
 			return mem.Exists("0000000000000004.head")
 		}).Should(BeTrue())
-		Eventually(read).Should(Equal(want))
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
-		db = open()
-		// Before Run, the state owner has not yet tagged the parted segments.
-		Expect(read()).To(Equal(want))
-		stop = StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		Expect(read()).To(Equal(want))
+		Eventually(read).WithContext(ctx).Should(Equal(want))
+		reopen(ctx)
+	})
+
+	It("Should replay a delete over parted segments at a reopen", func(
+		ctx SpecContext,
+	) {
+		reopen(ctx)
+		Expect(mem.Exists("0000000000000004.head")).To(BeFalse())
 	})
 })
 
@@ -1285,6 +1308,7 @@ var _ = Describe("Claims over parts", func() {
 		mem   *gateFS
 		clock *timetestutil.Clock
 		db    *cesium.DB
+		errs  chan error
 	)
 	// openAt opens a writer of keys from start on clock 1.
 	openAt := func(
@@ -1314,7 +1338,7 @@ var _ = Describe("Claims over parts", func() {
 		)),
 	)
 	BeforeEach(func(ctx SpecContext) {
-		mem = &gateFS{FS: fs.NewMem()}
+		mem, errs = &gateFS{FS: fs.NewMem()}, make(chan error, 10)
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		db = MustSucceed(cesium.Open(
 			ctx,
@@ -1324,6 +1348,7 @@ var _ = Describe("Claims over parts", func() {
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop := StartRun(db.Run)
 		DeferCleanup(func(ctx SpecContext) {
@@ -1506,6 +1531,73 @@ var _ = Describe("Claims over parts", func() {
 			restore()
 			Expect(db.Handoff(ctx, 1, from, to)).To(refusal)
 		})
+	})
+
+	Describe("Channel deletes", func() {
+		// removed reports whether the directory of key is gone.
+		removed := func(key cesium.ChannelKey) func() (bool, error) {
+			return func() (bool, error) {
+				exists, err := mem.Exists(strconv.Itoa(int(key)))
+				return !exists, err
+			}
+		}
+
+		It(
+			"Should remove a clock with the data channels that a part holds on it",
+			func() {
+				restore()
+				Expect(db.Delete([]cesium.ChannelKey{1, 2, 3})).To(Succeed())
+				Eventually(removed(2)).Should(BeTrue())
+				Eventually(removed(1)).Should(BeTrue())
+			},
+		)
+
+		It(
+			"Should remove a clock when the key of a deleted user moved to another clock",
+			func(ctx SpecContext) {
+				restore()
+				Expect(db.Delete([]cesium.ChannelKey{2, 3})).To(Succeed())
+				Eventually(removed(2)).Should(BeTrue())
+				Eventually(func() error {
+					return db.CreateChannel(
+						ctx,
+						cesium.Channel{Key: 2, Index: 4, DataType: telem.Int64T},
+					)
+				}).Should(Succeed())
+				Expect(write(ctx, db, 200*telem.SecondTS, telem.MultiFrame(
+					[]cesium.ChannelKey{4, 2},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(200),
+						telem.NewSeriesV[int64](40),
+					},
+				))).To(Succeed())
+				Expect(db.Delete([]cesium.ChannelKey{1})).To(Succeed())
+				Eventually(removed(1)).Should(BeTrue())
+				Expect(removed(2)()).To(BeFalse())
+			},
+		)
+
+		It("Should remove a data channel without reading a part", func() {
+			Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
+			Eventually(removed(2)).Should(BeTrue())
+			Expect(errs).ToNot(Receive())
+		})
+
+		It(
+			"Should keep the files of a clock while it cannot read its users from a part, "+
+				"and remove them on the next delete",
+			func() {
+				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
+				Eventually(errs).Should(Receive(SatisfyAll(
+					MatchError(os.ErrNotExist),
+					beMarked(cesium.ErrRemoveFailed),
+				)))
+				Expect(removed(4)()).To(BeFalse())
+				restore()
+				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
+				Eventually(removed(4)).Should(BeTrue())
+			},
+		)
 	})
 
 	It("Should find the ends of a delete in the records that parts hold", func(

@@ -93,6 +93,10 @@ func (db *DB) removeDeleted(ctx context.Context) {
 	}
 	pending := set.New(snapshot.Intents...)
 	users := clockUsers(snapshot)
+	kills := lo.GroupBy(
+		snapshot.Kills,
+		func(k state.Kill) ChannelKey { return k.Key },
+	)
 	for progress := true; progress; {
 		progress = false
 		for _, key := range slices.Sorted(maps.Keys(pending)) {
@@ -100,6 +104,15 @@ func (db *DB) removeDeleted(ctx context.Context) {
 				return
 			}
 			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
+				continue
+			}
+			used, err := db.usedInParts(key, kills)
+			if err != nil {
+				pending.Remove(key)
+				db.errorHandler(removeFailedError(key, err))
+				continue
+			}
+			if used {
 				continue
 			}
 			pending.Remove(key)
@@ -143,6 +156,44 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		db.errorHandler(removeFailedError(key, err))
 	}
 	return dropped
+}
+
+// usedInParts reports whether a part holds a live record of another key on the deleted
+// key. It reads no part when the channel file of key names a data channel: an index
+// keeps its files while a part holds a record on it, so no record names a later data
+// channel of the same key.
+func (db *DB) usedInParts(
+	key ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	ch, ok, err := db.readChannel(key)
+	if err != nil {
+		return false, err
+	}
+	if ok && !ch.IsIndex {
+		return false, nil
+	}
+	return db.engine.usedInParts(key, kills)
+}
+
+// usedInParts reports whether a part holds a live record of another key on clock. kills
+// are those of each key in a state that holds the intent of clock, after which clock
+// gains no user.
+func (e *engine) usedInParts(
+	clock ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	count := e.register()
+	defer e.unregister(count)
+	// Load waits out a request of the state that drops parts.
+	e.state.Load(nil, nil)
+	return e.ckpt.Cache().Used(
+		clock,
+		e.state.Parts(),
+		func(key ChannelKey) ([]state.Kill, bool) {
+			return kills[key], e.state.Channel(key) != nil
+		},
+	)
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.

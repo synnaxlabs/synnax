@@ -110,6 +110,16 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Generation uint64
+	// Parts are the parts of the head that Open loads, in rising order of identity,
+	// which the part ranges of its Channels name. Published Channels share them, so the
+	// caller must not change them.
+	//
+	// [OPTIONAL]
+	Parts []Part
+	// Tags are the tags of the segments of that head that Parts hold.
+	//
+	// [OPTIONAL]
+	Tags []Tag
 }
 
 // openPointers is the default of Config.OpenPointers.
@@ -202,6 +212,8 @@ type State struct {
 	stepped chan bool
 	// replayed is true once replay mode ends.
 	replayed bool
+	// pre holds the part records that the Tombstones of Replay cut.
+	pre preloads
 	// The fields below belong to the owner.
 	// spare is the queue that the next step gives to enqueue.
 	spare             []request
@@ -253,9 +265,11 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		stepped: make(chan bool, 1),
 	}
 	s.core.generation = cfg.Generation
-	if err := s.core.load(head); err != nil {
+	s.core.parts.Store(new(cfg.Parts))
+	if err := s.core.load(head, cfg.Tags); err != nil {
 		return nil, err
 	}
+	s.cfg.Parts, s.cfg.Tags = nil, nil
 	s.storeKeys()
 	s.core.count.end()
 	s.step = s.run
@@ -266,19 +280,31 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
-// Run. It returns an error that wraps ErrRefused for a record that breaks a rule, or
-// log.ErrUnknown for one this binary does not apply.
+// Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
+// Config.Preload, and returns its error. It returns an error that wraps ErrRefused for
+// a record that breaks a rule, or log.ErrUnknown for one this binary does not apply. It
+// reads no part for a Commit, whose writer checked the parts before it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
+	return s.replay(sequence, records)
+}
+
+func (s *State) replay(sequence uint64, records []log.Record) error {
+	if err := s.preloaded(
+		&s.pre,
+		func() error { return s.restore(records) },
+	); err != nil {
+		return err
+	}
 	return s.core.apply(sequence, records)
 }
 
 // FinishRestart publishes the deferred first entry after EndReplay and before Run.
-// Readers see its cuts and seals in one publication.
+// Readers see its cuts and seals in one publication. It returns the errors of Replay.
 func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
-	if err := s.core.apply(sequence, records); err != nil {
+	if err := s.replay(sequence, records); err != nil {
 		s.core.count.end()
 		return err
 	}
@@ -294,6 +320,29 @@ func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
 // kills with generation. Call it only before Run.
 func (s *State) ReplaySwitch(generation uint64) *Snapshot {
 	return s.core.switchHead(generation)
+}
+
+// restore puts back the part records that each Tombstone of records cuts, from s.pre.
+// It returns errMissing when s.pre lacks some.
+func (s *State) restore(records []log.Record) error {
+	for _, r := range records {
+		t, ok := r.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		ch := s.core.channels[t.Key]
+		if ch == nil {
+			continue
+		}
+		pl, _ := s.pre.of(ch, telem.TimeStamp(t.Start), telem.TimeStamp(t.End)-1)
+		if pl != nil {
+			s.core.putBack(ch, pl.Segments)
+		}
+	}
+	if s.pre.missing {
+		return errMissing
+	}
+	return nil
 }
 
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
@@ -315,7 +364,7 @@ func (s *State) endReplay() {
 	s.core.endReplay()
 	s.storeKeys()
 	s.core.count.end()
-	s.replayed = true
+	s.replayed, s.pre = true, preloads{}
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
@@ -466,8 +515,9 @@ func (s *State) storeKeys() {
 
 // Channel returns the visible state of key, or nil for a key that the state does not
 // hold: one it has not published yet, or one that a Drop took out. The Channel of a key
-// with no segment holds no segment. Until Run ends replay, that is the state of the
-// head that Open loaded. It takes no lock, and the Channel never changes.
+// with no segment holds no segment. Until replay ends, that is the state of the head
+// that Open loaded, less what the replayed Tombstones cut. It takes no lock, and the
+// Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
 	ch, ok := (*s.keys.Load())[key]
 	if !ok {
@@ -624,6 +674,10 @@ func (s *State) Parted(
 	})
 }
 
+// Parts returns the parts of the last head that Open or Parted gave, in rising order of
+// identity. The caller must not change them.
+func (s *State) Parts() []Part { return s.core.headParts() }
+
 type partedRequest struct {
 	generation uint64
 	tags       []Tag
@@ -637,6 +691,7 @@ func (*partedRequest) fail(error) {}
 func (r *partedRequest) run(s *State) {
 	c := s.core
 	r.onCount(c.endCount())
+	c.parts.Store(new(r.parts))
 	changed := set.New[uint32]()
 	for _, t := range r.tags {
 		seg, ok := c.segments[t.Segment.ID]

@@ -40,8 +40,12 @@ type stampWaitRequest struct {
 	// on is the clock of the needs, or zero for the clock of w.
 	on    uint32
 	needs []stampNeed
-	park  bool
-	done  chan error
+	// first and last are the first and last stamps that needs name.
+	first, last telem.TimeStamp
+	// pre holds the part records of the clock. The owner reads it until it answers.
+	pre  preloads
+	park bool
+	done chan error
 	// abandoned is true once the caller stopped waiting, and the owner then drops it.
 	abandoned atomic.Bool
 }
@@ -75,40 +79,43 @@ func (r *stampWaitRequest) undurable(cause error) error {
 		cause,
 		"clock %d has not made the stamps from %d to %d durable",
 		r.clock(),
-		r.needs[0].first,
-		r.needs[len(r.needs)-1].last,
+		r.first,
+		r.last,
 	)
 }
 
 // stampsDurable returns true and nil when the durable pointers of the clock of r hold
 // the stamps of each need, and true and an error when the visible pointers lack one,
-// since no later entry can make it durable. It returns false otherwise.
+// since no later entry can make it durable. It returns true and errMissing when r lacks
+// part records, and false otherwise.
 func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 	clock := r.clock()
 	ch := s.core.channels[clock]
+	var pl *Preload
+	if ch != nil {
+		// A parked wait comes here again after each durable entry.
+		r.pre.needs.Keys = r.pre.needs.Keys[:0]
+		var loaded bool
+		if pl, loaded = r.pre.of(ch, r.first, r.last); !loaded {
+			return true, errMissing
+		}
+	}
+	held := func(n stampNeed, durableView bool) bool {
+		return ch != nil && ch.holds(
+			s.core.segments,
+			n.alignment,
+			n.samples,
+			n.first,
+			n.last,
+			durableView,
+			pl,
+		)
+	}
 	for _, n := range r.needs {
-		if ch != nil &&
-			ch.holds(
-				s.core.segments,
-				n.alignment,
-				n.samples,
-				n.first,
-				n.last,
-				true,
-				nil,
-			) {
+		if held(n, true) {
 			continue
 		}
-		if ch != nil &&
-			ch.holds(
-				s.core.segments,
-				n.alignment,
-				n.samples,
-				n.first,
-				n.last,
-				false,
-				nil,
-			) {
+		if held(n, false) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
@@ -122,8 +129,8 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 	return true, nil
 }
 
-// checkStampWaits answers each parked wait whose stamps are durable or gone, and drops
-// the abandoned ones.
+// checkStampWaits answers each parked wait whose stamps are durable or gone, or which
+// lacks part records, and drops the abandoned ones.
 func (s *State) checkStampWaits() {
 	waits := s.stampWaits[:0]
 	for _, r := range s.stampWaits {
@@ -171,19 +178,17 @@ func (w *Writer) waitStamps(
 	if len(commits) == 0 {
 		return nil
 	}
-	r, err := w.askStamps(true, clock, commits)
-	if err != nil {
-		return err
-	}
-	select {
-	case err = <-r.done:
-		return err
-	case <-w.s.exit:
-		return wait(w.s, r.done)
-	case <-ctx.Done():
-		r.abandoned.Store(true)
-		return r.undurable(ctx.Err())
-	}
+	return w.askStamps(true, clock, commits, func(r *stampWaitRequest) error {
+		select {
+		case err := <-r.done:
+			return err
+		case <-w.s.exit:
+			return wait(w.s, r.done)
+		case <-ctx.Done():
+			r.abandoned.Store(true)
+			return r.undurable(ctx.Err())
+		}
+	})
 }
 
 // StampsDurable returns nil when the durable pointers of the clock of w hold the stamps
@@ -194,39 +199,46 @@ func (w *Writer) StampsDurable(commits ...*log.Commit) error {
 	if len(commits) == 0 {
 		return nil
 	}
-	r, err := w.askStamps(false, 0, commits)
-	if err != nil {
-		return err
-	}
-	return wait(w.s, r.done)
+	return w.askStamps(false, 0, commits, func(r *stampWaitRequest) error {
+		return wait(w.s, r.done)
+	})
 }
 
 // askStamps asks the owner if the stamps of commits on clock, or on the clock of w when
-// clock is zero, are durable. When park is true, the owner answers once they are.
+// clock is zero, are durable, and returns what await gets for the request. When park is
+// true, the owner answers once they are.
 func (w *Writer) askStamps(
 	park bool,
 	clock uint32,
 	commits []*log.Commit,
-) (*stampWaitRequest, error) {
+	await func(*stampWaitRequest) error,
+) error {
 	r := &stampWaitRequest{
+		pre:   preloads{ordered: true},
 		w:     w,
 		on:    clock,
 		needs: make([]stampNeed, len(commits)),
+		first: telem.TimeStampMax,
+		last:  telem.TimeStampMin,
 		park:  park,
 		done:  make(chan error, 1),
 	}
 	for i, c := range commits {
-		r.needs[i] = stampNeed{
+		n := stampNeed{
 			alignment: telem.Alignment(c.Alignment),
 			samples:   c.Samples,
 			first:     telem.TimeStamp(c.First),
 			last:      telem.TimeStamp(c.Last),
 		}
+		r.needs[i] = n
+		r.first, r.last = min(r.first, n.first), max(r.last, n.last)
 	}
-	if err := w.s.enqueue(r); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return w.s.preloaded(&r.pre, func() error {
+		if err := w.s.enqueue(r); err != nil {
+			return err
+		}
+		return await(r)
+	})
 }
 
 // pullBack cuts back to its durable view the visible data of each writer that pins the

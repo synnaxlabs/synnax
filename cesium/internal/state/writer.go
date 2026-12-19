@@ -1499,14 +1499,19 @@ type continueRequest struct {
 func (r *continueRequest) fail(err error) { r.w.done <- err }
 
 func (r *continueRequest) run(s *State) {
+	r.stretch = Stretch{}
 	kept := s.core.stretches[r.w.cfg.Clock]
-	delete(s.core.stretches, r.w.cfg.Clock)
 	if uint64(kept.Next)+uint64(r.samples) <= math.MaxUint32 {
 		r.stretch = kept
 	}
 	gap := r.stretch.Last + 1
 	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
 		s.free(r.w, gap, r.first-1)
+	if r.continues && r.w.pre.missing {
+		r.w.done <- errMissing
+		return
+	}
+	delete(s.core.stretches, r.w.cfg.Clock)
 	if r.continues {
 		r.w.number = r.stretch.Number
 		r.w.uncommitted = telem.NewAlignment(r.stretch.Number, r.stretch.Next)
@@ -1518,8 +1523,8 @@ func (r *continueRequest) run(s *State) {
 }
 
 // free returns true when no stored pointer of a key of w, and no claim of another
-// writer or of a delete on it, reaches [first, last]. A pin of a writer of data on its
-// clock guards only against a delete, so it does not count.
+// writer or of a delete on it, reaches [first, last]. It skips pins and part records
+// that w.pre lacks.
 func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 	if first > last {
 		return true
@@ -1529,7 +1534,8 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 		if ch == nil {
 			continue
 		}
-		if _, ok := ch.overlaps(first, last, false, nil); ok {
+		pl, _ := w.pre.of(ch, first, last)
+		if _, ok := ch.overlaps(first, last, false, pl); ok {
 			return false
 		}
 		for _, o := range ch.claims {
@@ -1549,7 +1555,7 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 // last stamp. The clock keeps no stretch until the next CloseKeeping.
 func (w *Writer) Continue(first telem.TimeStamp, n int64) (Stretch, bool, error) {
 	r := &continueRequest{w: w, first: first, samples: n}
-	if err := w.call(r); err != nil {
+	if err := w.s.preloaded(&w.pre, func() error { return w.call(r) }); err != nil {
 		return Stretch{}, false, err
 	}
 	return r.stretch, r.continues, nil

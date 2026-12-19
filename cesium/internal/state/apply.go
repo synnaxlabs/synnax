@@ -71,7 +71,12 @@ type core struct {
 	generation uint64
 	// dropKills holds the kills of the keys that a Drop took out of the state.
 	dropKills []Kill
+	// parts holds the parts of the last head that Open or Parted gave.
+	parts atomic.Pointer[[]Part]
 }
+
+// headParts returns the parts of the last head that Open or Parted gave.
+func (c *core) headParts() []Part { return *c.parts.Load() }
 
 func newCore(cfg Config) *core {
 	return &core{

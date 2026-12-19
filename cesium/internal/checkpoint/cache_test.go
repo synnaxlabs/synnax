@@ -12,6 +12,7 @@ package checkpoint_test
 import (
 	"io"
 	"os"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -537,6 +538,7 @@ var _ = Describe("Part cache", func() {
 						for _, seg := range all {
 							for _, p := range seg.Pointers.All() {
 								if p.First <= last && first <= p.Last {
+									seg.Part = 1
 									want = append(want, seg)
 									break
 								}
@@ -550,6 +552,15 @@ var _ = Describe("Part cache", func() {
 				killed := []state.Kill{{Key: 5, Segment: 2, Generation: 2}}
 				got, _ := MustSucceed2(reaching(0, 220, killed, false))
 				Expect(ids(got)).To(Equal([]uint64{1, 3, 4, 5, 6, 7}))
+			})
+
+			It("Should name the part of each record, which Range does not", func() {
+				switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)))
+				got, _ := MustSucceed2(reaching(0, 100, nil, false))
+				Expect(got).To(HaveLen(2))
+				Expect(got).To(HaveEach(HaveField("Part", uint64(1))))
+				Expect(MustSucceed(read(2, 1, 5))).
+					To(HaveEach(HaveField("Part", uint64(0))))
 			})
 
 			It(
@@ -578,6 +589,158 @@ var _ = Describe("Part cache", func() {
 				}
 				Expect(reaching(30, 100, nil, false)).Error().
 					To(MatchError(os.ErrNotExist))
+			})
+		})
+
+		Describe("Users in a part that is "+budget.name, func() {
+			BeforeEach(func() { open(budget.size, noFailure) })
+
+			// data returns a sealed segment at stamp that names clock.
+			data := func(id uint64, clock uint32, stamp telem.TimeStamp) state.Segment {
+				seg := sealed(id, stamp)
+				seg.Clock = clock
+				return seg
+			}
+			// used returns what Users returns for clock in the parts of the head of
+			// generation.
+			used := func(
+				generation uint64,
+				clock uint32,
+				first, last telem.TimeStamp,
+				cachedOnly bool,
+			) ([]state.User, bool, error) {
+				mu.Lock()
+				parts := heads[generation]
+				mu.Unlock()
+				return c.Cache().Users(clock, parts, first, last, nil, cachedOnly)
+			}
+			// user returns seg of key as Users returns it from part 1.
+			user := func(key uint32, seg state.Segment) state.User {
+				seg.Part = 1
+				return state.User{Key: key, Segment: seg}
+			}
+			// stored returns a snapshot of clock 5, with keys 6 and 8 on it and key 7
+			// on clock 9. Key 6 holds segs.
+			stored := func(segs ...state.Segment) *state.Snapshot {
+				s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+				s.Channels = append(
+					s.Channels,
+					state.NewChannel(6, segs...),
+					state.NewChannel(7, data(6, 9, 20)),
+					state.NewChannel(8, data(7, 5, 20)),
+				)
+				return s
+			}
+
+			It(
+				"Should find each record of another key that names a clock and reaches a "+
+					"range",
+				func() {
+					switchTo(2, stored(data(4, 5, 10), data(5, 5, 20)))
+					got, ok := MustSucceed2(used(2, 5, 15, 25, false))
+					Expect(ok).To(BeTrue())
+					Expect(got).To(HaveExactElements(
+						user(6, data(5, 5, 20)), user(8, data(7, 5, 20)),
+					))
+					got, ok = MustSucceed2(used(2, 9, 0, 100, false))
+					Expect(ok).To(BeTrue())
+					Expect(got).To(HaveExactElements(user(7, data(6, 9, 20))))
+				},
+			)
+
+			It("Should leave out a record that a dead mark of the head marks", func() {
+				switchTo(2, stored(data(4, 5, 10), data(5, 5, 20)))
+				next := stored(data(4, 5, 10))
+				next.Kills = []state.Kill{{Key: 6, Segment: 5, Generation: 2}}
+				switchTo(3, next)
+				got, _ := MustSucceed2(used(3, 5, 15, 25, false))
+				Expect(got).To(HaveExactElements(user(8, data(7, 5, 20))))
+				got, _ = MustSucceed2(used(2, 5, 15, 25, false))
+				Expect(got).To(HaveLen(2))
+			})
+
+			It(
+				"Should read no records of a part that names no data segment of the clock "+
+					"or whose stamps miss the range",
+				func() {
+					switchTo(2, stored(data(4, 5, 10)))
+					MustSucceed2(used(2, 10, 0, 100, false))
+					Expect(fs.Remove(partFile)).To(Succeed())
+					for _, cachedOnly := range []bool{false, true} {
+						got, ok := MustSucceed2(used(2, 10, 0, 100, cachedOnly))
+						Expect(ok).To(BeTrue())
+						Expect(got).To(BeEmpty())
+						got, ok = MustSucceed2(used(2, 5, 31, 100, cachedOnly))
+						Expect(ok).To(BeTrue())
+						Expect(got).To(BeEmpty())
+					}
+					if budget.name == "packed" {
+						// The first read got the whole part.
+						got, _ := MustSucceed2(used(2, 5, 20, 100, false))
+						Expect(got).To(HaveExactElements(user(8, data(7, 5, 20))))
+						return
+					}
+					Expect(used(2, 5, 30, 100, false)).Error().
+						To(MatchError(os.ErrNotExist))
+				},
+			)
+
+			It(
+				"Should read no part with cachedOnly, and serve the records that a read "+
+					"cached once the part is gone",
+				func() {
+					switchTo(2, stored(data(4, 5, 10)))
+					got, ok := MustSucceed2(used(2, 5, 0, 100, true))
+					Expect(ok).To(BeFalse())
+					Expect(got).To(BeEmpty())
+					want, _ := MustSucceed2(used(2, 5, 0, 100, false))
+					Expect(want).To(HaveLen(2))
+					Expect(fs.Remove(partFile)).To(Succeed())
+					got, ok = MustSucceed2(used(2, 5, 0, 100, true))
+					Expect(ok).To(BeTrue())
+					Expect(got).To(Equal(want))
+				},
+			)
+
+			It(
+				"Should report whether a live record of another key names a clock",
+				func() {
+					switchTo(2, stored(data(4, 5, 10)))
+					mu.Lock()
+					parts := heads[2]
+					mu.Unlock()
+					var asked []uint32
+					kills := map[uint32][]state.Kill{
+						6: {{Key: 6, Segment: 4, Generation: 2}},
+					}
+					uses := func(clock uint32, dropped ...uint32) bool {
+						GinkgoHelper()
+						asked = nil
+						return MustSucceed(c.Cache().Used(
+							clock,
+							parts,
+							func(key uint32) ([]state.Kill, bool) {
+								asked = append(asked, key)
+								return kills[key], !slices.Contains(dropped, key)
+							},
+						))
+					}
+					Expect(uses(5)).To(BeTrue())
+					Expect(uses(5, 8)).To(BeFalse())
+					Expect(uses(9)).To(BeTrue())
+					Expect(uses(10)).To(BeFalse())
+					Expect(asked).To(BeEmpty())
+					kills = nil
+					Expect(uses(5)).To(BeTrue())
+					Expect(asked).ToNot(ContainElement(uint32(8)))
+				},
+			)
+
+			It("Should refuse a part that the cache does not name", func() {
+				switchTo(2, stored(data(4, 5, 10)))
+				Expect(c.Cache().Users(5, []state.Part{{ID: 9}}, 0, 100, nil, false)).
+					Error().
+					To(MatchError(ContainSubstring("part 9 is not one that the cache names")))
 			})
 		})
 	}

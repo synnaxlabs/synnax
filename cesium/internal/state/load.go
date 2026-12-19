@@ -21,11 +21,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// load sets c to the durable state s of a head, and publishes the visible state of each
-// key. It returns an error that wraps ErrRefused when a value of s breaks a rule, or
-// log.ErrUnknown for a segment format version that this binary does not read. It gives
-// no key a part range: Parted gives the ranges with the tags of the same head.
-func (c *core) load(s *Snapshot) error {
+// load sets c to the durable state s of a head, gives each segment that tags name its
+// part, and publishes the visible state of each key. It returns an error that wraps
+// ErrRefused when a value of s breaks a rule, or log.ErrUnknown for a segment format
+// version that this binary does not read.
+func (c *core) load(s *Snapshot, tags []Tag) error {
 	if s.Limits.Alignments > uint64(telem.LeadingDomain) {
 		return refuse(
 			"head has alignment number limit %d, above %d",
@@ -36,23 +36,15 @@ func (c *core) load(s *Snapshot) error {
 	c.sequence, c.limits, c.reserved = s.Sequence, s.Limits, s.Limits
 	for _, ch := range s.Channels {
 		cs := c.channel(ch.Key)
+		if ch.Oldest != 0 {
+			cs.oldest, cs.newest, cs.parts = ch.Oldest, ch.Newest, c.headParts()
+		}
 		for p := range ch.All() {
 			seg := *p
 			if err := c.checkSegment(ch.Key, seg); err != nil {
 				return err
 			}
-			// Both views add to their pointers, and the snapshot keeps them, so each
-			// view copies them at its first add.
-			seg.Pointers = seg.Pointers.clip()
-			sp := spanOf(seg.Pointers)
-			st := &segEntry{key: ch.Key, vis: seg, visSpan: sp, dur: durable{
-				created:  true,
-				sealed:   seg.Sealed,
-				length:   seg.Length,
-				tailCRC:  seg.TailCRC,
-				pointers: seg.Pointers,
-				span:     sp,
-			}}
+			st := storedEntry(ch.Key, seg)
 			c.addSegment(st)
 			cs.segs = append(cs.segs, st)
 			c.testCandidate(st)
@@ -61,11 +53,31 @@ func (c *core) load(s *Snapshot) error {
 		if err := checkApart(ch); err != nil {
 			return err
 		}
-		cs.split()
-		cs.publish()
+	}
+	for _, t := range tags {
+		c.segments[t.Segment.ID].vis.Part = t.Part
+	}
+	for _, ch := range c.channels {
+		ch.split()
+		ch.publish()
 	}
 	c.intents.Add(s.Intents...)
 	return nil
+}
+
+// storedEntry returns the entry of seg, a durable segment of key, with seg as both of
+// its views. Each view copies the pointers at its first add, so seg keeps them.
+func storedEntry(key uint32, seg Segment) *segEntry {
+	seg.Pointers = seg.Pointers.clip()
+	sp := spanOf(seg.Pointers)
+	return &segEntry{key: key, vis: seg, visSpan: sp, dur: durable{
+		created:  true,
+		sealed:   seg.Sealed,
+		length:   seg.Length,
+		tailCRC:  seg.TailCRC,
+		pointers: seg.Pointers,
+		span:     sp,
+	}}
 }
 
 func (c *core) checkSegment(key uint32, seg Segment) error {

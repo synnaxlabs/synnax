@@ -289,8 +289,7 @@ var _ = Describe("Parts", func() {
 		Expect(ranges(5)).To(Equal(map[uint32][2]uint64{5: {1, 2}}))
 	})
 
-	It("Should hand the tags of the part segments that are not dead to OnParted when "+
-		"it opens", func() {
+	It("Should return a tag for each part segment that is not dead", func() {
 		switchTo(
 			2,
 			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
@@ -298,51 +297,10 @@ var _ = Describe("Parts", func() {
 		)
 		switchTo(3, withKills(withSealed(sealed(1, 10), sealed(2, 20)), 2, 3), partFile)
 		h, s := MustSucceed2(checkpoint.Read(fs, 3))
-		var tags [][]state.Tag
-		MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         fs,
-			DB:         db,
-			LogSize:    logSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   noFailure,
-			Executor:   goExec,
-			Parts:      MustSucceed(checkpoint.LoadParts(fs, h, s)),
-			OnParted: func(
-				_ uint64,
-				t []state.Tag,
-				_ []state.PartRange,
-				_ []state.Part,
-				_ []uint64,
-			) {
-				tags = append(tags, t)
-			},
-		}))
-		Expect(tags).To(Equal([][]state.Tag{{
+		Expect(MustSucceed(checkpoint.LoadParts(fs, h, s)).Tags()).To(Equal([]state.Tag{
 			{Part: 1, Segment: sealed(1, 10)},
 			{Part: 1, Segment: sealed(2, 20)},
-		}}))
-	})
-
-	It("Should hand no tags to OnParted when it opens with no parts", func() {
-		var calls int
-		MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         fs,
-			DB:         db,
-			LogSize:    logSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   noFailure,
-			Executor:   goExec,
-			OnParted: func(
-				uint64,
-				[]state.Tag,
-				[]state.PartRange,
-				[]state.Part,
-				[]uint64,
-			) {
-				calls++
-			},
 		}))
-		Expect(calls).To(BeZero())
 	})
 
 	It("Should keep the parts of a loaded head at the next switch of a new owner",
