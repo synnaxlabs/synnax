@@ -133,8 +133,9 @@ class TestCallers:
         jobs = yaml.safe_load((GITHUB / "workflows" / name).read_text())["jobs"]
         [job] = [j for k, j in jobs.items() if k in ("older", "prune")]
         assert job["permissions"]["contents"] == "read"
-        checkout, delete = job["steps"]
+        checkout, retry, delete = job["steps"]
         assert checkout["uses"].startswith("actions/checkout@")
+        assert retry["uses"] == checkout["uses"]
         assert "scripts/gh_delete.sh" in delete["run"]
         # Only an explicit bash sets pipefail, so a failed list fails the step.
         assert delete["shell"] == "bash"
