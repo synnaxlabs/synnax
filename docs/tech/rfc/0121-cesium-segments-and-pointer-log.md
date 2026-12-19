@@ -520,9 +520,12 @@ quarters. `C` makes the file of the next log right after each switch, so a switc
 three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
 never ends past the commit limit unless it holds only entries of the delete reserve, and
 never past the end of the file. A frame that would cross three quarters goes to the next
-log once its file is ready; until then frames stop at those limits. The first commit
-entry that does not fit before them is refused, and so is every later commit entry until
-the next log is ready, so the log stays a prefix of queue order for commits; each
+log once its file is ready; until then frames stop at those limits. The first entry that
+does not fit before them waits, with every later entry, until the next log is ready, so
+the log stays a prefix of queue order; the `Sync` that sent them waits for one file
+create, and no `Commit` waits. When the file of the next log fails to be made, the first
+commit entry that does not fit is refused instead, and so is every later commit entry
+until the next log is ready, so the log stays a prefix of queue order for commits; each
 refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
 log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
 doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,
