@@ -218,7 +218,7 @@ TEST(TestSeries, testTimestampVectorConstruction) {
     ASSERT_EQ(s.at<int64_t>(2), MILLISECOND.nanoseconds() * 3);
 }
 
-/// @brief it should correctly construct a series from a signle string.
+/// @brief it should correctly construct a series from a single string.
 TEST(TestSeries, testStringConstruction) {
     const std::string val = "hello";
     const Series s{val};
@@ -417,7 +417,7 @@ TEST(DataTypeTests, testCastToBoolNormalizesNonzero) {
 
 /// @brief it should construct a variable density series from it's protobuf
 /// representation.
-TEST(TestSeries, testConstrucitonFromVariableProtoSeries) {
+TEST(TestSeries, testConstructionFromVariableProtoSeries) {
     const std::vector<std::string> vals = {"hello", "world22"};
     const Series s{vals};
     const auto s2 = s.to_proto();

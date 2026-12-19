@@ -1717,6 +1717,33 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Checks the spelling of the files that the change adds or edits. An unknown word that
+  # is real goes in cspell-words.txt.
+  spelling:
+    name: Spelling
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Check spelling
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: |
+          git diff --name-only --diff-filter=d "$BASE" HEAD |
+            pnpm check-spelling --file-list stdin ||
+            { echo "::error::Fix the spelling, or add a real word to cspell-words.txt."
+              exit 1; }
+
   studio:
     name: Studio
     needs: changes
@@ -2076,6 +2103,7 @@ jobs:
       - runners
       - site-common
       - soem
+      - spelling
       - spec0-py
       - studio
       - stylelint

@@ -127,7 +127,7 @@ describe("Bounds", () => {
       const b = bounds.construct([1, 2]);
       expect(bounds.contains(b, 2)).toEqual(false);
     });
-    it("should return true if a bound contains another boun", () => {
+    it("should return true if a bound contains another bound", () => {
       const b1 = bounds.construct([1, 3]);
       const b2 = bounds.construct([2, 3]);
       expect(bounds.contains(b1, b2)).toEqual(true);

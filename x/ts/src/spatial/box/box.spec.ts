@@ -322,7 +322,7 @@ describe("Box", () => {
     });
   });
   describe("truncate", () => {
-    it("should truncte the precision of the coordinates", () => {
+    it("should truncate the precision of the coordinates", () => {
       const b = box.construct(
         { x: 0.123456, y: 0.123456 },
         { x: 10.123456, y: 10.123456 },

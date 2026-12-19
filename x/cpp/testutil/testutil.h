@@ -534,7 +534,7 @@ void expect_proto_round_trip(const T &v) {
     EXPECT_EQ(parsed.to_json(), v.to_json());
 }
 
-/// @brief macro asserting that the provided error matches the expeced err via a call
+/// @brief macro asserting that the provided error matches the expected err via a call
 /// to err.matches(expect).
 #define ASSERT_MATCHES(err, expected)                                                  \
     ASSERT_TRUE((err).matches(expected))                                               \

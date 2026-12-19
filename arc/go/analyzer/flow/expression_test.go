@@ -767,7 +767,7 @@ var _ = Describe("LiftVarReads in a format string", func() {
 	)
 
 	It(
-		"Should skip an unparseable placeholder without diagnostics",
+		"Should skip an unparsable placeholder without diagnostics",
 		func(bCtx SpecContext) {
 			ctx := liftFmt(bCtx, `f"{x +} {y}"`)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())

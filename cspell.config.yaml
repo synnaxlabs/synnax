@@ -1,0 +1,93 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+version: "0.2"
+language: en-US
+useGitignore: true
+# A worktree can sit in an ignored folder of another checkout.
+gitignoreRoot: .
+dictionaryDefinitions:
+  - name: synnax
+    path: ./cspell-words.txt
+    addWords: true
+dictionaries:
+  - synnax
+  - en_US
+  - softwareTerms
+  - misc
+  - companies
+  - typescript
+  - node
+  - npm
+  - html
+  - css
+  - golang
+  - cpp
+  - python
+  - bash
+  - shell
+  - markdown
+  - filetypes
+  - fullstack
+  - rust
+  - sql
+  - docker
+ignoreRegExpList:
+  - Base64
+  # Short Base64 values in quotes, such as stored keys.
+  - '(?<=["''`])[A-Za-z0-9+/]{8,}={1,2}(?=["''`])'
+  # Data URIs, such as inline SVG backgrounds.
+  - "data:[\\w/+.-]+[;,][^\\s\"')]*"
+  # Compiler warning flags, such as -Wmaybe-uninitialized.
+  - "-W[a-z][\\w-]*"
+ignorePaths:
+  # Generated code: fix the generator or its schema, not its output.
+  - "**/*.gen.*"
+  - "**/*_gen.py"
+  - "**/*_gen_test.go"
+  - "**/*_string.go"
+  - "**/*.pb.go"
+  - "**/*_pb2.py"
+  - "**/*_pb2.pyi"
+  - "**/pb/*.proto"
+  - "arc/go/parser/arc_*.go"
+  - "arc/go/parser/arcparser_*.go"
+  - "oracle/parser/oracle_*.go"
+  - "oracle/parser/oracleparser_*.go"
+  - "x/go/telem/op/op_generated.go"
+  # Lock files, vendored code, and third-party data.
+  - "**/*.lock"
+  - "**/*.sum"
+  - "**/go.mod"
+  - "pnpm-lock.yaml"
+  - "MODULE.bazel.lock"
+  - "vendor/**"
+  - "**/nidaqmx.h"
+  - "**/nisyscfg*.h"
+  - "driver/ethercat/igh/ecrt.h"
+  - "driver/labjack/ljm/LabJackM*.h"
+  - "driver/labjack/ljm/LJM_*.h"
+  - "client/lv/**/*.{lvclass,lvlib,lvproj,ctl,mnu}"
+  - "**/node_modules/**"
+  - "licenses/**"
+  # Build outputs.
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/target/**"
+  - "**/.turbo/**"
+  - "**/bazel-*/**"
+  # Test fixtures and recorded data.
+  - "**/testdata/**"
+  - "integration/tests/fixtures/**"
+  - "scripts/tests/fixtures/**"
+  - ".github/scripts/tests/fixtures/**"
+  - "**/__snapshots__/**"
+  # Binary and data files.
+  - "**/*.{png,jpg,jpeg,gif,ico,icns,webp,svg,woff,woff2,ttf,otf,pdf,mp4,mov,webm}"
+  - "**/*.{bin,hex,vi,domain,pem,der,crt,key,jsonl,csv,tsv,inc,patch}"

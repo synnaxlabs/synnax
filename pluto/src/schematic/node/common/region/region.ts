@@ -177,7 +177,7 @@ const parsePaint = (paint: string): color.Color | undefined => {
 };
 
 /**
- * Resolves an SVG paint value to a Color. A missing or unparseable paint reads as
+ * Resolves an SVG paint value to a Color. A missing or unparsable paint reads as
  * fully transparent, which is how an unpainted element renders.
  */
 const normalizeColor = (colorStr: string | null | undefined): color.Color => {
@@ -398,7 +398,7 @@ const paintToAttribute = (computed: string): string | null => {
   if (trimmed.startsWith("url(")) return trimmed;
   if (trimmed === "none") return "none";
   const parsed = parsePaint(trimmed);
-  // Fall back to the raw computed value for anything unparseable (e.g. context-fill);
+  // Fall back to the raw computed value for anything unparsable (e.g. context-fill);
   // it remains a valid presentation-attribute value.
   return parsed == null ? trimmed : color.hex(parsed);
 };

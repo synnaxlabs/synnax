@@ -893,7 +893,7 @@ class TestChannelRetrieveFilters:
 
 
 class TestChannelRetriever:
-    """Tests methods internal to the channel retriever that are not publicly availble
+    """Tests methods internal to the channel retriever that are not publicly available
     through the ChannelClient.
     """
 

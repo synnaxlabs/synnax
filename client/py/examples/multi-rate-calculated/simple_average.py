@@ -62,6 +62,6 @@ with (
         if len(current_values.items()) < 4:
             continue
 
-        # Caluclate and write the average.
+        # Calculate and write the average.
         avg = (current_values["data_ch_1"] + current_values["data_ch_2"]) / 2
         writer.write({"simple_average_time": time, "simple_average_data": avg})
