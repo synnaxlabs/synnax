@@ -70,6 +70,14 @@ class _Pair:
         self.head = b""
         self.upgraded: bool | None = None
 
+    def close(self) -> None:
+        for s in (self.downstream, self.upstream):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()
+
 
 class Proxy:
     """A TCP proxy in front of the live Core that can silently kill connections
@@ -150,16 +158,7 @@ class Proxy:
             if pair.blackholed or pair not in self._pairs:
                 return
             self._pairs.discard(pair)
-        self._close(pair)
-
-    @staticmethod
-    def _close(pair: _Pair) -> None:
-        for s in (pair.downstream, pair.upstream):
-            try:
-                s.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            s.close()
+        pair.close()
 
     @property
     def websockets(self) -> int:
@@ -199,5 +198,5 @@ class Proxy:
             pairs = list(self._pairs)
             self._pairs.clear()
         for pair in pairs:
-            self._close(pair)
+            pair.close()
         self._server.close()
