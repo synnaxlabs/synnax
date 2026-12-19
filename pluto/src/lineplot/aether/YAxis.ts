@@ -158,7 +158,7 @@ export class YAxis
    * @returns the point each line draws whose x is nearest target: in the frame of
    * layout when the line lays out in it, else in its last frame.
    */
-  findDrawnByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
+  findDrawnByXValue(layout: YAxisLayout, target: number): line.DrawnFindResult[] {
     return this.lines.map((el) => ({
       ...el.findDrawnByXValue(
         lineProps(layout, el.key),

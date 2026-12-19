@@ -233,6 +233,26 @@ describe("line", () => {
       expect(m.line.findDrawnByXValue(PROPS, 1).value.x).toBe(1);
     });
 
+    describe("near", () => {
+      const X3 = series([5, 6], 10n, { start: 150, end: 200 });
+      const Y3 = series([40, 50], 10n, { start: 150, end: 200 });
+
+      it("should be near a target that its stroke crosses", () => {
+        const m = mount([X1, X2], [Y1, Y2]);
+        lineTest.frame(m.line, PROPS);
+        expect(m.line.findDrawnByXValue(PROPS, 1.5).near).toBe(true);
+        expect(m.line.findDrawnByXValue(PROPS, 3.5).near).toBe(true);
+      });
+
+      it("should be near a target in a gap only within the hover distance", () => {
+        const m = mount([X1, X3], [Y1, Y3]);
+        lineTest.frame(m.line, PROPS);
+        expect(m.line.findDrawnByXValue(PROPS, 3.5).near).toBe(false);
+        // 0.01 across an 800 px region is 8 px.
+        expect(m.line.findDrawnByXValue(PROPS, 2.01).near).toBe(true);
+      });
+    });
+
     it("should lay out no draw operations while hidden", () => {
       const m = mount([X1], [Y1], { visible: false });
       const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });

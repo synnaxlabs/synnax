@@ -39,6 +39,7 @@ import {
   DEFAULT_OVERLAP_THRESHOLD,
   type DrawOperation,
   finiteRuns,
+  strokesAt,
 } from "@/vis/line/aether/draw";
 import FRAG_SHADER from "@/vis/line/aether/frag.glsl?raw";
 import { pair } from "@/vis/line/aether/pair";
@@ -129,6 +130,15 @@ export interface FindResult {
   tooltipLabel?: string;
   units?: string;
   bounds: bounds.Bounds;
+}
+
+/** A point that a line drew. */
+export interface DrawnFindResult extends FindResult {
+  /**
+   * True when the line has a stroke at the target, or the point is within
+   * HOVER_DISTANCE pixels of it. False when a gap in the line is at the target.
+   */
+  near: boolean;
 }
 
 /** Bounds of a line's data, and whether a source still loads the data. */
@@ -582,10 +592,14 @@ export class Line
    * @returns the point the line drew whose x is nearest target, and the y bounds of
    * every point drawn. The value of a point the line reduced has float32 precision.
    */
-  findDrawnByXValue(props: LineProps, axisTarget: number, layout?: Layout): FindResult {
+  findDrawnByXValue(
+    props: LineProps,
+    axisTarget: number,
+    layout?: Layout,
+  ): DrawnFindResult {
     const { key, shift } = this;
     const { color, label, tooltipGroup, tooltipLabel, visible } = this.state;
-    const result: FindResult = {
+    const result: DrawnFindResult = {
       key,
       color,
       label,
@@ -594,6 +608,7 @@ export class Line
       position: { x: 0, y: 0 },
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
+      near: false,
     };
     const { ops: drawn, xBounds } = layout ?? this.internal.drawn;
     const target = axisTarget + shift;
@@ -610,6 +625,7 @@ export class Line
       drawn.map((op) => op.y.boundsFor(op.yOffset, op.yOffset + op.count)),
     );
     result.position = props.dataToDecimalScale.pos(result.value);
+    result.near = within(absolute, target, foundX) || strokesAt(drawn, target);
     return result;
   }
 
@@ -874,15 +890,22 @@ export const HOVER_DISTANCE = 12;
 // of the line's x data (its window when x is time), or x, the x of the point found, is
 // within HOVER_DISTANCE pixels of it.
 const reaches = (
-  { dataToDecimalScale: { x: scale }, region }: LineProps,
+  props: LineProps,
   xBounds: bounds.Bounds,
   target: number,
   x: number,
 ): boolean => {
   if (target >= xBounds.lower && target <= xBounds.upper) return true;
-  const pixels = Math.abs(scale.pos(x) - scale.pos(target)) * box.width(region);
-  return pixels <= HOVER_DISTANCE;
+  return within(props, target, x);
 };
+
+// within is true if x is within HOVER_DISTANCE pixels of target.
+const within = (
+  { dataToDecimalScale: { x: scale }, region }: LineProps,
+  target: number,
+  x: number,
+): boolean =>
+  Math.abs(scale.pos(x) - scale.pos(target)) * box.width(region) <= HOVER_DISTANCE;
 
 const offsetScale = (scale: scale.XY, op: DrawOperation): scale.XY =>
   scale.translate(

@@ -141,6 +141,36 @@ const pushSegment = (
   if (segment.every(Number.isFinite)) vertices.push(...segment);
 };
 
+// finiteX returns the x of sample i of op, or NaN when its x or y is not finite.
+const finiteX = (op: DrawOperation, i: number): number => {
+  const x = Number(op.x.at(op.xOffset + i, true));
+  const y = Number(op.y.at(op.yOffset + i, true));
+  return Number.isFinite(y) ? x : NaN;
+};
+
+/**
+ * @returns true when the line of ops has a stroke at target: a point at target, or a
+ * segment between two points on each side of it. A gap between ops that
+ * {@link bridgeVertices} does not join has no stroke.
+ */
+export const strokesAt = (ops: DrawOperation[], target: number): boolean => {
+  for (const op of ops) {
+    const j = pair.search(op.x, target) - op.xOffset;
+    if (j < 0 || j >= op.count) continue;
+    const x = finiteX(op, j);
+    if (x === target || (j > 0 && x > target && finiteX(op, j - 1) <= target))
+      return true;
+  }
+  const sorted = ops.toSorted((a, b) => TimeStamp.sort(a.span.start, b.span.start));
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1];
+    const b = sorted[i];
+    if (a.count === 0 || b.count === 0 || !joins(a, b)) continue;
+    if (finiteX(a, a.count - 1) <= target && target <= finiteX(b, 0)) return true;
+  }
+  return false;
+};
+
 /**
  * @returns interleaved decimal x and y of the segments joining each op to the next in
  * time, then of each segment of each tail, leaving out any segment with a non-finite
