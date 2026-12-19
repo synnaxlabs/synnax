@@ -223,7 +223,7 @@ var _ = Describe("One clock check", func() {
 			MustSucceed(s.Commit(ctx))
 			Expect(s.Close()).To(Succeed())
 			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-			var values []int64
+			values := make([]int64, 0, 3)
 			for _, sr := range stored.Series {
 				values = append(values, sr.Unmarshal[int64]()...)
 			}
