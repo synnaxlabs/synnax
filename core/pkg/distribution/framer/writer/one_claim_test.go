@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -146,7 +145,7 @@ var _ = Describe("One Cesium claim per key", func() {
 	It("Should make the stamps of a session durable at its sync after a writer of "+
 		"higher authority took its clock", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
-		db := openTestDB(ctx, fsys, true, alamos.Instrumentation{})
+		db := openTestDB(ctx, fsys, true)
 		idx := GenerateChannelKey()
 		vData, aData := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
