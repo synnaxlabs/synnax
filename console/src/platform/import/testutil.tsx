@@ -9,7 +9,7 @@
 
 import type { project, Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect } from "vitest";
 
 import { use } from "@/platform/import/import";
@@ -56,6 +56,17 @@ export const waitForImport = async (): Promise<void> =>
 export const findImportDialog = async (name: string): Promise<void> => {
   await screen.findByRole("heading", { name: `Import ${name}` });
   await waitForImport();
+};
+
+/**
+ * Waits for the change dialog of the file name to say that its plan failed, and
+ * returns the dialog. It does not wait for the modal to draw, which takes two frames
+ * after the failure shows, so a page that stalls in between does not fail the wait.
+ */
+export const findPlanFailure = async (name: string): Promise<HTMLElement> => {
+  const dialog = await screen.findByRole("dialog", { hidden: true });
+  await within(dialog).findByText(`Failed to import ${name}`);
+  return dialog;
 };
 
 /** Presses Import in the change dialog of the file name, and waits for it to close. */
