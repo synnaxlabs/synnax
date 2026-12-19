@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -44,6 +45,10 @@ const (
 	checkpointKey = "storage_fault/checkpoint"
 	partKey       = "storage_fault/part"
 	otherKey      = "storage_fault/other"
+	// The keys of the warnings of a conversion.
+	convertedKey  = "storage_fault/converted"
+	unreadKey     = "storage_fault/unread"
+	movedAsideKey = "storage_fault/moved_aside"
 )
 
 // retryInterval is the wait before Run raises again the statuses of a pass whose write
@@ -87,8 +92,12 @@ func New(cfg Config) *Reporter {
 // Handle logs err and queues its status for Run. It never blocks, so it can be the
 // error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
-	r.ins.L.Error("survived a storage fault", zap.Error(err))
 	st := build(err)
+	if st.Variant == status.VariantWarning {
+		r.ins.L.Warn("raised a storage warning", zap.Error(err))
+	} else {
+		r.ins.L.Error("survived a storage fault", zap.Error(err))
+	}
 	r.mu.Lock()
 	r.mu.pending[st.Key] = st
 	r.mu.cleared.Remove(st.Key)
@@ -135,12 +144,13 @@ func (r *Reporter) signal() {
 
 // Run raises the status of each queued error and deletes each cleared status once r is
 // bound, until ctx ends. Storage reports a failed removal, a failed clean, damaged
-// deletes, a skipped channel, a failed place, and a failed truncation again at each
-// open while they last, so in its first pass after Bind, Run also deletes each status
-// of those kinds that this start did not report. A status of any other kind stays until
-// Clear, as for a failed checkpoint, or until a person deletes it, as for torn domains
-// or a missing file. A pass whose write fails keeps its work and runs again after
-// retryInterval. It returns nil when ctx ends.
+// deletes, a skipped channel, a failed place, a failed truncation, an undo that loses
+// telemetry, and files that an undo moved aside again at each open while they last, so
+// in its first pass after Bind, Run also deletes each status of those kinds that this
+// start did not report. A status of any other kind stays until Clear, as for a failed
+// checkpoint, or until a person deletes it, as for torn domains, a missing file, or old
+// files that a conversion left unread. A pass whose write fails keeps its work and runs
+// again after retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -348,6 +358,35 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	case errors.Is(err, storage.ErrConverted):
+		st.Key, st.Variant = convertedKey, status.VariantWarning
+		st.Message = "An undo loses the telemetry of the new storage layout"
+		st.Description = "An update converted the telemetry files to a new storage " +
+			"layout. The next undo goes back to the old files, so it loses the " +
+			"telemetry written after that update, and keeps the new files with the " +
+			"suffix .undone. This status clears after the next update."
+	case errors.Is(err, storage.ErrUnread):
+		st.Key, st.Variant = unreadKey, status.VariantWarning
+		st.Message = "Skipped old telemetry files that could not be read"
+		st.Description = fmt.Sprintf(
+			"The conversion could not read some old telemetry files, so their "+
+				"samples are not in the new storage layout. Keep the files to read "+
+				"them with the Core version that wrote them, or delete them by hand "+
+				"once you no longer need that telemetry, then delete this status. %s",
+			err.Error(),
+		)
+	case errors.Is(err, storage.ErrMovedAside):
+		st.Key, st.Variant = movedAsideKey, status.VariantWarning
+		st.Message = "Found telemetry files that an undo moved aside"
+		st.Description = fmt.Sprintf(
+			"An undo of an update that converted the telemetry files moved the files "+
+				"of the new storage layout aside, and no Core reads them. They hold the "+
+				"telemetry written between that update and its undo. Once you no "+
+				"longer need that telemetry, delete them by hand from the Cesium "+
+				"directory and from each channel directory in it. This status clears "+
+				"once they are gone. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrTruncateFailed):
 		key := channelKey(err)
 		st.Key = truncateKey + "/" + key
@@ -369,6 +408,8 @@ func isCondition(key string) bool {
 	return key == removeKey ||
 		key == cleanKey ||
 		key == deletesKey ||
+		key == convertedKey ||
+		key == movedAsideKey ||
 		strings.HasPrefix(key, metadataKey+"/") ||
 		strings.HasPrefix(key, placeKey+"/") ||
 		strings.HasPrefix(key, truncateKey+"/")

@@ -630,8 +630,17 @@ var _ = Describe("Conversion on the pointer log", func() {
 			}}
 			head.armed.Store(true)
 			fs := failOnceFS{FS: disk, fails: []*failOnce{head}}
-			Expect(cesium.Open(ctx, "", cesium.WithFS(fs), cesium.WithPointerLog())).
-				Error().To(MatchError(errInjected))
+			Expect(
+				cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(fs),
+					heldIdentity(fs),
+					cesium.WithPointerLog(),
+				),
+			).
+				Error().
+				To(MatchError(errInjected))
 			Expect(head.armed.Load()).To(BeFalse())
 			db, closeDB := openConverted(ctx, disk)
 			Expect(bytesOf(ctx, db, keys)).To(Equal(heldBy(ctx, root)))

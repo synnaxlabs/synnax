@@ -108,6 +108,12 @@ var (
 	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
 	// write is durable until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
+	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
+	// head names a database other than the one that WithIdentity states, or names one
+	// when WithIdentity states none. The Open changed no file. A lost or restored
+	// record of the identity causes it, and so does an undo that left the files of the
+	// pointer log in place.
+	ErrIdentity = errors.New("the root holds the files of another database")
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
@@ -193,6 +199,44 @@ type DB struct {
 
 type channelDBs struct {
 	unary map[ChannelKey]unary.DB
+}
+
+// Identity is the identity of a database, and what the Open that returned it did.
+type Identity struct {
+	// DB is the database identity, which the caller keeps and passes to WithIdentity at
+	// each later Open. It is 0 on the old layout.
+	DB uint64
+	// Converted is true when the Open converted the old layout.
+	Converted bool
+	// Unread holds the old files that the conversion left unread, in rising order of
+	// channel key, then of file number, with the index file of a key first.
+	Unread []UnreadFile
+}
+
+// UnreadFile is a file of the old layout with no two agreeing reads in three. A
+// conversion leaves it unread in place, where an undo still finds it, and converts its
+// channel without the samples of the file.
+type UnreadFile struct {
+	// Channel is the key of the channel of the file.
+	Channel ChannelKey
+	// Name is the path of the file from the root of the DB.
+	Name string
+	// TimeRange is the time range of the samples of the file. It is zero for the index
+	// file of a channel, whose time ranges are unread, so its channel converts with no
+	// samples.
+	TimeRange telem.TimeRange
+}
+
+// Identity returns the identity of the database, and what its Open did.
+func (db *DB) Identity() Identity {
+	if db.engine == nil {
+		return Identity{}
+	}
+	return Identity{
+		DB:        db.engine.db,
+		Converted: db.engine.converted,
+		Unread:    db.engine.unread,
+	}
 }
 
 // Read reads from the database at the specified time range and outputs a frame.

@@ -38,7 +38,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append(
 			[]cesium.Option{
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			},

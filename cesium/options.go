@@ -65,6 +65,10 @@ type options struct {
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
+	// identity is the database identity that the caller holds, or 0 when it holds none.
+	identity uint64
+	// identityStore has the caller store the identity that Open draws.
+	identityStore func(id uint64) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -113,6 +117,9 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	if o.executor == nil {
 		o.executor = func(f func()) { go f() }
+	}
+	if o.identityStore == nil {
+		o.identityStore = func(uint64) error { return nil }
 	}
 	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
 	o.logDeleteReserve = override.Numeric(
@@ -204,6 +211,22 @@ func WithExecutor(exec func(f func())) Option {
 // WithPointerLog opens the DB on the pointer log layout, which commits writes through
 // one log and syncs them, in place of the old layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+
+// WithIdentity sets the database identity that the caller holds, which
+// WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
+// On the pointer log, Open refuses with ErrIdentity a root whose newest head names
+// another database.
+func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
+
+// WithIdentityStore sets the function that stores the database identity for the caller.
+// On the pointer log, an Open that makes a database or converts the old layout calls it
+// with the identity that it drew, before the first head names that identity. store must
+// make the identity durable before it returns, so that a stop at any point leaves an
+// identity that the next Open accepts. Open fails with the error of store. By default,
+// Open stores nothing, and the caller reads DB.Identity.
+func WithIdentityStore(store func(id uint64) error) Option {
+	return func(o *options) { o.identityStore = store }
+}
 
 // WithClockKeys sets take as the source of new clock keys on the pointer log layout.
 // OpenWriter calls it with the number of groups that need a new clock, and returns its

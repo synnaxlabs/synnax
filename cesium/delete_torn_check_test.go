@@ -71,7 +71,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 				cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(mem),
+					cesium.WithFS(mem), heldIdentity(mem),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 				),
@@ -243,7 +243,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),

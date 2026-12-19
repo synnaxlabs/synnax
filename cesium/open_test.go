@@ -146,7 +146,7 @@ var _ = Describe("Options", func() {
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -757,7 +757,7 @@ var _ = Describe("Open with channels that a restore set aside", func() {
 		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fsys),
+			cesium.WithFS(fsys), heldIdentity(fsys),
 			cesium.WithInstrumentation(ins),
 		))
 		Expect(db.RetrieveChannel(ctx, key)).Error().
@@ -1064,7 +1064,9 @@ var _ = Describe("Open that fails after a channel opens", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(faulty.OpenFiles()).To(BeZero())
 		broken := failExists{FS: faulty, name: channelKeyToPath(second) + "/meta.json"}
-		Expect(cesium.Open(ctx, "", cesium.WithFS(broken))).Error().
+		Expect(
+			cesium.Open(ctx, "", cesium.WithFS(broken), heldIdentity(faulty)),
+		).Error().
 			To(MatchError(ErrFault))
 		Expect(faulty.OpenFiles()).To(BeZero())
 	})

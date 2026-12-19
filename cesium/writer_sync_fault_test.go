@@ -67,6 +67,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		logs = observed
 		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(syncFaultFS{FS: mem, faults: &faults}),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),

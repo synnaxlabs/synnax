@@ -80,7 +80,7 @@ func (d *partedDB) open(ctx context.Context) {
 	d.DB = MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(d.fs),
+		cesium.WithFS(d.fs), heldIdentity(d.fs),
 		cesium.WithPointerLog(),
 		cesium.WithClock(d.clock),
 		cesium.WithLogFileSize(minLogFileSize),

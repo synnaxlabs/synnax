@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -101,6 +102,9 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/missing_file/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
+				"storage_fault/converted",
+				"storage_fault/moved_aside",
+				"storage_fault/unread",
 				"channel_kept_data",
 			} {
 				if err := w.Set(ctx, &status.Status[any]{
@@ -123,11 +127,17 @@ var _ = Describe("Reporter", func() {
 			_, err := raised(ctx, "storage_fault/remove")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		Expect(raised(ctx, "storage_fault/clean")).Error().
-			To(MatchError(query.ErrNotFound))
-		Expect(raised(ctx, "storage_fault/place/9")).Error().
-			To(MatchError(query.ErrNotFound))
+		for _, key := range []string{
+			"storage_fault/clean",
+			"storage_fault/place/9",
+			"storage_fault/converted",
+			"storage_fault/moved_aside",
+		} {
+			Expect(raised(ctx, key)).Error().To(MatchError(query.ErrNotFound), key)
+		}
 		Expect(raised(ctx, "storage_fault/checkpoint")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/unread")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
@@ -424,6 +434,67 @@ var _ = Describe("Reporter", func() {
 			"storage_fault/other",
 			"Storage fault",
 			Equal("disk failed a write"),
+		),
+	)
+
+	DescribeTable("Should raise a warning for each warning of a conversion", func(
+		ctx SpecContext,
+		err error,
+		key, message string,
+		description types.GomegaMatcher,
+	) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(err)
+		Eventually(raised).WithArguments(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", message),
+			HaveField("Description", description),
+		))
+	},
+		Entry(
+			"a conversion",
+			errors.Mark(errors.New("converted"), storage.ErrConverted),
+			"storage_fault/converted",
+			"An undo loses the telemetry of the new storage layout",
+			SatisfyAll(
+				ContainSubstring("The next undo goes back to the old files"),
+				ContainSubstring("loses the telemetry written after that update"),
+				ContainSubstring("with the suffix .undone"),
+				ContainSubstring("clears after the next update"),
+			),
+		),
+		Entry(
+			"old files that the conversion left unread",
+			errors.Mark(
+				errors.New("the conversion left these files unread: 1/index.domain "+
+					"(channel 1, time range unknown)"),
+				storage.ErrUnread,
+			),
+			"storage_fault/unread",
+			"Skipped old telemetry files that could not be read",
+			SatisfyAll(
+				ContainSubstring("their samples are not in the new storage layout"),
+				ContainSubstring("Keep the files to read them"),
+				ContainSubstring("then delete this status"),
+				ContainSubstring("1/index.domain (channel 1, time range unknown)"),
+			),
+		),
+		Entry(
+			"files that an undo moved aside",
+			errors.Mark(
+				errors.New("the names of the files that an undo moved aside end with "+
+					".00000000000000ab.undone or .00000000000000cd.undone"),
+				storage.ErrMovedAside,
+			),
+			"storage_fault/moved_aside",
+			"Found telemetry files that an undo moved aside",
+			SatisfyAll(
+				ContainSubstring("no Core reads them"),
+				ContainSubstring("and from each channel directory in it"),
+				ContainSubstring("clears once they are gone"),
+				ContainSubstring("end with .00000000000000ab.undone or "+
+					".00000000000000cd.undone"),
+			),
 		),
 	)
 })

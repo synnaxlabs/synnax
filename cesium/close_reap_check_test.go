@@ -109,7 +109,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			e.db = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(handler),
@@ -231,7 +231,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(e.mem),
+					cesium.WithFS(e.mem), heldIdentity(e.mem),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) { reopened <- err }),

@@ -141,13 +141,17 @@ func runParted(
 	var (
 		parts, skips atomic.Int64
 		workload     atomic.Bool
+		held         crashIdentity
 	)
 	open := func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 		// The first call opens the workload. Its disk calls open the recoveries of
 		// their images before it returns.
 		first := workload.CompareAndSwap(false, true)
 		clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
-		opts := partedOptions(clock, profile)
+		opts := append(
+			partedOptions(clock, profile),
+			held.option,
+		)
 		eng, err := openCrashEngine(ack, opts...)(ctx, fs)
 		if profile == crash.RepeatedReadFaults && err != nil &&
 			strings.Contains(err.Error(), "Open skipped a directory with its key") {

@@ -51,6 +51,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			ctx,
 			"",
 			cesium.WithFS(syncFaultFS{FS: mem, faults: faults}),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(8*log.MinDeleteReserve),

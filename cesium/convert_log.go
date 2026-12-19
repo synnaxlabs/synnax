@@ -23,11 +23,16 @@ import (
 // convertRoot reads the state of the old layout in the root of o, in segments of at
 // most pointers pointers, and writes the channel file of each of its channels for
 // database db. It syncs each old data file that the state names, syncWidth files at a
-// time. It changes no old file.
-func convertRoot(o *options, db uint64, pointers int) (*state.Snapshot, error) {
+// time. It changes no old file. It returns the state and the old files that it left
+// unread.
+func convertRoot(
+	o *options,
+	db uint64,
+	pointers int,
+) (*state.Snapshot, []UnreadFile, error) {
 	intents, err := oldIntents(o)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	plan, err := convert.Read(convert.Config{
 		Instrumentation: o.Instrumentation,
@@ -37,7 +42,7 @@ func convertRoot(o *options, db uint64, pointers int) (*state.Snapshot, error) {
 		Pointers:        pointers,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var g errgroup.Group
 	g.SetLimit(syncWidth)
@@ -59,10 +64,18 @@ func convertRoot(o *options, db uint64, pointers int) (*state.Snapshot, error) {
 	for name := range olds {
 		g.Go(func() error { return syncFile(convert.OldFS{FS: o.fs}, name) })
 	}
-	if err := g.Wait(); err != nil {
-		return nil, err
+	unread := make([]UnreadFile, len(plan.Unread))
+	for i, f := range plan.Unread {
+		unread[i] = UnreadFile{
+			Channel:   f.Key,
+			Name:      f.Name,
+			TimeRange: f.TimeRange,
+		}
 	}
-	return plan.Snapshot, nil
+	if err := g.Wait(); err != nil {
+		return nil, nil, err
+	}
+	return plan.Snapshot, unread, nil
 }
 
 // oldIntents returns the keys of the live delete intents of the old layout in the root

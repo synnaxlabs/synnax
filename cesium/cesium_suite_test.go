@@ -34,6 +34,25 @@ import (
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
 const minLogFileSize = 8 * log.DeleteReserve
 
+// heldIdentity returns the option that holds the identity of the database whose files
+// fs holds when Open applies the option, as the Core holds the identity that it stored,
+// so that a reopen passes the identity check of the pointer log. A spec of that check
+// states its own identity in a later option. It holds no identity for a root that no
+// head names.
+func heldIdentity(fs fs.FS) cesium.Option {
+	return lateOption(func() cesium.Option {
+		GinkgoHelper()
+		id, _ := MustSucceed2(cesium.RootIdentity(fs))
+		return cesium.WithIdentity(id)
+	})
+}
+
+// lateOption returns the option that build returns, built when Open applies it, so that
+// a list of options made before an Open reads the state of the Open.
+func lateOption[O ~func(P), P any](build func() O) O {
+	return func(p P) { build()(p) }
+}
+
 func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
 	return MustSucceed(cesium.Open(ctx,
@@ -42,6 +61,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
 			cesium.WithLogFileSize(minLogFileSize),
+			heldIdentity(fs),
 		}, opts...)...,
 	))
 }
