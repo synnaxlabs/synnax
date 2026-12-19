@@ -466,13 +466,13 @@ var _ = Describe("Edge task", func() {
 			}))
 			defer func() { Expect(w.Close()).To(Succeed()) }()
 			var written []telem.TimeStamp
-			seen := func() []hostMessage {
+			seen := func() (hostMessage, telem.TimeStamp, bool) {
 				for _, stamp := range written {
 					if m := host.dataAt(stamp); len(m) > 0 {
-						return m
+						return m[0], stamp, true
 					}
 				}
-				return nil
+				return hostMessage{}, 0, false
 			}
 			Eventually(func(g Gomega) {
 				stamp := nextStamp(3)
@@ -487,17 +487,26 @@ var _ = Describe("Edge task", func() {
 				})
 				g.Expect(w.Write(fr)).To(BeTrue())
 				written = append(written, stamp)
-				g.Expect(seen()).ToNot(BeEmpty())
+				_, _, ok := seen()
+				g.Expect(ok).To(BeTrue())
 			}).Should(Succeed())
-			m := seen()[0]
-			first := m.payload.Metrics[0].GetTimestamp()
-			stamps := make([]uint64, len(m.payload.Metrics))
-			for i, pm := range m.payload.Metrics {
-				stamps[i] = pm.GetTimestamp()
+			m, stamp, _ := seen()
+			type sample struct {
+				value float64
+				time  uint64
 			}
-			Expect(stamps).To(Equal([]uint64{
-				first, first + 1, first + 2, first, first + 1,
-			}))
+			samples := make([]sample, len(m.payload.Metrics))
+			for i, pm := range m.payload.Metrics {
+				samples[i] = sample{value: pm.GetDoubleValue(), time: pm.GetTimestamp()}
+			}
+			first := millis(stamp)
+			Expect(samples).To(ConsistOf(
+				sample{1.5, first},
+				sample{2.5, first + 1},
+				sample{3.5, first + 2},
+				sample{4.5, first},
+				sample{5.5, first + 1},
+			))
 		})
 
 		It("Should count the sequence up across NDATA messages", func(ctx SpecContext) {
