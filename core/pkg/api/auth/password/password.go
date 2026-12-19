@@ -178,8 +178,8 @@ func (s *Service) PrepareCreate(
 
 // Create gives the caller, or another user, its first password. It returns
 // [auth.ErrRepeatedUsername] when another user holds the username or it is the root
-// username, [auth.ErrPasswordExists] when the user already has a password, and an error
-// wrapping query.ErrNotFound when the user does not exist.
+// username, in any letter case, [auth.ErrPasswordExists] when the user already has a
+// password, and an error wrapping query.ErrNotFound when the user does not exist.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -209,7 +209,7 @@ func (s *Service) Create(
 	if exists {
 		return struct{}{}, errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
 	}
-	if s.rootUsername != "" && req.Username == s.rootUsername {
+	if s.rootUsername != "" && password.SameUsername(req.Username, s.rootUsername) {
 		return struct{}{}, auth.ErrRepeatedUsername
 	}
 	return struct{}{}, s.password.NewWriter(tx).Set(ctx, subject, req.Username, hash)
@@ -391,9 +391,10 @@ type DispatchResponse = actions.DispatchResponse[password.Action]
 
 // Dispatch applies the actions of req to a password in order. Sessions stay open. It
 // returns access.ErrDenied when the caller cannot update the password's user,
-// [auth.ErrRepeatedUsername] when another user holds the username that the actions
-// set, a validation error when the password method is off or an action sets an empty
-// username, and an error wrapping query.ErrNotFound when no password has the key.
+// [auth.ErrRepeatedUsername] when another user holds the username that the actions set,
+// a validation error when the password method is off or an action sets a username that
+// breaks the username rule, and an error wrapping query.ErrNotFound when no password
+// has the key.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,

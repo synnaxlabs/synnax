@@ -81,10 +81,6 @@ private:
     /// @brief points commands at the series of each binding in fr.
     /// @returns the number of rows of commands in fr.
     std::size_t gather(const x::telem::Frame &fr);
-    /// @brief keeps the good commands of row, and sets refused to the error of the
-    /// first command that it drops when refused is nil.
-    /// @returns true when row holds a good command.
-    bool apply(std::size_t row, x::errors::Error &refused);
     /// @returns whether each field that the multiplexors select has a command or a
     /// default.
     [[nodiscard]] bool ready();
@@ -105,8 +101,18 @@ public:
         /// @brief refused is the VALIDATION error of the first command that the write
         /// dropped.
         x::errors::Error refused;
+        /// @brief refused_channels holds the channel of each command that the write
+        /// dropped, once for each channel.
+        std::vector<synnax::channel::Key> refused_channels;
     };
 
+private:
+    /// @brief keeps the good commands of row, and adds each command that it drops to
+    /// the refusals of result.
+    /// @returns true when row holds a good command.
+    bool apply(std::size_t row, Result &result);
+
+public:
     /// @brief creates a Writer of the message of ic that wm sends. A value binding
     /// sends its value as its field's default.
     /// @param channels the channels of the channel bindings of wm.
@@ -141,8 +147,8 @@ public:
     );
 
     /// @brief keeps the last good command of each field in fr and sends nothing.
-    /// @returns the VALIDATION error of the first command that it dropped.
-    [[nodiscard]] x::errors::Error keep(const x::telem::Frame &fr);
+    /// @returns the commands that it dropped, with no error.
+    [[nodiscard]] Result keep(const x::telem::Frame &fr);
 
     /// @brief returns a copy of the last good command of each field.
     [[nodiscard]] Fields fields() const;

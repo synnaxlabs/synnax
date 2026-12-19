@@ -17,7 +17,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "core/pkg/service/resource/pb/resource.pb.h"
+namespace service::resource::pb {
+class ID;
+}
 
 namespace synnax::resource {
 /// @brief A resource ID is a composite identifier consisting of a type and key.

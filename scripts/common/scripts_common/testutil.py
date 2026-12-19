@@ -11,6 +11,7 @@
 repository scripts."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -53,6 +54,16 @@ def write_stubs(bin_dir: Path, stubs: Mapping[str, str]) -> Path:
         stub.write_text(body)
         stub.chmod(0o755)
     return bin_dir
+
+
+def stub_env(bin_dir: Path, **values: str) -> dict[str, str]:
+    """Returns the environment of this process with bin_dir first on PATH and values
+    set, so a script under test runs the stubs in bin_dir."""
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        **values,
+    }
 
 
 class FakeGH:

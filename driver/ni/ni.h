@@ -54,7 +54,7 @@ inline x::errors::Error translate_error(const x::errors::Error &err) {
             "The network cannot keep up with the stream rate. Make the sample rate a "
             "higher multiple of the stream rate."
         )};
-    return err.skip(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS);
+    return err;
 }
 
 /// @brief the failed tries in a row after which a write task stops: about 17 minutes at

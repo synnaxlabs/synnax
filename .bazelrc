@@ -54,6 +54,10 @@ build --remote_download_regex=.*/_virtual_(includes|imports)/.*
 # define the same symbols.
 common --@grpc//third_party:grpc_use_openssl=true
 common --@curl//:ssl_lib=openssl
+# gRPC asks OpenSSL not to clean up at exit, but its root store calls OpenSSL first,
+# which registers the cleanup. The cleanup then drops the per-thread state of each gRPC
+# thread that is still running, and that state leaks when the thread stops.
+build --per_file_copt=external/openssl.*@-DOPENSSL_NO_ATEXIT
 
 # Static linking keeps hidden symbol visibility from breaking shared library links.
 build --dynamic_mode=off
@@ -149,11 +153,11 @@ build:opt-windows --linkopt=/LTCG
 build:opt-unix-test --copt=-O3
 build:opt-windows-test --copt=/O2
 
-# Mbed TLS is optimized in every build. Without it, MSVC makes a 3072-bit RSA key in
+# OpenSSL is optimized in every build. Without it, MSVC makes a 3072-bit RSA key in
 # tens of seconds, and the OPC UA specs that make keys pass the test timeout.
-build:macos --per_file_copt=external/mbedtls.*@-O2
-build:linux --per_file_copt=external/mbedtls.*@-O2
-build:windows --per_file_copt=external/mbedtls.*@/O2
+build:macos --per_file_copt=external/openssl.*@-O2
+build:linux --per_file_copt=external/openssl.*@-O2
+build:windows --per_file_copt=external/openssl.*@/O2
 
 # ===== Sanitizers =====
 

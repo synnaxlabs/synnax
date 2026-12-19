@@ -509,6 +509,29 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It(
+			"Should publish no NDATA when no sample fits its tag",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				stream(
+					ctx,
+					channel.Channel{},
+					ch,
+					telem.NewSeriesV(1.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 1.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(host.data()).To(BeEmpty())
+			},
+		)
+
 		DescribeTable("Should encode a sample as the Sparkplug B data type of its tag",
 			func(
 				ctx SpecContext,
@@ -597,7 +620,7 @@ var _ = Describe("Edge task", func() {
 		// commandTag returns the config of a setpoint tag that takes commands on cmd.
 		commandTag := func(ch, cmd channel.Channel) map[string]any {
 			tag := edgeTag("setpoint", ch, "double")
-			tag["command_channel"] = cmd.Key()
+			tag["command"] = map[string]any{"type": "channel", "channel": cmd.Key()}
 			return tag
 		}
 
@@ -1318,9 +1341,15 @@ var _ = Describe("Edge task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					cmd := createVirtual(ctx, telem.Float64T)
 					temp := edgeTag("temp", ch, "double")
-					temp["command_channel"] = cmd.Key()
+					temp["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					flow := edgeTag("flow", ch, "double")
-					flow["command_channel"] = cmd.Key()
+					flow["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, temp, flow), fmt.Sprintf(
 						"tag temp and tag flow write to the same command "+
 							"channel %d",
@@ -1331,16 +1360,34 @@ var _ = Describe("Edge task", func() {
 			Entry("a command channel that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = 999999
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": 999999,
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel 999999 does not exist"
+				},
+			),
+			Entry("a command channel that is named but not created",
+				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
+					tag["command"] = map[string]any{
+						"type": "create",
+						"name": "temp_cmd",
+					}
+					return edgeConfig(dev, tag),
+						"tag temp: command channel temp_cmd does not exist. " +
+							"Create it, then set its key"
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cmd := createVirtual(ctx, telem.StringT)
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = cmd.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + cmd.Name +
 							" of type string cannot take values of Double"
@@ -1362,7 +1409,10 @@ var _ = Describe("Edge task", func() {
 						createVirtual(ctx, telem.TimestampT),
 						"date_time",
 					)
-					tag["command_channel"] = idx.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": idx.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + idx.Name + " is an index channel"
 				},

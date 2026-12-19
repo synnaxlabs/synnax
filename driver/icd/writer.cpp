@@ -303,7 +303,7 @@ std::size_t Writer::gather(const x::telem::Frame &fr) {
     return n;
 }
 
-bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
+bool Writer::apply(const std::size_t row, Result &result) {
     std::swap(this->last, this->previous);
     bool good = false;
     for (std::size_t b = 0; b < this->channels.size(); b++) {
@@ -318,7 +318,9 @@ bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
                 good = true;
                 continue;
             }
-            if (!refused) refused = err;
+            if (!result.refused) result.refused = err;
+            if (!std::ranges::contains(result.refused_channels, this->channels[b]))
+                result.refused_channels.push_back(this->channels[b]);
         }
         if (this->updated[b]) this->last[b].copy_from(this->previous[b]);
         this->updated[b] = false;
@@ -331,7 +333,7 @@ Writer::write(const x::telem::Frame &fr, const Send &send, x::telem::Frame *take
     const auto rows = this->gather(fr);
     Result result;
     for (std::size_t row = 0; row < rows && !result.error; row++) {
-        if (!this->apply(row, result.refused)) continue;
+        if (!this->apply(row, result)) continue;
         if (!this->ready()) {
             for (std::size_t b = 0; b < this->channels.size(); b++)
                 if (this->updated[b])
@@ -356,12 +358,12 @@ void Writer::take_back(x::telem::Frame *taken) {
     }
 }
 
-x::errors::Error Writer::keep(const x::telem::Frame &fr) {
+Writer::Result Writer::keep(const x::telem::Frame &fr) {
     const auto rows = this->gather(fr);
-    x::errors::Error refused;
+    Result result;
     for (std::size_t row = 0; row < rows; row++)
-        this->apply(row, refused);
-    return refused;
+        this->apply(row, result);
+    return result;
 }
 
 Writer::Fields Writer::fields() const {

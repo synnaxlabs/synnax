@@ -277,7 +277,9 @@ jobs:
             lint: true
     runs-on: ${{ matrix.os }}
     # An expression cannot add, so a raised step bound gets the larger job bound.
-    timeout-minutes: ${{ inputs.test_timeout > 20 && 120 || 45 }}
+    timeout-minutes:
+      ${{ inputs.test_timeout > 20 && 120 || matrix.os == 'windows-11-arm' && 75 || 45
+      }}
     steps:
       # The matrix holds five shards, so a larger count would skip test files.
       - name: Check the shard count
@@ -434,7 +436,7 @@ jobs:
         if: inputs.test
         # The reporters feed the coverage upload, which only vitest packages have.
         shell: bash
-        timeout-minutes: ${{ inputs.test_timeout }}
+        timeout-minutes: ${{ fromJSON(inputs.test_timeout || 20) }}
         env:
           PACKAGE: ${{ inputs.package }}
           TEST_ARGS: ${{ inputs.test_args }}
@@ -531,11 +533,12 @@ jobs:
       # files. Three pages starve the 4 CPUs they share with the Core and the dev
       # server, so their waits time out, and the step opens two. A Vitest run closes its
       # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
-      # with no WebKit heap left.
+      # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
+      # through emulation, and with a Core its two runs take about 14 and 29 minutes.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
-        timeout-minutes: 25
+        timeout-minutes: ${{ matrix.os == 'windows-11-arm' && 50 || 25 }}
         env:
           DIRECTORY: ${{ inputs.directory }}
           PACKAGE: ${{ inputs.package }}

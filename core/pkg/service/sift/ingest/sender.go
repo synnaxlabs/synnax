@@ -72,7 +72,7 @@ func (s *sender) send(ctx context.Context, in <-chan batch) (err error) {
 			if !ok {
 				return s.confirm(ctx, checkpoint{idle: s.idle})
 			}
-			if err = s.sendBatch(ctx, b); err != nil {
+			if err := s.sendBatch(ctx, b); err != nil {
 				return err
 			}
 		}

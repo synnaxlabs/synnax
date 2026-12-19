@@ -987,9 +987,15 @@ func hashValue(sel string, ptr bool, sh shape, depth int) []string {
 		)
 		return append(lines, "}")
 	case shapePrimitive:
+		return hashPrimitive(value, addressable, sh)
 	default:
 		panic(fmt.Sprintf("unknown shape kind %d", sh.kind))
 	}
+}
+
+// hashPrimitive returns the statement that writes the primitive value to h. addressable
+// is value in a form that can be sliced.
+func hashPrimitive(value, addressable string, sh shape) []string {
 	call := func(method, goType string) []string {
 		if sh.converted {
 			return []string{"h." + method + "(" + goType + "(" + value + "))"}

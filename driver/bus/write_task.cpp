@@ -67,10 +67,8 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     for (const auto &[channel, command]: taken)
         if (!frame.contains(channel)) frame.emplace(channel, std::move(command));
     if (!t.second && transport::closes(err)) guard.fail(err);
-    // The warning names no channel, so it counts for each one of the write.
-    if (!warning.empty())
-        for (const auto &[channel, _]: frame)
-            this->refuse(channel);
+    for (const auto channel: this->sender.refused())
+        this->refuse(channel);
     this->warn(std::move(warning));
     return err;
 }
@@ -142,17 +140,17 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         header
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};
-    std::vector<synnax::channel::Channel> channels;
-    channels.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        channels.push_back(ch);
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::WriteTask>(
                 task,
                 ctx,
                 common::write_retry_config(task.name),
-                std::make_unique<Sink>(std::move(acquire), std::move(sender), channels)
+                std::make_unique<Sink>(
+                    std::move(acquire),
+                    std::move(sender),
+                    resources.channels_of(commands)
+                )
             ),
             .auto_start = cfg.auto_start,
         },

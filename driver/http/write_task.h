@@ -197,16 +197,24 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     const secret::Reader &reader
 );
 
+/// @brief the message writers of the enabled write endpoints, and the command channels
+/// that they send.
+struct Writers {
+    /// @brief one writer per enabled endpoint, in order.
+    std::vector<driver::icd::Writer> writers;
+    /// @brief the command channels of the enabled endpoints.
+    std::vector<synnax::channel::Channel> commands;
+};
+
 /// @brief builds the message writer of each write endpoint from the message of its ICD.
 /// @param client the client that retrieves the ICDs and the command channels of the
 /// endpoints.
 /// @param endpoints the endpoints to build writers for.
-/// @returns one writer per enabled endpoint, in order. Returns CONFIGURATION_ERROR that
-/// names the endpoint when it sends no message, when its ICD does not exist, or when
-/// driver::icd::Writer rejects its message. Returns the error of a failed retrieve as
-/// is.
-[[nodiscard]] std::pair<std::vector<driver::icd::Writer>, x::errors::Error>
-build_writers(
+/// @returns the writers and the command channels of the enabled endpoints. Returns
+/// CONFIGURATION_ERROR that names the endpoint when it sends no message, when its ICD
+/// does not exist, or when driver::icd::Writer rejects its message. Returns the error
+/// of a failed retrieve as is.
+[[nodiscard]] std::pair<Writers, x::errors::Error> build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 );
