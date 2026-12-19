@@ -341,8 +341,8 @@ class TestAsyncTimeout:
     @pytest.mark.parametrize("timeout", [0, 0.0001])
     async def test_no_loss(self, host: str, timeout: float) -> None:
         """Should lose and reorder no message while most receives time out."""
-        # The server shares the event loop of the client. A server thread would
-        # get the GIL only at each switch interval while the client polls.
+        # The server shares the event loop of the client. Under QEMU, a server
+        # thread gets almost no GIL time while the client polls without a block.
         async with async_serve(_send_burst, host, 0) as server:
             port = next(iter(server.sockets)).getsockname()[1]
             client = create_async_ws_client(URL(host=host, port=port))

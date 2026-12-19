@@ -1719,6 +1719,7 @@ func (w *logWriter) claimFree(ctx context.Context) error {
 	if err = w.takeOver(keys, w.lastCommit); err != nil {
 		return errors.Mark(err, errTakeOver)
 	}
+	w.placeAfter(keys)
 	for _, k := range w.wanted {
 		if err = w.byKey[k].unclaimed; err != nil {
 			return err
