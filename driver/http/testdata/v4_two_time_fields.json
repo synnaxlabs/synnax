@@ -1,0 +1,76 @@
+{
+  "description": "An HTTP v4 read task of v0.62.1 whose endpoint has two time fields on two index channels, after the migration to a time field: sent writes its index channel and is the time field, and received writes the other index channel.",
+  "config": {
+    "device": "8a0f5e52-6b0a-4c8f-9d3e-0b6f1c2d3e40",
+    "rate": 1,
+    "endpoints": [
+      {
+        "key": "status",
+        "method": "GET",
+        "path": "/api/status",
+        "icd": "3b9c6f0e-1d2a-4e5b-8c7d-9e0f1a2b3c4d",
+        "messages": [
+          {
+            "message": "5d6e7f80-91a2-4b3c-8d4e-5f6071829304",
+            "time": "a1b2c3d4-e5f6-4071-8293-a4b5c6d7e8f9",
+            "bindings": [
+              { "field": "a1b2c3d4-e5f6-4071-8293-a4b5c6d7e8f9", "channel": 1 },
+              { "field": "b2c3d4e5-f6a7-4182-93a4-b5c6d7e8f9a0", "channel": 2 },
+              { "field": "c3d4e5f6-a7b8-4293-a4b5-c6d7e8f9a0b1", "channel": 3 },
+              { "field": "d4e5f6a7-b8c9-43a4-b5c6-d7e8f9a0b1c2", "channel": 4 }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "icds": [
+    {
+      "key": "3b9c6f0e-1d2a-4e5b-8c7d-9e0f1a2b3c4d",
+      "name": "Plant status",
+      "messages": [
+        {
+          "key": "5d6e7f80-91a2-4b3c-8d4e-5f6071829304",
+          "name": "Status",
+          "payload": {
+            "format": "json",
+            "fields": [
+              {
+                "type": "timestamp",
+                "key": "a1b2c3d4-e5f6-4071-8293-a4b5c6d7e8f9",
+                "name": "sent",
+                "pointer": "/sent",
+                "time_format": "unix_sec"
+              },
+              {
+                "type": "float",
+                "key": "b2c3d4e5-f6a7-4182-93a4-b5c6d7e8f9a0",
+                "name": "pressure",
+                "pointer": "/pressure"
+              },
+              {
+                "type": "timestamp",
+                "key": "c3d4e5f6-a7b8-4293-a4b5-c6d7e8f9a0b1",
+                "name": "received",
+                "pointer": "/received",
+                "time_format": "iso8601"
+              },
+              {
+                "type": "float",
+                "key": "d4e5f6a7-b8c9-43a4-b5c6-d7e8f9a0b1c2",
+                "name": "temperature",
+                "pointer": "/temperature"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "channels": [
+    { "key": 1, "name": "sent_time", "data_type": "timestamp", "is_index": true },
+    { "key": 2, "name": "pressure", "data_type": "float64", "index": 1 },
+    { "key": 3, "name": "received_time", "data_type": "timestamp", "is_index": true },
+    { "key": 4, "name": "temperature", "data_type": "float64", "index": 3 }
+  ]
+}
