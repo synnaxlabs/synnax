@@ -15,10 +15,14 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/rack/key.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/opcua/certificate/store.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::opcua::certificate {
 /// @brief keeps one file certificate in the Core for each identity in a Store, on the

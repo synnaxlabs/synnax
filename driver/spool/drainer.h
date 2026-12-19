@@ -20,7 +20,7 @@
 #include <thread>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -29,6 +29,10 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/spool/spool.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::spool {
 /// @brief the default encoded frame bytes between two commits of a drain.

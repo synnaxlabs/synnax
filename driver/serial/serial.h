@@ -14,12 +14,15 @@
 #include <utility>
 
 #include "client/cpp/rack/types.gen.h"
-#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/serial/ports.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::serial {
 /// @brief INTEGRATION_NAME is the name of the serial integration.
