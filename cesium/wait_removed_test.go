@@ -79,6 +79,23 @@ var _ = Describe("WaitRemoved", func() {
 		Expect(fs.Exists(dir)).To(BeFalse())
 	})
 
+	It("Should report the new attempt of a failed removal that a delete asks for "+
+		"together with a live channel", func(ctx SpecContext) {
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		dir := dirOf(data)
+		fs.prefix.Store(&dir)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Eventually(errs).Should(Receive(MatchError(errRemoveRefused)))
+		fs.prefix.Store(nil)
+		Expect(db.Delete([]cesium.ChannelKey{data, other})).To(Succeed())
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data, other})).To(Succeed())
+		Expect(fs.Exists(dir)).To(BeFalse())
+	})
+
 	It("Should not end the wait on a failed removal of another key", func(
 		ctx SpecContext,
 	) {

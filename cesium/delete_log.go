@@ -69,7 +69,13 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		db.mu.skippedDirs.Remove(key)
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
-		delete(db.mu.removeFailed, key)
+	}
+	// The delete asks again for the removal of each key of asked that a failed removal
+	// left, as well as of keys.
+	for _, key := range asked {
+		if db.mu.deleting.Contains(key) {
+			delete(db.mu.removeFailed, key)
+		}
 	}
 	db.deletes.Add(1)
 	db.engine.askDelete()
@@ -193,14 +199,16 @@ func (db *DB) signalRemoved() {
 	db.mu.removed = make(chan struct{})
 }
 
-// WaitRemoved returns nil once no key of keys has a delete whose files remain. It
-// returns at once for a key with no pending removal, and a key whose directory a
-// removal left after its Drop counts as done. It returns the failed removal of a key
-// of keys, marked with ErrRemoveFailed, until a later delete of the key asks for its
-// removal again. A failed removal of another key does not end the wait. It returns an
-// error when Run
-// returns before the removals end, and ctx.Err() when ctx ends. On the old layout it
-// returns nil.
+// WaitRemoved returns nil once the removal by Run ended for each key of keys. It
+// returns
+// at once for a key with no pending removal, and a key whose directory a removal left
+// after its Drop counts as done. A read that still uses the files of a key keeps its
+// directory until the read ends, and a failure of that later removal goes only to the
+// error handler. It returns the failed removal of a key of keys, marked with
+// ErrRemoveFailed, until a later delete of the key asks for its removal again. A failed
+// removal of another key does not end the wait. It returns an error when Run returns
+// before the removals end, and ctx.Err() when ctx ends. On the old layout it returns
+// nil.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	if db.engine == nil {
 		return nil

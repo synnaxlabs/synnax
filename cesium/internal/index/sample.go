@@ -124,10 +124,10 @@ func (i *Domain) appendSegmentsFrom(
 
 // seekSample moves iter, whose bounds hold every domain, to the domain that holds s,
 // and returns the position of s in that domain. It returns ErrDiscontinuous when no
-// domain holds s.
+// domain holds s, and the error of iter when a move of iter failed.
 func seekSample(ctx context.Context, iter *domain.Cursor, s Sample) (int64, error) {
 	if !iter.SeekGE(ctx, s.Near) && !iter.SeekLast(ctx) {
-		return 0, newMissingSampleError(s)
+		return 0, missingSample(iter, s)
 	}
 	if pos, ok := positionOf(iter, s); ok {
 		return pos, nil
@@ -144,7 +144,7 @@ func seekSample(ctx context.Context, iter *domain.Cursor, s Sample) (int64, erro
 			return pos, nil
 		}
 	}
-	return 0, newMissingSampleError(s)
+	return 0, missingSample(iter, s)
 }
 
 // walkTo moves iter one way until a domain holds s, and returns the position of s in
@@ -169,6 +169,15 @@ func positionOf(iter *domain.Cursor, s Sample) (int64, bool) {
 	pos := int64(s.Alignment.SampleIndex()) - int64(first.SampleIndex())
 	return pos, first.DomainIndex() == s.Alignment.DomainIndex() &&
 		pos >= 0 && pos < sampleCount(iter.Size())
+}
+
+// missingSample returns the error of iter when a move of iter failed, and else the
+// error that no domain holds s.
+func missingSample(iter *domain.Cursor, s Sample) error {
+	if err := iter.Error(); err != nil {
+		return err
+	}
+	return newMissingSampleError(s)
 }
 
 func newMissingSampleError(s Sample) error {
