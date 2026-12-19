@@ -616,8 +616,9 @@ func (w *logWriter) settle(ctx context.Context) error {
 	return err
 }
 
-// claim takes the clock that the checked frame takes, and starts the claims of a writer
-// with no start.
+// claim takes the clock that the checked frame takes, starts the claims of a writer
+// with no start, and moves the claims of a writer of its clock back to a first write
+// before its start.
 func (w *logWriter) claim(ctx context.Context) error {
 	if w.in.n == 0 || w.in.held {
 		return nil
@@ -632,6 +633,11 @@ func (w *logWriter) claim(ctx context.Context) error {
 			return err
 		}
 		w.idle, w.start = false, w.in.first
+	} else if w.st != nil && w.stamps == nil && w.in.first < w.start {
+		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
+			return err
+		}
+		w.start = w.in.first
 	}
 	return nil
 }

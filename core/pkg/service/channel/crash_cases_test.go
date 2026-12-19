@@ -87,6 +87,19 @@ func (c *deleteCases) observe(ctx context.Context, image *fault.FS) {
 		}
 	}
 	e.closers = append(e.closers, goRun(ctx, ts.Run))
+	c.tally(ctx, image, e, pending, live, deleting)
+}
+
+// tally counts each key of pending and of deleting, the keys whose delete intent
+// Cesium holds.
+func (c *deleteCases) tally(
+	ctx context.Context,
+	image *fault.FS,
+	e *crashEngine,
+	pending []channel.PendingDrop,
+	live, deleting set.Set[cesium.ChannelKey],
+) {
+	GinkgoHelper()
 	recorded := func(key channel.Key) bool {
 		ch := new(channel.Channel)
 		err := gorp.NewRetrieve[channel.Key, *channel.Channel]().
