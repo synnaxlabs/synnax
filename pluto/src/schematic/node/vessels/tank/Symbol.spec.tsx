@@ -28,7 +28,7 @@ import { aether } from "@/aether/aether";
 import { Flow } from "@/schematic/flow";
 import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose();
 
@@ -270,5 +270,35 @@ describe("Tank.Symbol named colors", () => {
     // The stroke resolving shows that the color library has loaded.
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
     expect(fill(tank)).toBeUndefined();
+  });
+});
+
+describe("Tank.Preview", () => {
+  const SynnaxWrapper = createSynnaxWrapper({ client: null });
+
+  /** tints returns the opacity of each medium tint that the preview draws. */
+  const tints = (
+    fillColor?: schematic.TankNodeConfig["fillColor"],
+  ): Array<string | null> => {
+    const { container } = render(
+      <SynnaxWrapper>
+        <Tank.spec.Preview
+          {...schematic.tankNodeConfigZ.parse({ variant: "tank", fillColor })}
+        />
+      </SynnaxWrapper>,
+    );
+    return Array.from(
+      container.querySelectorAll('path[fill="var(--pluto-symbol-display)"]'),
+      (p) => p.getAttribute("fill-opacity"),
+    );
+  };
+
+  it("should tint a tank with no fill color as the tank on the schematic", () => {
+    expect(tints()).toEqual([String(Flow.TINT.rest)]);
+  });
+
+  it("should draw a picked fill with no tint", () => {
+    const fill = xcolor.construct("#336699");
+    expect(tints({ type: "fixed", value: fill })).toEqual([]);
   });
 });

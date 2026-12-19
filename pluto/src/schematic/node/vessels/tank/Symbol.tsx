@@ -219,6 +219,7 @@ export const Preview = ({
       dimensions={previewBox(rest.shape)}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
+      tint={fillColor == null ? Flow.TINT.rest : undefined}
     />
   );
 };

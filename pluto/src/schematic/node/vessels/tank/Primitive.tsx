@@ -68,6 +68,11 @@ interface RenderProps extends Partial<
 > {
   strokeColor?: color.Crude;
   fillColor?: color.Crude;
+  /**
+   * tint is the opacity of the medium in the interior. It draws in the wall's color
+   * over an opaque ground, as the bore of a line does.
+   */
+  tint?: number;
   className?: string;
   boxBorderRadius?: number;
   strokeWidth?: number;
@@ -306,14 +311,9 @@ export const Drawing = ({
   preview = false,
   live = false,
   tint,
-}: Pick<RenderProps, "strokeColor" | "fillColor" | "className" | "preview"> & {
+}: Pick<RenderProps, "strokeColor" | "fillColor" | "tint" | "className" | "preview"> & {
   geometry: Geometry;
   live?: boolean;
-  /**
-   * tint is the opacity of the medium in the interior. It draws in the wall's color
-   * over an opaque ground, as the bore of a line does.
-   */
-  tint?: number;
 }): ReactElement => {
   const {
     openings,
