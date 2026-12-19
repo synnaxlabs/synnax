@@ -640,8 +640,11 @@ func (e *engine) stampSeries(
 ) (telem.Series, error) {
 	s := telem.Series{DataType: telem.TimestampT, Alignment: a, Clock: clock}
 	edge, err := e.stampEdge(clock, a, n, from)
-	if err != nil || edge.Pointer.Samples == 0 {
-		return s, err
+	if err != nil {
+		return telem.Series{}, err
+	}
+	if edge.Pointer.Samples == 0 {
+		return s, nil
 	}
 	s.Data = make([]byte, int(edge.Pointer.Samples)*stampSize)
 	rd := e.segmentReader()

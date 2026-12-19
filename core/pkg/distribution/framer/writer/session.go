@@ -462,7 +462,10 @@ func (s *session) commitWrite(ctx context.Context) (bool, error) {
 			refused = refused || clockRefused
 		}
 	}
-	return refused, s.maybeSync(ctx)
+	if err := s.maybeSync(ctx); err != nil {
+		return false, err
+	}
+	return refused, nil
 }
 
 // endDomain commits and ends the domains of the clocks the session may end, and commits
