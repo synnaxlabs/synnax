@@ -364,6 +364,71 @@ describe("Multiplexed", () => {
       await streamer.close();
     });
 
+    describe("deleted channels", () => {
+      const deleted = new Set<channel.Key>();
+      const reject = (keys: channel.Key[]): void => {
+        const gone = keys.filter((k) => deleted.has(k));
+        if (gone.length > 0)
+          throw new NotFoundError(`channels ${gone.join(", ")} not found`);
+      };
+      const deletingStreamer = (keys: channel.Key[]): MockStreamer => {
+        const ms = pendingStreamer(keys);
+        ms.update = async (next) => {
+          reject(next as channel.Key[]);
+          ms.updateVi(next);
+        };
+        return ms;
+      };
+      const opened: channel.Key[][] = [];
+      const createStreamer = (): cacheStreamer.Multiplexed =>
+        new cacheStreamer.Multiplexed({
+          ...createCache(),
+          openStreamer: async (config) => {
+            const keys = channelsOf(config);
+            opened.push(keys);
+            reject(keys);
+            return deletingStreamer(keys);
+          },
+          removalDelay: TimeSpan.milliseconds(10),
+          instrumentation: createErrorSpy().instrumentation,
+        });
+      beforeEach(() => {
+        deleted.clear();
+        opened.length = 0;
+      });
+
+      it("should stream a new key after a streamed key is deleted", async () => {
+        const streamer = createStreamer();
+        const first = streamer.demand([1], () => {});
+        await vi.advanceTimersByTimeAsync(200);
+        deleted.add(1);
+        const second = streamer.demand([2], () => {});
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(second.status(2).variant).toEqual("success");
+        expect(first.status(1).variant).toEqual("error");
+        expect(opened.at(-1)).toEqual([2]);
+        const opens = opened.length;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(opened).toHaveLength(opens);
+        await streamer.close();
+      });
+
+      it("should drop a deleted key when another key leaves the stream", async () => {
+        const streamer = createStreamer();
+        const first = streamer.demand([1], () => {});
+        const second = streamer.demand([2], () => {});
+        await vi.advanceTimersByTimeAsync(200);
+        deleted.add(1);
+        second.close();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(first.status(1).variant).toEqual("error");
+        const opens = opened.length;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(opened).toHaveLength(opens);
+        await streamer.close();
+      });
+    });
+
     it("should retry a rejected key once its demand returns", async () => {
       let attempts = 0;
       const ms = rejectingStreamer([1]);
