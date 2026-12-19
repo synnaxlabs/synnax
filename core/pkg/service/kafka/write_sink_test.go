@@ -428,6 +428,7 @@ var _ = Describe("Write task with targets", func() {
 			recs := consume(ctx, topic, 2)
 			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
 			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 2.5}))
+			Expect(recs[0].Timestamp.UnixMilli()).To(Equal(int64(50_000)))
 			Expect(recs[1].Timestamp.UnixMilli()).To(Equal(int64(51_000)))
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
