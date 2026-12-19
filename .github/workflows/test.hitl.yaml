@@ -335,8 +335,18 @@ jobs:
       # The post goes out without the job names when this fails, and goes out even when
       # the check for an earlier post fails.
       - name: Check out the scripts
-        continue-on-error: true
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts again
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        continue-on-error: true
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts

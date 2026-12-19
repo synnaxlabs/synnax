@@ -83,7 +83,18 @@ jobs:
 
       # The step that runs the report job again needs the scripts on every path.
       - name: Check out the scripts
+        id: checkout
         if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts again
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

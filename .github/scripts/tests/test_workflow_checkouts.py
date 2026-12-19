@@ -17,6 +17,7 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 # A status function lets a step run after an earlier step failed or was skipped.
 STATUS = re.compile(r"\b(always|failure|cancelled)\(\)")
+RETRY = re.compile(r"steps\.([\w-]+)\.outcome == 'failure'")
 
 
 def conditions(step: dict[str, Any]) -> set[str]:
@@ -55,6 +56,14 @@ def calls() -> list[tuple[str, str, str]]:
     return found
 
 
+def is_checkout(step: dict[str, Any]) -> bool:
+    return "actions/checkout" in str(step.get("uses", ""))
+
+
+def is_retry(step: dict[str, Any]) -> bool:
+    return bool(RETRY.fullmatch(str(step.get("if", ""))))
+
+
 def checkout_before(
     workflow: str, job: str, name: str
 ) -> tuple[dict[str, Any], bool, dict[str, Any]] | None:
@@ -63,9 +72,23 @@ def checkout_before(
     for i, step in enumerate(steps):
         if str(step.get("name")) == name:
             return None if last is None else (last[0], last[1], step)
-        if "actions/checkout" in str(step.get("uses", "")):
+        # A retry runs only when the checkout before it failed, so that checkout
+        # decides the paths.
+        if is_checkout(step) and not is_retry(step):
             last = (step, i == 0)
     raise AssertionError(f"no step {name}")
+
+
+def sparse_checkouts() -> list[tuple[str, str, int]]:
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yaml")):
+        workflow = yaml.safe_load(path.read_text())
+        for job, spec in (workflow.get("jobs") or {}).items():
+            for i, step in enumerate(spec.get("steps") or []):
+                sparse = "sparse-checkout" in (step.get("with") or {})
+                if is_checkout(step) and sparse and not is_retry(step):
+                    found.append((path.name, job, i))
+    return found
 
 
 class TestWorkflowCheckouts:
@@ -80,6 +103,30 @@ class TestWorkflowCheckouts:
             pytest.skip("the job checks out no scripts; another source provides them")
         checkout, first, step = found
         assert covers(checkout, first, step)
+
+
+class TestSparseCheckouts:
+    """A sparse checkout fetches its blobs in `git checkout`, which the action does
+    not retry. When the TLS handshake of that fetch stalls, Git waits for curl's
+    300 s connect timeout, and no Git setting makes it shorter. So each sparse
+    checkout stops after one minute, and a second checkout runs when it fails."""
+
+    def test_should_find_the_sparse_checkouts(self) -> None:
+        assert len(sparse_checkouts()) > 50
+
+    @pytest.mark.parametrize(("workflow", "job", "index"), sparse_checkouts())
+    def test_should_retry_a_sparse_checkout_that_fails_or_stalls(
+        self, workflow: str, job: str, index: int
+    ) -> None:
+        steps = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][job]["steps"]
+        first = steps[index]
+        assert first.get("timeout-minutes") == 1
+        assert first.get("continue-on-error") is True
+        assert index + 1 < len(steps)
+        retry = steps[index + 1]
+        assert retry.get("if") == f"steps.{first['id']}.outcome == 'failure'"
+        assert retry.get("uses") == first["uses"]
+        assert retry.get("with") == first["with"]
 
 
 class TestHITLNotify:

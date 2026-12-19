@@ -65,6 +65,21 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout the bench
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: bench
+          sparse-checkout: |
+            .github/scripts
+            alamos/go
+            freighter/go
+            x/go
+          persist-credentials: false
+
+      - name: Checkout the bench again
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: bench
