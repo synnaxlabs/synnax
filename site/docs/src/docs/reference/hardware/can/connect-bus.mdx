@@ -153,15 +153,16 @@ While a task on the bus runs, the Driver reports the health of the bus. The Cons
 shows it as a dot in the list of buses, and as a badge on the selected bus. Hover over
 either one for the details.
 
-| Message           | Meaning                                                                     |
-| ----------------- | --------------------------------------------------------------------------- |
-| Connected         | The bus works.                                                              |
-| Bus errors        | The controller counts many errors.                                          |
-| Error passive     | The controller counted too many errors to signal new ones.                  |
-| Bus off           | The controller left the bus after too many errors. No frame goes in or out. |
-| Adapter not found | The computer has no interface with the name in **Interface**.               |
-| Adapter not ready | The interface is down, or its settings do not match the bus.                |
-| Bus not connected | No task on the bus runs.                                                    |
+| Message                | Meaning                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- |
+| Connected              | The bus works.                                                              |
+| Bus errors             | The controller counts many errors.                                          |
+| Error passive          | The controller counted too many errors to signal new ones.                  |
+| Bus off                | The controller left the bus after too many errors. No frame goes in or out. |
+| Adapter not found      | The computer has no interface with the name in **Interface**.               |
+| Adapter not ready      | The interface is down, or its settings do not match the bus.                |
+| Bus not connected      | The last task on the bus stopped.                                           |
+| Waiting for the Driver | No task opened the bus since you created it.                                |
 
 In a client, pass `include_status=True`. The status details also count the error frames
 on the bus, the frames that the computer dropped, and the frames that the adapter lost.
