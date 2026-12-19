@@ -952,7 +952,8 @@ to a writer, and the Core and its other writers go on.
    open. When a writer opens with less room below the durable limits than its keys plus
    one identity, or with no alignment, the log reserves a block and the open does not
    wait for it: max(16, keys + 1) values, at most 1,024, and 1,024 after that. A request
-   for a value past a durable limit waits for its Reserve.
+   for a value past a durable limit waits for its Reserve, so the first write of a
+   writer with more than 1,023 keys can wait for a second block.
 
 10. Open. The orphan pass runs once, on the listing taken at open. It removes every
     `.seg` and `.chk` file in that listing that neither the state nor a live record of a
@@ -1368,21 +1369,23 @@ and it removes none. It also lists each old file that no segment names after the
 since a lost record can be all that named it.
 
 1. Find the damage as recovery does (§5.5 steps 1 to 7). When an open would pass, say so
-   and stop, unless a part that the head names fails its checks. Every repair settles
-   each such part, also a repair of a log: only then does it know which segment files no
-   record names. It takes the part out of the index and puts each record that it can
-   read, and that the head does not hide, back in the state as a sealed segment that no
-   part holds. The head of step 5 then holds them, or a new part does, as at a switch
-   (§5.3). A record reads when its chunk, that of the record after it, and those of its
-   pointers pass. Each segment whose record does not read is set aside, and the list
-   names each channel that can then lack samples, with the time range of the part. A
-   part that gives a read error on a second read, or whose file is missing, is settled
-   the same way, and the list gives the read error, since a part that stays named raises
-   a status at each open and blocks each delete over its time range. Repair removes no
-   file: the part becomes `<p>.part.damaged` and its segment files
-   `<S>.seg.unrecovered`, so a person can put them back once the disk is fixed. The Core
-   starts with a bad part (§6, row 5c), so a person runs this, unless a Tombstone needs
-   the part (§5.5 step 5) or the log is bad too.
+   and stop, unless a part that the head names fails its checks, gives a read error on a
+   second read, or is missing. Every repair settles each such part, also a repair of a
+   log: only then does it know which segment files no record names. It takes the part
+   out of the index and puts each record that it can read, and that the head does not
+   hide, back in the state as a sealed segment that no part holds. The head of step 5
+   then holds them, or a new part does, as at a switch (§5.3). A record reads when its
+   chunk, that of the record after it, and those of its pointers pass. Each segment
+   whose record does not read is set aside, and the list names each channel that can
+   then lack samples, with the time range of the part. A part that gives a read error on
+   a second read, or whose file is missing, is settled the same way, and the list gives
+   the read error, since a part that stays named raises a status at each open and blocks
+   each delete over its time range. Repair removes no file: the part becomes
+   `<p>.part.damaged` and its segment files `<S>.seg.unrecovered`, so their bytes stay
+   for a person to recover by hand once the disk is fixed. Repair does not take them
+   back: the orphan pass removes a `<S>.seg` that a person puts back after a repair
+   (step 5). The Core starts with a bad part (§6, row 5c), so a person runs this, unless
+   a Tombstone needs the part (§5.5 step 5) or the log is bad too.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Lost logs in a row (§5.5 step 4), that of the head in
    use included, count as one bad frame: repair lists them and goes on in the next log
@@ -2155,7 +2158,7 @@ Each is a parameter with a default, checked against the measured floors: the wid
 the sync pool (32); the log file size and the switch trigger (64 MiB, three quarters);
 the handle budget of readers and background passes (1,024); the pointers before an open
 segment seals (4,096); the part threshold (8 MiB) and the part cache budget (64 MiB);
-the Reserve blocks (16, then 1,024); the dead share that starts a compaction (20%, as
-today); the rate limits; the pauses before a move (64, with its files made at three
-quarters) and the bound on the gap of a continued stretch (1.5 steps), both RFC 0120
-§8's.
+the Reserve blocks (max(16, keys + 1) at a writer open, at most 1,024, then 1,024); the
+dead share that starts a compaction (20%, as today); the rate limits; the pauses before
+a move (64, with its files made at three quarters) and the bound on the gap of a
+continued stretch (1.5 steps), both RFC 0120 §8's.
