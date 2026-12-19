@@ -1088,15 +1088,15 @@ field of its typed device in a new schema version:
    Core-wide device's name is taken in every project: the Core refuses a Core-wide
    `mod1` while a project holds `mod1`, and the reverse. Today every device is
    Core-wide, so the shared unique space of RFC 0119 §4.1 over the typed device tables
-   enforces the rule. The design that gives devices a project owner adds the check
-   across a project's records and the Core-wide ones, for every record type it owns.
-   Rejected: names unique across the Core, which refuse a fleet of identical stands on
-   one Core that each want `mod1`. A device path (`dev1.ai_0`) is computed, never
-   stored, resolves inside its project's path space, and is accepted by search, pickers,
-   and client lookups, through a resolver that each integration injects at the API
-   layer. A search across the Core shows the project beside each result. A string that
-   matches a channel path and a device path of two channels fails an exact lookup and
-   names both, so a new device named like a channel folder can break a lookup that
+   enforces the rule. The design that gives devices a project owner extends that space
+   in Gorp to project path spaces, for every record type it owns, never as a check in a
+   service. Rejected: names unique across the Core, which refuse a fleet of identical
+   stands on one Core that each want `mod1`. A device path (`dev1.ai_0`) is computed,
+   never stored, resolves inside its project's path space, and is accepted by search,
+   pickers, and client lookups, through a resolver that each integration injects at the
+   API layer. A search across the Core shows the project beside each result. A string
+   that matches a channel path and a device path of two channels fails an exact lookup
+   and names both, so a new device named like a channel folder can break a lookup that
    worked.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
@@ -1262,27 +1262,27 @@ Each rule closes a way to pair data with the wrong stamps and give no error.
 
 ### 4.12 Package boundaries
 
-| Concern                                                       | Owner                                                                       | May import                                         | Must not                                                    |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
-| `Series.Clock`, `DataTypeCode`                                | `x/go/telem`, `x/ts`, `x/py`, `x/cpp`, from `schemas/x/telem.oracle`        | nothing of Synnax                                  | name a channel or a clock record                            |
-| Frame codec                                                   | the framer codec package and the three client codecs                        | `x/telem`, the key types of `distribution/channel` | read a channel record on decode; resolve anything per frame |
-| Declared type                                                 | the channel service                                                         | Gorp                                               | Cesium                                                      |
-| Key types and the key allocator (the counters and `Allocate`) | `core/pkg/distribution/channel`                                             | Gorp KV                                            | hold a service; make a record for a clock                   |
-| Clock choice: continuation, leases, pause moves               | Cesium (RFC 0121)                                                           | an injected lease of clock keys                    | Gorp, the framer                                            |
-| Time groups                                                   | each producer, at writer open                                               | its own config or compiled program                 | a stored config                                             |
-| The Arc grouping rule                                         | `arc/go/analyzer`                                                           | the Arc IR                                         | the runtimes                                                |
-| Setting `Clock` on a series                                   | the framer writer and iterator                                              | Cesium's public API                                | client readers                                              |
-| Type and clock per segment                                    | Cesium (RFC 0121)                                                           | `x/telem`                                          | channel names, Gorp                                         |
-| The `"time"` key                                              | client write APIs                                                           | the writer open response                           | the Core's channel lookup                                   |
-| Arrival stamps                                                | the framer writer                                                           | `x/telem`                                          | Cesium                                                      |
-| Join node                                                     | `arc/go/stl`                                                                | Arc runtime types                                  | the Core, channel records                                   |
-| Join policy and the primary                                   | the calculation service                                                     | `arc/go`                                           | Arc flows                                                   |
-| Widening of mixed types                                       | client series libraries                                                     | -                                                  | the Core                                                    |
-| Name proposers                                                | each integration, injected into the task service                            | channel and group services                         | load-time registration                                      |
-| Port to channel link                                          | the typed device (RFC 0081)                                                 | the channel key type                               | the task config                                             |
-| Device path resolver                                          | each integration, injected at the API layer                                 | its device package, channel paths                  | the channel service                                         |
-| Device name uniqueness                                        | the shared unique space of RFC 0119 §4.1, then the project path space check | Gorp                                               | a check across tables in a service                          |
-| The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last step of its chain           | Gorp, Cesium's `Keys`                              | outlive the data of its key; show in an API or search       |
+| Concern                                                       | Owner                                                                                             | May import                                         | Must not                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
+| `Series.Clock`, `DataTypeCode`                                | `x/go/telem`, `x/ts`, `x/py`, `x/cpp`, from `schemas/x/telem.oracle`                              | nothing of Synnax                                  | name a channel or a clock record                            |
+| Frame codec                                                   | the framer codec package and the three client codecs                                              | `x/telem`, the key types of `distribution/channel` | read a channel record on decode; resolve anything per frame |
+| Declared type                                                 | the channel service                                                                               | Gorp                                               | Cesium                                                      |
+| Key types and the key allocator (the counters and `Allocate`) | `core/pkg/distribution/channel`                                                                   | Gorp KV                                            | hold a service; make a record for a clock                   |
+| Clock choice: continuation, leases, pause moves               | Cesium (RFC 0121)                                                                                 | an injected lease of clock keys                    | Gorp, the framer                                            |
+| Time groups                                                   | each producer, at writer open                                                                     | its own config or compiled program                 | a stored config                                             |
+| The Arc grouping rule                                         | `arc/go/analyzer`                                                                                 | the Arc IR                                         | the runtimes                                                |
+| Setting `Clock` on a series                                   | the framer writer and iterator                                                                    | Cesium's public API                                | client readers                                              |
+| Type and clock per segment                                    | Cesium (RFC 0121)                                                                                 | `x/telem`                                          | channel names, Gorp                                         |
+| The `"time"` key                                              | client write APIs                                                                                 | the writer open response                           | the Core's channel lookup                                   |
+| Arrival stamps                                                | the framer writer                                                                                 | `x/telem`                                          | Cesium                                                      |
+| Join node                                                     | `arc/go/stl`                                                                                      | Arc runtime types                                  | the Core, channel records                                   |
+| Join policy and the primary                                   | the calculation service                                                                           | `arc/go`                                           | Arc flows                                                   |
+| Widening of mixed types                                       | client series libraries                                                                           | -                                                  | the Core                                                    |
+| Name proposers                                                | each integration, injected into the task service                                                  | channel and group services                         | load-time registration                                      |
+| Port to channel link                                          | the typed device (RFC 0081)                                                                       | the channel key type                               | the task config                                             |
+| Device path resolver                                          | each integration, injected at the API layer                                                       | its device package, channel paths                  | the channel service                                         |
+| Device name uniqueness                                        | a Gorp unique space over the typed device tables (RFC 0119 §4.1), extended to project path spaces | Gorp                                               | a check across tables in a service                          |
+| The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last step of its chain                                 | Gorp, Cesium's `Keys`                              | outlive the data of its key; show in an API or search       |
 
 One shallow package changes. `core/pkg/storage/ts`, which held only Cesium aliases, is
 gone, and callers import Cesium (`core/pkg/storage/layer.go:283`). Only the three calls
