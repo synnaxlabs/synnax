@@ -115,6 +115,9 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, done = nil, nil })
+	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db, stop = nil, nil }) })
 	start := func(ctx context.Context, suffix string) {
@@ -220,6 +223,9 @@ var _ = Describe("Pointer log breaker", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, closeDB = nil, nil, nil })
+	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db, closeDB = nil, nil, nil }) })
 	// open opens and runs a DB on fs. closeDB stops it once, checks that Run returned

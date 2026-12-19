@@ -40,6 +40,9 @@ var _ = Describe("Progressions on the pointer log", func() {
 		errs      []error
 		idx, data cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { mem, db, stop = nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		opts := []cesium.Option{

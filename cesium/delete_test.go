@@ -68,6 +68,9 @@ var _ = Describe("Delete", func() {
 				hold    *syncHold
 				closeDB func()
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, hold, closeDB = nil, nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				hold = &syncHold{
 					held:    make(chan struct{}),
@@ -1532,6 +1535,9 @@ var _ = Describe("Background removal", func() {
 		key  cesium.ChannelKey
 		errs chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fsys, db, errs = nil, nil, nil })
+	})
 	// reopen opens db on fsys. Each spec closes db itself to wait for its removals, so
 	// db does not run.
 	reopen := func(ctx SpecContext) {

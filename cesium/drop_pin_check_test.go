@@ -33,6 +33,9 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db = nil, nil })
+	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {

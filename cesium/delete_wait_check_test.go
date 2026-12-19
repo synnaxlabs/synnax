@@ -181,6 +181,9 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 		db      *cesium.DB
 		closeDB func()
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, hold, db, closeDB = nil, nil, nil, nil })
+	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(
 		func() { DeferCleanup(func() { fs, hold, db, closeDB = nil, nil, nil, nil }) },

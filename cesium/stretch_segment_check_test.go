@@ -29,6 +29,9 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		stop              func()
 		idx, narrow, wide cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	second := func(n telem.TimeStamp) telem.TimeStamp { return n * telem.SecondTS }

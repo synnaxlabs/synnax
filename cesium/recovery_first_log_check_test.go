@@ -31,6 +31,9 @@ var _ = Describe("Check: a root that lost log 1 or each head", func() {
 	const clock cesium.ChannelKey = 1
 	var fs xfs.FS
 	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
+	BeforeEach(func() {
 		fs = xfs.NewMem()
 		DeferCleanup(func() { fs = nil })
 	})
