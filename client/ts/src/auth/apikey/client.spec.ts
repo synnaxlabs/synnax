@@ -14,14 +14,6 @@ import { apiKey } from "@/auth/apikey";
 import { InvalidCredentialsError, InvalidTokenError } from "@/index";
 import { createTestAuthClient, createTestClient } from "@/testutil";
 
-// The Core and the client read separate clocks, so allow a second between them.
-const expectLifetime = (expires: TimeStamp, before: TimeStamp, lifetime: TimeSpan) => {
-  expect(expires.afterEq(before.add(lifetime).sub(TimeSpan.SECOND))).toBe(true);
-  expect(expires.beforeEq(TimeStamp.now().add(lifetime).add(TimeSpan.SECOND))).toBe(
-    true,
-  );
-};
-
 describe("apiKey", () => {
   describe("renewAt", () => {
     const created = TimeStamp.seconds(1_000_000);
@@ -125,12 +117,11 @@ describe("apiKey", () => {
 
     it("should create a key that ends after a lifetime", async () => {
       const owner = createTestClient().auth;
-      const before = TimeStamp.now();
       const { key } = await owner.apiKeys.create({
         name: "lifetime",
         expiry: { type: "lifetime", value: TimeSpan.days(90) },
       });
-      expectLifetime(key.expires, before, TimeSpan.days(90));
+      expect(key.expires.equals(key.created.add(TimeSpan.days(90)))).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 
@@ -151,12 +142,11 @@ describe("apiKey", () => {
 
     it("should take a lifetime or a time as the expiry", async () => {
       const owner = createTestClient().auth;
-      const before = TimeStamp.now();
       const { key: lived } = await owner.apiKeys.create({
         name: "lifetime",
         expiry: TimeSpan.days(30),
       });
-      expectLifetime(lived.expires, before, TimeSpan.days(30));
+      expect(lived.expires.equals(lived.created.add(TimeSpan.days(30)))).toBe(true);
       const expires = TimeStamp.now().add(TimeSpan.days(30));
       const { key: timed } = await owner.apiKeys.create({
         name: "at",

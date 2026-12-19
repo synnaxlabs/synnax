@@ -606,16 +606,15 @@ class TestAPIKeys:
         host, port, _, _ = login_info
         _, never = fresh_client.auth.api_keys.create("never")
         assert never.expires == sy.Timestamp.MAX
-        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
-        assert key.expires == expires
-        before = sy.Timestamp.now()
+        at = sy.Timestamp.now() + sy.TimeSpan.DAY
+        _, fixed = fresh_client.auth.api_keys.create("at", expiry=at)
+        assert fixed.expires == at
         _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
-        # The Core sets the expiry from its own clock, which on Windows can read behind
-        # the clock of the client.
-        tick = 16 * sy.TimeSpan.MILLISECOND
-        assert before + sy.TimeSpan.DAY - tick <= day.expires
-        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
+        assert day.expires == day.created + sy.TimeSpan.DAY
+        token, key = fresh_client.auth.api_keys.create(
+            "short", expiry=sy.TimeSpan.SECOND
+        )
+        assert key.expires == key.created + sy.TimeSpan.SECOND
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
@@ -627,7 +626,7 @@ class TestAPIKeys:
                     value=sy.Timestamp.now() - sy.TimeSpan.SECOND
                 ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
+        fresh_client.auth.api_keys.delete(never.key, fixed.key, day.key, key.key)
         keyed.close()
 
     def test_retrieve_max_lifetime_none(self, fresh_client: sy.Synnax) -> None:
@@ -659,8 +658,7 @@ class TestAPIKeys:
         new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.name == "rotated"
         assert new_key.subject == key.subject
-        kept = sy.TimeSpan(new_key.expires - new_key.created)
-        assert abs(kept - lifetime) < sy.TimeSpan.SECOND
+        assert new_key.expires == new_key.created + lifetime
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
         assert keyed.auth.session.key == session
