@@ -80,15 +80,3 @@ class TestWorkflowCheckouts:
             pytest.skip("the job checks out no scripts; another source provides them")
         checkout, first, step = found
         assert covers(checkout, first, step)
-
-
-class TestHITLNotify:
-    def test_should_post_even_when_the_check_for_an_earlier_post_fails(
-        self,
-    ) -> None:
-        """The checkout may fail, and then the check fails too."""
-        steps = yaml.safe_load((WORKFLOWS / "test.hitl.yaml").read_text())["jobs"][
-            "notify"
-        ]["steps"]
-        [post] = [s for s in steps if s.get("name") == "Post the failure to Slack"]
-        assert "!cancelled()" in conditions(post)
