@@ -2639,4 +2639,20 @@ TEST(PlaceTimesTest, KeepsTheTimeOfAGroupWithNoIndex) {
     EXPECT_EQ(out.times->at(0).group, 1);
     EXPECT_EQ(out.times->at(0).series.at<std::int64_t>(0), 6);
 }
+
+/// @brief it should put the time of a group under an index that it shares with an
+/// earlier group, when the frame holds only the time of the later group.
+TEST(PlaceTimesTest, PlacesASharedIndexFromTheGroupThatTheFrameHolds) {
+    const auto index_of = [](const std::uint32_t key) -> std::uint32_t {
+        return key == 1 || key == 3 ? 11 : 0;
+    };
+    const auto indexes = group_indexes({{1}, {3}}, index_of);
+    x::telem::Frame fr(1);
+    fr.emplace(3, x::telem::Series(3.5f));
+    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(8)));
+    const auto out = place_times(fr, indexes);
+    EXPECT_EQ(*out.channels, (std::vector<std::uint32_t>{3, 11}));
+    EXPECT_EQ(out.at<std::int64_t>(11, 0), 8);
+    EXPECT_TRUE(out.times == nullptr || out.times->empty());
+}
 }

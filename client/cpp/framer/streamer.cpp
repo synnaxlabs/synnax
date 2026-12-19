@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <mutex>
 #include <string>
 
 #include "client/cpp/framer/framer.h"
@@ -69,6 +70,7 @@ std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
     if (proto_err) return {x::telem::Frame(), this->decode_error(proto_err)};
     // The proto form carries the clocks that the stream did not name among its
     // channels, and from_proto already holds their time.
+    std::lock_guard lock(*this->channels_mu);
     const auto requested = [this](const channel::Key key) {
         return std::ranges::contains(this->cfg.channels, key);
     };
@@ -96,7 +98,10 @@ x::errors::Error Streamer::close() const {
 x::errors::Error Streamer::set_channels(const std::vector<channel::Key> &channels) {
     this->assert_open();
     if (const auto err = this->codec.update(channels)) return err;
-    this->cfg.channels = channels;
+    {
+        std::lock_guard lock(*this->channels_mu);
+        this->cfg.channels = channels;
+    }
     grpc::framer::StreamerRequest req;
     this->cfg.to_proto(req);
     return this->stream->send(req);

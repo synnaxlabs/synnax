@@ -400,8 +400,8 @@ TEST(AcquisitionPipeline, WritesFailedFrameToReopenedWriter) {
         EXPECT_EQ(written[i].at<uint64_t>(1, 0), i);
 }
 
-/// @brief a failed write may hold two independent clocks even when each adjacent
-/// frame holds only one. The reopened writer must get each sample and its stamp once.
+/// @brief it should give the reopened writer each sample and its stamp once, when a
+/// failed write holds two clocks and each frame next to it holds only one.
 TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {
     using x::telem::Frame;
     using x::telem::Series;
@@ -459,8 +459,8 @@ TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {
     EXPECT_DOUBLE_EQ(testutil::measured_rate(*factory->writes, 4), 4);
 }
 
-/// @brief a read that fails after filling one channel must go out in its own frame,
-/// and leave no series in the next frame, which belongs to another clock.
+/// @brief it should write a read that fails after it fills one channel in its own
+/// frame, and leave no series of it in the next frame, which has another clock.
 TEST(AcquisitionPipeline, WritesPartialReadApartFromAnotherClock) {
     using x::telem::Frame;
     using x::telem::Series;

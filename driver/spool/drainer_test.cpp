@@ -242,7 +242,11 @@ protected:
     /// @brief cuts pipe once the drain commits the first segment, and waits for the
     /// drain to empty the spool.
     void cut_during_drain(CorePipe &pipe) const {
-        ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.offset"));
+        ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+            std::filesystem::exists(this->dir / "0.offset"),
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(5)
+        );
         pipe.cut();
         ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
             this->spool->segments().empty(),

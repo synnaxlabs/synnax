@@ -351,6 +351,9 @@ private:
     bool closed = false;
 
     StreamerConfig cfg;
+    /// @brief guards cfg.channels, which set_channels replaces while read filters by
+    /// it.
+    std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
 
     /// @brief custom framing codec.
     Codec codec;

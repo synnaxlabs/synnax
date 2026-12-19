@@ -509,8 +509,8 @@ TEST(TestCommonReadTask, testGenerateIndexDataMultipleIndices) {
     }
 }
 
-/// @brief two tasks sharing a frame can sample at different rates. A task with
-/// several index channels writes the same stamps to each of them.
+/// @brief it should time each task that shares a frame at its own rate, and write the
+/// same stamps to each index channel of a task.
 TEST(TestSampleClock, TimesEachTaskAtItsOwnRate) {
     const auto slow_now = x::telem::SECOND * 3;
     const auto fast_now = x::telem::SECOND * 8;

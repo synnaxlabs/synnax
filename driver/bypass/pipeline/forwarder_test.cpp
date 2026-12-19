@@ -8503,10 +8503,38 @@ public:
 private:
     std::mutex mu;
     std::vector<Taken> taken_times;
+    std::vector<synnax::framer::WriterConfig> opened;
 
     class Writer final : public ::driver::pipeline::Writer {
         TimedCore &core;
         std::vector<std::vector<synnax::channel::Key>> groups;
+
+        /// @returns the times of the frame, and in the index form the series of the
+        /// index of each group that the frame holds a channel of.
+        [[nodiscard]] std::vector<x::telem::GroupTime>
+        times_of(const x::telem::Frame &fr) const {
+            std::vector<x::telem::GroupTime> times;
+            if (fr.times != nullptr)
+                for (const auto &t: *fr.times)
+                    times.push_back(
+                        {.group = t.group, .series = t.series.shallow_copy()}
+                    );
+            for (std::uint32_t g = 0; g < this->groups.size(); g++) {
+                const auto it = this->core.indexes.find(this->groups[g].front());
+                if (it == this->core.indexes.end() || !fr.contains(it->second) ||
+                    !std::ranges::any_of(this->groups[g], [&](const auto key) {
+                        return fr.contains(key);
+                    }))
+                    continue;
+                times.push_back(
+                    {.group = g,
+                     .series = x::telem::Series(
+                         x::telem::Timestamp(fr.at<std::int64_t>(it->second, 0))
+                     )}
+                );
+            }
+            return times;
+        }
 
     public:
         Writer(TimedCore &core, std::vector<std::vector<synnax::channel::Key>> groups):
@@ -8515,8 +8543,8 @@ private:
         x::errors::Error write(const x::telem::Frame &fr) override {
             if (this->core.down) return freighter::UNREACHABLE;
             std::lock_guard lock(this->core.mu);
-            if (fr.times == nullptr) return x::errors::NIL;
-            for (const auto &t: *fr.times) {
+            const auto times = this->times_of(fr);
+            for (const auto &t: times) {
                 if (t.group >= this->groups.size())
                     return x::errors::Error(x::errors::VALIDATION, "no time group");
                 if (std::ranges::find(this->groups[t.group], 1) !=
@@ -8524,7 +8552,7 @@ private:
                     t.series.at<std::int64_t>(0) < this->core.held.load())
                     return x::errors::Error(x::errors::VALIDATION, "held");
             }
-            for (const auto &t: *fr.times) {
+            for (const auto &t: times) {
                 Taken taken{.keys = {}, .time = t.series.at<std::int64_t>(0)};
                 for (const auto key: *fr.channels)
                     if (std::ranges::find(this->groups[t.group], key) !=
@@ -8554,6 +8582,9 @@ public:
     std::atomic<bool> down = true;
     /// @brief the time before which the Core refuses the time of channel 1.
     std::atomic<std::int64_t> held = 0;
+    /// @brief the index of each channel, which times its group in a frame with no
+    /// times.
+    std::unordered_map<std::uint32_t, std::uint32_t> indexes;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -8561,7 +8592,17 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         if (this->down) return {nullptr, freighter::UNREACHABLE};
+        {
+            std::lock_guard lock(this->mu);
+            this->opened.push_back(config);
+        }
         return {std::make_unique<Writer>(*this, config.time_groups), x::errors::NIL};
+    }
+
+    /// @returns the configs of the writers that opened, in order.
+    std::vector<synnax::framer::WriterConfig> configs() {
+        std::lock_guard lock(this->mu);
+        return this->opened;
     }
 
     /// @returns the times that the Core took, in order.
@@ -8997,6 +9038,74 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     EXPECT_EQ(forwarder.dropped().refused, 1);
     ASSERT_EQ(reads->size(), 1);
     EXPECT_EQ(reads->at(0), std::vector<std::uint32_t>{1});
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should replay each part of a refused frame with the index of its group
+/// among the keys and the time under that index, when two groups share the index.
+TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroupsThatShareAnIndex) {
+    const auto core = std::make_shared<TimedCore>();
+    const auto indexes = [] {
+        return std::unordered_map<std::uint32_t, std::uint32_t>{
+            {1, 11},
+            {2, 11},
+            {3, 11},
+        };
+    };
+    core->indexes = indexes();
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2, 3},
+         .subject = {.key = "task", .name = "task"},
+         .time_groups = {{1, 2}, {3}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(grouped_header({{1, 2}, {3}})),
+         .read_stored = [](const std::vector<std::uint32_t> &,
+                           x::telem::Timestamp,
+                           const std::shared_ptr<freighter::Canceler> &)
+             -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             return {std::nullopt, x::errors::NIL};
+         },
+         .channel_indexes = indexes}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto time = [&](const int i) {
+        return (base + x::telem::MILLISECOND * i).nanoseconds();
+    };
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(forwarder.write(
+            two_groups(static_cast<float>(i), base + x::telem::MILLISECOND * i)
+        ));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->held = time(2);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 5);
+    ASSERT_NIL(forwarder.close());
+    using Taken = TimedCore::Taken;
+    EXPECT_EQ(
+        core->taken(),
+        (std::vector<Taken>{
+            {.keys = {3}, .time = time(1)},
+            {.keys = {1, 2}, .time = time(2)},
+            {.keys = {3}, .time = time(2)},
+            {.keys = {1, 2}, .time = time(3)},
+            {.keys = {3}, .time = time(3)},
+        })
+    );
+    // The live writer writes times. Each replay and check opens with the index.
+    std::size_t replays = 0;
+    for (const auto &config: core->configs()) {
+        if (config.mode != synnax::framer::PersistOnly) continue;
+        replays++;
+        EXPECT_TRUE(std::ranges::contains(config.channels, 11)) << config.subject.key;
+        EXPECT_EQ(
+            config.time_groups,
+            (std::vector<std::vector<synnax::channel::Key>>{{1, 2}, {3}})
+        ) << config.subject.key;
+    }
+    EXPECT_GT(replays, 0);
     ASSERT_TRUE(this->spool->segments().empty());
 }
 }
