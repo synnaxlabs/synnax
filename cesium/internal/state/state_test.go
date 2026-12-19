@@ -203,6 +203,7 @@ var _ = Describe("Segment", func() {
 			"Length",
 			"TailCRC",
 			"Pointers",
+			"Part",
 			"Kept",
 		}))
 	})

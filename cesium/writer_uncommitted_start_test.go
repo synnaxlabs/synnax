@@ -25,6 +25,9 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		db     *cesium.DB
 		idx, d cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	setupOn := func(ctx SpecContext, fsys fs.FS, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fsys, opts...)

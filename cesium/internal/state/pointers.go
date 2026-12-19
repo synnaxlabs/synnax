@@ -73,12 +73,9 @@ func (l Pointers) All() iter.Seq2[int, Pointer] {
 	}
 }
 
-// slice returns the pointers of l in a new slice, or nil when l holds none.
-func (l Pointers) slice() []Pointer {
-	if !l.some {
-		return nil
-	}
-	return append(append(make([]Pointer, 0, len(l.head)+1), l.head...), l.last)
+func (l Pointers) equal(other Pointers) bool {
+	return l.some == other.some && l.last == other.last &&
+		slices.Equal(l.head, other.head)
 }
 
 // extend returns l with p in place of its last pointer, which l must hold.

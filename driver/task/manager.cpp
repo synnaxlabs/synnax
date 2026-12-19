@@ -18,6 +18,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/log/log.h"
 
@@ -50,6 +51,45 @@ synnax::task::Status cancelled_start_status(
     status.details.config_hash = config_hash;
     return status;
 }
+}
+
+Manager::Manager(
+    synnax::rack::Rack rack,
+    const std::shared_ptr<synnax::Synnax> &client,
+    std::unique_ptr<Factory> factory,
+    std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
+    const ManagerConfig &cfg,
+    const bypass::OutageConfig &outage,
+    std::shared_ptr<spool::Spool> spool,
+    spool::Header segment_header,
+    std::shared_ptr<bypass::Clocks> clocks
+):
+    rack(std::move(rack)),
+    control_states(std::make_shared<control::States>()),
+    statuses(std::make_shared<StatusCache>(client->statuses)),
+    device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
+    ctx(std::make_shared<SynnaxContext>(
+        client,
+        this->statuses,
+        this->device_statuses,
+        std::move(outbox),
+        std::make_shared<bypass::Bus>(std::move(clocks)),
+        this->control_states,
+        this->rack.key,
+        outage,
+        cfg.core_warning_delay,
+        std::move(spool),
+        std::move(segment_header)
+    )),
+    factory(std::move(factory)),
+    op_timeout(cfg.op_timeout),
+    poll_interval(cfg.poll_interval),
+    shutdown_timeout(cfg.shutdown_timeout),
+    worker_count(cfg.worker_count) {
+    // The bus forwards nothing until the first read of the control state. The
+    // mirror then stays in force through outages and runs.
+    this->control_states->close();
+    this->ctx->set_rack_name(this->rack.name);
 }
 
 x::errors::Error Manager::open_streamer() {

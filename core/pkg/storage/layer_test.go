@@ -272,6 +272,19 @@ var _ = Describe("storage", func() {
 			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
 		})
 
+	It("Should refuse a negative part size", func(ctx SpecContext) {
+		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              xfs.NewMem(),
+			PointerLogEnabled: new(true),
+			PartSize:          -1,
+		})).Error().To(MatchError(
+			ContainSubstring("part_size: must be greater than or equal to 0"),
+		))
+	})
+
 	Describe("Clock keys", func() {
 		// open opens a writer of a group with no index in a layer of cfg, and returns
 		// the clocks of the writer.
