@@ -181,6 +181,14 @@ type DB struct {
 		// deleting holds the keys of the pointer log layout whose delete Run has not
 		// finished.
 		deleting set.Set[ChannelKey]
+		// removeFailed holds the failed removal of each deleted key until a later
+		// delete of the key asks for its removal again.
+		removeFailed map[ChannelKey]error
+		// removed closes, and a new one replaces it, when a removal ends or fails and
+		// when Run returns, so that WaitRemoved looks again.
+		removed chan struct{}
+		// runEnded is true once the engine stopped, after which no removal runs.
+		runEnded bool
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -310,10 +318,21 @@ func (db *DB) Run(ctx context.Context) error {
 	)
 	defer cancel()
 	if db.engine != nil {
-		return db.engine.run(ctx, db.removeDeleted)
+		return db.runEngine(ctx)
 	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// runEngine runs the engine of the pointer log layout until ctx ends, and then wakes
+// each WaitRemoved, as no removal follows.
+func (db *DB) runEngine(ctx context.Context) error {
+	err := db.engine.run(ctx, db.removeDeleted)
+	db.mu.Lock()
+	db.mu.runEnded = true
+	db.signalRemoved()
+	db.mu.Unlock()
+	return err
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
@@ -360,7 +379,7 @@ func (db *DB) Close(ctx context.Context) error {
 		// done context, which stops them in order.
 		done, cancel := context.WithCancel(ctx)
 		cancel()
-		return db.engine.run(done, db.removeDeleted)
+		return db.runEngine(done)
 	}
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. closeChannels then finds no removal running, so each release
