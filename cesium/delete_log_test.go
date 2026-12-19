@@ -678,6 +678,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
+					nil,
 					span(5, 8),
 				)).To(matchHeld(data, span(5, 8)))
 				MustSucceed2(w.Commit(ctx, nil))
@@ -711,7 +712,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		It("Should store the write after a delete of its time that ended before it",
 			func(ctx SpecContext) {
 				write(ctx, 5, 6, 7)
-				Expect(db.DeleteTimeRange(ctx, keys, span(5, 8))).To(Succeed())
+				Expect(db.DeleteTimeRange(ctx, keys, nil, span(5, 8))).To(Succeed())
 				Expect(values(ctx, data)).To(BeEmpty())
 				w := open(ctx, 10)
 				MustSucceed2(w.Write(ctx, frame(5, 6, 7), nil))
