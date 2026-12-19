@@ -13,6 +13,8 @@
 # at that commit.
 
 name: Check - Review queue
+# Relay - Queue finds the run of a merge group commit by this name.
+run-name: Review gate ${{ inputs.sha }}
 
 on:
   workflow_dispatch:

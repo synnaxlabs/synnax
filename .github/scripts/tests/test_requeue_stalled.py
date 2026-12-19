@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 import requeue_stalled
-from requeue_stalled import Lost, requeue, rerun_relay, stalled, sweep, ungated
+from requeue_stalled import Lost, requeue, rerun_gates, stalled, sweep, ungated
 
 REPO = "synnaxlabs/synnax"
 # The merge group of #9065 on 2026-12-02: seven apps added suites at 17:06 and GitHub
@@ -209,8 +209,9 @@ def test_requeue_adds_after_a_failed_dequeue_that_landed() -> None:
 
 # Relay run 50419271026 of #12576: its checkout timed out, so the Review gate never
 # ran.
-def relay(
+def run(
     *,
+    id: int = 50419271026,
     status: str = "completed",
     conclusion: str | None = "failure",
     attempt: int = 1,
@@ -218,18 +219,26 @@ def relay(
 ) -> str:
     return json.dumps(
         {
-            "id": 50419271026,
+            "id": id,
             "status": status,
             "conclusion": conclusion,
             "run_attempt": attempt,
+            "created_at": "2026-12-02T17:10:00Z",
             "updated_at": updated,
-            "html_url": "https://github.com/synnaxlabs/synnax/actions/runs/50419271026",
+            "html_url": f"https://github.com/{REPO}/actions/runs/{id}",
         }
     )
 
 
+GATE_ID = 50419300000
+PASSED = run(conclusion="success")
 GATED = entry(1, 9066, actions=3, gate="SUCCESS")
 UNGATED = entry(2, 12576, actions=3)
+LATER = entry(3, 9000, actions=3)
+
+
+def rerun_of(id: int, how: str = "rerun-failed-jobs") -> tuple[str, ...]:
+    return (f"repos/{REPO}/actions/runs/{id}/{how}", "-X", "POST")
 
 
 def test_ungated_finds_groups_with_no_review_gate() -> None:
@@ -240,83 +249,122 @@ def test_ungated_counts_a_pending_review_gate() -> None:
     assert ungated([entry(1, 9066, gate="PENDING")]) == []
 
 
-def test_rerun_relay_reruns_a_failed_relay() -> None:
-    read = Api(relay())
+def test_rerun_gates_reruns_a_failed_relay() -> None:
+    read = Api(run())
     rerun = Api("")
-    result = rerun_relay(read, rerun, REPO, [GATED, UNGATED], NOW)
-    assert result == (
-        "Reran the failed relay of #12576. "
-        "https://github.com/synnaxlabs/synnax/actions/runs/50419271026",
-        False,
-    )
+    lines = rerun_gates(read, rerun, REPO, [GATED, UNGATED], NOW)
+    assert lines == [
+        (
+            "Reran the relay of #12576. "
+            f"https://github.com/{REPO}/actions/runs/50419271026",
+            False,
+        )
+    ]
     assert read.calls[0][0] == (
         f"repos/{REPO}/actions/workflows/relay.merge-group.yaml/runs"
         f"?head_sha={2:040x}&event=merge_group&per_page=1"
     )
-    assert rerun.calls == [
-        (f"repos/{REPO}/actions/runs/50419271026/rerun-failed-jobs", "-X", "POST")
-    ]
+    assert rerun.calls == [rerun_of(50419271026)]
 
 
-def test_rerun_relay_reruns_a_timed_out_relay() -> None:
+def test_rerun_gates_reruns_a_timed_out_relay() -> None:
     rerun = Api("")
-    assert rerun_relay(Api(relay(conclusion="timed_out")), rerun, REPO, [UNGATED], NOW)
-    assert len(rerun.calls) == 1
+    assert rerun_gates(Api(run(conclusion="timed_out")), rerun, REPO, [UNGATED], NOW)
+    assert rerun.calls == [rerun_of(50419271026)]
 
 
-def test_rerun_relay_skips_a_relay_that_passed_or_runs() -> None:
-    running = relay(status="in_progress", conclusion=None)
-    read = Api(relay(conclusion="success"), running)
+def test_rerun_gates_reruns_the_failed_gate_run_of_a_relay_that_passed() -> None:
+    read = Api(PASSED, run(id=GATE_ID))
+    rerun = Api("")
+    lines = rerun_gates(read, rerun, REPO, [UNGATED], NOW)
+    assert lines[0][0].startswith("Reran the Review gate run of #12576")
+    assert read.calls[1] == (
+        f"repos/{REPO}/actions/workflows/check.review.queue.yaml/runs"
+        "?event=workflow_dispatch&created=%3E%3D2026-12-02T17:10:00Z&per_page=100",
+        "--jq",
+        f'[.workflow_runs[] | select(.display_title == "Review gate {2:040x}")][0]',
+    )
+    assert rerun.calls == [rerun_of(GATE_ID)]
+
+
+def test_rerun_gates_reruns_a_passed_relay_whose_gate_run_is_missing() -> None:
+    rerun = Api("")
+    lines = rerun_gates(Api(PASSED, "null"), rerun, REPO, [UNGATED], NOW)
+    assert lines[0][0].startswith("Reran the relay of #12576")
+    assert rerun.calls == [rerun_of(50419271026, "rerun")]
+
+
+def test_rerun_gates_waits_for_a_late_gate_run() -> None:
+    recent = run(conclusion="success", updated="2026-12-02T17:24:00Z")
     rerun = Api()
-    later = entry(3, 9000, actions=3)
-    assert rerun_relay(read, rerun, REPO, [UNGATED, later], NOW) is None
+    assert rerun_gates(Api(recent, "null"), rerun, REPO, [UNGATED], NOW) == []
     assert rerun.calls == []
 
 
-def test_rerun_relay_skips_a_group_with_no_relay_run() -> None:
+def test_rerun_gates_skips_a_gate_run_that_runs_or_passed() -> None:
+    running = run(id=GATE_ID, status="in_progress", conclusion=None)
+    passed = run(id=GATE_ID, conclusion="success")
+    read = Api(PASSED, running, PASSED, passed)
     rerun = Api()
-    assert rerun_relay(Api("null"), rerun, REPO, [UNGATED], NOW) is None
+    assert rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW) == []
     assert rerun.calls == []
 
 
-def test_rerun_relay_asks_a_person_after_the_last_attempt() -> None:
+def test_rerun_gates_skips_a_relay_that_runs_or_has_no_run() -> None:
+    read = Api(run(status="in_progress", conclusion=None), "null")
     rerun = Api()
-    result = rerun_relay(Api(relay(attempt=3)), rerun, REPO, [UNGATED], NOW)
-    assert result is not None
-    assert result[0].startswith("The relay of #12576 failed 3 times")
-    assert result[1] is True
+    assert rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW) == []
     assert rerun.calls == []
 
 
-def test_rerun_relay_asks_only_while_the_last_failure_is_recent() -> None:
-    old = relay(attempt=3, updated="2026-12-02T17:00:00Z")
-    assert rerun_relay(Api(old), Api(), REPO, [UNGATED], NOW) is None
+def test_rerun_gates_asks_a_person_after_the_last_attempt() -> None:
+    rerun = Api()
+    lines = rerun_gates(Api(run(attempt=3)), rerun, REPO, [UNGATED], NOW)
+    assert len(lines) == 1
+    assert lines[0][0].startswith("The relay of #12576 ran 3 times")
+    assert lines[0][1] is True
+    assert rerun.calls == []
+
+
+def test_rerun_gates_asks_on_one_sweep_only() -> None:
+    # Relay - Queue runs every 10 minutes, so the sweep 10 minutes later is quiet.
+    old = run(attempt=3, updated="2026-12-02T17:17:00Z")
+    assert rerun_gates(Api(old), Api(), REPO, [UNGATED], NOW) == []
+
+
+def test_rerun_gates_keeps_going_after_a_last_attempt() -> None:
+    read = Api(run(attempt=3), run(id=7))
+    rerun = Api("")
+    lines = rerun_gates(read, rerun, REPO, [UNGATED, LATER], NOW)
+    assert [act for _, act in lines] == [True, False]
+    assert lines[1][0].startswith("Reran the relay of #9000")
+    assert rerun.calls == [rerun_of(7)]
 
 
 def test_sweep_reads_once_and_writes_nothing_when_no_group_stalled() -> None:
     read = Api(queue(STARTED))
     write = Api()
-    assert sweep(read, write, Api(), REPO, NOW) is None
+    assert sweep(read, write, Api(), REPO, NOW) == []
     assert len(read.calls) == 1
     assert write.calls == []
 
 
 def test_sweep_requeues_the_stalled_group() -> None:
-    read = Api(queue(STARTED, entry(2, 8476)))
+    read = Api(queue(STARTED, entry(2, 8476)), "null")
     write = Api("{}", "{}")
-    result = sweep(read, write, Api(), REPO, NOW, no_sleep)
-    assert result is not None
-    assert result[0].startswith("Requeued #8476")
-    assert result[1] is True
+    lines = sweep(read, write, Api(), REPO, NOW, no_sleep)
+    assert len(lines) == 1
+    assert lines[0][0].startswith("Requeued #8476")
+    assert lines[0][1] is True
     assert "owner=synnaxlabs" in read.calls[0]
 
 
-def test_sweep_reruns_a_failed_relay_when_no_group_stalled() -> None:
-    read = Api(queue(GATED, UNGATED), relay())
+def test_sweep_requeues_and_reruns_in_one_pass() -> None:
+    read = Api(queue(GATED, entry(2, 8476), entry(3, 12576, actions=3)), "null", run())
+    write = Api("{}", "{}")
     rerun = Api("")
-    result = sweep(read, Api(), rerun, REPO, NOW)
-    assert result is not None
-    assert result[0].startswith("Reran the failed relay of #12576")
+    lines = sweep(read, write, rerun, REPO, NOW, no_sleep)
+    assert [line[:12] for line, _ in lines] == ["Requeued #84", "Reran the re"]
     assert len(rerun.calls) == 1
 
 
@@ -325,7 +373,7 @@ def test_main_prints_a_rerun_only_to_stderr(
 ) -> None:
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setenv("RERUN_TOKEN", "token")
-    monkeypatch.setattr(requeue_stalled, "sweep", lambda *_: ("Reran", False))
+    monkeypatch.setattr(requeue_stalled, "sweep", lambda *_: [("Reran", False)])
     requeue_stalled.main()
     out = capsys.readouterr()
     assert out.out == ""
