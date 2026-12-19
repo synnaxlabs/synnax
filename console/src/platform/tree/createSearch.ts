@@ -9,7 +9,7 @@
 
 import { resource } from "@synnaxlabs/client";
 import type { Tree as Base } from "@synnaxlabs/lyra/tree";
-import { unique } from "@synnaxlabs/x";
+import { compare, unique } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -53,9 +53,7 @@ const foldersFirst = (
   const sorted =
     names == null
       ? nodes
-      : nodes.toSorted((a, b) =>
-          (names.get(a.key) ?? "").localeCompare(names.get(b.key) ?? ""),
-        );
+      : nodes.toSorted(compare.by(({ key }) => names.get(key) ?? ""));
   return [...sorted.filter(isFolder), ...sorted.filter((node) => !isFolder(node))].map(
     (node) =>
       node.children == null
