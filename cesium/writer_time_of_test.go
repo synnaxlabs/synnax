@@ -206,6 +206,25 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(reports).ToNot(Receive())
 	})
 
+	It("Should return the error of a part of the source that it cannot read",
+		func(ctx SpecContext) {
+			bad := &unreadFS{FS: xfs.NewMem()}
+			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			openDB(ctx, bad, cesium.WithClock(now), cesium.WithPartSize(1))
+			writeSource(ctx, 10, 11, 12)
+			switchTwice(now, bad)
+			Expect(bad.Exists(partFile)).To(BeTrue())
+			bad.fail(partFile)
+			Expect(db.OpenWriter(ctx, timeOf(11, a))).Error().To(SatisfyAll(
+				MatchError(cesium.ErrPartReadFailed),
+				Not(MatchError(validate.ErrValidation)),
+			))
+			bad.fail("")
+			Expect(
+				MustSucceed(db.OpenWriter(ctx, timeOf(11, a))).Close(ctx),
+			).To(Succeed())
+		})
+
 	DescribeTable("Should follow the source to each clock that it moves to, split "+
 		"the commit there, and keep the clock of start in Clocks", func(
 		ctx SpecContext,
