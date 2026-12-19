@@ -618,6 +618,50 @@ var _ = Describe("Handoff", func() {
 				}
 			})
 
+		DescribeTable("Should place the samples of the next writer after the last "+
+			"sample of the moved channel, or at its start when that is later",
+			func(ctx SpecContext, start, at telem.TimeStamp) {
+				holder := MustSucceed(db.OpenWriter(ctx, config(clock)))
+				mustWrite(ctx, holder, telem.UnaryFrame(
+					clock,
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16),
+				))
+				MustSucceed2(holder.Commit(ctx, nil))
+				Expect(holder.Sync(ctx)).To(Succeed())
+				first := openData(ctx, 10*telem.SecondTS, data)
+				mustWrite(ctx, first, telem.UnaryFrame(
+					data,
+					telem.NewSeriesV[int64](1, 2, 3),
+				))
+				w := openData(ctx, start, data)
+				Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
+				Expect(first.Close(ctx)).To(Succeed())
+				mustWrite(ctx, w, telem.UnaryFrame(data, telem.NewSeriesV[int64](7)))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(holder.Close(ctx)).To(Succeed())
+				read := func(tr telem.TimeRange) []telem.Series {
+					return MustSucceed(db.Read(ctx, tr, data)).Get(data).Series
+				}
+				Expect(read((10 * telem.SecondTS).Range(at))).
+					To(HaveExactElements(MatchSeriesDataV[int64](1, 2, 3)))
+				Expect(read(at.SpanRange(1))).
+					To(HaveExactElements(MatchSeriesDataV[int64](7)))
+				Expect(stored(ctx, data)).To(Equal(int64(4)))
+			},
+			Entry("at the start of the first", 10*telem.SecondTS, 13*telem.SecondTS),
+			Entry(
+				"inside the samples of the first",
+				11*telem.SecondTS,
+				13*telem.SecondTS,
+			),
+			Entry(
+				"after the samples of the first",
+				15*telem.SecondTS,
+				15*telem.SecondTS,
+			),
+		)
+
 		It("Should give the clock to a writer of data that asks for it, after the "+
 			"samples that it wrote against the stored stamps", func(ctx SpecContext) {
 			holder := committedFirst(ctx, clock)
