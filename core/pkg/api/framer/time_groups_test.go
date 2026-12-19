@@ -479,9 +479,8 @@ var _ = Describe("Writer time groups", func() {
 			Expect(stored(ctx, b)).To(BeEmpty())
 			Expect(stored(ctx, i2)).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 		},
-			Entry("the index alone", false),
-			Entry("the index and data", true),
-			SpecTimeout(30*time.Second),
+			Entry("the index alone", false, SpecTimeout(30*time.Second)),
+			Entry("the index and data", true, SpecTimeout(30*time.Second)),
 		)
 
 		It("Should store a time_of write ahead of the source once the source "+
