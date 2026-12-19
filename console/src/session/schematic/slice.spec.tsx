@@ -573,8 +573,8 @@ describe("persistence", () => {
     expect(persist({}).copied).toBeNull();
   });
 
-  it("should clear the recent symbols", () => {
-    expect(persist({}).recentSymbols).toEqual([]);
+  it("should keep the recent symbols", () => {
+    expect(persist({}).recentSymbols).toEqual(["tank", "ball_valve"]);
   });
 });
 

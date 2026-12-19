@@ -376,7 +376,7 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
     });
 
   return (
-    <Select.Item
+    <List.Item
       className={CSS.BE("schematic-symbols", "button")}
       align="center"
       gap="tiny"
@@ -403,7 +403,7 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
         lineClamp={2}
         onChange={canRename ? handleRename : undefined}
       />
-    </Select.Item>
+    </List.Item>
   );
 };
 
@@ -645,10 +645,10 @@ const isListed = (key: string): boolean =>
   STATIC_KEYS.has(key) || z.validate(schematic.symbol.keyZ, key);
 
 /**
- * useRecent returns the symbols placed this session, newest first, then the symbols
- * that the schematic already holds, last placed first.
+ * useRecentKeys returns the symbols placed last, newest first, then the symbols that
+ * the schematic already holds, last placed first.
  */
-const useRecent = (): string[] => {
+const useRecentKeys = (): string[] => {
   const session = Session.Schematic.useSelectRecentSymbols();
   const configs = Schematic.useAllConfigs();
   const placed: string[] = [];
@@ -665,6 +665,28 @@ const useRecent = (): string[] => {
   return [...new Set([...session, ...placed])].filter(isListed).slice(0, MAX_RECENT);
 };
 
+type RecentSymbols = List.FrameProps<string, StaticItem | schematic.symbol.Symbol>;
+
+/**
+ * useRecentSymbols returns the recent symbols that exist, as list data. It reads the
+ * custom ones by key, so a deleted symbol drops out of the list and its count.
+ */
+const useRecentSymbols = (): RecentSymbols => {
+  const keys = useRecentKeys();
+  const custom = keys.filter((k) => z.validate(schematic.symbol.keyZ, k));
+  const remote = Schematic.Symbol.useList({
+    query: custom.length === 0 ? null : { key: custom },
+    eager: true,
+  });
+  const staticData = List.useStaticData<string, StaticItem>({ data: STATIC_ITEMS });
+  const { data, getItem, subscribe } = List.useCombinedData<
+    string,
+    StaticItem | schematic.symbol.Symbol
+  >({ first: staticData, second: remote });
+  const listed = new Set(data);
+  return { data: keys.filter((k) => listed.has(k)), getItem, subscribe };
+};
+
 const BUTTON_SELECTOR = `.${CSS.BE("schematic-symbols", "button")}`;
 
 // A list item carries its key as its id, so one handler on the tab sees every use.
@@ -675,27 +697,19 @@ const symbolOf = (target: EventTarget): string | undefined => {
 };
 
 interface RecentSymbolListProps {
-  keys: string[];
+  symbols: RecentSymbols;
   onSelectGroup: (group: group.Key) => void;
 }
 
 /** RecentSymbolList lists the given symbols, built-in or custom, in the given order. */
 const RecentSymbolList = ({
-  keys,
+  symbols: { data, getItem, subscribe },
   onSelectGroup,
 }: RecentSymbolListProps): ReactElement => {
-  const remote = Schematic.Symbol.useList({ eager: true });
-  const staticData = List.useStaticData<string, StaticItem>({ data: STATIC_ITEMS });
-  const { data, getItem, subscribe } = List.useCombinedData<
-    string,
-    StaticItem | schematic.symbol.Symbol
-  >({ first: staticData, second: remote });
-  const listed = new Set(data);
-  const recent = keys.filter((k) => listed.has(k));
   const menuProps = Menu.useContextMenu();
   return (
     <List.Frame<string, StaticItem | schematic.symbol.Symbol>
-      data={recent}
+      data={data}
       getItem={getItem}
       subscribe={subscribe}
     >
@@ -900,7 +914,7 @@ export const Symbols = ({
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
   const set = Session.Schematic.useSelectSymbolSet({ key });
   const customResult = Group.useResultList(Schematic.Symbol.GROUP_QUERY);
-  const recent = useRecent();
+  const recent = useRecentSymbols();
   const [recentOpen, setRecentOpen] = useState(false);
   const menuProps = Menu.useContextMenu();
   const createGroup = useCreateGroup();
@@ -946,7 +960,7 @@ export const Symbols = ({
       />
     );
   else if (recentOpen)
-    list = <RecentSymbolList keys={recent} onSelectGroup={handleSelect} />;
+    list = <RecentSymbolList symbols={recent} onSelectGroup={handleSelect} />;
   else if (z.validate(group.keyZ, shown))
     list = <RemoteSymbolList key={shown} groupKey={shown} />;
   else
@@ -979,7 +993,7 @@ export const Symbols = ({
                   itemKey={RECENT_KEY}
                   name="Recent"
                   icon={<Icon.Time />}
-                  count={recent.length}
+                  count={recent.data.length}
                 />
                 {groups.map(({ key: itemKey, name, Icon: GroupIcon, symbols }) => (
                   <GroupItem

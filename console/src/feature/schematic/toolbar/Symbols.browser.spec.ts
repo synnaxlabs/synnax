@@ -142,6 +142,23 @@ describe("Schematic toolbar Symbols", () => {
     });
   });
 
+  it("should list a recent custom symbol that sorts past the first page", async () => {
+    const name = uniqueName("zz_recent_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    // The symbols list by name, so these fill the first page ahead of the recent one.
+    const fillers = await client.schematics.symbols.create({
+      symbols: Array.from({ length: 60 }, () => createSymbolPayload(uniqueName("aa"))),
+    });
+    onTestFinished(
+      async () => await client.schematics.symbols.delete(fillers.map((s) => s.key)),
+    );
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    fireEvent.click(await screen.findByText(name));
+    fireEvent.click(screen.getByText("Recent"));
+    expect(await screen.findByText(name)).toBeDefined();
+  });
+
   it("lists a symbol group past the first page of groups", async () => {
     const keys: group.Key[] = [];
     onTestFinished(async () => await client.groups.delete(keys));
@@ -327,6 +344,22 @@ describe("Schematic toolbar Symbols", () => {
         label: { label: name },
       });
     });
+  });
+
+  it("should stay on the symbols tab after a click adds a custom symbol", async () => {
+    const name = uniqueName("custom_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    const { key, store } = await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    fireEvent.click(await screen.findByText(name));
+    await waitFor(async () =>
+      expect((await client.schematics.retrieve(key)).nodes).toHaveLength(1),
+    );
+    expect(
+      documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar
+        .selectedTab,
+    ).toBe("symbols");
+    expect(screen.getByText(name)).toBeDefined();
   });
 
   it("should open the symbol editor from a group's New symbol cell", async () => {

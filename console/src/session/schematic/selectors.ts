@@ -72,7 +72,7 @@ export const useSelectCopied = (): schematic.ElementConfig | null =>
 const selectRecentSymbols = (state: StoreState): string[] =>
   selectSliceState(state).recentSymbols;
 
-/** @returns the symbols placed last this session, in any schematic, newest first. */
+/** @returns the symbols placed last, in any schematic, newest first. */
 export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
 
 /**

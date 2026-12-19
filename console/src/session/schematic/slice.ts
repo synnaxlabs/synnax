@@ -132,7 +132,7 @@ export const sliceStateZ = z.preprocess(
     windows: z.record(z.string(), windowStateZ).default({}),
     /** The config of the element whose properties were copied last, for a paste. */
     copied: schematic.elementConfigZ.nullable().default(null),
-    /** The symbols placed last this session, in any schematic, newest first. */
+    /** The symbols placed last, in any schematic, newest first. */
     recentSymbols: z.string().array().default([]),
   }),
 );
@@ -417,11 +417,10 @@ const purgeState = (state: State): State => {
   return state;
 };
 
-// Copied properties and the recent symbols last for this session only.
+// Copied properties wait for a paste in this session only.
 const purgeSliceState = <S extends StoreState>(state: S): S => {
   Window.purgeDocuments(state[SLICE_NAME], purgeState);
   state[SLICE_NAME].copied = null;
-  state[SLICE_NAME].recentSymbols = [];
   return state;
 };
 
