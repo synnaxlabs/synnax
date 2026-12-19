@@ -7,10 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { auth } from "@synnaxlabs/client";
+import {
+  type auth,
+  AuthError,
+  connection,
+  SessionEndedError,
+} from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam.
@@ -21,10 +27,19 @@ vi.mock("@/platform/core/detectConnection", () => ({
 import { Auth } from "@/feature/auth";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
-import { createSessionConsoleWrapper } from "@/testutil";
+import { createSessionConsoleWrapper, renderWithStatus } from "@/testutil";
 
 // A dead port: only the methods request is answered, by the stub below.
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
+
+const ENDED = "Your session ended. Log in again.";
+// as long as the longest note the Console writes: why the CNSA 2.0 proxy did not start
+const LONGEST_NOTE =
+  "The Console's CNSA 2.0 proxy did not start. The CA file " +
+  "/home/operator/.config/synnax/certificates/ca-bundle.pem, which " +
+  "SYNNAX_CLIENT_CA_CERT names, does not exist. Restart the Console after you fix it.";
+const TWO_LINE_NOTE = "This user already has a password. Log in with it instead.";
+const CARD_HEIGHT = 700;
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   provider: `idp-${i}`,
@@ -51,6 +66,22 @@ const scrollParent = (el: HTMLElement): HTMLElement => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
     if (getComputedStyle(p).overflowY === "auto") return p;
   throw new Error("no scrolling ancestor");
+};
+
+const formOf = (el: HTMLElement): HTMLElement => {
+  const form = el.closest<HTMLElement>(".console-login__form");
+  assert(form != null);
+  return form;
+};
+
+// Headless Chromium hides scrollbars, so this reads whether one would show.
+const scrolls = (el: HTMLElement): boolean =>
+  getComputedStyle(el).overflowY !== "hidden" && el.scrollHeight > el.clientHeight;
+
+const cardHeight = (): number => {
+  const card = document.querySelector(".console-shell__card");
+  assert(card != null);
+  return card.getBoundingClientRect().height;
 };
 
 const buttonOf = (text: string): HTMLElement => {
@@ -101,13 +132,96 @@ describe("auth/Login", () => {
     await screen.findByText("Log in with idp-9");
     const last = buttonOf("Log in with idp-9");
     const list = scrollParent(last);
-    const card = scrollParent(list);
-    // the card grows to fit the form and the window, over a short transition
-    await vi.waitFor(() => expect(card.scrollHeight).toBe(card.clientHeight));
+    const form = scrollParent(list);
+    // three whole buttons and the rest of the login fit the card with no scroll
+    await vi.waitFor(() => expect(form.scrollHeight).toBe(form.clientHeight));
     const bottom = (el: HTMLElement): number => el.getBoundingClientRect().bottom;
     list.scrollTop = 0;
     expect(bottom(buttonOf("Log in with idp-2"))).toBeCloseTo(bottom(list), 0);
     list.scrollTop = list.scrollHeight;
     expect(bottom(last)).toBeCloseTo(bottom(list), 0);
+  });
+
+  describe("with the note of an ended session", () => {
+    const rejected = (error: Error): connection.Status => ({
+      ...connection.DEFAULT_STATUS,
+      variant: "error",
+      details: { ...connection.DEFAULT_STATUS.details, reason: "auth", error },
+    });
+
+    const renderEnded = async (providers: auth.OIDCLogin[] = []) => {
+      serveProviders(providers);
+      const { setStatus } = await renderWithStatus(
+        <Auth.ConnectionGuard>
+          <span>workspace</span>
+        </Auth.ConnectionGuard>,
+        {
+          client: createTestClient(),
+          status: rejected(new SessionEndedError("session ended")),
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: {
+              ...Session.Core.ZERO_SLICE_STATE,
+              cores: { [CORE.key]: CORE },
+              order: [CORE.key],
+              selected: CORE.key,
+            },
+          },
+        },
+      );
+      const form = formOf(await screen.findByText(ENDED));
+      const showNote = async (message: string): Promise<void> => {
+        setStatus(rejected(new AuthError(message)));
+        await screen.findByText(message);
+      };
+      return { form, showNote };
+    };
+
+    it("should give the card one height in every state", async () => {
+      await page.viewport(1280, 800);
+      const { showNote } = await renderEnded(PROVIDERS.slice(0, 2));
+      await screen.findByText("Log in with idp-1");
+      const heights = [cardHeight()];
+      await showNote(LONGEST_NOTE);
+      heights.push(cardHeight());
+      fireEvent.click(buttonOf("I have an invite code"));
+      await screen.findByText("Choose a username and password");
+      heights.push(cardHeight());
+      // the back button leaves the invite code, then the login
+      const back = (): void => {
+        const button = document.querySelector<HTMLElement>(".console-login__back");
+        assert(button != null);
+        fireEvent.click(button);
+      };
+      back();
+      await screen.findByText("I have an invite code");
+      back();
+      await screen.findByText(CORE.name);
+      heights.push(cardHeight());
+      expect(heights).toEqual(heights.map(() => CARD_HEIGHT));
+    });
+
+    it("should show the longest note with no scrollbar", async () => {
+      await page.viewport(1280, 800);
+      const { form, showNote } = await renderEnded();
+      await showNote(LONGEST_NOTE);
+      expect(scrolls(form)).toBe(false);
+    });
+
+    it("should fit an invite code, providers, and a two-line note", async () => {
+      await page.viewport(1280, 800);
+      const { form, showNote } = await renderEnded(PROVIDERS);
+      await screen.findByText("Log in with idp-1");
+      fireEvent.click(buttonOf("I have an invite code"));
+      await screen.findByText("Choose a username and password");
+      await showNote(TWO_LINE_NOTE);
+      expect(scrolls(form)).toBe(false);
+    });
+
+    it("should scroll the form of a window too short for the card", async () => {
+      await page.viewport(1280, 480);
+      const { form } = await renderEnded();
+      expect(scrolls(form)).toBe(true);
+      expect(cardHeight()).toBeLessThan(window.innerHeight);
+    });
   });
 });
