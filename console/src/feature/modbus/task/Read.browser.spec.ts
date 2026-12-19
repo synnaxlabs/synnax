@@ -145,7 +145,6 @@ describe("Read", () => {
     expect(updated.reads).toContainEqual({
       key: expect.any(String),
       location: { table: "coil", address: 0 },
-      index: index.key,
       channel: coil.channel,
     });
     const registerCh = await client.channels.retrieve(register.channel);
@@ -417,8 +416,8 @@ describe("Read", () => {
       Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil", address });
     await Modbus.Task.bind(client, dev, {
       reads: [
-        { location: Modbus.Task.readLocation(coil(5)), ...other },
-        { location: Modbus.Task.readLocation(coil(0)), ...own },
+        { location: Modbus.Task.readLocation(coil(5)), channel: other.channel },
+        { location: Modbus.Task.readLocation(coil(0)), channel: own.channel },
       ],
     });
     const draft = await createDraft(client, {
@@ -436,8 +435,7 @@ describe("Read", () => {
     );
     expect(deployed.config.channels[0].channel).toBe(own.channel);
     const stored = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(Modbus.Task.readChannel(stored, coil(0), own.index)).toBe(own.channel);
-    expect(Modbus.Task.readChannel(stored, coil(0), other.index)).toBe(0);
+    expect(Modbus.Task.readChannels(stored, coil(0))).toEqual([own.channel]);
   });
 
   it("should deploy a string register to a string channel", async () => {

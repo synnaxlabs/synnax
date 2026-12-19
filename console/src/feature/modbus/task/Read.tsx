@@ -22,7 +22,7 @@ import { AddressField } from "@/feature/modbus/task/AddressField";
 import {
   bind,
   heldBy,
-  readChannel,
+  readChannels,
   readLocation,
 } from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
@@ -148,14 +148,20 @@ interface ReadPlan {
   creates: Map<string, string>;
 }
 
-// A task keeps the index of the reads it bound before. A task with none takes the index
-// of the first read on the server, as the tasks of a legacy device shared its index.
+// A task keeps the index of its own channels. A task with none takes the index of the
+// first read on the server, as the tasks of a legacy device shared its index. A channel
+// that is gone, or that has no index, gives none.
 const indexOf = (
+  planner: Task.Planner,
   { reads }: modbus.server.Server,
   channels: ReadChannel[],
 ): channel.Key => {
-  const own = new Set(channels.map((c) => c.channel).filter((k) => k !== 0));
-  return (reads.find((b) => own.has(b.channel)) ?? reads.at(0))?.index ?? 0;
+  const candidates = [
+    ...channels.map((c) => planner.retrieve(c.channel)),
+    ...reads.map((b) => planner.retrieve(b.channel)),
+  ];
+  const found = candidates.find((ch) => ch != null && ch.index !== 0);
+  return planner.retrieve(found?.index ?? 0)?.key ?? 0;
 };
 
 // The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
@@ -172,12 +178,17 @@ const planReads = (
   const held = heldBy(channels.filter((c) => c.disabled));
   const nameOf = (c: ReadChannel) =>
     primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c);
-  const stored = indexOf(server, channels);
-  const keys = new Map(enabled.map((c) => [c.key, readChannel(server, c, stored)]));
+  const index = indexOf(planner, server, channels);
+  // Each index has its own read of a value, so a read keeps the channel on its index.
   const bound = new Map(
-    enabled.map((c) => [c.key, planner.retrieve(keys.get(c.key) ?? 0)]),
+    enabled.map((c) => [
+      c.key,
+      readChannels(server, c)
+        .map((key) => planner.retrieve(key))
+        .find((ch) => ch != null && index !== 0 && ch.index === index) ?? null,
+    ]),
   );
-  const index = planner.retrieve(stored)?.key ?? 0;
+  const keys = new Map(enabled.map((c) => [c.key, bound.get(c.key)?.key ?? 0]));
   const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
   planner.readNames(enabled.filter((c) => !primitive.isNonZero(c.name)).map(nameOf));
   const plan: ReadPlan = { index, channels: new Map(), creates: new Map() };
@@ -207,7 +218,7 @@ const Form: FC = () => {
   const held = heldBy(channels);
   const resolve = (c: ReadChannel) => {
     if (dev == null || c.disabled) return null;
-    const bound = readChannel(dev, c);
+    const bound = readChannels(dev, c).at(0) ?? 0;
     return held(c, bound) ? null : { channel: bound };
   };
   const [plan] = Task.useChannelPlans(
@@ -276,11 +287,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     c.channel = bound.get(c.key) ?? 0;
   });
   await bind(client, server, {
-    reads: enabled.map((c) => ({
-      location: readLocation(c),
-      index,
-      channel: c.channel,
-    })),
+    reads: enabled.map((c) => ({ location: readLocation(c), channel: c.channel })),
   });
   return [config, server.rack];
 };
