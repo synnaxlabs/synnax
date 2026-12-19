@@ -176,6 +176,18 @@ describe("Schematic toolbar Symbols", () => {
     await waitFor(async () => expect(await recentCount()).toBe("0"));
   });
 
+  it("should fade a cut group name with no ellipsis", async () => {
+    const name = uniqueName("a_group_name_far_wider_than_the_list_of_groups");
+    await client.groups.create({ scope: "schematic_symbol", name });
+    await renderSymbolsToolbar();
+    const custom = await screen.findByText(name);
+    expect(custom.scrollWidth).toBeGreaterThan(custom.clientWidth);
+    for (const el of [screen.getByText("Pumps and compressors"), custom]) {
+      expect(el.className).toContain("lyra-text--overflow-fade");
+      expect(getComputedStyle(el).textOverflow).not.toBe("ellipsis");
+    }
+  });
+
   it("lists a symbol group past the first page of groups", async () => {
     const keys: group.Key[] = [];
     onTestFinished(async () => await client.groups.delete(keys));

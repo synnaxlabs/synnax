@@ -803,7 +803,13 @@ const GroupItem = ({ itemKey, name, icon, count }: GroupItemProps): ReactElement
     className={CSS.BE("schematic", "symbols", "groups-item")}
   >
     {icon}
-    <span className={CSS.BE("schematic", "symbols", "groups-name")}>{name}</span>
+    <Text.Text
+      level="small"
+      overflow="fade"
+      className={CSS.BE("schematic", "symbols", "groups-name")}
+    >
+      {name}
+    </Text.Text>
     <Text.Text
       level="small"
       color={7}
