@@ -217,8 +217,23 @@ func (e *engine) makeClockDir(key ChannelKey) error {
 }
 
 // storesOwnStamps reports whether key is a clock by its newest segment, which then
-// holds the stamps of key itself.
+// holds the stamps of key itself. When parts hold every record of key, it reports
+// whether one of them names key as its clock. A failed read of a part goes to the
+// error handler and counts as a clock, so that key keeps its directory.
 func (e *engine) storesOwnStamps(key ChannelKey) bool {
-	clock, ok := e.state.Channel(key).NewestClock()
-	return ok && clock == key
+	ch := e.state.Channel(key)
+	if clock, ok := ch.NewestClock(); ok {
+		return clock == key
+	}
+	if ch == nil || ch.Oldest == 0 {
+		return false
+	}
+	count := e.register()
+	defer e.unregister(count)
+	clocks, err := e.ckpt.Cache().Clocks(e.loadChannel(key))
+	if err != nil {
+		e.errorHandler(err)
+		return true
+	}
+	return slices.Contains(clocks, key)
 }
