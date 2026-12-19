@@ -832,6 +832,9 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 		return
 	}
 	if lit := ctx.AST.Literal(); lit != nil {
+		if number := lit.NumericLiteral(); number != nil {
+			checkLiteralUnit(ctx, number)
+		}
 		if strTerm := parser.StringTerminal(lit); strTerm != nil {
 			analyzeFmtStrLiteral(ctx, strTerm)
 		}
@@ -914,6 +917,24 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 				}
 			}
 		}
+	}
+}
+
+// checkLiteralUnit reports the unit suffix of number when no unit has its name.
+func checkLiteralUnit[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	number parser.INumericLiteralContext,
+) {
+	suffix := number.IDENTIFIER()
+	if suffix == nil {
+		return
+	}
+	if _, ok := units.Resolve(suffix.GetText()); !ok {
+		ctx.Diagnostics.Add(codes.UnknownUnit.Atf(
+			number,
+			"unknown unit: %s",
+			suffix.GetText(),
+		))
 	}
 }
 
