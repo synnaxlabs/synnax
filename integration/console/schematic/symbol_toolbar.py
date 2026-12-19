@@ -29,13 +29,18 @@ class SymbolToolbar:
 
     @property
     def toolbar(self) -> Locator:
-        """Get the symbols toolbar locator."""
+        """Get the symbols tab: the group list and the symbols of the picked group."""
         return self.page.locator(".console-schematic__symbols")
 
     @property
     def group_list(self) -> Locator:
-        """Get the group list container locator."""
-        return self.page.locator(".console-schematic__symbols-group-list")
+        """Get the list of symbol groups down the left edge of the symbols tab."""
+        return self.page.locator(".console-schematic__symbols-groups")
+
+    @property
+    def search(self) -> Locator:
+        """Get the symbol search field in the toolbar header."""
+        return self.page.get_by_placeholder("Search symbols", exact=True)
 
     def show(self) -> None:
         """Show the visualization toolbar with symbol search."""
@@ -46,8 +51,21 @@ class SymbolToolbar:
         tab.wait_for(state="visible", timeout=5000)
         click_past(tab)
 
-    def _group_tab(self, name: str) -> Locator:
-        return self.group_list.locator("[role='tab']").filter(has_text=name)
+    def _group_item(self, name: str) -> Locator:
+        return self.group_list.locator(
+            ".console-schematic__symbols-groups-item"
+        ).filter(has=self.page.get_by_text(name, exact=True))
+
+    def _open_new_group(self) -> Locator:
+        """Open the New group dialog and return its name input."""
+        self.show()
+        self._select_symbols_tab()
+        new_group = self.group_list.get_by_role("button", name="New group", exact=True)
+        new_group.wait_for(state="visible", timeout=5000)
+        click_past(new_group)
+        name_input = self.layout.locator("input[placeholder='Name']")
+        self.layout.wait_for_visible(name_input)
+        return name_input
 
     def select_group(self, name: str) -> None:
         """Select a symbol group by name."""
@@ -57,28 +75,19 @@ class SymbolToolbar:
         self._select_symbols_tab()
         self.layout.wait_for_visible(self.group_list)
 
-        group_btn = self._group_tab(name)
+        group_btn = self._group_item(name)
         self.layout.wait_for_visible(group_btn)
         click_past(group_btn)
 
     def create_group(self, name: str) -> None:
-        """Create a new symbol group via the toolbar button."""
-        self.show()
-        create_group_btn = self.toolbar.get_by_role(
-            "button", name="Create symbol group", exact=True
-        ).first
-        create_group_btn.wait_for(state="visible", timeout=5000)
-        click_past(create_group_btn)
-
-        name_input = self.layout.locator("input[placeholder='Name']")
-        self.layout.wait_for_visible(name_input)
+        """Create a new symbol group via New group at the end of the group list."""
+        name_input = self._open_new_group()
         name_input.fill(name)
-
-        self.layout.click_btn("Save")
+        click_past(self.layout.dialog.get_by_role("button", name="Create", exact=True))
         self.layout.wait_for_hidden(name_input)
 
         self.show()
-        group_btn = self._group_tab(name)
+        group_btn = self._group_item(name)
         self.layout.wait_for_visible(group_btn)
 
     def _rename_inline(self, target: Locator, new_name: str) -> None:
@@ -94,16 +103,16 @@ class SymbolToolbar:
         """Rename a symbol group via context menu (in-place edit)."""
         self.select_group(old_name)
 
-        group_btn = self._group_tab(old_name)
+        group_btn = self._group_item(old_name)
         self._rename_inline(group_btn, new_name)
 
-        renamed_btn = self._group_tab(new_name)
+        renamed_btn = self._group_item(new_name)
         self.layout.wait_for_visible(renamed_btn)
 
     def delete_group(self, name: str) -> None:
         """Delete a symbol group via context menu."""
         self.show()
-        group_btn = self._group_tab(name)
+        group_btn = self._group_item(name)
         self.layout.wait_for_visible(group_btn)
         self.ctx_menu.action(group_btn, "Delete")
 
@@ -119,7 +128,7 @@ class SymbolToolbar:
         try:
             self.show()
             self.layout.wait_for_visible(self.group_list)
-            group_btn = self._group_tab(name)
+            group_btn = self._group_item(name)
             self.layout.wait_for_visible(group_btn)
             return True
         except PlaywrightTimeoutError:
@@ -127,16 +136,14 @@ class SymbolToolbar:
 
     def wait_for_group_removed(self, name: str) -> None:
         """Wait for a symbol group to be hidden/removed."""
-        group_btn = self._group_tab(name)
+        group_btn = self._group_item(name)
         self.layout.wait_for_hidden(group_btn)
 
     def create_symbol(self) -> SymbolEditor:
-        """Open the symbol editor to create a new symbol."""
-        # The empty symbol list shows an action of the same name.
-        create_symbol_btn = self.group_list.get_by_role(
-            "button", name="Create symbol", exact=True
-        ).first
-        create_symbol_btn.click()
+        """Open the symbol editor from the New symbol cell of the selected group."""
+        new_symbol = self.toolbar.get_by_role("button", name="New symbol", exact=True)
+        new_symbol.wait_for(state="visible", timeout=5000)
+        click_past(new_symbol)
 
         editor = SymbolEditor(self.layout)
         editor.wait_for_open()
@@ -198,32 +205,37 @@ class SymbolToolbar:
         symbol.wait_for(state="hidden", timeout=5000)
 
     def import_symbol(self, path: str) -> None:
-        """Import a symbol envelope into the selected group via the toolbar.
+        """Import a symbol envelope into the selected group.
 
-        Only drives the file chooser; callers assert the outcome via
-        ``symbol_exists`` or the notifications client. Requires a remote
-        (user-created) group to be selected: the button is disabled otherwise.
+        Opens the editor of a new symbol and picks the file through its Import
+        symbol action. Only drives the file chooser; callers assert the outcome via
+        ``symbol_exists`` or the notifications client. Requires a user-created group
+        to be selected, because only those end in a New symbol cell.
 
         :param path: Path to the symbol JSON file to import.
         """
-        button = self.toolbar.get_by_role("button", name="Import symbol", exact=True)
+        self.create_symbol()
+        button = self.layout.dialog.get_by_role(
+            "button", name="Import symbol", exact=True
+        )
         with self.page.expect_file_chooser() as fc_info:
-            button.click()
+            click_past(button)
         fc_info.value.set_files(path)
 
     def import_group(self, zip_path: str) -> None:
-        """Import a symbol group bundle zip through the import-group modal.
+        """Import a symbol group bundle zip through Import group in New group.
 
         Only drives the modal and file chooser; callers assert the outcome via
         ``group_exists`` or the notifications client.
 
         :param zip_path: Path to the bundle zip to import.
         """
-        button = self.toolbar.get_by_role(
-            "button", name="Import symbol group", exact=True
+        self._open_new_group()
+        button = self.layout.dialog.get_by_role(
+            "button", name="Import group", exact=True
         )
         button.wait_for(state="visible", timeout=5000)
-        button.dispatch_event("click")
+        click_past(button)
         zone = self.layout.dialog.get_by_text("Drop a .zip or folder here")
         self.layout.wait_for_visible(zone)
         with self.page.expect_file_chooser() as fc_info:
@@ -233,7 +245,7 @@ class SymbolToolbar:
     def export_group(self, name: str) -> str:
         """Export a symbol group via context menu and return the saved zip path."""
         self.show()
-        group_btn = self._group_tab(name)
+        group_btn = self._group_item(name)
         self.layout.wait_for_visible(group_btn)
         self.ctx_menu.open_on(group_btn)
         return self.layout.download(
@@ -302,9 +314,8 @@ class SymbolToolbar:
         self._select_symbols_tab()
         self.layout.wait_for_visible(self.toolbar)
 
-        search_input = self.toolbar.locator("input[role='textbox']").first
-        search_input.wait_for(state="attached", timeout=5000)
-        search_input.fill(symbol_type)
+        self.search.wait_for(state="visible", timeout=5000)
+        self.search.fill(symbol_type)
 
         # The toolbar header also shows the name of the selected symbol.
         item = self.toolbar.locator(".console-schematic-symbols__button").filter(

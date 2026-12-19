@@ -508,11 +508,17 @@ var _ = Describe("Database identity", func() {
 			Expect(xfs.WriteFile(disk, name, make([]byte, size))).To(Succeed())
 		}
 		// stopBeforeIdentity leaves the files of a conversion that stopped before the
-		// caller stored its identity.
+		// caller stored its identity. The check pass writes its check files only after
+		// the Open, so such a conversion holds none.
 		stopBeforeIdentity := func() {
 			GinkgoHelper()
 			Expect(disk.Remove(head)).To(Succeed())
 			Expect(disk.Remove("0000000000000002.log")).To(Succeed())
+			for _, name := range layoutFiles(disk) {
+				if strings.HasSuffix(name, ".chk") {
+					Expect(disk.Remove(name)).To(Succeed())
+				}
+			}
 			zero("0000000000000001.log")
 		}
 		expectRemoved := func(id uint64) {

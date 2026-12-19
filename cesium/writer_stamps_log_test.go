@@ -45,6 +45,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		// reports receives the errors that db hands to its error handler.
 		reports chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop, reports = nil, nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -510,6 +513,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			held cesium.ChannelKey
 			w    *cesium.Writer
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { w = nil })
+		})
 		hold := func(key cesium.ChannelKey) bool { return key == held }
 		// write writes v for both keys, without the ones that skip holds.
 		write := func(
@@ -757,6 +763,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	Describe("With an unreadable part after the retained clock segments", func() {
 		var bad *unreadFS
+		BeforeEach(func() {
+			DeferCleanup(func() { bad = nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -2157,6 +2166,9 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				// reports receives the errors that db hands to its error handler.
 				reports chan error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, reports = nil, nil })
+			})
 			BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 			BeforeEach(func(ctx SpecContext) {
 				reports = make(chan error, 64)
@@ -2505,6 +2517,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		data  []cesium.ChannelKey
 		clock *cesium.Writer
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, clock = nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { db, clock = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(

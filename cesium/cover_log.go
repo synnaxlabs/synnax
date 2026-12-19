@@ -179,6 +179,12 @@ type retired struct {
 // to append and free, which do no I/O, so the owner never waits on a read or an unlink.
 type cover struct {
 	sync.Mutex
+	// marking orders the Drop marks in dropped with the writes of check files: dropDir
+	// holds it to mark a key, and the check pass holds it from its look at the mark to
+	// the close of a check file, so a check file is whole and closed before the mark or
+	// never made. It is taken before the lock of cover, and held across file I/O, which
+	// the lock of cover never is.
+	marking sync.Mutex
 	covered uint64
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
@@ -327,9 +333,10 @@ func (e *engine) takeFailed() []ChannelKey {
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
-// its file once no other segment names it. It tries every removal, then ends the unlink
-// of each segment, and returns the keys whose directory is due. The orphan pass of the
-// next Open removes a segment file that unlink fails to remove. An old data file stays.
+// its check file, and its file once no other segment names the file. It tries every
+// removal, then ends the unlink of each segment, and returns the keys whose directory
+// is due. The orphan pass of the next Open removes a segment or check file that unlink
+// fails to remove. An old data file stays.
 func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	if len(dead) == 0 {
 		return nil, nil
@@ -342,6 +349,9 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 				segErr,
 				e.dataFS(d.File).Remove(dataFileName(d.Key, d.Segment, d.File)),
 			)
+		}
+		if d.Checked {
+			segErr = errors.Join(segErr, e.fs.Remove(checkName(d.Key, d.Segment)))
 		}
 		if segErr != nil {
 			err = errors.Join(err, errors.Wrapf(
@@ -439,10 +449,12 @@ func (e *engine) unlinkParts(ids []uint64) error {
 // unlink: at once, or after the last such read or unlink. Until the removal ends,
 // dropping reports true for key.
 func (e *engine) dropDir(key ChannelKey) error {
+	e.cover.marking.Lock()
 	e.cover.Lock()
 	e.cover.dropped[key] = droppedKey{count: e.state.Count()}
 	due := e.cover.takeDir(key)
 	e.cover.Unlock()
+	e.cover.marking.Unlock()
 	if !due {
 		return nil
 	}

@@ -45,6 +45,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			errs, cleared []error
 		}
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { faults, mem, db, ran = nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustSucceed(cesium.Open(

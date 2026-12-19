@@ -194,7 +194,7 @@ describe("Flowmeters", () => {
   });
 
   it("should list each meter in the flowmeters group, in the board's order", () => {
-    expect(Flowmeters.GROUP.symbols).toEqual([
+    expect(Node.GROUPS.find((g) => g.key === "meters")?.symbols ?? []).toEqual([
       "flowmeter_general",
       "flowmeter_coriolis",
       "flowmeter_electromagnetic",
