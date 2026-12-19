@@ -384,7 +384,7 @@ describe("import through the change dialog", () => {
     within(dialog).getByText("The file is larger than the Core takes.");
     expect(stream).not.toHaveBeenCalled();
     expect(dialog.textContent).not.toContain("[freighter]");
-    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(within(dialog).queryByText(/Try again/)).toBeNull();
     fireEvent.click(findLastButton("Cancel"));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
@@ -439,7 +439,7 @@ describe("import through the change dialog", () => {
     expect(dialog.textContent).toContain(`no channel is at "${path}"`);
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
-    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(within(dialog).queryByText(/Try again/)).toBeNull();
     fireEvent.click(findLastButton("Cancel"));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),

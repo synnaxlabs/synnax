@@ -62,6 +62,8 @@ export const findImportDialog = async (name: string): Promise<void> => {
  * Waits for the change dialog of the file name to say that its plan failed, and
  * returns the dialog. It does not wait for the modal to draw, which takes two frames
  * after the failure shows, so a page that stalls in between does not fail the wait.
+ * The dialog can still be unseen, and a role query skips an unseen element, so query
+ * its content by text.
  */
 export const findPlanFailure = async (name: string): Promise<HTMLElement> => {
   const dialog = await screen.findByRole("dialog", { hidden: true });
