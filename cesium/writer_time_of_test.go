@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,18 +34,14 @@ var _ = Describe("Writers timed by a source", func() {
 		reports  chan error
 		missing  cesium.ChannelKey
 	)
-	BeforeEach(func(ctx SpecContext) {
-		lease, reports = &clockLease{}, make(chan error, 64)
-		db = mustOpenDBOnFS(
-			ctx,
-			xfs.NewMem(),
+	// openDB opens db on root and creates the channels of the specs in it.
+	openDB := func(ctx context.Context, root xfs.FS, opts ...cesium.Option) {
+		GinkgoHelper()
+		db = mustOpenDBOnFS(ctx, root, append([]cesium.Option{
 			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(func(err error) { reports <- err }),
-		)
-		idx, src = GenerateChannelKey(), GenerateChannelKey()
-		a, b, c = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		missing = GenerateChannelKey()
+		}, opts...)...)
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
@@ -53,6 +50,13 @@ var _ = Describe("Writers timed by a source", func() {
 			cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
 			cesium.Channel{Key: c, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		lease, reports = &clockLease{}, make(chan error, 64)
+		idx, src = GenerateChannelKey(), GenerateChannelKey()
+		a, b, c = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+		missing = GenerateChannelKey()
+		openDB(ctx, xfs.NewMem())
 	})
 	seconds := func(s ...telem.TimeStamp) []int64 {
 		v := make([]int64, len(s))
@@ -180,6 +184,25 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(stored[0].Alignment).To(Equal(source.Alignment.AddSamples(1)))
 			Expect(stored[0].TimeRange).To(Equal(sec(11).Range(sec(13) + 1)))
 		}
+		Expect(reports).ToNot(Receive())
+	})
+
+	It("Should find the sample at start in a part", func(ctx SpecContext) {
+		root := xfs.NewMem()
+		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		openDB(ctx, root, cesium.WithClock(now), cesium.WithPartSize(1))
+		writeSource(ctx, 10, 11, 12)
+		source := read(ctx, src)[0]
+		switchTwice(now, root)
+		Expect(root.Exists(partFile)).To(BeTrue())
+		w := openTimeOf(ctx, 11, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(12) + 1))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(read(ctx, a)).To(ConsistOf(SatisfyAll(
+			MatchSeriesDataV[int64](1, 2),
+			HaveField("Alignment", source.Alignment.AddSamples(1)),
+		)))
 		Expect(reports).ToNot(Receive())
 	})
 
