@@ -1388,7 +1388,6 @@ type templateData struct {
 
 var templateFuncs = template.FuncMap{
 	"formatDoc": doc.FormatGo,
-	"toPascal":  naming.ToPascalCase,
 	"pluralize": pluralize.String,
 }
 
