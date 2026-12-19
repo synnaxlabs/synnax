@@ -229,7 +229,11 @@ def start_isolated(*, binary: Path, login: SynnaxConnection, log_path: Path) -> 
     )
     core = Core(connection=connection, log_path=log_path)
     process = Process(binary=binary, core=core, persisted=True, driver_disabled=True)
-    process.wait_ready()
+    try:
+        process.wait_ready()
+    except BaseException:
+        stop([process])
+        raise
     return process
 
 
