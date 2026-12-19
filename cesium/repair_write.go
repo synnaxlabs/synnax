@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -30,13 +31,13 @@ const (
 	unrecoveredSuffix = ".unrecovered"
 )
 
-// write commits the repair. First it renames each unrecovered segment file aside and
-// syncs its directory, so no orphan pass after a crash removes a file that the repair
-// keeps. Then it writes the log of the generation above every head and log with no
-// suffix, with one Restart frame, then the head of that generation with the repaired
-// state. The header sector of the head is the commit point. Last it renames each log
-// with a bad frame aside and syncs the root. ctx ends the repair only before the first
-// write.
+// write commits the repair. First it renames each unrecovered segment file and the file
+// of each bad part aside and syncs their directories, so no orphan pass after a crash
+// removes a file that the repair keeps. Then it writes the log of the generation above
+// every head and log with no suffix, with one Restart frame, then the head of that
+// generation with the repaired state. The header sector of the head is the commit
+// point. Last it renames each log with a bad frame aside and syncs the root. ctx ends
+// the repair only before the first write.
 func (rp *repairer) write(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -46,6 +47,9 @@ func (rp *repairer) write(ctx context.Context) error {
 		unpart(snapshot)
 	}
 	if err := rp.setAsideFiles(); err != nil {
+		return err
+	}
+	if err := rp.setAsideParts(); err != nil {
 		return err
 	}
 	g, err := nextGeneration(rp.fs)
@@ -197,6 +201,28 @@ func (rp *repairer) setAsideFiles() error {
 		}
 	}
 	return nil
+}
+
+// setAsideParts renames the file of each bad part of the report with the suffix
+// .damaged, then syncs the root. A missing file stays missing.
+func (rp *repairer) setAsideParts() error {
+	if len(rp.rep.BadParts) == 0 {
+		return nil
+	}
+	for _, bp := range rp.rep.BadParts {
+		name := checkpoint.PartName(bp.ID)
+		exists, err := rp.fs.Exists(name)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if _, err = renameAside(rp.fs, name, damagedSuffix); err != nil {
+			return err
+		}
+	}
+	return rp.fs.SyncDir("")
 }
 
 // unrecoveredFile reports whether name is a segment file that a repair set aside.
