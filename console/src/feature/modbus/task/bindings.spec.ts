@@ -121,7 +121,6 @@ describe("Modbus task bindings", () => {
         reads: [
           {
             location: Modbus.Task.readLocation(ch),
-            index: fast.index,
             channel: fast.channels[0],
           },
         ],
@@ -133,7 +132,6 @@ describe("Modbus task bindings", () => {
           reads: [
             {
               location: Modbus.Task.readLocation(ch),
-              index: slow.index,
               channel: slow.channels[0],
             },
           ],
@@ -144,18 +142,19 @@ describe("Modbus task bindings", () => {
         fast.channels[0],
         slow.channels[0],
       ]);
-      expect(Modbus.Task.readChannel(stored, ch, fast.index)).toBe(fast.channels[0]);
-      expect(Modbus.Task.readChannel(stored, ch, slow.index)).toBe(slow.channels[0]);
+      expect(Modbus.Task.readChannels(stored, ch)).toEqual([
+        fast.channels[0],
+        slow.channels[0],
+      ]);
     });
 
     it("should keep the bindings of two deploys that hold stale copies", async () => {
       const server = await createModbusServer(client);
-      const { index, channels } = await createChannels(4);
+      const { channels } = await createChannels(4);
       const bindings = (address: number, read: number, write: number) => ({
         reads: [
           {
             location: Modbus.Task.readLocation(holdingRead(address)),
-            index,
             channel: read,
           },
         ],

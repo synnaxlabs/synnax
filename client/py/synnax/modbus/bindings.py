@@ -7,10 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from collections.abc import Sequence
 
 from freighter import UnaryClient
 from synnax import channel, telem
+from synnax.exceptions import NotFoundError
 from synnax.modbus import server
 from synnax.modbus.types_gen import (
     CoilReadChannel,
@@ -146,8 +148,8 @@ def write(
     writes: Sequence[WriteChannel] = (),
 ) -> None:
     """Binds the channels of a task to their values on the server. A binding replaces
-    the binding of the same channel, a read binding of the same value and index, and a
-    write binding that sets one of its addresses.
+    the binding of the same channel, a read binding of the same value whose channel has
+    the same index or is gone, and a write binding that sets one of its addresses.
 
     :raises NotFoundError: If the server or a read channel does not exist.
     :raises ValidationError: If another deploy bound the channel, or the value, of a
@@ -157,25 +159,31 @@ def write(
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
-    payloads = channel.Retriever(client=client).look_up(keys)
-    indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
+    values = {_read_key(_read_location(r)) for r in reads}
+    found = channel.Retriever(client=client).retrieve(
+        [*keys, *(b.channel for b in srv.reads if _read_key(b.location) in values)]
+    )
+    indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in found}
+    missing = [k for k in keys if k not in indexes]
+    if missing:
+        raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
     actions: list[server.Action] = []
     stored_reads = list(srv.reads)
     for r in reads:
         loc = _read_location(r)
         target = _read_key(loc)
         index = indexes[r.channel]
-        if any(
-            b.location == loc and b.index == index and b.channel == r.channel
-            for b in stored_reads
-        ):
+        if any(b.location == loc and b.channel == r.channel for b in stored_reads):
             continue
-        read = server.Read(location=loc, index=index, channel=r.channel)
+        read = server.Read(location=loc, channel=r.channel)
         same_reads = [
             b
             for b in stored_reads
             if b.channel == r.channel
-            or (_read_key(b.location) == target and b.index == index)
+            or (
+                _read_key(b.location) == target
+                and indexes.get(b.channel, index) == index
+            )
         ]
         actions += _bind("reads", read, same_reads)
         stored_reads = [b for b in stored_reads if b not in same_reads] + [read]
