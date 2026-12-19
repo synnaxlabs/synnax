@@ -72,11 +72,10 @@ var (
 	// and each later switch tries the read again. It also marks the error of a call
 	// that needs those records.
 	ErrPartReadFailed = checkpoint.ErrPartReadFailed
-	// ErrHandoffRefused marks an error of Handoff that refused the move of its keys: on
-	// the old layout, when a writer failed or closed, when the first writer held
-	// uncommitted samples, or when the move cannot keep a key or a segment. Handoff
-	// moved nothing, so the caller can close both writers and open the next writer
-	// itself.
+	// ErrHandoffRefused marks an error of Handoff because the first writer cannot give
+	// its keys: on the old layout, or when it failed, closed, or is bounded, or when
+	// the commit or the sync of the handoff breaks it. Handoff moved nothing. Once that
+	// writer closes, a write of the next writer claims its keys.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
 	// ErrPlaceFailed marks an error of the error handler: Open failed to read a domain
 	// that a delete of v0.62.0 stored with a wrong start or end, or to save the right
@@ -136,7 +135,9 @@ type DB struct {
 	// nil on the pointer log layout, whose log keeps the intents.
 	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
-	closed         *atomic.Bool
+	// writers counts the writers that opened on the pointer log layout.
+	writers atomic.Uint64
+	closed  *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
 	// engine is the pointer log layout of the DB, and nil on the old layout.

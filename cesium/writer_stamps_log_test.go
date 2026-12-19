@@ -670,14 +670,11 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	// liveClock opens a writer of the clock from 10 seconds, and returns it with a
 	// function that writes and commits its stamps at seconds.
-	liveClock := func(ctx context.Context) (*cesium.Writer, func(...telem.TimeStamp)) {
-		GinkgoHelper()
-		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{idx},
-			Start:    10 * telem.SecondTS,
-		}))
-		return clock, func(seconds ...telem.TimeStamp) {
+	stampWith := func(
+		ctx context.Context,
+		clock *cesium.Writer,
+	) func(...telem.TimeStamp) {
+		return func(seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
 				idx,
@@ -685,6 +682,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			), nil))
 			MustSucceed2(clock.Commit(ctx, nil))
 		}
+	}
+	liveClock := func(ctx context.Context) (*cesium.Writer, func(...telem.TimeStamp)) {
+		GinkgoHelper()
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    10 * telem.SecondTS,
+		}))
+		return clock, stampWith(ctx, clock)
 	}
 
 	DescribeTable("Should check a data start between two clock segments", func(
@@ -1598,8 +1604,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			ctx,
 			cesium.Channel{Key: key, Index: idx, DataType: telem.StringT},
 		)).To(Succeed())
-		clock, stamp := liveClock(ctx)
-		stamp(10)
+		// A take waits only for the stamps of a bounded writer, which does not refuse
+		// it.
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    10 * telem.SecondTS,
+			Bounded:  true,
+		}))
+		stampWith(ctx, clock)(10)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{key},
@@ -1941,8 +1954,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 
-		It("Should fail the stamped write with the HeldError of the clock's holder, "+
-			"keep failing, and release the pin at Close", func(ctx SpecContext) {
+		It("Should refuse the stamped write with the HeldError of the clock's holder, "+
+			"and take the clock once the holder closed", func(ctx SpecContext) {
 			clock := openHeld(ctx, "clock writer", false, idx)
 			MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
 				idx,
@@ -1953,15 +1966,21 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			w := openData(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, values(1, 2), nil))
 			held := heldBy("clock writer", fromSecond(20))
-			Expect(w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), nil)).
-				Error().To(held)
-			Expect(w.Write(ctx, values(4), nil)).Error().To(held)
+			for range 2 {
+				Expect(w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), nil)).
+					Error().To(held)
+			}
 			Expect(clock.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(11 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).
 				To(matchHeld(idx, tr))
-			Expect(w.Close(ctx)).To(held)
-			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(read(ctx, data)).To(HaveExactElements(
+				MatchSeriesDataV[int64](1, 2),
+				MatchSeriesDataV[int64](3),
+			))
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
 				To(Succeed())
 		})
@@ -2021,7 +2040,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				Holder:     "next",
 				Inheriting: true,
 			}))
-			Expect(db.Handoff(ctx, w, next)).To(Succeed())
+			Expect(db.Handoff(ctx, idx, w, next)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
@@ -2506,10 +2525,12 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 			})
 		}
 		Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
+		// A bounded writer, so that a writer of data can take the clock beside it.
 		clock = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
 			Start:    telem.SecondTS,
+			Bounded:  true,
 		}))
 		stamps := make([]telem.TimeStamp, 2000)
 		for i := range stamps {
