@@ -19,7 +19,11 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "x/go/net/pb/net.pb.h"
+namespace x::net::pb {
+class Address;
+class BindAddress;
+class Endpoint;
+}
 
 namespace x::net {
 
