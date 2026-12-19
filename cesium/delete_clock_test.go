@@ -412,6 +412,29 @@ var _ = Describe("The end of a clock with no channel", func() {
 	})
 
 	Describe("A delete of a time range", func() {
+		Describe("While the Seal of a segment that it empties is not durable", func() {
+			var hold *holdFS
+			BeforeEach(func() {
+				hold = &holdFS{FS: xfs.NewMem()}
+				fs = hold
+			})
+
+			It("Should remove the clock once the Seal frees the segment",
+				func(ctx SpecContext) {
+					clock := wrote(ctx, seconds(10, 11), d1)
+					// The header of a Seal record: its type, then its size.
+					hold.hold([]byte{4, 0, 0, 0, 16, 0, 0, 0})
+					DeferCleanup(hold.unhold)
+					deleteRange(ctx, telem.NewRangeSeconds(0, 30), d1)
+					Eventually(hold.waiting).Should(Receive())
+					Consistently(func() (bool, error) {
+						return fs.Exists(channelKeyToPath(clock))
+					}, 200*time.Millisecond).Should(BeTrue())
+					hold.unhold()
+					gone(clock)
+				})
+		})
+
 		It("Should end all of the clock when no key uses it after the delete",
 			func(ctx SpecContext) {
 				clock := wrote(ctx, seconds(10, 11), d1, d2)
