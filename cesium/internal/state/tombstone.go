@@ -911,7 +911,8 @@ func (r *beginDeleteRequest) run(s *State) {
 }
 
 // usesClock reports whether a segment of one of keys on clock, in memory or in the
-// preloads pres of keys, holds a pointer that reaches the stamps from start to last.
+// preloads pres, holds a pointer that reaches the stamps from start to last. pres can
+// also hold the preloads of clocks, whose records name clock only as their own.
 func (s *State) usesClock(
 	keys set.Set[uint32],
 	pres []*Preload,
@@ -949,8 +950,7 @@ func (s *State) usesClock(
 // clock ch that no key outside keys uses. A pointer of another key in memory or in
 // users, the records in parts of the begin, uses its stamps. So does the reach of each
 // writer claim of ch that is not idle. A pin reaches each stamp from its start on,
-// since its writer can commit against each one. The samples of ch that are not durable
-// are not free either.
+// since its writer can commit against each one.
 func (s *State) freeParts(
 	ch *keyEntry,
 	keys set.Set[uint32],
@@ -966,9 +966,6 @@ func (s *State) freeParts(
 		default:
 			used = append(used, span{first: cl.start, last: cl.end})
 		}
-	}
-	for _, sp := range ch.notDurable() {
-		used = append(used, sp)
 	}
 	addPointers := func(ptrs Pointers) {
 		for _, p := range ptrs.All() {
@@ -1033,10 +1030,10 @@ func outside(in span, used []span) []span {
 //
 // BeginDelete also takes the free parts of clocks in the range: the stamps of each
 // clock that a key of keys uses there and that no key outside keys uses. It returns
-// them in Free. A writer claim of a clock and samples of a clock that are not durable
-// never refuse the delete. The stamps that they reach are not free. Each free part
-// takes a claim of the delete, which writers wait for as they wait for the claim of a
-// key. A clock that keys holds or that the state does not hold gets no part.
+// them in Free. A writer claim of a clock never refuses the delete, and the stamps
+// that it reaches are not free. Each free part takes a claim of the delete, which
+// writers wait for as they wait for the claim of a key. A clock that keys holds or that
+// the state does not hold gets no part.
 func (s *State) BeginDelete(
 	keys []uint32,
 	drops uint64,
@@ -1231,10 +1228,9 @@ func (d *Delete) keeps(key uint32, ptrs Pointers) bool {
 }
 
 // clockUsed reports whether clock ch stays in use: a writer claims it, a claim of a
-// delete other than the one of released holds it, it holds samples that are not
-// durable, or keeps reports a sample that a segment on it in memory, or a live record
-// on it in the parts of the last head, keeps. It sets pre.missing when pre lacks the
-// records in parts.
+// delete other than the one of released holds it, or keeps reports a sample that a
+// segment on it in memory, or a live record on it in the parts of the last head, keeps.
+// It sets pre.missing when pre lacks the records in parts.
 func (s *State) clockUsed(
 	ch *keyEntry,
 	pre *preloads,
@@ -1245,9 +1241,6 @@ func (s *State) clockUsed(
 		if cl.w != nil || cl.released != released {
 			return true
 		}
-	}
-	for range ch.notDurable() {
-		return true
 	}
 	for seg := range s.core.clocks[ch.key] {
 		if seg.key != ch.key && keeps(seg.key, seg.vis.Pointers) {
@@ -1431,10 +1424,10 @@ var errBusy = errors.New("delete in flight on a clock")
 
 // LogIntents logs, in one entry, the delete intent of each key of a delete of
 // BeginIntents, and of each of its clocks that no key outside the delete uses after the
-// entry. A clock stays in use while a writer claims it, while it holds samples that are
-// not durable, or while a key with no intent has a segment on it in memory or a live
-// record on it in the parts that the begin loaded. LogIntents leaves such a clock out,
-// and refuses none. It ends d: it returns once the state applied the entry, or with the
+// entry. A clock stays in use while a writer claims it, or while a key with no intent
+// has a segment on it in memory or a live record on it in the parts that the begin
+// loaded. LogIntents leaves such a clock out, and refuses none. It ends d: it returns
+// once the state applied the entry, or with the
 // error of the log that refused it. It loads no parts and waits for no other delete:
 // when parts changed or a delete began on a clock since the begin, it logs nothing and
 // returns an error that wraps ErrStale, and the caller begins again. Until the entry is

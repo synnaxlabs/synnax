@@ -309,6 +309,38 @@ var _ = Describe("The end of a clock with no channel", func() {
 				Eventually(deleted).Should(Receive(BeNil()))
 				gone(clock)
 			})
+
+			It("Should begin again when another delete gives one of its keys an "+
+				"intent while it waits, and end the clock", func(ctx SpecContext) {
+				clock := wrote(ctx, seconds(10, 11), d1, d2)
+				tr := telem.NewRangeSeconds(10, 12)
+				hold.hold(binary.LittleEndian.AppendUint64(
+					binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)),
+					uint64(tr.End),
+				))
+				DeferCleanup(hold.unhold)
+				ranged := make(chan error, 1)
+				go func() {
+					ranged <- db.DeleteTimeRange(ctx, []cesium.ChannelKey{d2}, tr, clock)
+				}()
+				Eventually(hold.waiting).Should(Receive())
+				deleted := make(chan error, 1)
+				go func() { deleted <- db.Delete([]cesium.ChannelKey{d1, clock}) }()
+				Consistently(deleted, 100*time.Millisecond).ShouldNot(Receive())
+				// The intent of d1 changes the keys of the waiting delete. It holds
+				// the DB lock until its entry, behind the held one, is durable.
+				only := make(chan error, 1)
+				go func() { only <- db.Delete([]cesium.ChannelKey{d1}) }()
+				Consistently(only, 100*time.Millisecond).ShouldNot(Receive())
+				hold.unhold()
+				Eventually(ranged).Should(Receive(BeNil()))
+				Eventually(only).Should(Receive(BeNil()))
+				Eventually(deleted).Should(Receive(BeNil()))
+				Eventually(func() (bool, error) {
+					return fs.Exists(channelKeyToPath(d1))
+				}).WithTimeout(EventuallyTimeout).Should(BeFalse())
+				gone(clock)
+			})
 		})
 
 		Describe("With records in parts", func() {
