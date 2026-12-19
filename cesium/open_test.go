@@ -96,6 +96,9 @@ var _ = Describe("Close", func() {
 
 var _ = Describe("Run", func() {
 	var db *cesium.DB
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferCloseContext(
 			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))),

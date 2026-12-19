@@ -36,8 +36,11 @@ const (
 	variableTrailer = 16
 	// noStart is the first_off of a block in which no sample starts.
 	noStart uint32 = 0xFFFFFFFF
-	// version is the segment format version that this package writes.
-	version uint16 = 1
+	// rawVersion is the format version of the segments that writers write: raw samples.
+	rawVersion uint16 = 1
+	// ProgressionVersion is the format version of a sealed clock segment that holds its
+	// stamps as progressions.
+	ProgressionVersion uint16 = 2
 	// lengthSize is the size of the length that starts each variable-density sample.
 	lengthSize = 4
 	// stampSize is the size of a stamp of a clock segment.
@@ -66,6 +69,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Clock uint32
+	// Version is the format version of the segment, which every checksum binds.
+	//
+	// [OPTIONAL] Default: 1, the raw format that writers write.
+	Version uint16
 	// Variable is true for a variable-density type. Each of its samples is a uint32
 	// length and then that many bytes, and a sample can cross blocks.
 	//
@@ -83,7 +90,14 @@ type Config struct {
 }
 
 func (c Config) place(offset int64) place.Place {
-	return place.Segment(c.DB, c.ID, uint64(offset), version, c.DataType, c.Clock)
+	return place.Segment(
+		c.DB,
+		c.ID,
+		uint64(offset),
+		override.Numeric(rawVersion, c.Version),
+		c.DataType,
+		c.Clock,
+	)
 }
 
 func (c Config) trailer() int64 {
@@ -327,6 +341,26 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 // grow the stream past Config.MaxLength, fails with validate.ErrValidation and changes
 // nothing.
 func (w *Writer) Write(p []byte) error {
+	if w.cfg.Variable {
+		if err := wholeSamples(p); err != nil {
+			return err
+		}
+	}
+	return w.write(p, true)
+}
+
+// zeroBlock is the source of the zeros that Pad writes. Nothing writes to it.
+var zeroBlock [BlockSize]byte
+
+// Pad appends zeros to the end of the unfinished last block, with its trailer, and
+// counts no sample in them. It fails as Write does past Config.MaxLength.
+func (w *Writer) Pad() error {
+	return w.write(zeroBlock[:(BlockSize-w.at.length%BlockSize)%BlockSize], false)
+}
+
+// write appends p, and counts the variable-density samples that start in it when count
+// is true.
+func (w *Writer) write(p []byte, count bool) error {
 	if w.at.length+int64(len(p)) > w.cfg.MaxLength {
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -335,11 +369,6 @@ func (w *Writer) Write(p []byte) error {
 			len(p),
 			w.cfg.MaxLength,
 		)
-	}
-	if w.cfg.Variable {
-		if err := wholeSamples(p); err != nil {
-			return err
-		}
 	}
 	at := w.cfg.FileOffset(w.at.length)
 	w.buf = w.buf[:0]
@@ -355,6 +384,7 @@ func (w *Writer) Write(p []byte) error {
 		w.buf = w.buf[:0]
 		return nil
 	}
+	count = count && w.cfg.Variable
 	// next is the offset in p of the next variable-density sample.
 	next := 0
 	for i := 0; i < len(p); {
@@ -365,7 +395,7 @@ func (w *Writer) Write(p []byte) error {
 				return err
 			}
 		}
-		if w.cfg.Variable {
+		if count {
 			next = w.countStarts(p, next, i, n)
 		}
 		w.at.crc = place.Update(w.at.crc, p[i:i+n])

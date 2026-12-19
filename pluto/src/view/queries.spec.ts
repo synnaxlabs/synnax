@@ -11,6 +11,7 @@ import { NotFoundError, view } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  holdRequests,
 } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, DataType, deep, uuid } from "@synnaxlabs/x";
@@ -358,6 +359,51 @@ describe("View queries", () => {
       const retrieved = await createTestClient().views.retrieve(created.key);
       expect(retrieved.icon).toEqual("Range");
       expect(retrieved.color).toEqual(color.construct("#FF0000"));
+    });
+
+    it("should store an edit that shares a batch with a refused edit", async () => {
+      const writer = createTestClient();
+      const created = await writer.views.create({
+        name: "batched-view",
+        type: "range",
+      });
+      // Holds the first dispatch, so the next edits queue as one batch behind it.
+      let dispatches = 0;
+      const hold = holdRequests(
+        writer,
+        (target) => target === "/view/dispatch" && dispatches++ === 0,
+      );
+      const { result } = renderHook(
+        () => ({
+          layout: View.useSetFields(),
+          filter: View.useSetFields(),
+          icon: View.useSetFields(),
+        }),
+        { wrapper: await createAsyncSynnaxWrapper({ client: writer }) },
+      );
+      let saved: boolean[] = [];
+      await act(async () => {
+        const layout = result.current.layout.updateAsync({
+          key: created.key,
+          actions: [view.set({ path: ["layout"], value: "timeline" })],
+        });
+        await expect.poll(hold.sent).toBe(1);
+        const filter = result.current.filter.updateAsync({
+          key: created.key,
+          actions: [view.set({ path: ["where"], value: { name: { regex: "(" } } })],
+        });
+        const icon = result.current.icon.updateAsync({
+          key: created.key,
+          actions: [view.set({ path: ["icon"], value: "Range" })],
+        });
+        hold.release();
+        saved = await Promise.all([layout, filter, icon]);
+      });
+      expect(saved).toEqual([true, false, true]);
+      expect(await createTestClient().views.retrieve(created.key)).toMatchObject({
+        icon: "Range",
+        layout: "timeline",
+      });
     });
   });
 });

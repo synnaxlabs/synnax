@@ -56,12 +56,19 @@ describe("Swatch", () => {
     expect(swatch.element().getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("should draw the auto icon so it reads over a translucent fallback", async () => {
+  it.each([
+    ["so it reads over a translucent fallback", "#00000033", "var(--pluto-gray-l11)"],
+    [
+      "over the checkerboard a translucent fill shows",
+      "#00000080",
+      "var(--pluto-gray-l0)",
+    ],
+  ])("should draw the auto icon %s", async (_, fallback, want) => {
     await renderThemed(
       <Shortcut.Provider>
         <Color.Swatch
           value={undefined}
-          fallback="#00000033"
+          fallback={fallback}
           onChange={() => {}}
           aria-label="Fill"
         />
@@ -72,26 +79,7 @@ describe("Swatch", () => {
       .element()
       .querySelector("svg");
     assert(icon != null);
-    expect(computed(icon, "color")).toBe(resolve("var(--pluto-gray-l11)"));
-  });
-
-  it("should pick the icon over the checkerboard a translucent fill shows", async () => {
-    await renderThemed(
-      <Shortcut.Provider>
-        <Color.Swatch
-          value={undefined}
-          fallback="#00000080"
-          onChange={() => {}}
-          aria-label="Fill"
-        />
-      </Shortcut.Provider>,
-    );
-    const icon = page
-      .getByRole("button", { name: "Fill" })
-      .element()
-      .querySelector("svg");
-    assert(icon != null);
-    expect(computed(icon, "color")).toBe(resolve("var(--pluto-gray-l0)"));
+    expect(computed(icon, "color")).toBe(resolve(want));
   });
 
   describe("shadow", () => {
@@ -317,24 +305,33 @@ describe("Swatch", () => {
   });
 
   describe("onlyChangeOnBlur", () => {
-    it("should not call onChange while the picker is open", () => {
+    const PALETTES = [
+      {
+        key: "series",
+        name: "Series",
+        colors: [{ key: "ocean", name: "Ocean", light: "#3e8bff" }],
+      },
+    ];
+
+    const open = (props: Partial<Color.SwatchProps> = {}) => {
       const onChange = vi.fn();
       const c = render(
-        <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur />,
+        <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur {...props} />,
         { wrapper: Wrapper },
       );
       fireEvent.click(swatchOf(c));
+      return { c, onChange };
+    };
+
+    it("should not call onChange while the picker is open", () => {
+      const { c, onChange } = open();
       pick(c, GREEN);
       pick(c, BLUE);
       expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should show the pending color on the swatch while the picker is open", () => {
-      const c = render(
-        <Color.Swatch value={RED} onChange={vi.fn()} onlyChangeOnBlur />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c } = open();
       pick(c, GREEN);
       expect(swatchOf(c).style.getPropertyValue(SWATCH_VAR)).toEqual(
         color.cssString(`#${GREEN}`),
@@ -342,12 +339,7 @@ describe("Swatch", () => {
     });
 
     it("should call onChange once with the last color when the picker closes", () => {
-      const onChange = vi.fn();
-      const c = render(
-        <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c, onChange } = open();
       pick(c, GREEN);
       pick(c, BLUE);
       closePicker(c);
@@ -356,12 +348,7 @@ describe("Swatch", () => {
     });
 
     it("should call onChange when a click on the swatch closes the picker", () => {
-      const onChange = vi.fn();
-      const c = render(
-        <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c, onChange } = open();
       pick(c, GREEN);
       fireEvent.click(swatchOf(c));
       expect(onChange).toHaveBeenCalledOnce();
@@ -369,38 +356,16 @@ describe("Swatch", () => {
     });
 
     it("should not call onChange when the picker closes without a change", () => {
-      const onChange = vi.fn();
-      const c = render(
-        <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c, onChange } = open();
       closePicker(c);
       expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should drop a pending color when the user picks a named color", () => {
-      const onChange = vi.fn();
       const onNamedChange = vi.fn();
-      const c = render(
-        <Color.Swatch
-          value={RED}
-          onChange={onChange}
-          onlyChangeOnBlur
-          library={{
-            palettes: [
-              {
-                key: "series",
-                name: "Series",
-                colors: [{ key: "ocean", name: "Ocean", light: "#3e8bff" }],
-              },
-            ],
-            onNamedChange,
-          }}
-        />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c, onChange } = open({
+        library: { palettes: PALETTES, onNamedChange },
+      });
       pick(c, GREEN);
       fireEvent.click(c.getByText("Library"));
       fireEvent.click(c.getByLabelText("Ocean"));
@@ -410,32 +375,14 @@ describe("Swatch", () => {
     });
 
     it("should drop a pending color when a slot links a named color", () => {
-      const onChange = vi.fn();
       const onNamedChange = vi.fn();
       const Linker = (): ReactElement => {
         const { link } = Color.usePicker();
         return <button onClick={() => link("ocean")}>link Ocean</button>;
       };
-      const c = render(
-        <Color.Swatch
-          value={RED}
-          onChange={onChange}
-          onlyChangeOnBlur
-          library={{
-            palettes: [
-              {
-                key: "series",
-                name: "Series",
-                colors: [{ key: "ocean", name: "Ocean", light: "#3e8bff" }],
-              },
-            ],
-            onNamedChange,
-            footer: <Linker />,
-          }}
-        />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c, onChange } = open({
+        library: { palettes: PALETTES, onNamedChange, footer: <Linker /> },
+      });
       pick(c, GREEN);
       fireEvent.click(c.getByText("Library"));
       fireEvent.click(c.getByText("link Ocean"));
@@ -445,12 +392,7 @@ describe("Swatch", () => {
     });
 
     it("should drop a pending change when the swatch unmounts", () => {
-      const onChange = vi.fn();
-      const c = render(
-        <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur />,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(swatchOf(c));
+      const { c, onChange } = open();
       pick(c, GREEN);
       c.unmount();
       expect(onChange).not.toHaveBeenCalled();
@@ -458,12 +400,7 @@ describe("Swatch", () => {
 
     describe("dismissed by a click outside", () => {
       it("should call onChange once with the last color", () => {
-        const onChange = vi.fn();
-        const c = render(
-          <Color.Swatch value={RED} onChange={onChange} onlyChangeOnBlur />,
-          { wrapper: Wrapper },
-        );
-        fireEvent.click(swatchOf(c));
+        const { c, onChange } = open();
         pick(c, GREEN);
         pick(c, BLUE);
         // The top right corner of the page, clear of the swatch and the picker.

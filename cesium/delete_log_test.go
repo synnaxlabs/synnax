@@ -173,6 +173,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -251,6 +254,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			all  []cesium.ChannelKey
 			iter *cesium.Iterator
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { iter = nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		// writeOn writes the stamps from second from, ten of them, to idx, and the
 		// seconds as values to each key of on after idx, its first.
@@ -645,6 +651,9 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	Describe("A delete that waits for its log write", func() {
 		var deleted chan error
+		BeforeEach(func() {
+			DeferCleanup(func() { deleted = nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12)
 			tr := span(11, 12)
@@ -878,6 +887,9 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	Describe("An open read across a delete of one key", func() {
 		var iter *cesium.Iterator
+		BeforeEach(func() {
+			DeferCleanup(func() { iter = nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12, 13)
@@ -1034,6 +1046,36 @@ var _ = Describe("Delete on the pointer log", func() {
 		},
 			Entry("Next", false, span(5, 15), []int64{10, 11}, []int64{20, 21}),
 			Entry("Prev", true, span(25, 35), []int64{30, 31}, []int64{20, 21}),
+		)
+
+		DescribeTable("Should read every sample in its bounds of a segment that a "+
+			"write puts back over the same stamps between a seek and its next step",
+			func(
+				ctx SpecContext,
+				prev bool,
+			) {
+				write(ctx, 10, 12)
+				iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   span(11, 13),
+					Channels: []cesium.ChannelKey{data},
+				}))
+				if prev {
+					Expect(iter.SeekLast(ctx)).To(BeTrue())
+				} else {
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				}
+				Expect(db.DeleteTimeRange(ctx, keys, span(0, 15))).To(Succeed())
+				write(ctx, 10, 11, 12)
+				if prev {
+					Expect(iter.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
+				} else {
+					Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+				}
+				Expect(iter.Value().Get(data).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](11, 12)))
+			},
+			Entry("Next", false),
+			Entry("Prev", true),
 		)
 
 		It("Should fail each call after a Delete of its key until Close, also once a "+
@@ -1268,6 +1310,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			iter *cesium.Iterator
 			dir  string
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { iter = nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		// A read holds the segments of a key only during a call, and Run returns after
 		// each call ends, so the image of the disk comes from a crash during a call

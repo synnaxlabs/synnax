@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import re
 import subprocess
 from pathlib import Path
 
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[3] / "infra" / "agent-runner" / "seat.sh"
 ACCOUNT = re.search(r"^account=(\d+)$", SCRIPT.read_text(), re.MULTILINE)
@@ -62,13 +61,7 @@ def run(
     calls.touch()
     result = subprocess.run(
         ["bash", str(SCRIPT), *args],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "CALLS": str(calls),
-            "ACCOUNT": account,
-            **(seat or {}),
-        },
+        env=stub_env(bin_dir, CALLS=str(calls), ACCOUNT=account, **(seat or {})),
         input=stdin,
         capture_output=True,
         text=True,

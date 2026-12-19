@@ -35,10 +35,12 @@ const (
 	typeRestart   uint16 = 8
 	typeCheck     uint16 = 9
 	typeIntent    uint16 = 10
+	typeKept      uint16 = 11
 	// typeSkippable marks a record type that an older binary skips.
 	typeSkippable uint16 = 1 << 15
 
 	recordHeaderSize = 8
+	createSize       = 24
 	commitBaseSize   = 32
 	slotSize         = 16
 	tombstoneSize    = 88
@@ -56,8 +58,15 @@ func Tombstones(limit int64) int {
 	return int((limit - entryHeaderSize) / (recordHeaderSize + tombstoneSize))
 }
 
+// ReplacePointers returns the most pointers of a Replace whose entry, with the Create
+// of its new segment, takes at most limit bytes.
+func ReplacePointers(limit int64) int {
+	return int((limit - entryHeaderSize - 2*recordHeaderSize - createSize -
+		replaceBaseSize) / pointerSize)
+}
+
 // Record is a record of a log entry: a *Reserve, *Create, *Commit, *Seal, *Tombstone,
-// *Replace, *Drop, *Restart, *Check, or *Intent.
+// *Replace, *Drop, *Restart, *Check, *Intent, or *Kept.
 type Record interface {
 	append(dst []byte) []byte
 	decode(body []byte) error
@@ -196,6 +205,13 @@ type Check struct {
 	At int64
 }
 
+// Kept marks a sealed version 1 clock segment whose stamps a try did not encode as
+// progressions in half of its live bytes. It is then no candidate of encoding.
+type Kept struct {
+	// Segment is the identity of the segment.
+	Segment uint64
+}
+
 // Intent sets or clears the delete intent of a key.
 type Intent struct {
 	// Key is the key of the intent.
@@ -238,15 +254,15 @@ func (r *Reserve) decode(b []byte) error {
 }
 
 func (r *Create) append(dst []byte) []byte {
-	dst = le64(appendHeader(dst, typeCreate, 24), r.Segment)
+	dst = le64(appendHeader(dst, typeCreate, createSize), r.Segment)
 	dst = le32(dst, r.Key, r.Clock)
 	dst = binary.LittleEndian.AppendUint16(dst, r.Version)
 	return append(dst, r.DataType, 0, 0, 0, 0, 0)
 }
 
 func (r *Create) decode(b []byte) error {
-	if len(b) != 24 {
-		return sizeError("create", len(b), 24)
+	if len(b) != createSize {
+		return sizeError("create", len(b), createSize)
 	}
 	r.Segment = binary.LittleEndian.Uint64(b)
 	r.Key = binary.LittleEndian.Uint32(b[8:])
@@ -453,6 +469,18 @@ func (r *Check) decode(b []byte) error {
 	r.Key = binary.LittleEndian.Uint32(b[8:])
 	r.At = int64(binary.LittleEndian.Uint64(b[16:]))
 	return zeros("check", b[12:16])
+}
+
+func (r *Kept) append(dst []byte) []byte {
+	return le64(appendHeader(dst, typeKept, 8), r.Segment)
+}
+
+func (r *Kept) decode(b []byte) error {
+	if len(b) != 8 {
+		return sizeError("kept", len(b), 8)
+	}
+	r.Segment = binary.LittleEndian.Uint64(b)
+	return nil
 }
 
 func (r *Intent) append(dst []byte) []byte {

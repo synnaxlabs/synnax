@@ -68,8 +68,6 @@ type logView struct {
 	cursors []*logCursor
 	// extra holds each clock after the home clock that a load found.
 	extra []*viewClock
-	// lost holds the clocks that cannot time a key after a failed freeze.
-	lost map[int][]uint32
 	// The arrays back keys, chs, and next for a clock and one key, loads for two loads,
 	// and cursors for one data cursor, so a view that fits allocates none of them. A
 	// view must not be copied.
@@ -90,16 +88,12 @@ type viewKey struct {
 	frozen bool
 	count  uint64
 	// named reports whether a frozen key holds in clocks every clock that the records
-	// of its parts can name. A failed freeze retries at each later load of the call.
+	// of its parts can name.
 	named  bool
 	clocks []uint32
-	fault  *partFault
-}
-
-type partFault struct {
-	err error
-	// A failed freeze keeps the clocks that the view already held.
-	clocks []uint32
+	// fault is the error of a failed part read of the key. The key reads nothing else
+	// until the call ends.
+	fault error
 }
 
 // merge returns the pointers of k in time order.
@@ -316,7 +310,7 @@ func (v *logView) window(i int, tr telem.TimeRange) {
 	if k.win == nil || !k.win.Serves(ch, tr.Start, last) {
 		w, err := v.e.ckpt.Cache().Window(ch, tr.Start, last)
 		if err != nil {
-			k.win, k.fault = nil, &partFault{err: err}
+			k.win, k.fault = nil, err
 			return
 		}
 		k.win = w
@@ -426,22 +420,14 @@ func (v *logView) freeze() {
 	cut := v.cut()
 	for i, next := range v.next {
 		k := v.chs[i]
-		if k.frozen {
-			if k.named || k.fault == nil || k.fault.err != nil {
-				continue
-			}
-		} else {
-			if k.ch == nil || (!cut && next != nil) {
-				continue
-			}
-			v.live--
-			v.chs[i].frozen, v.chs[i].count = true, v.cur
-			if k.fault != nil {
-				v.pin(k.fault)
-				continue
-			}
+		if k.frozen || k.ch == nil || (!cut && next != nil) {
+			continue
 		}
-		v.hold(i)
+		v.live--
+		v.chs[i].frozen, v.chs[i].count = true, v.cur
+		if k.fault == nil {
+			v.hold(i)
+		}
 	}
 }
 
@@ -488,34 +474,9 @@ func (v *logView) timesFrozen(i int) bool {
 	return false
 }
 
-func (v *logView) pin(f *partFault) {
-	for i, k := range v.chs {
-		if v.isClock(i) && k.ch != nil {
-			f.clocks = append(f.clocks, v.keys[i])
-		}
-	}
-}
-
-// A sibling can adopt another clock while the freeze waits. After a cut that clock
-// might give the same sample count and different stamps.
-func (v *logView) checkClocks(i int, clocks []uint32, f *partFault) {
-	for j, k := range v.chs {
-		if !v.isClock(j) || k.ch == nil || k.ch.Cuts == 0 {
-			continue
-		}
-		clock := v.keys[j]
-		if !slices.Contains(f.clocks, clock) && slices.Contains(clocks, clock) {
-			if v.lost == nil {
-				v.lost = make(map[int][]uint32)
-			}
-			v.lost[i] = append(v.lost[i], clock)
-		}
-	}
-}
-
 // hold finishes the freeze of key i. A frozen data key reads parts that no load of a
 // clock reached yet, so it first names each clock that its parts can name. A failed
-// read keeps the key frozen with its use for a retry.
+// read keeps the key frozen with its use and its fault until the call ends.
 func (v *logView) hold(i int) {
 	k := &v.chs[i]
 	if v.isClock(i) || k.ch.Oldest == 0 {
@@ -524,17 +485,10 @@ func (v *logView) hold(i int) {
 	}
 	clocks, err := v.e.ckpt.Cache().Clocks(k.ch)
 	if err != nil {
-		if k.fault == nil {
-			k.fault = &partFault{}
-			v.pin(k.fault)
-		}
-		k.fault.err, k.win = err, nil
+		k.fault, k.win = err, nil
 		return
 	}
-	if k.fault != nil {
-		v.checkClocks(i, slices.Concat(k.ch.Clocks(), clocks), k.fault)
-	}
-	k.named, k.clocks, k.fault = true, clocks, nil
+	k.named, k.clocks = true, clocks
 }
 
 // use adds n uses of count and reports whether the view already held it.
@@ -591,7 +545,7 @@ func (v *logView) park() {
 		c.drop()
 	}
 	v.fresh, v.loaded, v.live = false, false, len(v.keys)
-	v.moved, v.lost = false, nil
+	v.moved = false
 	clear(v.chs)
 }
 
@@ -692,7 +646,7 @@ func (c *logCursor) load() {
 	v, nth := c.src.view, c.src.nth
 	k, from, counted := v.key(nth)
 	if k.fault != nil {
-		c.ch, c.win, c.err = nil, nil, k.fault.err
+		c.ch, c.win, c.err = nil, nil, k.fault
 		return
 	}
 	if !c.src.clock && (counted != c.counted || from != c.from) {
@@ -727,11 +681,6 @@ func (c *logCursor) at(pos int) bool {
 func (c *logCursor) take(r state.Range, ok bool) bool {
 	c.valid = ok && c.err == nil && r.TimeRange().OverlapsWith(c.bounds)
 	if c.valid {
-		if lost := c.src.view.lost; lost != nil &&
-			slices.Contains(lost[c.src.nth], r.Segment.Clock) {
-			c.err, c.valid = index.ErrDiscontinuous, false
-			return false
-		}
 		c.cur = r
 	}
 	return c.valid
@@ -932,9 +881,14 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		c.open++
 	}
 	c.seeked = false
+	var own *segment.Reader
+	if lender == nil && r.Segment.Version == segment.ProgressionVersion {
+		own = e.decoder()
+	}
 	*lr = logReader{
 		e:      e,
 		lender: lender,
+		own:    own,
 		seg:    com,
 		hs:     hs,
 		h:      h,
@@ -984,6 +938,8 @@ type logReader struct {
 	// lender is the cursor whose segment reader r reads through, or nil when reads are
 	// not checked.
 	lender *logCursor
+	// own is the reader that r takes to decode a version 2 segment when lender is nil.
+	own    *segment.Reader
 	seg    segment.Committed
 	hs     *segmentHandles
 	h      *segment.Handle
@@ -996,7 +952,8 @@ var _ domain.RangeReader = (*logReader)(nil)
 
 // ReadAt implements domain.RangeReader. A read past the end of the pointer returns the
 // bytes before it with io.EOF. A segment file shorter than the pointer, or a block that
-// fails its check on two reads, returns an error that wraps place.ErrCorrupt.
+// fails its check on two reads, returns an error that wraps place.ErrCorrupt. A read of
+// a version 2 segment decodes its stamps, so it must cover whole stamps.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	r.live()
 	if off >= int64(r.size) {
@@ -1005,7 +962,13 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	n := int(min(int64(len(p)), int64(r.size)-off))
 	at := int64(r.offset) + off
 	var err error
-	if r.lender != nil {
+	if r.seg.Version == segment.ProgressionVersion {
+		if at%stampSize != 0 || n%stampSize != 0 {
+			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
+				"segment holds no whole stamps", n, at)
+		}
+		err = r.reader().Stamps(r.file, r.seg, p[:n], at/stampSize)
+	} else if r.lender != nil {
 		err = r.lender.rd.Read(r.file, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
 		err = r.seg.ReadStored(r.file, p[:n], at)
@@ -1019,6 +982,31 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// Search implements domain.RangeReader. A version 2 segment answers from its table.
+func (r *logReader) Search(
+	stamp telem.TimeStamp,
+) (lower, upper int64, err error) {
+	r.live()
+	if r.seg.Version != segment.ProgressionVersion {
+		return domain.SearchStamps(r, telem.Size(r.size), stamp)
+	}
+	return r.reader().Search(
+		r.file,
+		r.seg,
+		int64(stamp),
+		int64(r.offset)/stampSize,
+		int64(r.size)/stampSize,
+	)
+}
+
+// reader returns the segment reader that r decodes a version 2 segment through.
+func (r *logReader) reader() *segment.Reader {
+	if r.lender != nil {
+		return r.lender.rd
+	}
+	return r.own
 }
 
 // Size implements domain.RangeReader.
@@ -1037,6 +1025,7 @@ func (r *logReader) Close() error {
 	r.h.Release()
 	r.hs.give(r.h)
 	e := r.e
+	e.giveSegmentReader(r.own)
 	*r = logReader{}
 	e.readers.Put(r)
 	return nil
