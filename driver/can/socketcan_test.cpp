@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -14,6 +15,8 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <limits>
@@ -23,12 +26,14 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include <linux/can/raw.h>
 #include <linux/errqueue.h>
 #include <net/if.h>
+#include <net/if_arp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -36,6 +41,7 @@
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
@@ -833,5 +839,115 @@ TEST_F(KernelTest, LeavesRestartToKernel) {
     const auto port = this->open();
     ASSERT_NIL(port->restart());
     EXPECT_TRUE(this->restarts.empty());
+}
+
+namespace {
+/// @returns the name of the network interface of each of interfaces.
+std::vector<std::string> names(const std::vector<Interface> &interfaces) {
+    std::vector<std::string> out;
+    for (const auto &iface: interfaces)
+        out.push_back(
+            std::get<synnax::can::bus::SocketcanAdapter>(iface.adapter).interface
+        );
+    return out;
+}
+
+/// @brief SocketCANList builds a sysfs tree in a temporary folder.
+class SocketCANList : public ::testing::Test {
+protected:
+    std::filesystem::path sys = std::filesystem::temp_directory_path() /
+                                ("synnax-can-list-" + x::uuid::create().to_string());
+
+    void SetUp() override {
+        std::filesystem::create_directories(this->sys / "class" / "net");
+    }
+
+    void TearDown() override { std::filesystem::remove_all(this->sys); }
+
+    /// @brief writes text to the file at path, and makes its folder.
+    static void write(const std::filesystem::path &path, const std::string &text) {
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << text << "\n";
+    }
+
+    /// @brief adds the network interface name with the ARP type and the index. A
+    /// non-empty device is the folder of its device under sys/devices.
+    void
+    net(const std::string &name,
+        const int type,
+        const int index,
+        const std::filesystem::path &device = {}) {
+        const auto dir = this->sys / "class" / "net" / name;
+        write(dir / "type", std::to_string(type));
+        write(dir / "ifindex", std::to_string(index));
+        if (device.empty()) return;
+        std::filesystem::create_directories(this->sys / "devices" / device);
+        std::filesystem::create_directory_symlink(
+            this->sys / "devices" / device,
+            dir / "device"
+        );
+    }
+
+    /// @brief adds the USB device at the folder device under sys/devices, with product
+    /// and serial when it has them.
+    void
+    usb(const std::filesystem::path &device,
+        const std::optional<std::string> &product,
+        const std::optional<std::string> &serial) {
+        write(this->sys / "devices" / device / "idVendor", "0c72");
+        if (product) write(this->sys / "devices" / device / "product", *product);
+        if (serial) write(this->sys / "devices" / device / "serial", *serial);
+    }
+};
+}
+
+/// @brief it should list the CAN interfaces in the order of their indexes, and give
+/// the product name and the serial number of each one on a USB adapter.
+TEST_F(SocketCANList, ListsCANInterfacesByIndex) {
+    this->usb("usb1/1-1", "PCAN-USB FD", std::nullopt);
+    this->net("can1", ARPHRD_CAN, 7, "usb1/1-1/1-1:1.0");
+    this->usb("usb1/1-2", "candleLight USB to CAN adapter", "004A00305744");
+    this->net("can2", ARPHRD_CAN, 9, "usb1/1-2/1-2:1.0");
+    this->net("can0", ARPHRD_CAN, 5, "pci0000:00/0000:00:1c.0/0000:03:00.0");
+    this->net("vcan0", ARPHRD_CAN, 3);
+    this->net("eth0", ARPHRD_ETHER, 2, "pci0000:00/0000:00:1f.6");
+    this->net("lo", ARPHRD_LOOPBACK, 1);
+    const auto interfaces = ASSERT_NIL_P(list(this->sys));
+    ASSERT_EQ(
+        names(interfaces),
+        (std::vector<std::string>{"vcan0", "can0", "can1", "can2"})
+    );
+    EXPECT_FALSE(interfaces[0].product.has_value());
+    EXPECT_FALSE(interfaces[0].serial.has_value());
+    EXPECT_FALSE(interfaces[1].product.has_value());
+    EXPECT_FALSE(interfaces[1].serial.has_value());
+    EXPECT_EQ(interfaces[2].product, "PCAN-USB FD");
+    EXPECT_FALSE(interfaces[2].serial.has_value());
+    EXPECT_EQ(interfaces[3].product, "candleLight USB to CAN adapter");
+    EXPECT_EQ(interfaces[3].serial, "004A00305744");
+}
+
+/// @brief it should list nothing on a host with no CAN interface.
+TEST_F(SocketCANList, ListsNothingWithNoCANInterface) {
+    this->net("eth0", ARPHRD_ETHER, 2);
+    EXPECT_TRUE(ASSERT_NIL_P(list(this->sys)).empty());
+}
+
+/// @brief it should fail when it cannot read the network interfaces.
+TEST_F(SocketCANList, FailsWithNoNetworkInterfaces) {
+    std::filesystem::remove_all(this->sys / "class");
+    ASSERT_OCCURRED_AS_P(list(this->sys), transport::CRITICAL_ERROR);
+}
+
+/// @brief it should list the virtual interface of the host, with no product name and
+/// no serial number.
+TEST_F(VCANTest, ListsVirtualInterface) {
+    const auto interfaces = ASSERT_NIL_P(Backend().list());
+    const auto found = names(interfaces);
+    const auto it = std::ranges::find(found, VCAN);
+    ASSERT_NE(it, found.end());
+    const auto &iface = interfaces[static_cast<std::size_t>(it - found.begin())];
+    EXPECT_FALSE(iface.product.has_value());
+    EXPECT_FALSE(iface.serial.has_value());
 }
 }

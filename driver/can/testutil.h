@@ -100,6 +100,10 @@ private:
         x::errors::Error err;
         /// @brief restart_err fails each restart while it is set.
         x::errors::Error restart_err;
+        /// @brief interfaces is what each list gives.
+        std::vector<Interface> interfaces;
+        /// @brief list_err fails each list while it is set.
+        x::errors::Error list_err;
     };
 
     class FakePort final : public Port {
@@ -192,6 +196,18 @@ public:
         this->state->restart_err = err;
     }
 
+    /// @brief makes each later list give interfaces.
+    void set_interfaces(std::vector<Interface> interfaces) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->interfaces = std::move(interfaces);
+    }
+
+    /// @brief makes each later list fail with err, or succeed when err is NIL.
+    void fail_list(const x::errors::Error &err) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->list_err = err;
+    }
+
     /// @brief calls fn at each later close of a port, before the close returns.
     void on_close(std::function<void()> fn) const {
         const std::lock_guard lock(this->state->mu);
@@ -239,6 +255,12 @@ public:
     [[nodiscard]] std::size_t closes() const {
         const std::lock_guard lock(this->state->mu);
         return this->state->closes;
+    }
+
+    std::pair<std::vector<Interface>, x::errors::Error> list() override {
+        const std::lock_guard lock(this->state->mu);
+        if (this->state->list_err) return {{}, this->state->list_err};
+        return {this->state->interfaces, x::errors::NIL};
     }
 
     std::pair<std::unique_ptr<Port>, x::errors::Error>
